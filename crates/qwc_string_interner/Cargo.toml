@@ -2,6 +2,7 @@
 name = "qwc_string_interner"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 lasso = "0.7.3"

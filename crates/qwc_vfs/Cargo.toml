@@ -2,6 +2,7 @@
 name = "qwc_vfs"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 rustc-hash = "2.1.3"
