@@ -1,35 +1,82 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
-use qwc_hir::{Rng, CID, DefPath, Item, ItemAttr, ItemKind, ItemVis, Krate, Layout, LayoutInfo, PrimOps, PrimTypes, SymVis, Thing, Type, TypeAttr, TypeKind};
+use qwc_hir::{
+	Rng, CID, DefPath, Item, ItemAttr, ItemKind, ItemVis, Krate, Layout, LayoutInfo, PrimOps,
+	PrimTypes, SymVis, Thing, Type, TypeAttr, TypeKind,
+};
 use qwc_resolve::ExportMap;
 use qwc_string_interner::StrInterner;
 
 
-pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: qwc_target::Arch) -> (Krate, ExportMap, PrimTypes, PrimOps) {
+pub fn new_core(
+	cid: CID,
+	sin: &mut StrInterner,
+	layinfo: &LayoutInfo,
+	target: qwc_target::Arch,
+) -> (Krate, ExportMap, PrimTypes, PrimOps) {
 	let mut cre = Krate::new(cid);
 
 	let path_root = cre.push(DefPath::Root(sin.sid_core()));
-	let path_types = cre.push(DefPath::Path{base: path_root, name: sin.sid_types()});
+	let path_types = cre.push(DefPath::Path {
+		base: path_root,
+		name: sin.sid_types(),
+	});
 
 	let mut root = vec![];
 
-	let ty_type = cre.push(Type{kind: TypeKind::GenericSelfType, layout: qwc_hir::Layout::STATIC, attr: TypeAttr::empty()});
-	let ty_generic_self_type = cre.push(Type{kind: TypeKind::GenericSelfType, layout: qwc_hir::Layout::STATIC, attr: TypeAttr::empty()});
-	let ty_generic_ref_mut_self_type = cre.push(Type{kind: TypeKind::Ref{kind: ty_generic_self_type, ism: true, addrspace: None}, layout: layinfo.ptr_size, attr: TypeAttr::empty()});
-	let ty_generic_ref_self_type = cre.push(Type{kind: TypeKind::Ref{kind: ty_generic_self_type, ism: false, addrspace: None}, layout: layinfo.ptr_size, attr: TypeAttr::empty()});
-	let ty_error = cre.push(Type{kind: TypeKind::Error, layout: qwc_hir::Layout::STATIC, attr: TypeAttr::empty()});
-	let ty_unit = cre.push(Type{kind: TypeKind::Unit, layout: qwc_hir::Layout::STATIC, attr: TypeAttr::empty()});
-	let ty_never = cre.push(Type{kind: TypeKind::Never, layout: qwc_hir::Layout::new_inhabited(), attr: TypeAttr::empty()});
+	let ty_type = cre.push(Type {
+		kind: TypeKind::GenericSelfType,
+		layout: qwc_hir::Layout::STATIC,
+		attr: TypeAttr::empty(),
+	});
+	let ty_generic_self_type = cre.push(Type {
+		kind: TypeKind::GenericSelfType,
+		layout: qwc_hir::Layout::STATIC,
+		attr: TypeAttr::empty(),
+	});
+	let ty_generic_ref_mut_self_type = cre.push(Type {
+		kind: TypeKind::Ref {
+			kind: ty_generic_self_type,
+			ism: true,
+			addrspace: None,
+		},
+		layout: layinfo.ptr_size,
+		attr: TypeAttr::empty(),
+	});
+	let ty_generic_ref_self_type = cre.push(Type {
+		kind: TypeKind::Ref {
+			kind: ty_generic_self_type,
+			ism: false,
+			addrspace: None,
+		},
+		layout: layinfo.ptr_size,
+		attr: TypeAttr::empty(),
+	});
+	let ty_error = cre.push(Type {
+		kind: TypeKind::Error,
+		layout: qwc_hir::Layout::STATIC,
+		attr: TypeAttr::empty(),
+	});
+	let ty_unit = cre.push(Type {
+		kind: TypeKind::Unit,
+		layout: qwc_hir::Layout::STATIC,
+		attr: TypeAttr::empty(),
+	});
+	let ty_never = cre.push(Type {
+		kind: TypeKind::Never,
+		layout: qwc_hir::Layout::new_inhabited(),
+		attr: TypeAttr::empty(),
+	});
 
 	// types
 	let (types, prim_ty) = {
@@ -39,15 +86,22 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 		macro_rules! reg {
 			($name:literal => $kind:expr, $lay:expr) => {{
 				let name_sid = sin.sid($name);
-				let path = cre.push(DefPath::Path{base: path_types, name: name_sid});
-				let kind = cre.push(Type{kind: $kind, layout: $lay, attr: TypeAttr::empty()});
+				let path = cre.push(DefPath::Path {
+					base: path_types,
+					name: name_sid,
+				});
+				let kind = cre.push(Type {
+					kind: $kind,
+					layout: $lay,
+					attr: TypeAttr::empty(),
+				});
 
-				let item = cre.push(Item{
+				let item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(name_sid),
-					kind: ItemKind::Using{kind},
+					kind: ItemKind::Using { kind },
 					path,
-					attr: ItemAttr::empty()
+					attr: ItemAttr::empty(),
 				});
 
 				types.push(item);
@@ -57,17 +111,24 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 		macro_rules! reg_cond {
 			($name:literal => $kind:expr, $lay:expr, $cond:expr) => {{
-				let kind = cre.push(Type{kind: $kind, layout: $lay, attr: TypeAttr::empty()});
+				let kind = cre.push(Type {
+					kind: $kind,
+					layout: $lay,
+					attr: TypeAttr::empty(),
+				});
 				if $cond {
 					let name_sid = sin.sid($name);
-					let path = cre.push(DefPath::Path{base: path_types, name: name_sid});
+					let path = cre.push(DefPath::Path {
+						base: path_types,
+						name: name_sid,
+					});
 
-					let item = cre.push(Item{
+					let item = cre.push(Item {
 						vis: ItemVis::Public(SymVis::Internal),
 						name: Some(name_sid),
-						kind: ItemKind::Using{kind},
+						kind: ItemKind::Using { kind },
 						path,
-						attr: ItemAttr::empty()
+						attr: ItemAttr::empty(),
 					});
 
 					types.push(item);
@@ -78,33 +139,33 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 		let ty_bool = reg!("bool" => TypeKind::Bool, layinfo.bool_lay);
 		let ty_char = reg!("char" => TypeKind::Char, layinfo.bool_lay);
-		
+
 		let ty_str = reg!("str" => TypeKind::Str, layinfo.str_lay);
 
 		let ty_isize = reg!("isize" => TypeKind::ArchInt(true), layinfo.ptr_size);
 		let ty_usize = reg!("usize" => TypeKind::ArchInt(false), layinfo.ptr_size);
 
-		let ty_i8   = reg!("i8"   => TypeKind::Int(8,  true),  layinfo.i8_lay);
-		let ty_i16  = reg!("i16"  => TypeKind::Int(16, true),  layinfo.i16_lay);
-		let ty_i32  = reg!("i32"  => TypeKind::Int(32, true),  layinfo.i32_lay);
-		let ty_i64  = reg!("i64"  => TypeKind::Int(64, true),  layinfo.i64_lay);
+		let ty_i8 = reg!("i8"   => TypeKind::Int(8,  true),  layinfo.i8_lay);
+		let ty_i16 = reg!("i16"  => TypeKind::Int(16, true),  layinfo.i16_lay);
+		let ty_i32 = reg!("i32"  => TypeKind::Int(32, true),  layinfo.i32_lay);
+		let ty_i64 = reg!("i64"  => TypeKind::Int(64, true),  layinfo.i64_lay);
 		let ty_i128 = reg!("i128" => TypeKind::Int(128, true), layinfo.i128_lay);
-		
-		let ty_u8   = reg!("u8"   => TypeKind::Int(8,  false),  layinfo.i8_lay);
-		let ty_u16  = reg!("u16"  => TypeKind::Int(16, false),  layinfo.i16_lay);
-		let ty_u32  = reg!("u32"  => TypeKind::Int(32, false),  layinfo.i32_lay);
-		let ty_u64  = reg!("u64"  => TypeKind::Int(64, false),  layinfo.i64_lay);
+
+		let ty_u8 = reg!("u8"   => TypeKind::Int(8,  false),  layinfo.i8_lay);
+		let ty_u16 = reg!("u16"  => TypeKind::Int(16, false),  layinfo.i16_lay);
+		let ty_u32 = reg!("u32"  => TypeKind::Int(32, false),  layinfo.i32_lay);
+		let ty_u64 = reg!("u64"  => TypeKind::Int(64, false),  layinfo.i64_lay);
 		let ty_u128 = reg!("u128" => TypeKind::Int(128, false), layinfo.i128_lay);
-		
-		let ty_b8   = reg!("b8"   => TypeKind::Bit(8),   layinfo.i8_lay);
-		let ty_b16  = reg!("b16"  => TypeKind::Bit(16),  layinfo.i16_lay);
-		let ty_b32  = reg!("b32"  => TypeKind::Bit(32),  layinfo.i32_lay);
-		let ty_b64  = reg!("b64"  => TypeKind::Bit(64),  layinfo.i64_lay);
+
+		let ty_b8 = reg!("b8"   => TypeKind::Bit(8),   layinfo.i8_lay);
+		let ty_b16 = reg!("b16"  => TypeKind::Bit(16),  layinfo.i16_lay);
+		let ty_b32 = reg!("b32"  => TypeKind::Bit(32),  layinfo.i32_lay);
+		let ty_b64 = reg!("b64"  => TypeKind::Bit(64),  layinfo.i64_lay);
 		let ty_b128 = reg!("b128" => TypeKind::Bit(128), layinfo.i128_lay);
-		
-		let ty_f16  = reg_cond!("f16"  => TypeKind::Float(16),  layinfo.f16_lay, !is_circt);
-		let ty_f32  = reg_cond!("f32"  => TypeKind::Float(32),  layinfo.f32_lay, !is_circt);
-		let ty_f64  = reg_cond!("f64"  => TypeKind::Float(64),  layinfo.f64_lay, !is_circt);
+
+		let ty_f16 = reg_cond!("f16"  => TypeKind::Float(16),  layinfo.f16_lay, !is_circt);
+		let ty_f32 = reg_cond!("f32"  => TypeKind::Float(32),  layinfo.f32_lay, !is_circt);
+		let ty_f64 = reg_cond!("f64"  => TypeKind::Float(64),  layinfo.f64_lay, !is_circt);
 		let ty_f128 = reg_cond!("f128" => TypeKind::Float(128), layinfo.f128_lay, !is_circt);
 
 		let prims = PrimTypes {
@@ -143,7 +204,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 		let this = Item {
 			vis: ItemVis::Public(SymVis::Internal),
 			name: Some(sin.sid_types()),
-			kind: ItemKind::NameSpace { rng: cre.extra(&types) },
+			kind: ItemKind::NameSpace {
+				rng: cre.extra(&types),
+			},
 			path: path_types,
 			attr: ItemAttr::empty(),
 		};
@@ -155,7 +218,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 	// ops
 	let (ops, prim_op) = {
 		let is_circt = target.is_circt();
-		let path_ops = cre.push(DefPath::Path{base: path_root, name: sin.sid("ops")});
+		let path_ops = cre.push(DefPath::Path {
+			base: path_root,
+			name: sin.sid("ops"),
+		});
 
 		macro_rules! def_bin_op {
 			($its:expr, $trait_name:literal, $method_name:literal) => {{
@@ -165,7 +231,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_output = sin.sid("Output");
 				let sid_arg_rhs = sin.sid("rhs");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -176,7 +245,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -190,7 +262,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 				// GenericType for Rhs: generic_item, idx 0
 				let ty_rhs = cre.push(Type {
-					kind: TypeKind::GenericType { generic: generic_item, idx: 0 },
+					kind: TypeKind::GenericType {
+						generic: generic_item,
+						idx: 0,
+					},
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				});
@@ -223,13 +298,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let types = cre.extra(&[thing_type_output]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait{methods, types, reqs: Rng::empty(cid), path: path_trait},
+					kind: TypeKind::ItemTrait {
+						methods,
+						types,
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -237,7 +320,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -246,13 +331,16 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -264,7 +352,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_rhs = sin.sid("Rhs");
 				let sid_arg_rhs = sin.sid("rhs");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -275,7 +366,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -289,7 +383,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 				// GenericType for Rhs: generic_item, idx 0
 				let ty_rhs = cre.push(Type {
-					kind: TypeKind::GenericType { generic: generic_item, idx: 0 },
+					kind: TypeKind::GenericType {
+						generic: generic_item,
+						idx: 0,
+					},
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				});
@@ -312,13 +409,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let methods = cre.extra(&[thing_method]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait{methods, types: Rng::empty(cid), reqs: Rng::empty(cid), path: path_trait},
+					kind: TypeKind::ItemTrait {
+						methods,
+						types: Rng::empty(cid),
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -326,7 +431,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -335,7 +442,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
@@ -343,13 +453,13 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				if !is_circt {
 					$its.push(item_trait);
 				}
-				
+
 				trait_ty
 			}};
 		}
 
 		let mut its = vec![];
-		
+
 		let op_add = def_bin_op!(its, "Add", "add");
 		let op_sub = def_bin_op!(its, "Sub", "sub");
 		let op_mul = def_bin_op!(its, "Mul", "mul");
@@ -362,7 +472,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_method = sin.sid($method_name);
 				let sid_output = sin.sid("Output");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// Pre-allocate trait_ty
 				let trait_ty = cre.push(Type {
@@ -399,7 +512,12 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let types = cre.extra(&[thing_type_output]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait{methods, types, reqs: Rng::empty(cid), path: path_trait},
+					kind: TypeKind::ItemTrait {
+						methods,
+						types,
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
@@ -413,7 +531,7 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				});
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -426,7 +544,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_rhs = sin.sid("Rhs");
 				let sid_arg_other = sin.sid("other");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -437,7 +558,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -451,14 +575,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 				// GenericType for Rhs: generic_item, idx 0
 				let ty_rhs = cre.push(Type {
-					kind: TypeKind::GenericType { generic: generic_item, idx: 0 },
+					kind: TypeKind::GenericType {
+						generic: generic_item,
+						idx: 0,
+					},
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				});
 
 				// &Rhs
 				let ty_ref_rhs = cre.push(Type {
-					kind: TypeKind::Ref{kind: ty_rhs, ism: false, addrspace: None},
+					kind: TypeKind::Ref {
+						kind: ty_rhs,
+						ism: false,
+						addrspace: None,
+					},
 					layout: layinfo.ptr_size,
 					attr: TypeAttr::empty(),
 				});
@@ -496,13 +627,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let methods = cre.extra(&[thing_method_eq, thing_method_ne]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait{methods, types: Rng::empty(cid), reqs: Rng::empty(cid), path: path_trait},
+					kind: TypeKind::ItemTrait {
+						methods,
+						types: Rng::empty(cid),
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -510,7 +649,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -519,13 +660,16 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -535,7 +679,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_trait = sin.sid("Eq");
 				let sid_rhs = sin.sid("Rhs");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -546,7 +693,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -559,13 +709,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				});
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait{methods: Rng::empty(cid), types: Rng::empty(cid), reqs: Rng::empty(cid), path: path_trait},
+					kind: TypeKind::ItemTrait {
+						methods: Rng::empty(cid),
+						types: Rng::empty(cid),
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -573,7 +731,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -582,13 +742,16 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -599,7 +762,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 			let sid_equal = sin.sid_equal();
 			let sid_greater = sin.sid_greater();
 
-			let path_ordering = cre.push(DefPath::Path { base: path_ops, name: sid_ordering });
+			let path_ordering = cre.push(DefPath::Path {
+				base: path_ops,
+				name: sid_ordering,
+			});
 
 			let thing_less = cre.push(Thing::NamedConst(sid_less, qwc_hir::Const::I32(-1)));
 			let thing_equal = cre.push(Thing::NamedConst(sid_equal, qwc_hir::Const::I32(0)));
@@ -607,7 +773,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 			let enum_fields = cre.extra(&[thing_less, thing_equal, thing_greater]);
 
 			let ty_ordering = cre.push(Type {
-				kind: TypeKind::ItemEnum { values: enum_fields, path: path_ordering },
+				kind: TypeKind::ItemEnum {
+					values: enum_fields,
+					path: path_ordering,
+				},
 				layout: layinfo.i32_lay,
 				attr: TypeAttr::empty(),
 			});
@@ -641,7 +810,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_rhs = sin.sid("Rhs");
 				let sid_arg_other = sin.sid("other");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -652,7 +824,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -666,14 +841,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 				// GenericType for Rhs: generic_item, idx 0
 				let ty_rhs = cre.push(Type {
-					kind: TypeKind::GenericType { generic: generic_item, idx: 0 },
+					kind: TypeKind::GenericType {
+						generic: generic_item,
+						idx: 0,
+					},
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				});
 
 				// &Rhs
 				let ty_ref_rhs = cre.push(Type {
-					kind: TypeKind::Ref{kind: ty_rhs, ism: false, addrspace: None},
+					kind: TypeKind::Ref {
+						kind: ty_rhs,
+						ism: false,
+						addrspace: None,
+					},
 					layout: layinfo.ptr_size,
 					attr: TypeAttr::empty(),
 				});
@@ -710,13 +892,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let reqs = cre.extra(&[$op_peq]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait { methods, types: Rng::empty(cid), reqs, path: path_trait },
+					kind: TypeKind::ItemTrait {
+						methods,
+						types: Rng::empty(cid),
+						reqs,
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -724,7 +914,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -733,13 +925,16 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -751,7 +946,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let sid_rhs = sin.sid("Rhs");
 				let sid_arg_other = sin.sid("other");
 
-				let path_trait = cre.push(DefPath::Path { base: path_ops, name: sid_trait });
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
 
 				// generic<Rhs>
 				let param_rhs = cre.push(Thing::NamedType(sid_rhs, ty_type));
@@ -762,7 +960,10 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let generic_item = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: empty_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -794,13 +995,21 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let reqs = cre.extra(&[$op_pord, $op_eq]);
 
 				*cre.get_mut(trait_ty) = Type {
-					kind: TypeKind::ItemTrait { methods, types: Rng::empty(cid), reqs, path: path_trait },
+					kind: TypeKind::ItemTrait {
+						methods,
+						types: Rng::empty(cid),
+						reqs,
+						path: path_trait,
+					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
 				};
 
 				let ty_generic_raw = cre.push(Type {
-					kind: TypeKind::GenericRaw { generic: generic_item, kind: trait_ty },
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
 					layout: Layout::META,
 					attr: TypeAttr::empty(),
 				});
@@ -808,7 +1017,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				let item_trait = cre.push(Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: Some(sid_trait),
-					kind: ItemKind::Using { kind: ty_generic_raw },
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				});
@@ -817,13 +1028,16 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 				*cre.get_mut(generic_item) = Item {
 					vis: ItemVis::Public(SymVis::Internal),
 					name: None,
-					kind: ItemKind::GenericNS { rng: item_trait_rng, args: generic_args },
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
 					path: path_trait,
 					attr: ItemAttr::empty(),
 				};
 
 				$its.push(item_trait);
-				
+
 				trait_ty
 			}};
 		}
@@ -889,7 +1103,9 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 		let this = Item {
 			vis: ItemVis::Public(SymVis::Internal),
 			name: None,
-			kind: ItemKind::RootNS{ rng: cre.extra(&root) },
+			kind: ItemKind::RootNS {
+				rng: cre.extra(&root),
+			},
 			path: path_root,
 			attr: ItemAttr::empty(),
 		};
@@ -905,4 +1121,3 @@ pub fn new_core(cid: CID, sin: &mut StrInterner, layinfo: &LayoutInfo, target: q
 
 	(cre, exp, prim_ty, prim_op)
 }
-

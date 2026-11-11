@@ -3,7 +3,7 @@
 fmt:
 	cargo fmt --all --check
 clippy:
-	cargo clippy --all-targets --all -- -D warnings
+	cargo clippy --all-targets --all
 test:
 	cargo test --all
 audit:

@@ -1,20 +1,33 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
-use std::{fs, path::{Path, PathBuf}, process::Command};
+use std::{
+	fs,
+	path::{Path, PathBuf},
+	process::Command,
+};
 
-use inkwell::{builder::Builder, context::Context, module::Module, types::BasicTypeEnum, values::{FunctionValue, GlobalValue}};
+use inkwell::{
+	builder::Builder,
+	context::Context,
+	module::Module,
+	types::BasicTypeEnum,
+	values::{FunctionValue, GlobalValue},
+};
 use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
-use qwc_cgen::{CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions, LinkTarget, Optimization, RelocMode};
+use qwc_cgen::{
+	CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions, LinkTarget,
+	Optimization, RelocMode,
+};
 use qwc_mir::{Krate, SymbId, TypeId};
 use qwc_string_interner::StrInterner;
 use rustc_hash::FxHashMap;
@@ -25,14 +38,26 @@ use crate::SymbLow;
 pub struct GenLLVM;
 
 impl IBackend for GenLLVM {
-	fn code_gen(&self) -> Box<dyn ICodeGen> { Box::new(Self) }
-	fn link_obj(&self) -> Box<dyn ILinkObj> { Box::new(Self) }
-	fn run(&self) -> Option<Box<dyn IRun>> { Some(Box::new(Self)) }
+	fn code_gen(&self) -> Box<dyn ICodeGen> {
+		Box::new(Self)
+	}
+	fn link_obj(&self) -> Box<dyn ILinkObj> {
+		Box::new(Self)
+	}
+	fn run(&self) -> Option<Box<dyn IRun>> {
+		Some(Box::new(Self))
+	}
 }
 
 
 impl ICodeGen for GenLLVM {
-	fn generate(&self, cre: &Krate, sin: &StrInterner, outdir: &Path, options: &GenOptions) -> Result<GenOutput, String> {
+	fn generate(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		outdir: &Path,
+		options: &GenOptions,
+	) -> Result<GenOutput, String> {
 		let ctx = Context::create();
 		let mol = Self::compile_to_module(&ctx, "main", cre, sin);
 
@@ -40,8 +65,12 @@ impl ICodeGen for GenLLVM {
 
 		// Out
 		Target::initialize_all(&InitializationConfig::default());
-		let triple = options.triple.clone().map(|str| TargetTriple::create(&str)).unwrap_or_else(TargetMachine::get_default_triple);
-		
+		let triple = options
+			.triple
+			.clone()
+			.map(|str| TargetTriple::create(&str))
+			.unwrap_or_else(TargetMachine::get_default_triple);
+
 		let binary = Target::from_triple(&triple)
 			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
 			.create_target_machine(
@@ -59,27 +88,30 @@ impl ICodeGen for GenLLVM {
 			.to_vec();
 
 		let text_ir = options.emit_ir.then(|| mol.print_to_string().to_string());
-		
+
 		fs::write(outdir.join("out.o"), &binary).map_err(|err| format!("io: {err}"))?;
-		
+
 		let ll = outdir.join("out.ll");
-		
+
 		if let Some(text_ir) = &text_ir {
 			fs::write(ll, text_ir).map_err(|err| format!("io: {err}"))?;
-		}
-		else if text_ir.is_none() && ll.exists() {
+		} else if text_ir.is_none() && ll.exists() {
 			fs::remove_file(ll).map_err(|err| format!("io: {err}"))?;
 		}
 
-		Ok(GenOutput{
-			binary,
-			text_ir,
-		})
+		Ok(GenOutput { binary, text_ir })
 	}
 }
 
 impl ILinkObj for GenLLVM {
-	fn link(&self, target: &Path, out: &Path, deps: &[&Path], args: &[&str], options: &LinkOptions) -> Result<(), String> {
+	fn link(
+		&self,
+		target: &Path,
+		out: &Path,
+		deps: &[&Path],
+		args: &[&str],
+		options: &LinkOptions,
+	) -> Result<(), String> {
 		let mut cmd = Command::new("ld.lld");
 
 		// target / reloc mode
@@ -96,19 +128,24 @@ impl ILinkObj for GenLLVM {
 				}
 
 				if options.is_dynamic {
-					cmd.arg("-dynamic-linker").arg("/lib64/ld-linux-x86-64.so.2");
+					cmd
+						.arg("-dynamic-linker")
+						.arg("/lib64/ld-linux-x86-64.so.2");
 				}
 			}
 		}
 
 		// code model
 		if let Some(code_model) = &options.code_model {
-			cmd.arg("-mllvm").arg(format!("-code-model={}", match code_model {
-				CodeModel::Kernel => "kernel",
-				CodeModel::Small  => "small",
-				CodeModel::Medium => "medium",
-				CodeModel::Large  => "large",
-			}));
+			cmd.arg("-mllvm").arg(format!(
+				"-code-model={}",
+				match code_model {
+					CodeModel::Kernel => "kernel",
+					CodeModel::Small => "small",
+					CodeModel::Medium => "medium",
+					CodeModel::Large => "large",
+				}
+			));
 		}
 
 		// lto
@@ -120,7 +157,7 @@ impl ILinkObj for GenLLVM {
 		if options.strip {
 			cmd.arg("--strip-debug");
 		}
-		
+
 		// main
 		cmd.arg(target.join("out.o"));
 
@@ -130,7 +167,7 @@ impl ILinkObj for GenLLVM {
 		} else {
 			match options.target.unwrap_or(LinkTarget::Exec) {
 				LinkTarget::Shared => out.join("out.so"),
-				LinkTarget::Exec   => out.join("out"),
+				LinkTarget::Exec => out.join("out"),
 			}
 		};
 
@@ -141,7 +178,7 @@ impl ILinkObj for GenLLVM {
 		}
 
 		cmd.arg("-o").arg(&out_path);
-		
+
 		// deps
 		for &dep in deps {
 			cmd.arg(PathBuf::from(dep).join("out.o"));
@@ -169,9 +206,14 @@ impl ILinkObj for GenLLVM {
 impl IRun for GenLLVM {
 	fn run(&self, target: &Path, args: &[&str]) -> Result<i32, String> {
 		let exe = if target.is_file() {
-			target.canonicalize().unwrap_or_else(|_| target.to_path_buf())
+			target
+				.canonicalize()
+				.unwrap_or_else(|_| target.to_path_buf())
 		} else {
-			target.join("out").canonicalize().unwrap_or_else(|_| target.join("out"))
+			target
+				.join("out")
+				.canonicalize()
+				.unwrap_or_else(|_| target.join("out"))
 		};
 
 		let mut cmd = Command::new(exe);
@@ -181,11 +223,10 @@ impl IRun for GenLLVM {
 
 		print!("{}", String::from_utf8_lossy(&out.stdout));
 		eprint!("{}", String::from_utf8_lossy(&out.stderr));
-		
+
 		Ok(out.status.code().unwrap_or(0))
 	}
 }
-
 
 
 #[derive(Clone, Copy, Debug)]
@@ -208,12 +249,26 @@ pub struct CtxM<'ctx> {
 }
 
 impl GenLLVM {
-	pub fn compile_to_module<'ctx>(ctx: &'ctx Context, module_name: &str, cre: &Krate, sin: &StrInterner) -> Module<'ctx> {
+	pub fn compile_to_module<'ctx>(
+		ctx: &'ctx Context,
+		module_name: &str,
+		cre: &Krate,
+		sin: &StrInterner,
+	) -> Module<'ctx> {
 		let mol = ctx.create_module(module_name);
 		let builder = ctx.create_builder();
 
-		let ictx = CtxI {ctx, mol: &mol, builder: &builder, cre, sin };
-		let mut uctx = CtxM {type_cache: FxHashMap::default(),symbols: FxHashMap::default()};
+		let ictx = CtxI {
+			ctx,
+			mol: &mol,
+			builder: &builder,
+			cre,
+			sin,
+		};
+		let mut uctx = CtxM {
+			type_cache: FxHashMap::default(),
+			symbols: FxHashMap::default(),
+		};
 
 		// Pass 1: Declare all symbols (prototypes & globals)
 		SymbLow::declare_symbols(&mut uctx, &ictx);
@@ -245,25 +300,25 @@ impl GenLLVM {
 
 fn mcmodel_into(it: CodeModel) -> inkwell::targets::CodeModel {
 	match it {
-		CodeModel::Small  => inkwell::targets::CodeModel::Small,
+		CodeModel::Small => inkwell::targets::CodeModel::Small,
 		CodeModel::Medium => inkwell::targets::CodeModel::Medium,
-		CodeModel::Large  => inkwell::targets::CodeModel::Large,
+		CodeModel::Large => inkwell::targets::CodeModel::Large,
 		CodeModel::Kernel => inkwell::targets::CodeModel::Kernel,
 	}
 }
 
 fn reloc_into(it: RelocMode) -> inkwell::targets::RelocMode {
 	match it {
-		RelocMode::PIC    => inkwell::targets::RelocMode::PIC,
+		RelocMode::PIC => inkwell::targets::RelocMode::PIC,
 		RelocMode::Static => inkwell::targets::RelocMode::Static,
 	}
 }
 
 fn opt_into(it: Optimization) -> inkwell::OptimizationLevel {
 	match it {
-		Optimization::None       => inkwell::OptimizationLevel::None,
-		Optimization::Less       => inkwell::OptimizationLevel::Less,
-		Optimization::Default    => inkwell::OptimizationLevel::Default,
+		Optimization::None => inkwell::OptimizationLevel::None,
+		Optimization::Less => inkwell::OptimizationLevel::Less,
+		Optimization::Default => inkwell::OptimizationLevel::Default,
 		Optimization::Aggressive => inkwell::OptimizationLevel::Aggressive,
 	}
 }

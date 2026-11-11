@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -20,457 +20,709 @@ mod impl_p;
 mod ns_p;
 
 
-
 pub struct ItemLow;
 
 impl ItemLow {
-
-  pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Status<Option<hir::ItemId>> {
-    if let Some(&id) = ctx.cmap.cache_item.get(&id) { return Status::Success(id) }
-
-    let it = ctx.src.get(id);
-
-    let it = match it.kind {
-      // Scope
-      ast::ItemKind::Krate(rng) => Some(ns_p::low_krate(ctx, sum, id, it, rng)?),
-
-      ast::ItemKind::Module(rng) | ast::ItemKind::ModuleFile(rng, ..) => Some(ns_p::low_module(ctx, sum, id, it, rng)?),
-      
-      ast::ItemKind::Generic{ctn: rng, params: args, reqs} => Some(ns_p::low_generic(ctx, sum, id, it, rng, args, reqs)?),
-
-
-      // Symbols
-      ast::ItemKind::Fun{kind, blok} => Some(Self::low_fun(ctx, sum, id, it, kind, blok)?),
-      
-      ast::ItemKind::Task{kind, blok} => Some(Self::low_task(ctx, sum, id, it, kind, blok)?),
-      
-      ast::ItemKind::Let{kind, value, ism} => Some(Self::low_let(ctx, sum, id, it, kind, value, ism)?),
-      
-      ast::ItemKind::Impl{type_ty, trait_ty, ctn} => Some(impl_p::low_impl(ctx, sum, id, it, type_ty, trait_ty, ctn)?),
-
-
-      // Using
-      ast::ItemKind::Using(kind)  => Some(Self::low_using(ctx, sum, id, it, kind)?),
-      ast::ItemKind::ItemTy(kind) => Some(Self::low_itemty(ctx, sum, id, it, kind)?),
-
-
-      // Unexpected
-      ast::ItemKind::ModuleUnloaded => panic!("ast object that should not be present"),
-      
-      // Impl
-      ast::ItemKind::Import(..) => None,
-    };
-
-    ctx.cmap.cache_item.insert(id, it);
-
-    Status::Success(it)
-  }
-
-
-  fn low_using(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId, it: &ast::Item, kind: ast::TypeId) -> Status<hir::ItemId> {
-    let kind = TypeLow::low(ctx, sum, kind)?;
-
-    let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
-
-    let name = it.name.unwrap().sid();
-    let path = ctx.cre.push(hir::DefPath::Path { base: ctx.path, name });
-
-    // Post
-    hir::Item {
-      name: Some(name),
-      kind: hir::ItemKind::Using { kind },
-      path,
-      vis, attr
-    }.push_ok(ctx.cre)
-  }
-
-  fn low_itemty(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId, it: &ast::Item, kind: ast::TypeId) -> Status<hir::ItemId> {
-    let name = it.name.unwrap().sid();
-    let path = ctx.cre.push(hir::DefPath::Path { base: ctx.path, name });
-    
-    let lscp = ctx.scp.get(&id.to_any()).unwrap_or(ctx.lscp);
-    let kind = TypeLow::low(ctx!(lscp, path -> ctx), sum, kind)?;
-    
-    let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
-    
-    if attr.contains(ItemAttr::C) {
-      ctx.cre.get_mut(kind).attr |= hir::TypeAttr::C;
-    }
-
-    // Post
-    hir::Item {
-      name: Some(name),
-      kind: hir::ItemKind::Using { kind },
-      path,
-      vis, attr
-    }.push_ok(ctx.cre)
-  }
-
-
-  fn low_let(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId, it: &ast::Item, kind: Option<ast::TypeId>, expr: ast::ExprId, ism: bool) -> Status<hir::ItemId> {
-    if ctx.dialect.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS) && ism {
-      ret_err!(sum, Message::error(MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT, Label::new_pos(it.pos)));
-    }
-
-    let name = it.name.unwrap().sid();
-    let path = ctx.cre.push(hir::DefPath::Path { base: ctx.path, name });
-
-    let kind = kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
-
-    let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
-    let expr = ExprLow::low(ctx, &fctx, sum, expr)?;
-
-    let (hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..)) = ctx.cre.get(expr).kind else {
-      ret_err!(sum, Message::error(GLOBAL_VARIABLES_CAN_ONLY_BE_CONSTANT, Label::new_pos(it.pos)))
-    };
-
-    let expr_ty = ctx.cre.get(expr).ety;
-
-
-    let kind = if let Some(kind) = kind {
-      TypeMatch::matches(ctx, sum, kind, expr_ty, it.pos, None)?;
-      kind
-    } else {
-      expr_ty
-    };
-
-
-    let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
-
-
-    // Post
-    hir::Item {
-      name: Some(name),
-        kind: hir::ItemKind::Variable { kind, expr, ism },
-      path,
-      vis, attr
-    }.push_ok(ctx.cre)
-  }
-
-
-  fn low_fun(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId, it: &ast::Item, kind: ast::TypeId, expr: Option<ast::ExprId>) -> Status<hir::ItemId> {
-    let name = it.name.unwrap().sid();
-    let path = ctx.cre.push(hir::DefPath::Path { base: ctx.path, name });
-
-    let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
-
-    let (mut vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
-
-    if let Some(expr) = expr {
-      let mut loc = qwc_resolve::LocalScopeManager::default();
-
-      // Args
-      let ast::TypeKind::Fun{self_kind: self_ast, args: args_ast, ..} = ctx.src.get(kind).kind else { unreachable!() };
-      let hir::TypeKind::Fun{self_kind, args, ret} = ctx.cre.get(hir_kind).kind else { unreachable!() };
-      
-      if let Some(ty) = self_kind {
-        let self_pos = ctx.src.get(self_ast.unwrap()).pos;
-        
-        loc.insert(ctx.sin.sid_self(), ty, false, self_pos);
-      }
-
-      for (id, id_pos) in ctx.cre.extra_get(args).zip(ctx.src.extra_get(args_ast)) {
-        let hir::Thing::NamedType(name, kind) = *ctx.cre.get(id) else { unreachable!() };
-        let ast::ThingKind::NamedType(name_pos, ..) = ctx.src.get(id_pos).kind else { unreachable!() };
-
-        loc.insert(name, kind, false, name_pos);
-      }
-
-      let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
-
-      let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr)?;
-      
-      let expr_ty = ctx.cre.get(expr_hir).ety;
-
-      // Trait Patch
-      let ret = if let hir::TypeKind::ItemTrait{..} = ctx.get(ret).kind && let hir::TypeKind::TraitFrom{..} = ctx.get(expr_ty).kind {
-        let fun_sign = ctx.cre.get_mut(hir_kind);
-
-        if let hir::TypeKind::Fun { self_kind, args, .. } = fun_sign.kind {
-          fun_sign.kind = hir::TypeKind::Fun { self_kind, args, ret: expr_ty };
-        }
-
-        expr_ty
-      } else { ret };
-
-      TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
-
-      // Post
-      hir::Item {
-        name: Some(name),
-        kind: hir::ItemKind::Function {
-          expr: Some(expr_hir),
-          kind: hir_kind,
-        },
-        path,
-        vis, attr
-      }.push_ok(ctx.cre)
-    } else {
-      // Import function (no body)
-      vis = hir::ItemVis::Public(hir::SymVis::Import);
-
-      // Post
-      hir::Item {
-        name: Some(name),
-        kind: hir::ItemKind::Function {
-          expr: None,
-          kind: hir_kind,
-        },
-        path,
-        vis, attr
-      }.push_ok(ctx.cre)
-    }
-  }
-
-  fn low_task(_ctx: &mut Ctx, _sum: &mut Summary, _id: ast::ItemId, _it: &ast::Item, _kind: ast::TypeId, _expr: Option<ast::ExprId>) -> Status<hir::ItemId> {
-    todo!()
-  }
-
-  pub(crate) fn prep_fun_field(ctx: &mut Ctx, sum: &mut Summary, id: ast::FieldId, it: &ast::Field, kind: ast::TypeId, expr: Option<ast::ExprId>) -> Status<(hir::ItemId, hir::TypeId, qwc_resolve::LocalScopeManager, FunCtx)> {
-    if expr.is_none() {
-      ret_err!(sum, Message::error(ASSOCIATED_FUNCTION_IN_X_WITHOUT_BODY.args(&["impl"]), Label::new_pos(it.pos)))
-    }
-
-    let name = it.name.unwrap().sid();
-    let path = ctx.cre.push(hir::DefPath::Path { base: ctx.path, name });
-
-    let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
-    
-    let mut loc = qwc_resolve::LocalScopeManager::default();
-
-    // Args
-    let ast::TypeKind::Fun{self_kind: self_ast, args: args_ast, ..} = ctx.src.get(kind).kind else { unreachable!() };
-    let hir::TypeKind::Fun{self_kind, args, ret} = ctx.cre.get(hir_kind).kind else { unreachable!() };
-    
-    if let Some(ty) = self_kind {
-      let self_pos = ctx.src.get(self_ast.unwrap()).pos;
-      
-      loc.insert(ctx.sin.sid_self(), ty, false, self_pos);
-    }
-
-    for (id, id_pos) in ctx.cre.extra_get(args).zip(ctx.src.extra_get(args_ast)) {
-      let hir::Thing::NamedType(name, kind) = *ctx.cre.get(id) else { unreachable!() };
-      let ast::ThingKind::NamedType(name_pos, ..) = ctx.src.get(id_pos).kind else { unreachable!() };
-
-      loc.insert(name, kind, false, name_pos);
-    }
-
-    let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
-    let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
-
-    let dummy_expr = hir::Expr {
-      kind: hir::ExprKind::Const(hir::Const::Unit),
-      category: hir::ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_unit,
-    }.push(ctx.cre);
-
-    let method_item = hir::Item {
-      name: Some(name),
-      kind: hir::ItemKind::Function {
-        expr: Some(dummy_expr),
-        kind: hir_kind,
-      },
-      path,
-      vis, attr
-    }.push(ctx.cre);
-
-    Status::Success((method_item, hir_kind, loc, fctx))
-  }
-
-  pub(crate) fn finish_fun_field(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Field, expr: ast::ExprId, method_item: hir::ItemId, hir_kind: hir::TypeId, mut loc: qwc_resolve::LocalScopeManager, fctx: &FunCtx) -> Status<()> {
-    let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), fctx, sum, expr)?;
-    let expr_ty = ctx.cre.get(expr_hir).ety;
-
-    let hir::TypeKind::Fun{ret, ..} = ctx.cre.get(hir_kind).kind else { unreachable!() };
-
-    // Trait Patch
-    let ret = if let hir::TypeKind::ItemTrait{..} = ctx.get(ret).kind && let hir::TypeKind::TraitFrom{..} = ctx.get(expr_ty).kind {
-      let fun_sign = ctx.cre.get_mut(hir_kind);
-
-      if let hir::TypeKind::Fun { self_kind, args, .. } = fun_sign.kind {
-        fun_sign.kind = hir::TypeKind::Fun { self_kind, args, ret: expr_ty };
-      }
-
-      expr_ty
-    } else { ret };
-
-    TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
-
-    if let hir::ItemKind::Function { expr: ref mut e, .. } = ctx.cre.get_mut(method_item).kind {
-      *e = Some(expr_hir);
-    }
-
-    Status::Success(())
-  }
-
+	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Status<Option<hir::ItemId>> {
+		if let Some(&id) = ctx.cmap.cache_item.get(&id) {
+			return Status::Success(id);
+		}
+
+		let it = ctx.src.get(id);
+
+		let it = match it.kind {
+			// Scope
+			ast::ItemKind::Krate(rng) => Some(ns_p::low_krate(ctx, sum, id, it, rng)?),
+
+			ast::ItemKind::Module(rng) | ast::ItemKind::ModuleFile(rng, ..) => {
+				Some(ns_p::low_module(ctx, sum, id, it, rng)?)
+			}
+
+			ast::ItemKind::Generic {
+				ctn: rng,
+				params: args,
+				reqs,
+			} => Some(ns_p::low_generic(ctx, sum, id, it, rng, args, reqs)?),
+
+			// Symbols
+			ast::ItemKind::Fun { kind, blok } => Some(Self::low_fun(ctx, sum, id, it, kind, blok)?),
+
+			ast::ItemKind::Task { kind, blok } => Some(Self::low_task(ctx, sum, id, it, kind, blok)?),
+
+			ast::ItemKind::Let { kind, value, ism } => {
+				Some(Self::low_let(ctx, sum, id, it, kind, value, ism)?)
+			}
+
+			ast::ItemKind::Impl {
+				type_ty,
+				trait_ty,
+				ctn,
+			} => Some(impl_p::low_impl(ctx, sum, id, it, type_ty, trait_ty, ctn)?),
+
+			// Using
+			ast::ItemKind::Using(kind) => Some(Self::low_using(ctx, sum, id, it, kind)?),
+			ast::ItemKind::ItemTy(kind) => Some(Self::low_itemty(ctx, sum, id, it, kind)?),
+
+			// Unexpected
+			ast::ItemKind::ModuleUnloaded => panic!("ast object that should not be present"),
+
+			// Impl
+			ast::ItemKind::Import(..) => None,
+		};
+
+		ctx.cmap.cache_item.insert(id, it);
+
+		Status::Success(it)
+	}
+
+
+	fn low_using(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+		kind: ast::TypeId,
+	) -> Status<hir::ItemId> {
+		let kind = TypeLow::low(ctx, sum, kind)?;
+
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+
+		// Post
+		hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Using { kind },
+			path,
+			vis,
+			attr,
+		}
+		.push_ok(ctx.cre)
+	}
+
+	fn low_itemty(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+		kind: ast::TypeId,
+	) -> Status<hir::ItemId> {
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+
+		let lscp = ctx.scp.get(&id.to_any()).unwrap_or(ctx.lscp);
+		let kind = TypeLow::low(ctx!(lscp, path -> ctx), sum, kind)?;
+
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		if attr.contains(ItemAttr::C) {
+			ctx.cre.get_mut(kind).attr |= hir::TypeAttr::C;
+		}
+
+		// Post
+		hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Using { kind },
+			path,
+			vis,
+			attr,
+		}
+		.push_ok(ctx.cre)
+	}
+
+
+	fn low_let(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+		kind: Option<ast::TypeId>,
+		expr: ast::ExprId,
+		ism: bool,
+	) -> Status<hir::ItemId> {
+		if ctx
+			.dialect
+			.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS)
+			&& ism
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT,
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+
+		let kind = kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
+
+		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
+		let expr = ExprLow::low(ctx, &fctx, sum, expr)?;
+
+		let (hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..)) = ctx.cre.get(expr).kind else {
+			ret_err!(
+				sum,
+				Message::error(
+					GLOBAL_VARIABLES_CAN_ONLY_BE_CONSTANT,
+					Label::new_pos(it.pos)
+				)
+			)
+		};
+
+		let expr_ty = ctx.cre.get(expr).ety;
+
+
+		let kind = if let Some(kind) = kind {
+			TypeMatch::matches(ctx, sum, kind, expr_ty, it.pos, None)?;
+			kind
+		} else {
+			expr_ty
+		};
+
+
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+
+		// Post
+		hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Variable { kind, expr, ism },
+			path,
+			vis,
+			attr,
+		}
+		.push_ok(ctx.cre)
+	}
+
+
+	fn low_fun(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+		kind: ast::TypeId,
+		expr: Option<ast::ExprId>,
+	) -> Status<hir::ItemId> {
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+
+		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
+
+		let (mut vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		if let Some(expr) = expr {
+			let mut loc = qwc_resolve::LocalScopeManager::default();
+
+			// Args
+			let ast::TypeKind::Fun {
+				self_kind: self_ast,
+				args: args_ast,
+				..
+			} = ctx.src.get(kind).kind
+			else {
+				unreachable!()
+			};
+			let hir::TypeKind::Fun {
+				self_kind,
+				args,
+				ret,
+			} = ctx.cre.get(hir_kind).kind
+			else {
+				unreachable!()
+			};
+
+			if let Some(ty) = self_kind {
+				let self_pos = ctx.src.get(self_ast.unwrap()).pos;
+
+				loc.insert(ctx.sin.sid_self(), ty, false, self_pos);
+			}
+
+			for (id, id_pos) in ctx.cre.extra_get(args).zip(ctx.src.extra_get(args_ast)) {
+				let hir::Thing::NamedType(name, kind) = *ctx.cre.get(id) else {
+					unreachable!()
+				};
+				let ast::ThingKind::NamedType(name_pos, ..) = ctx.src.get(id_pos).kind else {
+					unreachable!()
+				};
+
+				loc.insert(name, kind, false, name_pos);
+			}
+
+			let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
+
+			let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr)?;
+
+			let expr_ty = ctx.cre.get(expr_hir).ety;
+
+			// Trait Patch
+			let ret = if let hir::TypeKind::ItemTrait { .. } = ctx.get(ret).kind
+				&& let hir::TypeKind::TraitFrom { .. } = ctx.get(expr_ty).kind
+			{
+				let fun_sign = ctx.cre.get_mut(hir_kind);
+
+				if let hir::TypeKind::Fun {
+					self_kind, args, ..
+				} = fun_sign.kind
+				{
+					fun_sign.kind = hir::TypeKind::Fun {
+						self_kind,
+						args,
+						ret: expr_ty,
+					};
+				}
+
+				expr_ty
+			} else {
+				ret
+			};
+
+			TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
+
+			// Post
+			hir::Item {
+				name: Some(name),
+				kind: hir::ItemKind::Function {
+					expr: Some(expr_hir),
+					kind: hir_kind,
+				},
+				path,
+				vis,
+				attr,
+			}
+			.push_ok(ctx.cre)
+		} else {
+			// Import function (no body)
+			vis = hir::ItemVis::Public(hir::SymVis::Import);
+
+			// Post
+			hir::Item {
+				name: Some(name),
+				kind: hir::ItemKind::Function {
+					expr: None,
+					kind: hir_kind,
+				},
+				path,
+				vis,
+				attr,
+			}
+			.push_ok(ctx.cre)
+		}
+	}
+
+	fn low_task(
+		_ctx: &mut Ctx,
+		_sum: &mut Summary,
+		_id: ast::ItemId,
+		_it: &ast::Item,
+		_kind: ast::TypeId,
+		_expr: Option<ast::ExprId>,
+	) -> Status<hir::ItemId> {
+		todo!()
+	}
+
+	pub(crate) fn prep_fun_field(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::FieldId,
+		it: &ast::Field,
+		kind: ast::TypeId,
+		expr: Option<ast::ExprId>,
+	) -> Status<(
+		hir::ItemId,
+		hir::TypeId,
+		qwc_resolve::LocalScopeManager,
+		FunCtx,
+	)> {
+		if expr.is_none() {
+			ret_err!(
+				sum,
+				Message::error(
+					ASSOCIATED_FUNCTION_IN_X_WITHOUT_BODY.args(&["impl"]),
+					Label::new_pos(it.pos)
+				)
+			)
+		}
+
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+
+		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
+
+		let mut loc = qwc_resolve::LocalScopeManager::default();
+
+		// Args
+		let ast::TypeKind::Fun {
+			self_kind: self_ast,
+			args: args_ast,
+			..
+		} = ctx.src.get(kind).kind
+		else {
+			unreachable!()
+		};
+		let hir::TypeKind::Fun {
+			self_kind,
+			args,
+			ret,
+		} = ctx.cre.get(hir_kind).kind
+		else {
+			unreachable!()
+		};
+
+		if let Some(ty) = self_kind {
+			let self_pos = ctx.src.get(self_ast.unwrap()).pos;
+
+			loc.insert(ctx.sin.sid_self(), ty, false, self_pos);
+		}
+
+		for (id, id_pos) in ctx.cre.extra_get(args).zip(ctx.src.extra_get(args_ast)) {
+			let hir::Thing::NamedType(name, kind) = *ctx.cre.get(id) else {
+				unreachable!()
+			};
+			let ast::ThingKind::NamedType(name_pos, ..) = ctx.src.get(id_pos).kind else {
+				unreachable!()
+			};
+
+			loc.insert(name, kind, false, name_pos);
+		}
+
+		let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		let dummy_expr = hir::Expr {
+			kind: hir::ExprKind::Const(hir::Const::Unit),
+			category: hir::ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push(ctx.cre);
+
+		let method_item = hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Function {
+				expr: Some(dummy_expr),
+				kind: hir_kind,
+			},
+			path,
+			vis,
+			attr,
+		}
+		.push(ctx.cre);
+
+		Status::Success((method_item, hir_kind, loc, fctx))
+	}
+
+	pub(crate) fn finish_fun_field(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		it: &ast::Field,
+		expr: ast::ExprId,
+		method_item: hir::ItemId,
+		hir_kind: hir::TypeId,
+		mut loc: qwc_resolve::LocalScopeManager,
+		fctx: &FunCtx,
+	) -> Status<()> {
+		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), fctx, sum, expr)?;
+		let expr_ty = ctx.cre.get(expr_hir).ety;
+
+		let hir::TypeKind::Fun { ret, .. } = ctx.cre.get(hir_kind).kind else {
+			unreachable!()
+		};
+
+		// Trait Patch
+		let ret = if let hir::TypeKind::ItemTrait { .. } = ctx.get(ret).kind
+			&& let hir::TypeKind::TraitFrom { .. } = ctx.get(expr_ty).kind
+		{
+			let fun_sign = ctx.cre.get_mut(hir_kind);
+
+			if let hir::TypeKind::Fun {
+				self_kind, args, ..
+			} = fun_sign.kind
+			{
+				fun_sign.kind = hir::TypeKind::Fun {
+					self_kind,
+					args,
+					ret: expr_ty,
+				};
+			}
+
+			expr_ty
+		} else {
+			ret
+		};
+
+		TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
+
+		if let hir::ItemKind::Function {
+			expr: ref mut e, ..
+		} = ctx.cre.get_mut(method_item).kind
+		{
+			*e = Some(expr_hir);
+		}
+
+		Status::Success(())
+	}
 }
 
 
-fn read_attrs(ctx: &Ctx, sum: &mut Summary, vis: ast::Visibility, attrs: Option<&Vec<Attribute>>) -> Status<(hir::ItemVis, ItemAttr)> {
-  let mut ivis: Option<(ast::Ident, hir::SymVis)> = None;
-  let mut attr = ItemAttr::empty();
+fn read_attrs(
+	ctx: &Ctx,
+	sum: &mut Summary,
+	vis: ast::Visibility,
+	attrs: Option<&Vec<Attribute>>,
+) -> Status<(hir::ItemVis, ItemAttr)> {
+	let mut ivis: Option<(ast::Ident, hir::SymVis)> = None;
+	let mut attr = ItemAttr::empty();
 
-  if let Some(attrs) = attrs {
-    for a in attrs {
-      let key = a.ident;
-      
-      match () {
-        // C
-        _ if key.sid() == ctx.sin.sid_c() => {
-          if attr.contains(ItemAttr::C) {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+	if let Some(attrs) = attrs {
+		for a in attrs {
+			let key = a.ident;
+
+			match () {
+				// C
+				_ if key.sid() == ctx.sin.sid_c() => {
+					if attr.contains(ItemAttr::C) {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
               //+ Label::new(pos, FIRST_DEFINITION_HERE)
                + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          if attr.contains(ItemAttr::ManglingQW) {
-            ret_err!(sum, Message::error(MUTUALLY_CONTRADICTORY_DEFINITIONS, Label::new(key, CONFLICTING_DEFINITION))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          }
-          attr |= ItemAttr::C;
-          attr |= ItemAttr::ManglingBare;
-        }
+						);
+					};
+					if attr.contains(ItemAttr::ManglingQW) {
+						ret_err!(
+							sum,
+							Message::error(
+								MUTUALLY_CONTRADICTORY_DEFINITIONS,
+								Label::new(key, CONFLICTING_DEFINITION)
+							) + ONLY_ONE_DEFINITION_REMAIN
+						);
+					}
+					attr |= ItemAttr::C;
+					attr |= ItemAttr::ManglingBare;
+				}
 
-        // mangling: {bare, qw}
-        _ if key.sid() == ctx.sin.sid_mangling() => {
-          if (attr.contains(ItemAttr::ManglingBare) && !attr.contains(ItemAttr::C)) || attr.contains(ItemAttr::ManglingQW) {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          if let ast::AttrKind::Bin(val) = a.kind {
-            if val.sid() == ctx.sin.sid_bare() {
-              attr |= ItemAttr::ManglingBare;
-            } else if val.sid() == ctx.sin.sid_qw() {
-              if attr.contains(ItemAttr::C) {
-                ret_err!(sum, Message::error(MUTUALLY_CONTRADICTORY_DEFINITIONS, Label::new(val, CONFLICTING_DEFINITION))
-                   + ONLY_ONE_DEFINITION_REMAIN
-                );
-              }
-              attr |= ItemAttr::ManglingQW;
-            } else {
-              ret_err!(sum, Message::error(UNKNOWN_ATTRIBUTE.args(&[&format!("mangling: {}", val.str(ctx.far))]), Label::new_pos(val)));
-            }
-          } else {
-            ret_err!(sum, Message::error(UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]), Label::new_pos(key)));
-          }
-        }
+				// mangling: {bare, qw}
+				_ if key.sid() == ctx.sin.sid_mangling() => {
+					if (attr.contains(ItemAttr::ManglingBare) && !attr.contains(ItemAttr::C))
+						|| attr.contains(ItemAttr::ManglingQW)
+					{
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					};
+					if let ast::AttrKind::Bin(val) = a.kind {
+						if val.sid() == ctx.sin.sid_bare() {
+							attr |= ItemAttr::ManglingBare;
+						} else if val.sid() == ctx.sin.sid_qw() {
+							if attr.contains(ItemAttr::C) {
+								ret_err!(
+									sum,
+									Message::error(
+										MUTUALLY_CONTRADICTORY_DEFINITIONS,
+										Label::new(val, CONFLICTING_DEFINITION)
+									) + ONLY_ONE_DEFINITION_REMAIN
+								);
+							}
+							attr |= ItemAttr::ManglingQW;
+						} else {
+							ret_err!(
+								sum,
+								Message::error(
+									UNKNOWN_ATTRIBUTE.args(&[&format!("mangling: {}", val.str(ctx.far))]),
+									Label::new_pos(val)
+								)
+							);
+						}
+					} else {
+						ret_err!(
+							sum,
+							Message::error(
+								UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]),
+								Label::new_pos(key)
+							)
+						);
+					}
+				}
 
-        // Import
-        _ if key.sid() == ctx.sin.sid_import() => {
-          if let Some((pos, _)) = ivis {
-            ret_err!(sum, Message::error(MUTUALLY_CONTRADICTORY_DEFINITIONS, Label::new(key, CONFLICTING_DEFINITION))
-              + Label::new(pos, FIRST_DEFINITION_HERE)
-              + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          ivis = Some((key, hir::SymVis::Import))
-        }
+				// Import
+				_ if key.sid() == ctx.sin.sid_import() => {
+					if let Some((pos, _)) = ivis {
+						ret_err!(
+							sum,
+							Message::error(
+								MUTUALLY_CONTRADICTORY_DEFINITIONS,
+								Label::new(key, CONFLICTING_DEFINITION)
+							) + Label::new(pos, FIRST_DEFINITION_HERE)
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					};
+					ivis = Some((key, hir::SymVis::Import))
+				}
 
-        // Export
-        _ if key.sid() == ctx.sin.sid_export() => {
-          if let Some((pos, _)) = ivis {
-            ret_err!(sum, Message::error(MUTUALLY_CONTRADICTORY_DEFINITIONS, Label::new(key, CONFLICTING_DEFINITION))
-              + Label::new(pos, FIRST_DEFINITION_HERE)
-              + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          ivis = Some((key, hir::SymVis::Export))
-        }
+				// Export
+				_ if key.sid() == ctx.sin.sid_export() => {
+					if let Some((pos, _)) = ivis {
+						ret_err!(
+							sum,
+							Message::error(
+								MUTUALLY_CONTRADICTORY_DEFINITIONS,
+								Label::new(key, CONFLICTING_DEFINITION)
+							) + Label::new(pos, FIRST_DEFINITION_HERE)
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					};
+					ivis = Some((key, hir::SymVis::Export))
+				}
 
-        // Entry
-        _ if key.sid() == ctx.sin.sid_entry() => {
-          if let Some((pos, _)) = ivis {
-            ret_err!(sum, Message::error(MUTUALLY_CONTRADICTORY_DEFINITIONS, Label::new(key, CONFLICTING_DEFINITION))
-              + Label::new(pos, FIRST_DEFINITION_HERE)
-              + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          if attr.contains(ItemAttr::Entry) {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+				// Entry
+				_ if key.sid() == ctx.sin.sid_entry() => {
+					if let Some((pos, _)) = ivis {
+						ret_err!(
+							sum,
+							Message::error(
+								MUTUALLY_CONTRADICTORY_DEFINITIONS,
+								Label::new(key, CONFLICTING_DEFINITION)
+							) + Label::new(pos, FIRST_DEFINITION_HERE)
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					};
+					if attr.contains(ItemAttr::Entry) {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
               //+ Label::new(pos, FIRST_DEFINITION_HERE)
               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          };
-          if vis != ast::Visibility::Public {
-            ret_err!(sum, Message::error(ENTRY_FUNCTION_MUST_BE_PUBLIC, Label::new_pos(key)));
-          }
-          ivis = Some((key, hir::SymVis::Export));
-          attr |= ItemAttr::Entry;
-        }
+						);
+					};
+					if vis != ast::Visibility::Public {
+						ret_err!(
+							sum,
+							Message::error(ENTRY_FUNCTION_MUST_BE_PUBLIC, Label::new_pos(key))
+						);
+					}
+					ivis = Some((key, hir::SymVis::Export));
+					attr |= ItemAttr::Entry;
+				}
 
-        // Shader: ![shader: vertex], ![shader: fragment], ![shader: compute]
-        _ if key.sid() == ctx.sin.sid_shader() => {
-          if attr.is_shader() {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          }
-          if let ast::AttrKind::Bin(val) = a.kind {
-            if val.sid() == ctx.sin.sid_vertex() {
-              attr |= ItemAttr::ShaderVertex;
-            } else if val.sid() == ctx.sin.sid_fragment() || val.sid() == ctx.sin.sid_pixel() {
-              attr |= ItemAttr::ShaderFragment;
-            } else if val.sid() == ctx.sin.sid_compute() {
-              attr |= ItemAttr::ShaderCompute;
-            } else {
-              ret_err!(sum, Message::error(UNKNOWN_ATTRIBUTE.args(&[&format!("shader: {}", val.str(ctx.far))]), Label::new_pos(val)));
-            }
-          } else {
-            ret_err!(sum, Message::error(UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]), Label::new_pos(key)));
-          }
-          ivis = Some((key, hir::SymVis::Export));
-        }
+				// Shader: ![shader: vertex], ![shader: fragment], ![shader: compute]
+				_ if key.sid() == ctx.sin.sid_shader() => {
+					if attr.is_shader() {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					}
+					if let ast::AttrKind::Bin(val) = a.kind {
+						if val.sid() == ctx.sin.sid_vertex() {
+							attr |= ItemAttr::ShaderVertex;
+						} else if val.sid() == ctx.sin.sid_fragment() || val.sid() == ctx.sin.sid_pixel() {
+							attr |= ItemAttr::ShaderFragment;
+						} else if val.sid() == ctx.sin.sid_compute() {
+							attr |= ItemAttr::ShaderCompute;
+						} else {
+							ret_err!(
+								sum,
+								Message::error(
+									UNKNOWN_ATTRIBUTE.args(&[&format!("shader: {}", val.str(ctx.far))]),
+									Label::new_pos(val)
+								)
+							);
+						}
+					} else {
+						ret_err!(
+							sum,
+							Message::error(
+								UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]),
+								Label::new_pos(key)
+							)
+						);
+					}
+					ivis = Some((key, hir::SymVis::Export));
+				}
 
-        // Shorthand shader attributes: ![vertex], ![fragment], ![pixel], ![compute]
-        _ if key.sid() == ctx.sin.sid_vertex() => {
-          if attr.is_shader() {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          }
-          attr |= ItemAttr::ShaderVertex;
-          ivis = Some((key, hir::SymVis::Export));
-        }
-        _ if key.sid() == ctx.sin.sid_fragment() || key.sid() == ctx.sin.sid_pixel() => {
-          if attr.is_shader() {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          }
-          attr |= ItemAttr::ShaderFragment;
-          ivis = Some((key, hir::SymVis::Export));
-        }
-        _ if key.sid() == ctx.sin.sid_compute() => {
-          if attr.is_shader() {
-            ret_err!(sum, Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
-               + ONLY_ONE_DEFINITION_REMAIN
-            );
-          }
-          attr |= ItemAttr::ShaderCompute;
-          ivis = Some((key, hir::SymVis::Export));
-        }
-      
-        _ => ret_err!(sum, Message::error(UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]), Label::new_pos(key)))
-      }
-    }
-  }
+				// Shorthand shader attributes: ![vertex], ![fragment], ![pixel], ![compute]
+				_ if key.sid() == ctx.sin.sid_vertex() => {
+					if attr.is_shader() {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					}
+					attr |= ItemAttr::ShaderVertex;
+					ivis = Some((key, hir::SymVis::Export));
+				}
+				_ if key.sid() == ctx.sin.sid_fragment() || key.sid() == ctx.sin.sid_pixel() => {
+					if attr.is_shader() {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					}
+					attr |= ItemAttr::ShaderFragment;
+					ivis = Some((key, hir::SymVis::Export));
+				}
+				_ if key.sid() == ctx.sin.sid_compute() => {
+					if attr.is_shader() {
+						ret_err!(
+							sum,
+							Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+								+ ONLY_ONE_DEFINITION_REMAIN
+						);
+					}
+					attr |= ItemAttr::ShaderCompute;
+					ivis = Some((key, hir::SymVis::Export));
+				}
+
+				_ => ret_err!(
+					sum,
+					Message::error(
+						UNKNOWN_ATTRIBUTE.args(&[key.str(ctx.far)]),
+						Label::new_pos(key)
+					)
+				),
+			}
+		}
+	}
 
 
-  let vis = match vis {
-    ast::Visibility::Inherited => {
-      if attr.is_shader() {
-        hir::ItemVis::Public(hir::SymVis::Export)
-      } else {
-        hir::ItemVis::Private
-      }
-    }
-    ast::Visibility::Public  => hir::ItemVis::Public(ivis.map(|v| v.1).unwrap_or(hir::SymVis::Internal)),
-    ast::Visibility::Private => hir::ItemVis::Private,
-    _ => panic!()
-  };
+	let vis = match vis {
+		ast::Visibility::Inherited => {
+			if attr.is_shader() {
+				hir::ItemVis::Public(hir::SymVis::Export)
+			} else {
+				hir::ItemVis::Private
+			}
+		}
+		ast::Visibility::Public => {
+			hir::ItemVis::Public(ivis.map(|v| v.1).unwrap_or(hir::SymVis::Internal))
+		}
+		ast::Visibility::Private => hir::ItemVis::Private,
+		_ => panic!(),
+	};
 
-  Status::Success((vis, attr))
+	Status::Success((vis, attr))
 }

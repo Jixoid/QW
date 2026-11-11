@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -17,11 +17,11 @@ use crate::DefPathId;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum DefPath {
-  Root(Sid),
+	Root(Sid),
 
-  Path{base: DefPathId, name: Sid},
-  
-  Impl(DefPathId),
-  Generic(DefPathId),
-  Use(DefPathId),
+	Path { base: DefPathId, name: Sid },
+
+	Impl(DefPathId),
+	Generic(DefPathId),
+	Use(DefPathId),
 }

@@ -1,156 +1,189 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
-use qwc_diagnostic::{Status::{self, Success}, Summary};
+use qwc_diagnostic::{
+	Status::{self, Success},
+	Summary,
+};
 use qwc_hir as hir;
 use qwc_mir::{self as mir, Value};
 
 use crate::{Ctx, ExprLow, FunBuilder, TypeLow, ExprEmit};
 
 
-pub fn low_int_arithmetic(ctx: &mut Ctx, sum: &mut Summary, bbld: &mut FunBuilder, op: hir::IntArithmeticOp, flg: hir::IntArithmeticFlg, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<Value> {
-  let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
-  let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
-  let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-  let kind_ty = ctx.cre.get(kind);
+pub fn low_int_arithmetic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: hir::IntArithmeticOp,
+	flg: hir::IntArithmeticFlg,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
+	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+	let kind_ty = ctx.cre.get(kind);
 
 
-  let op = match op {
-    hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
-    hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
-    hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
-    hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
-    hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
-  };
+	let op = match op {
+		hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
+		hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
+		hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
+		hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
+		hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
+	};
 
-  assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
-  let flg = mir::IntArithmeticFlg::Overflow;
+	assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
+	let flg = mir::IntArithmeticFlg::Overflow;
 
-  let flg2 = match kind_ty.kind {
-    mir::TypeKind::Int(_, true)  => mir::IntArithmeticFlg2::Signed,
-    mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
-    
-    _ => unreachable!()
-  };
+	let flg2 = match kind_ty.kind {
+		mir::TypeKind::Int(_, true) => mir::IntArithmeticFlg2::Signed,
+		mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
+
+		_ => unreachable!(),
+	};
 
 
-  // Post
-  let this = mir::Expr::IntArithmetic {
-    op,
-    flg,
-    flg2,
-    kind,
-    lhs,
-    rhs
-  }.emit(bbld).unwrap();
+	// Post
+	let this = mir::Expr::IntArithmetic {
+		op,
+		flg,
+		flg2,
+		kind,
+		lhs,
+		rhs,
+	}
+	.emit(bbld)
+	.unwrap();
 
-  Success(this.into())
+	Success(this.into())
 }
 
-pub fn low_int_arithmetic_op(ctx: &mut Ctx, sum: &mut Summary, bbld: &mut FunBuilder, op: hir::IntArithmeticOp, flg: hir::IntArithmeticFlg, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<()> {
-  let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
-  let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
-  let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-  let kind_ty: &mir::Type = ctx.cre.get(kind);
-  
-  let op = match op {
-    hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
-    hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
-    hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
-    hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
-    hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
-  };
+pub fn low_int_arithmetic_op(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: hir::IntArithmeticOp,
+	flg: hir::IntArithmeticFlg,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<()> {
+	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+	let kind_ty: &mir::Type = ctx.cre.get(kind);
 
-  assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
-  let flg = mir::IntArithmeticFlg::Overflow;
+	let op = match op {
+		hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
+		hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
+		hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
+		hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
+		hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
+	};
 
-  let flg2 = match kind_ty.kind {
-    mir::TypeKind::Int(_, true)  => mir::IntArithmeticFlg2::Signed,
-    mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
-    
-    _ => unreachable!()
-  };
+	assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
+	let flg = mir::IntArithmeticFlg::Overflow;
 
+	let flg2 = match kind_ty.kind {
+		mir::TypeKind::Int(_, true) => mir::IntArithmeticFlg2::Signed,
+		mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
 
-  // Post
-  let lhs = bbld.build_load(
-    target,
-    kind,
-  );
-
-  let value = mir::Expr::IntArithmetic {
-    op,
-    flg,
-    flg2,
-    kind,
-    lhs,
-    rhs
-  }.emit(bbld).unwrap().into();
-
-  bbld.build_store(
-    target,
-    kind,
-    value,
-  );
-
-  Success(())
-}
+		_ => unreachable!(),
+	};
 
 
-pub fn low_int_condition(ctx: &mut Ctx, sum: &mut Summary, bbld: &mut FunBuilder, op: hir::IntConditionOp, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<Value> {
-  let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
-  let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
-  let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-  let kind_ty: &mir::Type = ctx.cre.get(kind);
+	// Post
+	let lhs = bbld.build_load(target, kind);
 
-  let op = match op {
-    hir::IntConditionOp::GtEq => mir::IntConditionOp::GtEq,
-    hir::IntConditionOp::LtEq => mir::IntConditionOp::LtEq,
-    hir::IntConditionOp::Gt   => mir::IntConditionOp::Gt,
-    hir::IntConditionOp::Lt   => mir::IntConditionOp::Lt,
-    hir::IntConditionOp::Eq   => mir::IntConditionOp::Eq,
-    hir::IntConditionOp::Ne   => mir::IntConditionOp::Ne,
-  };
+	let value = mir::Expr::IntArithmetic {
+		op,
+		flg,
+		flg2,
+		kind,
+		lhs,
+		rhs,
+	}
+	.emit(bbld)
+	.unwrap()
+	.into();
 
-  let flg2 = match kind_ty.kind {
-    mir::TypeKind::Int(_, true)  => mir::IntConditionFlg2::Signed,
-    mir::TypeKind::Int(_, false) => mir::IntConditionFlg2::Unsigned,
-    
-    _ => unreachable!()
-  };
+	bbld.build_store(target, kind, value);
 
-
-  // Post
-  let this = mir::Expr::IntCondition {
-    op,
-    flg2,
-    kind,
-    lhs,
-    rhs
-  }.emit(bbld).unwrap();
-
-  Success(this.into())
+	Success(())
 }
 
 
-pub fn low_int_neg(ctx: &mut Ctx, sum: &mut Summary, bbld: &mut FunBuilder, val: hir::ExprId) -> Status<Value> {
-  let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
-  let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+pub fn low_int_condition(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: hir::IntConditionOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
+	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+	let kind_ty: &mir::Type = ctx.cre.get(kind);
 
-  let this = mir::Expr::IntUnary {
-    op: mir::IntUnaryOp::Neg,
-    kind,
-    val,
-  }.emit(bbld).unwrap();
+	let op = match op {
+		hir::IntConditionOp::GtEq => mir::IntConditionOp::GtEq,
+		hir::IntConditionOp::LtEq => mir::IntConditionOp::LtEq,
+		hir::IntConditionOp::Gt => mir::IntConditionOp::Gt,
+		hir::IntConditionOp::Lt => mir::IntConditionOp::Lt,
+		hir::IntConditionOp::Eq => mir::IntConditionOp::Eq,
+		hir::IntConditionOp::Ne => mir::IntConditionOp::Ne,
+	};
 
-  Success(this.into())
+	let flg2 = match kind_ty.kind {
+		mir::TypeKind::Int(_, true) => mir::IntConditionFlg2::Signed,
+		mir::TypeKind::Int(_, false) => mir::IntConditionFlg2::Unsigned,
+
+		_ => unreachable!(),
+	};
+
+
+	// Post
+	let this = mir::Expr::IntCondition {
+		op,
+		flg2,
+		kind,
+		lhs,
+		rhs,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(this.into())
+}
+
+
+pub fn low_int_neg(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	val: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	let this = mir::Expr::IntUnary {
+		op: mir::IntUnaryOp::Neg,
+		kind,
+		val,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(this.into())
 }

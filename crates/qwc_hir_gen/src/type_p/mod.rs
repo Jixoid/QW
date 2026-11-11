@@ -1,18 +1,24 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
 use itertools::{Itertools, izip};
 use qwc_comptime::{Evaluator, GetConst};
-use qwc_diagnostic::{Applicability, Label, Message, Status::{self, Success}, StatusApi, Suggestion, Summary, msg::*, ret_err, send_err};
+use qwc_diagnostic::{
+	Applicability, Label, Message,
+	Status::{self, Success},
+	StatusApi, Suggestion, Summary,
+	msg::*,
+	ret_err, send_err,
+};
 use qwc_ast as ast;
 use qwc_hir::{self as hir, PushOkApi, Span, TypeAttr};
 
@@ -20,405 +26,669 @@ use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
 use crate::{Ctx, ExprLow, FunCtx};
 
-mod fun_p;
-mod spec_p;
-mod enum_p;
-mod helper;
-mod trait_p;
-pub(crate) mod resolve_p;
-mod variant_p;
 mod combinated_p;
-
+mod enum_p;
+mod fun_p;
+mod helper;
+pub(crate) mod resolve_p;
+mod spec_p;
+mod trait_p;
+mod variant_p;
 
 
 pub struct TypeLow;
 
 impl TypeLow {
+	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
+		if let Some(&id) = ctx.cmap.cache_type.get(&id) {
+			return Status::Success(id);
+		}
 
-  pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
-    if let Some(&id) = ctx.cmap.cache_type.get(&id) { return Status::Success(id) }
-    
-    let it = ctx.src.get(id);
+		let it = ctx.src.get(id);
 
-    use ast::TypeKind::*;
-    let it = match it.kind {
-      // Resolve
-      Nick(ident)   => resolve_p::low_nick(ctx, sum, it, ident)?,
-      Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
-      
-      // Basic
-      Unit => ctx.prims.ty_unit,
+		use ast::TypeKind::*;
+		let it = match it.kind {
+			// Resolve
+			Nick(ident) => resolve_p::low_nick(ctx, sum, it, ident)?,
+			Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
 
-      // Reference
-      Ref {kind, ism, addrspace} => Self::low_ref(ctx, sum, it, kind, ism, addrspace)?,
-      Ptr {kind, ism, addrspace} => Self::low_ptr(ctx, sum, it, kind, ism, addrspace)?,
-      
-      // Vector
-      Vector(kind, ext) => Self::low_vector(ctx, sum, kind, ext)?,
-      VScale(kind) => Self::low_vscale(ctx, sum, kind)?,
+			// Basic
+			Unit => ctx.prims.ty_unit,
 
-      // Sequentiel
-      Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
-      Slice(kind) => Self::low_slice(ctx, sum, kind)?,
-      
-      // Combinated
-      Struct {vars, path} => combinated_p::low_struct(ctx, sum, id,  path, vars)?,
-      Tuple {vars, path}   => combinated_p::low_tuple(ctx, sum, path, vars)?,
-      
-      TupleAnon(rng) => combinated_p::low_tuple_anon(ctx, sum, rng)?,
-      
-      Range(kind) => Self::low_range(ctx, sum, kind)?,
+			// Reference
+			Ref {
+				kind,
+				ism,
+				addrspace,
+			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace)?,
+			Ptr {
+				kind,
+				ism,
+				addrspace,
+			} => Self::low_ptr(ctx, sum, it, kind, ism, addrspace)?,
 
-      // Trait
-      Trait {fields, reqs, path} => trait_p::low_trait(ctx, sum, path, fields, reqs)?,
-      Iface {fields, reqs, path} => trait_p::low_iface(ctx, sum, path, fields, reqs)?,
+			// Vector
+			Vector(kind, ext) => Self::low_vector(ctx, sum, kind, ext)?,
+			VScale(kind) => Self::low_vscale(ctx, sum, kind)?,
 
-      // Enum
-      Enum  {fields, path} => enum_p::low_enum(ctx, sum, path, fields)?,
-      Flags {fields, path} => enum_p::low_flags(ctx, sum, path, fields)?,
+			// Sequentiel
+			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
+			Slice(kind) => Self::low_slice(ctx, sum, kind)?,
 
-      // Variant
-      Option(kind) => variant_p::low_option(ctx, sum, kind)?,
+			// Combinated
+			Struct { vars, path } => combinated_p::low_struct(ctx, sum, id, path, vars)?,
+			Tuple { vars, path } => combinated_p::low_tuple(ctx, sum, path, vars)?,
 
-      // Context
-      SelfT => match ctx.cmap.self_ty.last() {
-        Some(&v) => return Status::Success(v),
-        None => ret_err!(sum, Message::error(SELF_TYPE_IS_ONLY_ALLOWED_IN_ASSOCIATED_CONTEXT, Label::new_pos(it.pos))),
-      }
+			TupleAnon(rng) => combinated_p::low_tuple_anon(ctx, sum, rng)?,
 
-      // Function
-      Fun{self_kind, args, ret, ..} => fun_p::low_fun(ctx, sum, self_kind, args, ret)?,
+			Range(kind) => Self::low_range(ctx, sum, kind)?,
 
-      // Specialize
-      Spec{base, args} => spec_p::low_specialize(ctx, sum, it, base, args)?,
-      
-      _ => todo!("{:#?}", it)
-    };
+			// Trait
+			Trait { fields, reqs, path } => trait_p::low_trait(ctx, sum, path, fields, reqs)?,
+			Iface { fields, reqs, path } => trait_p::low_iface(ctx, sum, path, fields, reqs)?,
 
-    ctx.cmap.cache_type.insert(id, it);
+			// Enum
+			Enum { fields, path } => enum_p::low_enum(ctx, sum, path, fields)?,
+			Flags { fields, path } => enum_p::low_flags(ctx, sum, path, fields)?,
 
-    Status::Success(it)
-  }
+			// Variant
+			Option(kind) => variant_p::low_option(ctx, sum, kind)?,
 
+			// Context
+			SelfT => match ctx.cmap.self_ty.last() {
+				Some(&v) => return Status::Success(v),
+				None => ret_err!(
+					sum,
+					Message::error(
+						SELF_TYPE_IS_ONLY_ALLOWED_IN_ASSOCIATED_CONTEXT,
+						Label::new_pos(it.pos)
+					)
+				),
+			},
 
-  // Ref & Ptr
-  fn low_ref(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Type, kind: ast::TypeId, ism: bool, addrspace: Option<(ast::ExprId, Span)>) -> Status<hir::TypeId> {
-    if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
-      ret_err!(sum, Message::error(POINTERS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(it.pos)));
-    }
+			// Function
+			Fun {
+				self_kind,
+				args,
+				ret,
+				..
+			} => fun_p::low_fun(ctx, sum, self_kind, args, ret)?,
 
-    let kind = Self::low(ctx, sum, kind)?;
+			// Specialize
+			Spec { base, args } => spec_p::low_specialize(ctx, sum, it, base, args)?,
 
-    let mut addr = addrspace.map(|(id, _)| {
-      let fctx = FunCtx::new_const(ctx.src.get(id).pos);
+			_ => todo!("{:#?}", it),
+		};
 
-      ExprLow::low(ctx, &fctx, sum, id)
-    }).transpose()?;
+		ctx.cmap.cache_type.insert(id, it);
 
-    if ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES) && addr.is_none() {
-      ret_err!(sum, Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos)))
-    }
-    if !ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES) && let Some((addrspace, addr_pos)) = addrspace {
-      addr = None;
-      send_err!(sum, Message::warn(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT, Label::new(ctx.src.get(addrspace).pos, THIS_WILL_BE_IGNORED))
-        + Suggestion::new(YOU_CAN_DELETE_THIS_DIRECTLY, Applicability::MaybeIncorrect, "".to_string(), Label::new_pos(addr_pos))
-      )
-    }
-    
-    Success(ctx.tin.ty_ref(ctx.cre, kind, ism, addr))
-  }
-  
-  fn low_ptr(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Type, kind: ast::TypeId, ism: bool, addrspace: Option<(ast::ExprId, Span)>) -> Status<hir::TypeId> {
-    if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
-      ret_err!(sum, Message::error(POINTERS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(it.pos)));
-    }
-
-    let kind = Self::low(ctx, sum, kind)?;
-
-    let mut addr = addrspace.map(|(id, _)| {
-      let fctx = FunCtx::new_const(ctx.src.get(id).pos);
-
-      ExprLow::low(ctx, &fctx, sum, id)
-    }).transpose()?;
-
-    if ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES) && addr.is_none() {
-      ret_err!(sum, Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos)))
-    }
-    if !ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES) && let Some((addrspace, addr_pos)) = addrspace {
-      addr = None;
-      send_err!(sum, Message::warn(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT, Label::new(ctx.src.get(addrspace).pos, THIS_WILL_BE_IGNORED))
-        + Suggestion::new(YOU_CAN_DELETE_THIS_DIRECTLY, Applicability::MaybeIncorrect, "".to_string(), Label::new_pos(addr_pos))
-      )
-    }
-    
-    Success(ctx.tin.ty_ptr(ctx.cre, kind, ism, addr))
-  }
+		Status::Success(it)
+	}
 
 
-  // Vector
-  fn low_vector(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId, ext: ast::ExprId) -> Status<hir::TypeId> {
-    let elem_ty = TypeLow::low(ctx, sum, kind)?;
+	// Ref & Ptr
+	fn low_ref(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		it: &ast::Type,
+		kind: ast::TypeId,
+		ism: bool,
+		addrspace: Option<(ast::ExprId, Span)>,
+	) -> Status<hir::TypeId> {
+		if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
+			ret_err!(
+				sum,
+				Message::error(POINTERS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(it.pos))
+			);
+		}
 
-    // Check
-    let lay = ctx.get(elem_ty).layout;
-    let pos = ctx.src.get(kind).pos;
+		let kind = Self::low(ctx, sum, kind)?;
 
-    if lay.is_dynamic() {
-      ret_err!(sum, Message::error(DST_TYPES_CANNOT_EXIST_IN_X.args(&["vector"]), Label::new_pos(pos)));
-    }
+		let mut addr = addrspace
+			.map(|(id, _)| {
+				let fctx = FunCtx::new_const(ctx.src.get(id).pos);
 
-    let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
-    let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
+				ExprLow::low(ctx, &fctx, sum, id)
+			})
+			.transpose()?;
+
+		if ctx
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+			&& addr.is_none()
+		{
+			ret_err!(
+				sum,
+				Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos))
+			)
+		}
+		if !ctx
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+			&& let Some((addrspace, addr_pos)) = addrspace
+		{
+			addr = None;
+			send_err!(
+				sum,
+				Message::warn(
+					THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT,
+					Label::new(ctx.src.get(addrspace).pos, THIS_WILL_BE_IGNORED)
+				) + Suggestion::new(
+					YOU_CAN_DELETE_THIS_DIRECTLY,
+					Applicability::MaybeIncorrect,
+					"".to_string(),
+					Label::new_pos(addr_pos)
+				)
+			)
+		}
+
+		Success(ctx.tin.ty_ref(ctx.cre, kind, ism, addr))
+	}
+
+	fn low_ptr(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		it: &ast::Type,
+		kind: ast::TypeId,
+		ism: bool,
+		addrspace: Option<(ast::ExprId, Span)>,
+	) -> Status<hir::TypeId> {
+		if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
+			ret_err!(
+				sum,
+				Message::error(POINTERS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(it.pos))
+			);
+		}
+
+		let kind = Self::low(ctx, sum, kind)?;
+
+		let mut addr = addrspace
+			.map(|(id, _)| {
+				let fctx = FunCtx::new_const(ctx.src.get(id).pos);
+
+				ExprLow::low(ctx, &fctx, sum, id)
+			})
+			.transpose()?;
+
+		if ctx
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+			&& addr.is_none()
+		{
+			ret_err!(
+				sum,
+				Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos))
+			)
+		}
+		if !ctx
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+			&& let Some((addrspace, addr_pos)) = addrspace
+		{
+			addr = None;
+			send_err!(
+				sum,
+				Message::warn(
+					THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT,
+					Label::new(ctx.src.get(addrspace).pos, THIS_WILL_BE_IGNORED)
+				) + Suggestion::new(
+					YOU_CAN_DELETE_THIS_DIRECTLY,
+					Applicability::MaybeIncorrect,
+					"".to_string(),
+					Label::new_pos(addr_pos)
+				)
+			)
+		}
+
+		Success(ctx.tin.ty_ptr(ctx.cre, kind, ism, addr))
+	}
 
 
-    // Post
-    hir::Type {
-      kind: hir::TypeKind::Vector(elem_ty, len_expr),
-      layout: hir::Layout::STATIC,
-      attr: TypeAttr::empty(),
-    }.push_ok(ctx.cre)
-  }
-  
-  fn low_vscale(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
-    let hir_kind = TypeLow::low(ctx, sum, kind)?;
+	// Vector
+	fn low_vector(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		kind: ast::TypeId,
+		ext: ast::ExprId,
+	) -> Status<hir::TypeId> {
+		let elem_ty = TypeLow::low(ctx, sum, kind)?;
 
-    // Check
-    let lay = ctx.get(hir_kind).layout;
-    let pos = ctx.src.get(kind).pos;
+		// Check
+		let lay = ctx.get(elem_ty).layout;
+		let pos = ctx.src.get(kind).pos;
 
-    if lay.is_dynamic() {
-      ret_err!(sum, Message::error(DST_TYPES_CANNOT_EXIST_IN_X.args(&["vscale"]), Label::new_pos(pos)));
-    }
+		if lay.is_dynamic() {
+			ret_err!(
+				sum,
+				Message::error(
+					DST_TYPES_CANNOT_EXIST_IN_X.args(&["vector"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
 
-    
-    // Post
-    Status::Success(ctx.tin.ty_vscale(ctx.cre, hir_kind))
-  }
-
-
-  // Sequentiel
-  fn low_array(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId, ext: ast::ExprId) -> Status<hir::TypeId> {
-    let elem_ty = TypeLow::low(ctx, sum, kind)?;
-
-    // Check
-    let lay = ctx.get(elem_ty).layout;
-    let pos = ctx.src.get(kind).pos;
-
-    if lay.is_dynamic() {
-      ret_err!(sum, Message::error(DST_TYPES_CANNOT_EXIST_IN_X.args(&["array"]), Label::new_pos(pos)));
-    }
-
-    let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
-    let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
+		let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
+		let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
 
 
-    // Post
-    hir::Type {
-      kind: hir::TypeKind::Array(elem_ty, len_expr),
-      layout: hir::Layout::STATIC,
-      attr: TypeAttr::empty(),
-    }.push_ok(ctx.cre)
-  }
-  
-  fn low_slice(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
-    let hir_kind = TypeLow::low(ctx, sum, kind)?;
+		// Post
+		hir::Type {
+			kind: hir::TypeKind::Vector(elem_ty, len_expr),
+			layout: hir::Layout::STATIC,
+			attr: TypeAttr::empty(),
+		}
+		.push_ok(ctx.cre)
+	}
 
-    // Check
-    let lay = ctx.get(hir_kind).layout;
-    let pos = ctx.src.get(kind).pos;
+	fn low_vscale(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
+		let hir_kind = TypeLow::low(ctx, sum, kind)?;
 
-    if lay.is_dynamic() {
-      ret_err!(sum, Message::error(DST_TYPES_CANNOT_EXIST_IN_X.args(&["slice"]), Label::new_pos(pos)));
-    }
+		// Check
+		let lay = ctx.get(hir_kind).layout;
+		let pos = ctx.src.get(kind).pos;
 
-    
-    // Post
-    Status::Success(ctx.tin.ty_slice(ctx.cre, hir_kind))
-  }
+		if lay.is_dynamic() {
+			ret_err!(
+				sum,
+				Message::error(
+					DST_TYPES_CANNOT_EXIST_IN_X.args(&["vscale"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
 
 
-  // Basic
-  fn low_range(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
-    let hir_kind = TypeLow::low(ctx, sum, kind)?;
+		// Post
+		Status::Success(ctx.tin.ty_vscale(ctx.cre, hir_kind))
+	}
 
-    // Check
-    let lay = ctx.get(hir_kind).layout;
-    let pos = ctx.src.get(kind).pos;
 
-    if lay.is_dynamic() {
-      ret_err!(sum, Message::error(DST_TYPES_CANNOT_EXIST_IN_X.args(&["range"]), Label::new_pos(pos)));
-    }
+	// Sequentiel
+	fn low_array(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		kind: ast::TypeId,
+		ext: ast::ExprId,
+	) -> Status<hir::TypeId> {
+		let elem_ty = TypeLow::low(ctx, sum, kind)?;
 
-    
-    // Post
-    Status::Success(ctx.tin.ty_range(ctx.cre, hir_kind))
-  }
+		// Check
+		let lay = ctx.get(elem_ty).layout;
+		let pos = ctx.src.get(kind).pos;
 
+		if lay.is_dynamic() {
+			ret_err!(
+				sum,
+				Message::error(
+					DST_TYPES_CANNOT_EXIST_IN_X.args(&["array"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+
+		let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
+		let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
+
+
+		// Post
+		hir::Type {
+			kind: hir::TypeKind::Array(elem_ty, len_expr),
+			layout: hir::Layout::STATIC,
+			attr: TypeAttr::empty(),
+		}
+		.push_ok(ctx.cre)
+	}
+
+	fn low_slice(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
+		let hir_kind = TypeLow::low(ctx, sum, kind)?;
+
+		// Check
+		let lay = ctx.get(hir_kind).layout;
+		let pos = ctx.src.get(kind).pos;
+
+		if lay.is_dynamic() {
+			ret_err!(
+				sum,
+				Message::error(
+					DST_TYPES_CANNOT_EXIST_IN_X.args(&["slice"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+
+
+		// Post
+		Status::Success(ctx.tin.ty_slice(ctx.cre, hir_kind))
+	}
+
+
+	// Basic
+	fn low_range(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status<hir::TypeId> {
+		let hir_kind = TypeLow::low(ctx, sum, kind)?;
+
+		// Check
+		let lay = ctx.get(hir_kind).layout;
+		let pos = ctx.src.get(kind).pos;
+
+		if lay.is_dynamic() {
+			ret_err!(
+				sum,
+				Message::error(
+					DST_TYPES_CANNOT_EXIST_IN_X.args(&["range"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+
+
+		// Post
+		Status::Success(ctx.tin.ty_range(ctx.cre, hir_kind))
+	}
 }
 
 
 pub struct TypeMatch;
 
 impl TypeMatch {
+	pub fn matches(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		ty1: hir::TypeId,
+		ty2: hir::TypeId,
+		pos: Span,
+		assoc_types: Option<&FxHashMap<u32, hir::TypeId>>,
+	) -> Status<()> {
+		if ty1 == ty2 {
+			return Status::Success(());
+		}
 
-  pub fn matches(ctx: &Ctx, sum: &mut Summary, ty1: hir::TypeId, ty2: hir::TypeId, pos: Span, assoc_types: Option<&FxHashMap<u32, hir::TypeId>>) -> Status<()> {
-    if ty1 == ty2 { return Status::Success(()) }
+		let ty1_ty = ctx.get(ty1).kind;
+		let ty2_ty = ctx.get(ty2).kind;
 
-    let ty1_ty = ctx.get(ty1).kind;
-    let ty2_ty = ctx.get(ty2).kind;
+		let self_ty = ctx.cmap.self_ty.last().copied();
 
-    let self_ty = ctx.cmap.self_ty.last().copied();
+		if let Some(self_ty) = self_ty
+			&& ty1_ty == hir::TypeKind::GenericSelfType
+		{
+			if self_ty == ty2 {
+				return Status::Success(());
+			} else {
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+		}
 
-    if let Some(self_ty) = self_ty && ty1_ty == hir::TypeKind::GenericSelfType {
-      if self_ty == ty2 {
-        return Status::Success(());
-      } else {
-        ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]), Label::new_pos(pos)));
-      }
-    }
+		if let Some(assoc_types) = assoc_types {
+			if let hir::TypeKind::AssociatedType { idx, .. } = ty1_ty {
+				if let Some(&expected) = assoc_types.get(&idx) {
+					if expected == ty2 {
+						return Status::Success(());
+					} else {
+						return Self::matches(ctx, sum, expected, ty2, pos, Some(assoc_types));
+					}
+				}
+			}
+			if let hir::TypeKind::AssociatedType { idx, .. } = ty2_ty {
+				if let Some(&expected) = assoc_types.get(&idx) {
+					if ty1 == expected {
+						return Status::Success(());
+					} else {
+						return Self::matches(ctx, sum, ty1, expected, pos, Some(assoc_types));
+					}
+				}
+			}
+		}
 
-    if let Some(assoc_types) = assoc_types {
-      if let hir::TypeKind::AssociatedType { idx, .. } = ty1_ty {
-        if let Some(&expected) = assoc_types.get(&idx) {
-          if expected == ty2 {
-            return Status::Success(());
-          } else {
-            return Self::matches(ctx, sum, expected, ty2, pos, Some(assoc_types));
-          }
-        }
-      }
-      if let hir::TypeKind::AssociatedType { idx, .. } = ty2_ty {
-        if let Some(&expected) = assoc_types.get(&idx) {
-          if ty1 == expected {
-            return Status::Success(());
-          } else {
-            return Self::matches(ctx, sum, ty1, expected, pos, Some(assoc_types));
-          }
-        }
-      }
-    }
+		match (ty1_ty, ty2_ty) {
+			(hir::TypeKind::Error, _) | (_, hir::TypeKind::Error) => Status::Success(()),
+			(_, hir::TypeKind::Never) => Status::Success(()),
 
-    match (ty1_ty, ty2_ty) {
-      (hir::TypeKind::Error, _) | (_, hir::TypeKind::Error) => Status::Success(()),
-      (_, hir::TypeKind::Never) => Status::Success(()),
+			(hir::TypeKind::Option(..), hir::TypeKind::Unit) => Status::Success(()),
+			(hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => {
+				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+			}
 
-      (hir::TypeKind::Option(..), hir::TypeKind::Unit) => Status::Success(()),
-      (hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => Self::matches(ctx, sum, t1, t2, pos, assoc_types),
-      
-      (hir::TypeKind::Ref{kind: t1, ism: t1_ism, addrspace: as1}, hir::TypeKind::Ref{kind: t2, ism: t2_ism, addrspace: as2}) if t1_ism == t2_ism => {
-        let eval = Evaluator::new(ctx.cre);
+			(
+				hir::TypeKind::Ref {
+					kind: t1,
+					ism: t1_ism,
+					addrspace: as1,
+				},
+				hir::TypeKind::Ref {
+					kind: t2,
+					ism: t2_ism,
+					addrspace: as2,
+				},
+			) if t1_ism == t2_ism => {
+				let eval = Evaluator::new(ctx.cre);
 
-        let len1 = if let Some(id) = as1 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
-        let len2 = if let Some(id) = as2 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
+				let len1 = if let Some(id) = as1 {
+					eval.eval(sum, id)?.get_u64(sum)?
+				} else {
+					0
+				};
+				let len2 = if let Some(id) = as2 {
+					eval.eval(sum, id)?.get_u64(sum)?
+				} else {
+					0
+				};
 
-        if len1 == len2 {
-          Self::matches(ctx, sum, t1, t2, pos, assoc_types)
-        } else {
-          ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]), Label::new_pos(pos)));
-        }
-      }
+				if len1 == len2 {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+				} else {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+			}
 
-      (hir::TypeKind::Ptr{kind: t1, ism: t1_ism, addrspace: as1}, hir::TypeKind::Ptr{kind: t2, ism: t2_ism, addrspace: as2}) if t1_ism == t2_ism => {
-        let eval = Evaluator::new(ctx.cre);
+			(
+				hir::TypeKind::Ptr {
+					kind: t1,
+					ism: t1_ism,
+					addrspace: as1,
+				},
+				hir::TypeKind::Ptr {
+					kind: t2,
+					ism: t2_ism,
+					addrspace: as2,
+				},
+			) if t1_ism == t2_ism => {
+				let eval = Evaluator::new(ctx.cre);
 
-        let len1 = if let Some(id) = as1 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
-        let len2 = if let Some(id) = as2 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
+				let len1 = if let Some(id) = as1 {
+					eval.eval(sum, id)?.get_u64(sum)?
+				} else {
+					0
+				};
+				let len2 = if let Some(id) = as2 {
+					eval.eval(sum, id)?.get_u64(sum)?
+				} else {
+					0
+				};
 
-        if len1 == len2 {
-          Self::matches(ctx, sum, t1, t2, pos, assoc_types)
-        } else {
-          ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]), Label::new_pos(pos)));
-        }
-      }
+				if len1 == len2 {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+				} else {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+			}
 
-      (hir::TypeKind::Slice(t1), hir::TypeKind::Slice(t2)) => {
-        Self::matches(ctx, sum, t1, t2, pos, assoc_types)
-      }
+			(hir::TypeKind::Slice(t1), hir::TypeKind::Slice(t2)) => {
+				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+			}
 
-      (hir::TypeKind::Array(t1, l1), hir::TypeKind::Array(t2, l2)) => {
-        let eval = Evaluator::new(ctx.cre);
+			(hir::TypeKind::Array(t1, l1), hir::TypeKind::Array(t2, l2)) => {
+				let eval = Evaluator::new(ctx.cre);
 
-        let len1 = eval.eval(sum, l1)?.get_u64(sum)?;
-        let len2 = eval.eval(sum, l2)?.get_u64(sum)?;
+				let len1 = eval.eval(sum, l1)?.get_u64(sum)?;
+				let len2 = eval.eval(sum, l2)?.get_u64(sum)?;
 
-        if len1 == len2 {
-          Self::matches(ctx, sum, t1, t2, pos, assoc_types)
-        } else {
-          ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]), Label::new_pos(pos)));
-        }
-      }
+				if len1 == len2 {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+				} else {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+			}
 
-      _ => ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]), Label::new_pos(pos))),
-    }
-  }
-
-
-  pub fn match_fun(ctx: &Ctx, sum: &mut Summary, fun1: hir::TypeId, fun2: hir::TypeId, pos: Span, assoc_types: Option<&FxHashMap<u32, hir::TypeId>>) -> Status<()> {
-    let hir::TypeKind::Fun{self_kind: self_1, args: args_1, ret: ret_1} = ctx.get(fun1).kind else { unreachable!() };
-    let hir::TypeKind::Fun{self_kind: self_2, args: args_2, ret: ret_2} = ctx.get(fun2).kind else { unreachable!() };
-
-    // Self Match
-    match (self_1, self_2) {
-      (None, None) => {},
-
-      (None, Some(..)) => {
-        ret_err!(sum, Message::error(INCOMPATIBLE_METHOD, Label::new(pos, UNEXPECTED_PARAMETER)))
-      }
-
-      (Some(..), None) => {
-        ret_err!(sum, Message::error(INCOMPATIBLE_METHOD, Label::new(pos, ARGUMENT_X_IS_MISSING.args(&["self"]))))
-      }
-
-      (Some(self_1), Some(self_2)) => {
-        let self_1_ty = ctx.get(self_1).kind;
-        let self_2_ty = ctx.get(self_2).kind;
-
-        match (self_1_ty, self_2_ty) {
-          (hir::TypeKind::Ref{ism: ism_1, addrspace: as1, ..}, hir::TypeKind::Ref{ism: ism_2, addrspace: as2, ..}) if ism_1 == ism_2 => {
-            let eval = Evaluator::new(ctx.cre);
-            
-            let len1 = if let Some(id) = as1 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
-            let len2 = if let Some(id) = as2 { eval.eval(sum, id)?.get_u64(sum)? } else { 0 };
-
-            if len1 != len2 {
-              ret_err!(sum, Message::error(MISMATCHED_TYPES.args(&[&ctx.type_name(sum, self_1), &ctx.type_name(sum, self_2)]), Label::new_pos(pos)));
-            }
-          }
-          
-          _ => TypeMatch::matches(ctx, sum, self_1, self_2, pos, assoc_types)?,
-        }
-      }
-    }
-
-
-    // Args Match
-    let krate_1 = ctx.get_krate(fun1.cid());
-    let krate_2 = ctx.get_krate(fun2.cid());
-    let args_1 = krate_1.extra_get(args_1).collect_vec();
-    let args_2 = krate_2.extra_get(args_2).collect_vec();
-    
-    if args_1.len() != args_2.len() {
-      ret_err!(sum, Message::error(FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-        .args(&[
-          &args_1.len().to_string(),
-          &args_2.len().to_string(),
-        ]),
-        Label::new_pos(pos),
-      ));
-    }
-
-    for (id_1, id_2) in izip!(args_1, args_2) {
-      let hir::Thing::NamedType(_, id_1) = *krate_1.get(id_1) else { unreachable!() };
-      let hir::Thing::NamedType(_, id_2) = *krate_2.get(id_2) else { unreachable!() };
-
-      TypeMatch::matches(ctx, sum, id_1, id_2, pos, assoc_types)?;
-    }
+			_ => ret_err!(
+				sum,
+				Message::error(
+					MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+					Label::new_pos(pos)
+				)
+			),
+		}
+	}
 
 
-    // Ret Match
-    TypeMatch::matches(ctx, sum, ret_1, ret_2, pos, assoc_types)?;
-    
-    Status::Success(())
-  }
+	pub fn match_fun(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		fun1: hir::TypeId,
+		fun2: hir::TypeId,
+		pos: Span,
+		assoc_types: Option<&FxHashMap<u32, hir::TypeId>>,
+	) -> Status<()> {
+		let hir::TypeKind::Fun {
+			self_kind: self_1,
+			args: args_1,
+			ret: ret_1,
+		} = ctx.get(fun1).kind
+		else {
+			unreachable!()
+		};
+		let hir::TypeKind::Fun {
+			self_kind: self_2,
+			args: args_2,
+			ret: ret_2,
+		} = ctx.get(fun2).kind
+		else {
+			unreachable!()
+		};
 
+		// Self Match
+		match (self_1, self_2) {
+			(None, None) => {}
+
+			(None, Some(..)) => {
+				ret_err!(
+					sum,
+					Message::error(INCOMPATIBLE_METHOD, Label::new(pos, UNEXPECTED_PARAMETER))
+				)
+			}
+
+			(Some(..), None) => {
+				ret_err!(
+					sum,
+					Message::error(
+						INCOMPATIBLE_METHOD,
+						Label::new(pos, ARGUMENT_X_IS_MISSING.args(&["self"]))
+					)
+				)
+			}
+
+			(Some(self_1), Some(self_2)) => {
+				let self_1_ty = ctx.get(self_1).kind;
+				let self_2_ty = ctx.get(self_2).kind;
+
+				match (self_1_ty, self_2_ty) {
+					(
+						hir::TypeKind::Ref {
+							ism: ism_1,
+							addrspace: as1,
+							..
+						},
+						hir::TypeKind::Ref {
+							ism: ism_2,
+							addrspace: as2,
+							..
+						},
+					) if ism_1 == ism_2 => {
+						let eval = Evaluator::new(ctx.cre);
+
+						let len1 = if let Some(id) = as1 {
+							eval.eval(sum, id)?.get_u64(sum)?
+						} else {
+							0
+						};
+						let len2 = if let Some(id) = as2 {
+							eval.eval(sum, id)?.get_u64(sum)?
+						} else {
+							0
+						};
+
+						if len1 != len2 {
+							ret_err!(
+								sum,
+								Message::error(
+									MISMATCHED_TYPES
+										.args(&[&ctx.type_name(sum, self_1), &ctx.type_name(sum, self_2)]),
+									Label::new_pos(pos)
+								)
+							);
+						}
+					}
+
+					_ => TypeMatch::matches(ctx, sum, self_1, self_2, pos, assoc_types)?,
+				}
+			}
+		}
+
+
+		// Args Match
+		let krate_1 = ctx.get_krate(fun1.cid());
+		let krate_2 = ctx.get_krate(fun2.cid());
+		let args_1 = krate_1.extra_get(args_1).collect_vec();
+		let args_2 = krate_2.extra_get(args_2).collect_vec();
+
+		if args_1.len() != args_2.len() {
+			ret_err!(
+				sum,
+				Message::error(
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+						.args(&[&args_1.len().to_string(), &args_2.len().to_string(),]),
+					Label::new_pos(pos),
+				)
+			);
+		}
+
+		for (id_1, id_2) in izip!(args_1, args_2) {
+			let hir::Thing::NamedType(_, id_1) = *krate_1.get(id_1) else {
+				unreachable!()
+			};
+			let hir::Thing::NamedType(_, id_2) = *krate_2.get(id_2) else {
+				unreachable!()
+			};
+
+			TypeMatch::matches(ctx, sum, id_1, id_2, pos, assoc_types)?;
+		}
+
+
+		// Ret Match
+		TypeMatch::matches(ctx, sum, ret_1, ret_2, pos, assoc_types)?;
+
+		Status::Success(())
+	}
 }

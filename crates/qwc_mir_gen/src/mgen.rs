@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -24,81 +24,90 @@ use crate::{SymbLow, ty_interner::TypeInterner};
 
 
 pub struct Ctx<'ast, 'hir, 'mir, 'a> {
-  pub src: &'hir hir::Krate,
-  pub deps: &'hir hir::Deps,
-  pub sin: &'ast StrInterner,
-  pub cre: &'mir mut mir::Krate,
-  pub tin: &'mir mut TypeInterner<'a>,
-  pub cmap: &'mir mut CacheMap,
-  pub dialect: DialectOption,
-  pub expmaps: FxHashMap<CID, &'hir ExportMap>,
+	pub src: &'hir hir::Krate,
+	pub deps: &'hir hir::Deps,
+	pub sin: &'ast StrInterner,
+	pub cre: &'mir mut mir::Krate,
+	pub tin: &'mir mut TypeInterner<'a>,
+	pub cmap: &'mir mut CacheMap,
+	pub dialect: DialectOption,
+	pub expmaps: FxHashMap<CID, &'hir ExportMap>,
 }
 
 impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
-  pub fn get_krate(&self, cid: hir::CID) -> &hir::Krate {
-    if cid == self.src.cid() {
-      self.src
-    } else {
-      self.deps.get(cid)
-    }
-  }
+	pub fn get_krate(&self, cid: hir::CID) -> &hir::Krate {
+		if cid == self.src.cid() {
+			self.src
+		} else {
+			self.deps.get(cid)
+		}
+	}
 
-  pub fn get<T: hir::HirKind + hir::GetApi<T>>(&self, id: hir::HirId<T>) -> &T {
-    self.get_krate(id.cid()).get(id)
-  }
+	pub fn get<T: hir::HirKind + hir::GetApi<T>>(&self, id: hir::HirId<T>) -> &T {
+		self.get_krate(id.cid()).get(id)
+	}
 
-  pub fn get_symbol(&self, id: hir::ItemId) -> Option<&str> {
-    self.expmaps.get(&id.cid()).map(|exp| exp.symbol(&id)).flatten()
-  }
+	pub fn get_symbol(&self, id: hir::ItemId) -> Option<&str> {
+		self
+			.expmaps
+			.get(&id.cid())
+			.map(|exp| exp.symbol(&id))
+			.flatten()
+	}
 }
 
 pub struct CacheMap {
-  pub(crate) cache_type: FxHashMap<hir::TypeId, mir::TypeId>,
-  pub(crate) cache_item: FxHashMap<hir::ItemId, Option<mir::SymbId>>,
-  pub(crate) cache_vmt: FxHashMap<(hir::TypeId, hir::TypeId), mir::SymbId>,
+	pub(crate) cache_type: FxHashMap<hir::TypeId, mir::TypeId>,
+	pub(crate) cache_item: FxHashMap<hir::ItemId, Option<mir::SymbId>>,
+	pub(crate) cache_vmt: FxHashMap<(hir::TypeId, hir::TypeId), mir::SymbId>,
 }
 
 
 pub struct MGen;
 
 impl<'ast, 'hir, 'mir, 'a> MGen {
+	pub fn low(
+		src: &'hir hir::Krate,
+		deps: &'hir hir::Deps,
+		sin: &'ast StrInterner,
+		layinfo: &'a LayoutInfo,
+		expmaps: &'hir [ExportMap],
+		dialect: DialectOption,
+	) -> (Option<mir::Krate>, Summary) {
+		let mut cre = mir::Krate::default();
+		let mut sum = Summary::new();
+		let mut tin = TypeInterner::new(&mut cre, layinfo);
+		let mut cmap = CacheMap {
+			cache_type: FxHashMap::default(),
+			cache_item: FxHashMap::default(),
+			cache_vmt: FxHashMap::default(),
+		};
 
-  pub fn low(src: &'hir hir::Krate, deps: &'hir hir::Deps, sin: &'ast StrInterner, layinfo: &'a LayoutInfo, expmaps: &'hir [ExportMap], dialect: DialectOption) -> (Option<mir::Krate>, Summary) {
-    let mut cre = mir::Krate::default();
-    let mut sum = Summary::new();
-    let mut tin = TypeInterner::new(&mut cre, layinfo);
-    let mut cmap = CacheMap {
-      cache_type: FxHashMap::default(),
-      cache_item: FxHashMap::default(),
-      cache_vmt: FxHashMap::default(),
-    };
+		let root = src.root().unwrap();
 
-    let root = src.root().unwrap();
+		let expmaps = {
+			let mut map = FxHashMap::default();
 
-    let expmaps = {
-      let mut map = FxHashMap::default();
+			for exp in expmaps {
+				map.insert(exp.cid(), exp);
+			}
 
-      for exp in expmaps {
-        map.insert(exp.cid(), exp);
-      }
+			map
+		};
 
-      map
-    };
+		let mut ctx = Ctx {
+			cre: &mut cre,
+			tin: &mut tin,
+			cmap: &mut cmap,
+			dialect,
+			src,
+			deps,
+			sin,
+			expmaps,
+		};
 
-    let mut ctx = Ctx {
-      cre: &mut cre,
-      tin: &mut tin,
-      cmap: &mut cmap,
-      dialect,
-      src,
-      deps,
-      sin,
-      expmaps,
-    };
+		let _ = SymbLow::low(&mut ctx, &mut sum, root);
 
-    let _ = SymbLow::low(&mut ctx, &mut sum, root);
-
-    (Some(cre), sum)
-  }
-
+		(Some(cre), sum)
+	}
 }

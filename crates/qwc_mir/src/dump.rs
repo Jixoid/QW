@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -16,542 +16,841 @@ use owo_colors::OwoColorize;
 use qwc_dump::{kw, lit_bool, lit_num, name, op, punct, tmpval, ty, write_indent};
 use qwc_string_interner::StrInterner;
 
-use crate::{AnyId, Block, BlokId, Const, Expr, Inst, Krate, Layout, SymbId, Symbol, SymbolKind, SymbolStat, Terminator, Type, TypeId, TypeKind, Value, ValueId, id::{InstId, MirId, NodeKind, SpecAny}, types::FloatKind};
+use crate::{
+	AnyId, Block, BlokId, Const, Expr, Inst, Krate, Layout, SymbId, Symbol, SymbolKind, SymbolStat,
+	Terminator, Type, TypeId, TypeKind, Value, ValueId,
+	id::{InstId, MirId, NodeKind, SpecAny},
+	types::FloatKind,
+};
 
 
 pub trait DumpHandler {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result;
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result;
 }
 
 pub struct Dump<'a> {
-  pub cre: &'a Krate,
-  pub sin: &'a StrInterner,
+	pub cre: &'a Krate,
+	pub sin: &'a StrInterner,
 }
 
 impl<'a> fmt::Display for Dump<'a> {
-  fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-    writeln!(f, "{}", "MIR Crate Dump".cyan().bold())?;
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		writeln!(f, "{}", "MIR Crate Dump".cyan().bold())?;
 
-    if self.cre.symbols_len() == 0 && self.cre.types_len() == 0 {
-      writeln!(f, "  {}", punct("<empty crate>"))?;
-      return Ok(());
-    }
+		if self.cre.symbols_len() == 0 && self.cre.types_len() == 0 {
+			writeln!(f, "  {}", punct("<empty crate>"))?;
+			return Ok(());
+		}
 
-    for symb in self.cre.symbols() {
-      symb.dump(self.cre, self.sin, f, 0)?;
-      writeln!(f, "\n")?;
-    }
+		for symb in self.cre.symbols() {
+			symb.dump(self.cre, self.sin, f, 0)?;
+			writeln!(f, "\n")?;
+		}
 
-    Ok(())
-  }
+		Ok(())
+	}
 }
 
 
 // Object
 impl DumpHandler for Symbol {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    write_indent(f, indent)?;
-    self.stat.dump(cre, sin, f, indent)?;
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		write_indent(f, indent)?;
+		self.stat.dump(cre, sin, f, indent)?;
 
-    match self.kind {
-      SymbolKind::Function { entry, blocks } => {
-        write!(f, "{} {}{} ", kw("fun"), name(cre.sym_str(self.name)), punct(":"))?;
-        self.ety.dump(cre, sin, f, indent)?;
-        writeln!(f, " {{")?;
+		match self.kind {
+			SymbolKind::Function { entry, blocks } => {
+				write!(
+					f,
+					"{} {}{} ",
+					kw("fun"),
+					name(cre.sym_str(self.name)),
+					punct(":")
+				)?;
+				self.ety.dump(cre, sin, f, indent)?;
+				writeln!(f, " {{")?;
 
-        for id in cre.extra_get(blocks) {
-          let is_entry = id == entry;
-          write_indent(f, indent + 1)?;
-          write!(f, "{}{}{} ", format!("#{}", id.idx()).purple().bold(), punct(if is_entry { " (entry)" } else { "" }), punct(":"))?;
-          id.dump(cre, sin, f, indent +1)?;
-          writeln!(f)?;
-        }
+				for id in cre.extra_get(blocks) {
+					let is_entry = id == entry;
+					write_indent(f, indent + 1)?;
+					write!(
+						f,
+						"{}{}{} ",
+						format!("#{}", id.idx()).purple().bold(),
+						punct(if is_entry { " (entry)" } else { "" }),
+						punct(":")
+					)?;
+					id.dump(cre, sin, f, indent + 1)?;
+					writeln!(f)?;
+				}
 
-        write_indent(f, indent)?;
-        write!(f, "}}")?;
-      }
-      
-      SymbolKind::Variable { value, ism } => {
-        let kw_sym = if ism { kw("var") } else { kw("let") };
-        write!(f, "{} {}{} ", kw_sym, name(cre.sym_str(self.name)), punct(":"))?;
-        self.ety.dump(cre, sin, f, indent)?;
-        write!(f, " {} ", op("="))?;
-        value.dump(cre, sin, f, indent)?;
-        write!(f, "{}", op(";"))?;
-      }
+				write_indent(f, indent)?;
+				write!(f, "}}")?;
+			}
 
-      SymbolKind::Vmt { size, align, table } => {
-        write!(f, "{} {}{} ", kw("vmt"), name(cre.sym_str(self.name)), punct(":"))?;
-        self.ety.dump(cre, sin, f, indent)?;
-        write!(f, " {} {}", op("="), punct("{"))?;
-        write!(
-          f,
-          " {}: {}, {}: {}, {}: {}",
-          name("size"),
-          lit_num(size),
-          name("align"),
-          lit_num(align),
-          name("fini"),
-          kw("null")
-        )?;
-        for id in cre.extra_get(table) {
-          let it = cre.get(id);
-          write!(f, "{}{}", punct(", "), name(format!("@{}", cre.sym_str(it.name))))?;
-        }
-        write!(f, " {}", punct("}"))?;
-      }
-    }
-    
-    Ok(())
-  }
+			SymbolKind::Variable { value, ism } => {
+				let kw_sym = if ism { kw("var") } else { kw("let") };
+				write!(
+					f,
+					"{} {}{} ",
+					kw_sym,
+					name(cre.sym_str(self.name)),
+					punct(":")
+				)?;
+				self.ety.dump(cre, sin, f, indent)?;
+				write!(f, " {} ", op("="))?;
+				value.dump(cre, sin, f, indent)?;
+				write!(f, "{}", op(";"))?;
+			}
+
+			SymbolKind::Vmt { size, align, table } => {
+				write!(
+					f,
+					"{} {}{} ",
+					kw("vmt"),
+					name(cre.sym_str(self.name)),
+					punct(":")
+				)?;
+				self.ety.dump(cre, sin, f, indent)?;
+				write!(f, " {} {}", op("="), punct("{"))?;
+				write!(
+					f,
+					" {}: {}, {}: {}, {}: {}",
+					name("size"),
+					lit_num(size),
+					name("align"),
+					lit_num(align),
+					name("fini"),
+					kw("null")
+				)?;
+				for id in cre.extra_get(table) {
+					let it = cre.get(id);
+					write!(
+						f,
+						"{}{}",
+						punct(", "),
+						name(format!("@{}", cre.sym_str(it.name)))
+					)?;
+				}
+				write!(f, " {}", punct("}"))?;
+			}
+		}
+
+		Ok(())
+	}
 }
 
 impl DumpHandler for Type {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match self.kind {
-      TypeKind::Unit => write!(f, "{}", punct("()"))?,
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match self.kind {
+			TypeKind::Unit => write!(f, "{}", punct("()"))?,
 
-      TypeKind::Bool => write!(f, "{}", ty("bool"))?,
-      
-      TypeKind::Ptr(addr) => write!(f, "{}{}{}{}", ty("ptr"), punct("("), addr, punct(")"))?,
+			TypeKind::Bool => write!(f, "{}", ty("bool"))?,
 
-      TypeKind::Int(bits, signed) => {
-        let prefix = if signed { "i" } else { "u" };
-        write!(f, "{}{}", ty(prefix), ty(bits))?;
-      }
+			TypeKind::Ptr(addr) => write!(f, "{}{}{}{}", ty("ptr"), punct("("), addr, punct(")"))?,
 
-      TypeKind::Float(kind) => kind.dump(cre, sin, f, indent)?,
+			TypeKind::Int(bits, signed) => {
+				let prefix = if signed { "i" } else { "u" };
+				write!(f, "{}{}", ty(prefix), ty(bits))?;
+			}
 
-      TypeKind::Array(elem, count) => {
-        write!(f, "{}", punct("["))?;
-        elem.dump(cre, sin, f, indent)?;
-        write!(f, "{} {}{}", punct(";"), lit_num(count), punct("]"))?;
-      }
+			TypeKind::Float(kind) => kind.dump(cre, sin, f, indent)?,
 
-      TypeKind::Slice(elem) => {
-        write!(f, "{}", punct("["))?;
-        elem.dump(cre, sin, f, indent)?;
-        write!(f, "{}", punct("]"))?;
-      }
+			TypeKind::Array(elem, count) => {
+				write!(f, "{}", punct("["))?;
+				elem.dump(cre, sin, f, indent)?;
+				write!(f, "{} {}{}", punct(";"), lit_num(count), punct("]"))?;
+			}
 
-      TypeKind::Fun { args, ret } => {
-        write!(f, "{}{}", ty("fun"), punct("("))?;
-        let mut first = true;
-        for id in cre.extra_get(args) {
-          if !first { write!(f, "{} ", punct(","))? }
-          first = false;
+			TypeKind::Slice(elem) => {
+				write!(f, "{}", punct("["))?;
+				elem.dump(cre, sin, f, indent)?;
+				write!(f, "{}", punct("]"))?;
+			}
 
-          id.dump(cre, sin, f, indent)?;
-        }
-        write!(f, "{} {} ", punct(")"), op("->"))?;
-        ret.dump(cre, sin, f, indent)?;
-      }
+			TypeKind::Fun { args, ret } => {
+				write!(f, "{}{}", ty("fun"), punct("("))?;
+				let mut first = true;
+				for id in cre.extra_get(args) {
+					if !first {
+						write!(f, "{} ", punct(","))?
+					}
+					first = false;
 
-      TypeKind::Struct(rng) => {
-        write!(f, "{} {{ ", kw("struct"))?;
-        let mut first = true;
-        for id in cre.extra_get(rng) {
-          if !first { write!(f, "{} ", punct(","))? }
-          first = false;
+					id.dump(cre, sin, f, indent)?;
+				}
+				write!(f, "{} {} ", punct(")"), op("->"))?;
+				ret.dump(cre, sin, f, indent)?;
+			}
 
-          id.dump(cre, sin, f, indent)?;
-        }
-        write!(f, " }}")?;
-      }
-    };
+			TypeKind::Struct(rng) => {
+				write!(f, "{} {{ ", kw("struct"))?;
+				let mut first = true;
+				for id in cre.extra_get(rng) {
+					if !first {
+						write!(f, "{} ", punct(","))?
+					}
+					first = false;
 
-    Ok(())
-  }
+					id.dump(cre, sin, f, indent)?;
+				}
+				write!(f, " }}")?;
+			}
+		};
+
+		Ok(())
+	}
 }
 
 impl DumpHandler for Block {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    writeln!(f, "{}", punct("{"))?;
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		writeln!(f, "{}", punct("{"))?;
 
-    for id in cre.extra_get(self.insts) {
-      let it: &Inst = cre.get(id);
-      
-      write_indent(f, indent +1)?;
-      it.dump(cre, sin, f, indent +1)?;
-      writeln!(f)?;
-    }
+		for id in cre.extra_get(self.insts) {
+			let it: &Inst = cre.get(id);
 
-    write_indent(f, indent +1)?;
-    self.term.dump(cre, sin, f, indent +1)?;
-    writeln!(f)?;
-    
-    write_indent(f, indent)?;
-    write!(f, "{}", punct("}"))?;
+			write_indent(f, indent + 1)?;
+			it.dump(cre, sin, f, indent + 1)?;
+			writeln!(f)?;
+		}
 
-    Ok(())
-  }
+		write_indent(f, indent + 1)?;
+		self.term.dump(cre, sin, f, indent + 1)?;
+		writeln!(f)?;
+
+		write_indent(f, indent)?;
+		write!(f, "{}", punct("}"))?;
+
+		Ok(())
+	}
 }
 
 impl DumpHandler for Terminator {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match self {
-      Terminator::Jump(target) => {
-        write!(f, "{} {}", kw("jump"), format!("#{}", target.idx()).purple().bold())
-      }
-      Terminator::Branch { cond, then_bb, else_bb } => {
-        write!(f, "{} ", kw("branch"))?;
-        cond.dump(cre, sin, f, indent)?;
-        write!(f, "{} {}, {}", punct(","), format!("#{}", then_bb.idx()).purple().bold(), format!("#{}", else_bb.idx()).purple().bold())
-      }
-      Terminator::Return(val) => {
-        write!(f, "{}", kw("ret"))?;
-        if let Some(val) = val {
-          write!(f, " ")?;
-          val.dump(cre, sin, f, indent)?;
-        }
-        Ok(())
-      }
-      Terminator::Unreachable => {
-        write!(f, "{}", "unreachable".red().bold())
-      }
-    }
-  }
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match self {
+			Terminator::Jump(target) => {
+				write!(
+					f,
+					"{} {}",
+					kw("jump"),
+					format!("#{}", target.idx()).purple().bold()
+				)
+			}
+			Terminator::Branch {
+				cond,
+				then_bb,
+				else_bb,
+			} => {
+				write!(f, "{} ", kw("branch"))?;
+				cond.dump(cre, sin, f, indent)?;
+				write!(
+					f,
+					"{} {}, {}",
+					punct(","),
+					format!("#{}", then_bb.idx()).purple().bold(),
+					format!("#{}", else_bb.idx()).purple().bold()
+				)
+			}
+			Terminator::Return(val) => {
+				write!(f, "{}", kw("ret"))?;
+				if let Some(val) = val {
+					write!(f, " ")?;
+					val.dump(cre, sin, f, indent)?;
+				}
+				Ok(())
+			}
+			Terminator::Unreachable => {
+				write!(f, "{}", "unreachable".red().bold())
+			}
+		}
+	}
 }
 
 impl DumpHandler for Inst {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    if let Some(dest) = self.dest {
-      write!(f, "{} {} ", tmpval(format!("%{}", dest.0)), op("="))?;
-    }
-    self.kind.dump(cre, sin, f, indent)
-  }
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		if let Some(dest) = self.dest {
+			write!(f, "{} {} ", tmpval(format!("%{}", dest.0)), op("="))?;
+		}
+		self.kind.dump(cre, sin, f, indent)
+	}
 }
 
 impl DumpHandler for Expr {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match *self {
-      Expr::StackAlloca {kind} => {
-        write!(f, "{} ", kw("alloca"))?;
-        kind.dump(cre, sin, f, indent)?;
-      }
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match *self {
+			Expr::StackAlloca { kind } => {
+				write!(f, "{} ", kw("alloca"))?;
+				kind.dump(cre, sin, f, indent)?;
+			}
 
+			Expr::HeapStore {
+				target,
+				kind,
+				value,
+			} => {
+				write!(f, "{} ", kw("store"))?;
+				kind.dump(cre, sin, f, indent)?;
 
-      Expr::HeapStore {target, kind, value} => {
-        write!(f, "{} ", kw("store"))?;
-        kind.dump(cre, sin, f, indent)?;
-        
-        write!(f, " ")?;
-        value.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				value.dump(cre, sin, f, indent)?;
 
-        write!(f, "{} ", op(","))?;
-        target.dump(cre, sin, f, indent)?;
-      }
+				write!(f, "{} ", op(","))?;
+				target.dump(cre, sin, f, indent)?;
+			}
 
-      Expr::HeapLoad {target, kind} => {
-        write!(f, "{} ", kw("load"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+			Expr::HeapLoad { target, kind } => {
+				write!(f, "{} ", kw("load"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-        target.dump(cre, sin, f, indent)?;
-      }
+				target.dump(cre, sin, f, indent)?;
+			}
 
+			Expr::Call { callee, args } => {
+				write!(f, "{} ", kw("call"))?;
+				callee.dump(cre, sin, f, indent)?;
 
-      Expr::Call{callee, args} => {
-        write!(f, "{} ", kw("call"))?;
-        callee.dump(cre, sin, f, indent)?;
-        
-        write!(f, " {}", punct("("))?;
-        for id in cre.extra_get(args) {
-          id.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
 
-          write!(f, "{}", punct(","))?;
-        }
-        write!(f, "{}", punct(")"))?;
-      }
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
 
+			Expr::Gep { target, kind, idx } => {
+				write!(f, "{} ", kw("gep"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				target.dump(cre, sin, f, indent)?;
+				write!(f, ", {}", idx)?;
+			}
 
-      Expr::Gep { target, kind, idx } => {
-        write!(f, "{} ", kw("gep"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        target.dump(cre, sin, f, indent)?;
-        write!(f, ", {}", idx)?;
-      }
+			Expr::Select {
+				cond,
+				then_val,
+				else_val,
+				kind,
+			} => {
+				write!(f, "{} ", kw("select"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				cond.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				then_val.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				else_val.dump(cre, sin, f, indent)?;
+			}
 
-      Expr::Select { cond, then_val, else_val, kind } => {
-        write!(f, "{} ", kw("select"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        cond.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        then_val.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        else_val.dump(cre, sin, f, indent)?;
-      }
+			Expr::IntArithmetic {
+				op,
+				flg,
+				flg2,
+				kind,
+				lhs,
+				rhs,
+			} => {
+				use crate::IntArithmeticOp::*;
+				use crate::IntArithmeticFlg::*;
+				use crate::IntArithmeticFlg2::*;
 
-      
-      Expr::IntArithmetic{op, flg, flg2, kind, lhs, rhs} => {
-        use crate::IntArithmeticOp::*;
-        use crate::IntArithmeticFlg::*;
-        use crate::IntArithmeticFlg2::*;
+				let op = match op {
+					Add => "add",
+					Sub => "sub",
+					Mul => "mul",
+					Div => "div",
+					Rem => "rem",
+				};
+				let flg = match flg {
+					Overflow => "",
+					Checked => ".checked",
+					Saturating => ".saturating",
+				};
+				let flg2 = match flg2 {
+					Signed => ".i",
+					Unsigned => ".u",
+				};
+				write!(f, "{}{}{} ", kw(op), kw(flg2), kw(flg))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-        let op = match op { Add => "add", Sub => "sub", Mul => "mul", Div => "div", Rem => "rem" };
-        let flg = match flg { Overflow => "", Checked => ".checked", Saturating => ".saturating" };
-        let flg2 = match flg2 { Signed => ".i", Unsigned => ".u" };
-        write!(f, "{}{}{} ", kw(op), kw(flg2), kw(flg))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+			}
 
-        lhs.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        rhs.dump(cre, sin, f, indent)?;
-      }
-    
-      Expr::IntCondition{op, flg2, kind, lhs, rhs} => {
-        use crate::IntConditionOp::*;
-        use crate::IntConditionFlg2::*;
+			Expr::IntCondition {
+				op,
+				flg2,
+				kind,
+				lhs,
+				rhs,
+			} => {
+				use crate::IntConditionOp::*;
+				use crate::IntConditionFlg2::*;
 
-        let op = match op { GtEq => ".ge", LtEq => ".le", Gt => ".gt", Lt => ".ls", Eq => ".eq", Ne => ".ne" };
-        let flg2 = match flg2 { Signed => ".i", Unsigned => ".u" };
-        write!(f, "{}{}{} ", kw("cmp"), kw(flg2), kw(op))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+				let op = match op {
+					GtEq => ".ge",
+					LtEq => ".le",
+					Gt => ".gt",
+					Lt => ".ls",
+					Eq => ".eq",
+					Ne => ".ne",
+				};
+				let flg2 = match flg2 {
+					Signed => ".i",
+					Unsigned => ".u",
+				};
+				write!(f, "{}{}{} ", kw("cmp"), kw(flg2), kw(op))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-        lhs.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        rhs.dump(cre, sin, f, indent)?;
-      }
-    
-      Expr::IntLogic{op, kind, lhs, rhs} => {
-        use crate::IntLogicOp::*;
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+			}
 
-        let op = match op { And => "and", Or => "or", Xor => "xor" };
-        write!(f, "{} ", kw(op))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+			Expr::IntLogic { op, kind, lhs, rhs } => {
+				use crate::IntLogicOp::*;
 
-        lhs.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        rhs.dump(cre, sin, f, indent)?;
-      }
+				let op = match op {
+					And => "and",
+					Or => "or",
+					Xor => "xor",
+				};
+				write!(f, "{} ", kw(op))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-      Expr::IntUnary{op, kind, val} => {
-        use crate::IntUnaryOp::*;
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+			}
 
-        let op = match op { Not => "not", Neg => "neg" };
-        write!(f, "{} ", kw(op))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+			Expr::IntUnary { op, kind, val } => {
+				use crate::IntUnaryOp::*;
 
-        val.dump(cre, sin, f, indent)?;
-      }
+				let op = match op {
+					Not => "not",
+					Neg => "neg",
+				};
+				write!(f, "{} ", kw(op))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-      Expr::IntCast { kind, val, signed } => {
-        write!(f, "{} ", kw(if signed { "cast.i" } else { "cast.u" }))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        val.dump(cre, sin, f, indent)?;
-      }
-    
+				val.dump(cre, sin, f, indent)?;
+			}
 
-      Expr::FloatArithmetic{op, kind, lhs, rhs} => {
-        use crate::FloatArithmeticOp::*;
+			Expr::IntCast { kind, val, signed } => {
+				write!(f, "{} ", kw(if signed { "cast.i" } else { "cast.u" }))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
 
-        let op = match op { Add => "add", Sub => "sub", Mul => "mul", Div => "div", Rem => "rem" };
-        write!(f, "{}{} ", kw(op), kw(".f"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+			Expr::FloatArithmetic { op, kind, lhs, rhs } => {
+				use crate::FloatArithmeticOp::*;
 
-        lhs.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        rhs.dump(cre, sin, f, indent)?;
-      }
-    
-      Expr::FloatCondition{op, flg, kind, lhs, rhs} => {
-        use crate::FloatConditionOp::*;
-        use crate::FloatConditionFlg::*;
+				let op = match op {
+					Add => "add",
+					Sub => "sub",
+					Mul => "mul",
+					Div => "div",
+					Rem => "rem",
+				};
+				write!(f, "{}{} ", kw(op), kw(".f"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-        let op = match op { GtEq => ".ge", LtEq => ".le", Gt => ".gt", Lt => ".ls", Eq => ".eq", Ne => ".ne" };
-        let flg = match flg { Ordered => ".o", Unordered => ".u" };
-        write!(f, "{}{}{}{} ", kw("cmp"), kw(".f"), kw(flg), kw(op))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+			}
 
-        lhs.dump(cre, sin, f, indent)?;
-        write!(f, "{} ", punct(","))?;
-        rhs.dump(cre, sin, f, indent)?;
-      }
-    
-      Expr::FloatUnary{op, kind, val} => {
-        use crate::FloatUnaryOp::*;
+			Expr::FloatCondition {
+				op,
+				flg,
+				kind,
+				lhs,
+				rhs,
+			} => {
+				use crate::FloatConditionOp::*;
+				use crate::FloatConditionFlg::*;
 
-        let op = match op { Neg => "neg" };
-        write!(f, "{}{} ", kw(op), kw(".f"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
+				let op = match op {
+					GtEq => ".ge",
+					LtEq => ".le",
+					Gt => ".gt",
+					Lt => ".ls",
+					Eq => ".eq",
+					Ne => ".ne",
+				};
+				let flg = match flg {
+					Ordered => ".o",
+					Unordered => ".u",
+				};
+				write!(f, "{}{}{}{} ", kw("cmp"), kw(".f"), kw(flg), kw(op))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
 
-        val.dump(cre, sin, f, indent)?;
-      }
-    
-      Expr::FloatCast { kind, val } => {
-        write!(f, "{} ", kw("cast.f"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        val.dump(cre, sin, f, indent)?;
-      }
-      
-      
-      Expr::IntToFloatCast { kind, val, signed } => {
-        write!(f, "{}{}{} ", kw("cast"), kw(if signed {".i"} else {".u"}), kw(".f"))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        val.dump(cre, sin, f, indent)?;
-      }
-      
-      Expr::FloatToIntCast { kind, val, signed } => {
-        write!(f, "{}{}{} ", kw("cast"), kw(".f"), kw(if signed {".i"} else {".u"}))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, " ")?;
-        val.dump(cre, sin, f, indent)?;
-      }
-    }
-    
-    Ok(())
-  }
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::FloatUnary { op, kind, val } => {
+				use crate::FloatUnaryOp::*;
+
+				let op = match op {
+					Neg => "neg",
+				};
+				write!(f, "{}{} ", kw(op), kw(".f"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+
+				val.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::FloatCast { kind, val } => {
+				write!(f, "{} ", kw("cast.f"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::IntToFloatCast { kind, val, signed } => {
+				write!(
+					f,
+					"{}{}{} ",
+					kw("cast"),
+					kw(if signed { ".i" } else { ".u" }),
+					kw(".f")
+				)?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::FloatToIntCast { kind, val, signed } => {
+				write!(
+					f,
+					"{}{}{} ",
+					kw("cast"),
+					kw(".f"),
+					kw(if signed { ".i" } else { ".u" })
+				)?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
+		}
+
+		Ok(())
+	}
 }
 
 impl DumpHandler for Const {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match *self {
-      Const::Unit => write!(f, "{}", punct("()"))?,
-      
-      Const::Bool(b) => write!(f, "{}", lit_bool(b))?,
-      
-      Const::I8(i) => write!(f, "{}{}{}{}", punct("{i8}"), punct("("), lit_num(i), punct(")"))?,
-      Const::I16(i) => write!(f, "{}{}{}{}", punct("{i16}"), punct("("), lit_num(i), punct(")"))?,
-      Const::I32(i) => write!(f, "{}{}{}{}", punct("{i32}"), punct("("), lit_num(i), punct(")"))?,
-      Const::I64(i) => write!(f, "{}{}{}{}", punct("{i64}"), punct("("), lit_num(i), punct(")"))?,
-      Const::I128(i) => write!(f, "{}{}{}{}", punct("{i128}"), punct("("), lit_num(i), punct(")"))?,
-      
-      Const::F16(fp) => write!(f, "{}{}{}{}", punct("{f16}"), punct("("), lit_num(fp), punct(")"))?,
-      Const::F32(fp) => write!(f, "{}{}{}{}", punct("{f32}"), punct("("), lit_num(fp), punct(")"))?,
-      Const::F64(fp) => write!(f, "{}{}{}{}", punct("{f64}"), punct("("), lit_num(fp), punct(")"))?,
-      Const::F128(fp) => write!(f, "{}{}{}{}", punct("{f128}"), punct("("), lit_num(fp), punct(")"))?,
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match *self {
+			Const::Unit => write!(f, "{}", punct("()"))?,
 
-      Const::Array{kind, rng} => {
-        write!(f, "{}", punct("{["))?;
-        kind.dump(cre, sin, f, indent)?;
-        write!(f, "{} {}{}", punct(";"), rng.count(), punct("]}"))?;
+			Const::Bool(b) => write!(f, "{}", lit_bool(b))?,
 
-        write!(f, "{}", punct("["))?;
-        let mut first = true;
-        for id in cre.extra_get(rng) {
-          if !first { write!(f, "{} ", punct(","))?; }
-          first = false;
-          id.dump(cre, sin,  f, indent)?;
-        }
-        write!(f, "{}", punct("]"))?;
-      }
-      
-      Const::Str(s) => write!(f, "\"{}\"", sin.str(s))?,
-    }
+			Const::I8(i) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{i8}"),
+				punct("("),
+				lit_num(i),
+				punct(")")
+			)?,
+			Const::I16(i) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{i16}"),
+				punct("("),
+				lit_num(i),
+				punct(")")
+			)?,
+			Const::I32(i) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{i32}"),
+				punct("("),
+				lit_num(i),
+				punct(")")
+			)?,
+			Const::I64(i) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{i64}"),
+				punct("("),
+				lit_num(i),
+				punct(")")
+			)?,
+			Const::I128(i) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{i128}"),
+				punct("("),
+				lit_num(i),
+				punct(")")
+			)?,
 
-    Ok(())
-  }
+			Const::F16(fp) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{f16}"),
+				punct("("),
+				lit_num(fp),
+				punct(")")
+			)?,
+			Const::F32(fp) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{f32}"),
+				punct("("),
+				lit_num(fp),
+				punct(")")
+			)?,
+			Const::F64(fp) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{f64}"),
+				punct("("),
+				lit_num(fp),
+				punct(")")
+			)?,
+			Const::F128(fp) => write!(
+				f,
+				"{}{}{}{}",
+				punct("{f128}"),
+				punct("("),
+				lit_num(fp),
+				punct(")")
+			)?,
+
+			Const::Array { kind, rng } => {
+				write!(f, "{}", punct("{["))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, "{} {}{}", punct(";"), rng.count(), punct("]}"))?;
+
+				write!(f, "{}", punct("["))?;
+				let mut first = true;
+				for id in cre.extra_get(rng) {
+					if !first {
+						write!(f, "{} ", punct(","))?;
+					}
+					first = false;
+					id.dump(cre, sin, f, indent)?;
+				}
+				write!(f, "{}", punct("]"))?;
+			}
+
+			Const::Str(s) => write!(f, "\"{}\"", sin.str(s))?,
+		}
+
+		Ok(())
+	}
 }
 
 impl DumpHandler for Value {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match *self {
-      Value::SSA(idx) => write!(f, "{}", tmpval(format!("%{}", idx.0)))?,
-      
-      Value::Const(it) => it.dump(cre, sin, f, indent)?,
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match *self {
+			Value::SSA(idx) => write!(f, "{}", tmpval(format!("%{}", idx.0)))?,
 
-      Value::GlobalRef(it) => {
-        let sym: &Symbol = cre.get(it);
-        write!(f, "{}", tmpval(format!("@{}", cre.sym_str(sym.name))))?;
-      }
+			Value::Const(it) => it.dump(cre, sin, f, indent)?,
 
-      Value::Param(idx) => write!(f, "{}", tmpval(format!("${}", idx)))?,
-    }
+			Value::GlobalRef(it) => {
+				let sym: &Symbol = cre.get(it);
+				write!(f, "{}", tmpval(format!("@{}", cre.sym_str(sym.name))))?;
+			}
 
-    Ok(())
-  }
+			Value::Param(idx) => write!(f, "{}", tmpval(format!("${}", idx)))?,
+		}
+
+		Ok(())
+	}
 }
 
 
 // Others
 impl DumpHandler for SymbolStat {
-  fn dump(&self, _cre: &Krate, _sin: &StrInterner, f: &mut fmt::Formatter, _indent: usize) -> fmt::Result {
-    match self {
-      SymbolStat::Private  => write!(f, "{} ", kw("private"))?,
-      SymbolStat::Internal => write!(f, "{} ", kw("internal"))?,
-      SymbolStat::Export  => write!(f, "{} ", kw("export"))?,
-      SymbolStat::Import  => write!(f, "{} ", kw("import"))?,
-    }
-    Ok(())
-  }
+	fn dump(
+		&self,
+		_cre: &Krate,
+		_sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		_indent: usize,
+	) -> fmt::Result {
+		match self {
+			SymbolStat::Private => write!(f, "{} ", kw("private"))?,
+			SymbolStat::Internal => write!(f, "{} ", kw("internal"))?,
+			SymbolStat::Export => write!(f, "{} ", kw("export"))?,
+			SymbolStat::Import => write!(f, "{} ", kw("import"))?,
+		}
+		Ok(())
+	}
 }
 
 impl DumpHandler for FloatKind {
-  fn dump(&self, _cre: &Krate, _sin: &StrInterner, f: &mut fmt::Formatter, _indent: usize) -> fmt::Result {
-    let name = match self {
-      FloatKind::BF16 => "bf16",
-      FloatKind::F16 => "f16",
-      FloatKind::F32 => "f32",
-      FloatKind::F64 => "f64",
-      FloatKind::F128 => "f128",
-    };
-    write!(f, "{}", ty(name))
-  }
+	fn dump(
+		&self,
+		_cre: &Krate,
+		_sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		_indent: usize,
+	) -> fmt::Result {
+		let name = match self {
+			FloatKind::BF16 => "bf16",
+			FloatKind::F16 => "f16",
+			FloatKind::F32 => "f32",
+			FloatKind::F64 => "f64",
+			FloatKind::F128 => "f128",
+		};
+		write!(f, "{}", ty(name))
+	}
 }
 
 impl DumpHandler for Layout {
-  fn dump(&self, _cre: &Krate, _sin: &StrInterner, f: &mut fmt::Formatter, _indent: usize) -> fmt::Result {
-    write!(f, "{}", punct("![layout("))?;
-    
-    match self {
-      Layout::SST {align, size} => write!(f, "{}{}{}{}{}{}", punct("sst"), punct("("), punct(size), punct(":"), punct(align), punct(")"))?,
-      Layout::ZST  => write!(f, "{}", punct("zst"))?,
-      Layout::DST {align} => write!(f, "{}{}{}{}", punct("dst"), punct("("), align, punct(")"))?,
-      Layout::DSAT => write!(f, "{}", punct("dsat"))?,
-    }
+	fn dump(
+		&self,
+		_cre: &Krate,
+		_sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		_indent: usize,
+	) -> fmt::Result {
+		write!(f, "{}", punct("![layout("))?;
 
-    write!(f, "{}", punct(")]"))?;
+		match self {
+			Layout::SST { align, size } => write!(
+				f,
+				"{}{}{}{}{}{}",
+				punct("sst"),
+				punct("("),
+				punct(size),
+				punct(":"),
+				punct(align),
+				punct(")")
+			)?,
+			Layout::ZST => write!(f, "{}", punct("zst"))?,
+			Layout::DST { align } => write!(f, "{}{}{}{}", punct("dst"), punct("("), align, punct(")"))?,
+			Layout::DSAT => write!(f, "{}", punct("dsat"))?,
+		}
 
-    Ok(())
-  }
+		write!(f, "{}", punct(")]"))?;
+
+		Ok(())
+	}
 }
 
 
 // IDs
 macro_rules! impl_dump_id {
-  ($id_ty:ident, $node_ty:ident) => {
-    impl DumpHandler for $id_ty {
-      fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-        let node: &$node_ty = cre.get(*self);
-        node.dump(cre, sin, f, indent)
-      }
-    }
-  };
+	($id_ty:ident, $node_ty:ident) => {
+		impl DumpHandler for $id_ty {
+			fn dump(
+				&self,
+				cre: &Krate,
+				sin: &StrInterner,
+				f: &mut fmt::Formatter,
+				indent: usize,
+			) -> fmt::Result {
+				let node: &$node_ty = cre.get(*self);
+				node.dump(cre, sin, f, indent)
+			}
+		}
+	};
 }
 
-impl_dump_id!(SymbId,  Symbol);
-impl_dump_id!(TypeId,  Type);
-impl_dump_id!(BlokId,  Block);
-impl_dump_id!(InstId,  Inst);
+impl_dump_id!(SymbId, Symbol);
+impl_dump_id!(TypeId, Type);
+impl_dump_id!(BlokId, Block);
+impl_dump_id!(InstId, Inst);
 impl_dump_id!(ValueId, Value);
 
 impl DumpHandler for (MirId<SpecAny>, NodeKind) {
-  fn dump(&self, cre: &Krate, sin: &StrInterner, f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    match self.1 {
-      NodeKind::Type  => TypeId::new_from(*self).dump(cre, sin, f, indent),
-      NodeKind::Symb  => SymbId::new_from(*self).dump(cre, sin, f, indent),
-      NodeKind::Blok  => BlokId::new_from(*self).dump(cre, sin, f, indent),
-      NodeKind::Inst  => InstId::new_from(*self).dump(cre, sin, f, indent),
-      NodeKind::Value => ValueId::new_from(*self).dump(cre, sin, f, indent),
-      NodeKind::Any => write!(f, "<any>"),
-    }
-  }
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		match self.1 {
+			NodeKind::Type => TypeId::new_from(*self).dump(cre, sin, f, indent),
+			NodeKind::Symb => SymbId::new_from(*self).dump(cre, sin, f, indent),
+			NodeKind::Blok => BlokId::new_from(*self).dump(cre, sin, f, indent),
+			NodeKind::Inst => InstId::new_from(*self).dump(cre, sin, f, indent),
+			NodeKind::Value => ValueId::new_from(*self).dump(cre, sin, f, indent),
+			NodeKind::Any => write!(f, "<any>"),
+		}
+	}
 }
 
 impl DumpHandler for AnyId {
-  fn dump(&self, cre: &Krate, sin: &StrInterner,  f: &mut fmt::Formatter, indent: usize) -> fmt::Result {
-    (self.id(), self.kind()).dump(cre, sin, f, indent)
-  }
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		(self.id(), self.kind()).dump(cre, sin, f, indent)
+	}
 }

@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -20,140 +20,152 @@ use crate::{Export, ExportKind, ExportMap};
 
 
 impl ExportMap {
-  pub fn visit(cre: &Krate, deps: &Deps, sin: &StrInterner) -> Result<Self, Summary> {
-    ExportCollector::collect(cre, deps, sin)
-  }
+	pub fn visit(cre: &Krate, deps: &Deps, sin: &StrInterner) -> Result<Self, Summary> {
+		ExportCollector::collect(cre, deps, sin)
+	}
 }
 
 
 pub struct ExportCollector<'a> {
-  cre: &'a Krate,
-  deps: &'a Deps,
-  sin: &'a StrInterner,
-  scp: ExportMap,
-  sum: Summary,
+	cre: &'a Krate,
+	deps: &'a Deps,
+	sin: &'a StrInterner,
+	scp: ExportMap,
+	sum: Summary,
 }
 
 impl<'a> ExportCollector<'a> {
+	pub fn collect(
+		cre: &'a Krate,
+		deps: &'a Deps,
+		sin: &'a StrInterner,
+	) -> Result<ExportMap, Summary> {
+		let mut collector = Self {
+			cre,
+			deps,
+			sin,
+			scp: ExportMap::new(cre.cid(), cre.root()),
+			sum: Summary::new(),
+		};
 
-  pub fn collect(cre: &'a Krate, deps: &'a Deps, sin: &'a StrInterner) -> Result<ExportMap, Summary> {
-    let mut collector = Self {
-      cre,
-      deps,
-      sin,
-      scp: ExportMap::new(cre.cid(), cre.root()),
-      sum: Summary::new(),
-    };
+		if let Some(root_id) = cre.root() {
+			collector.process_container(root_id.to_any());
+		}
 
-    if let Some(root_id) = cre.root() {
-      collector.process_container(root_id.to_any());
-    }
-
-    if collector.sum.is_empty() {
-      Ok(collector.scp)
-    } else {
-      Err(collector.sum)
-    }
-  }
-
-
-  fn process_container(&mut self, container_id: AnyId) {
-    // Export tablosunda 'parent' zinciri tutulmaz; sadece sembol sözlüğü üretilir:
-    let mut current_exports = Export::new(Some(container_id));
+		if collector.sum.is_empty() {
+			Ok(collector.scp)
+		} else {
+			Err(collector.sum)
+		}
+	}
 
 
-    let mut generic = None;
-
-    // Kapsayıcının içindeki HIR item ID listesini al
-    let item_ids = match self.cre.get(ItemId::from_any(container_id)).kind {
-      ItemKind::RootNS{rng} | ItemKind::NameSpace{rng} => self.cre.extra_get(rng).collect(),
-
-      ItemKind::GenericNS{rng, ..} => {generic = Some(ItemId::from_any(container_id)); self.cre.extra_get(rng).collect()},
-
-      _ => vec![],
-    };
+	fn process_container(&mut self, container_id: AnyId) {
+		// Export tablosunda 'parent' zinciri tutulmaz; sadece sembol sözlüğü üretilir:
+		let mut current_exports = Export::new(Some(container_id));
 
 
-    // Mevcut modülün dışa açtığı tüm sembolleri kaydet
-    for &id in &item_ids {
-      let it = self.cre.get(id);
+		let mut generic = None;
 
-      // if !item.is_public() { continue; }
+		// Kapsayıcının içindeki HIR item ID listesini al
+		let item_ids = match self.cre.get(ItemId::from_any(container_id)).kind {
+			ItemKind::RootNS { rng } | ItemKind::NameSpace { rng } => self.cre.extra_get(rng).collect(),
 
-      let (name_sid, kind) = match it.kind {
-        // Modüller / İsim Alanları
-        ItemKind::NameSpace{..} => (it.name.unwrap(), ExportKind::NameSpace(id)),
-        ItemKind::GenericNS{..} => continue,
+			ItemKind::GenericNS { rng, .. } => {
+				generic = Some(ItemId::from_any(container_id));
+				self.cre.extra_get(rng).collect()
+			}
 
-        ItemKind::Using{kind} => (it.name.unwrap(), if let Some(generic) = generic {ExportKind::GenericType(generic, kind)} else {ExportKind::Type(kind)}),
+			_ => vec![],
+		};
 
-        ItemKind::Variable{kind, ..} => {
-          let sym = if it.attr.is_bare_mangling() {
-            if let Some(name) = it.name {
-              self.sin.str(name).to_string()
-            } else {
-              ManglerBare::new(self.cre, self.deps, self.sin, it.path)
-            }
-          } else {
-            ManglerQW::new(self.cre, self.deps, self.sin, it.path)
-          };
-          self.scp.add_symbol(id, sym);
-          (it.name.unwrap(), ExportKind::Expr(id, kind))
-        }
 
-        ItemKind::Function{kind, ..} => {
-          let sym = if it.attr.contains(ItemAttr::Entry) {
-            String::from("qw_entry")
-          } else if it.attr.is_bare_mangling() {
-            if let Some(name) = it.name {
-              self.sin.str(name).to_string()
-            } else {
-              ManglerBare::new(self.cre, self.deps, self.sin, it.path)
-            }
-          } else {
-            ManglerQW::new(self.cre, self.deps, self.sin, it.path)
-          };
-          self.scp.add_symbol(id, sym);
-          (it.name.unwrap(), ExportKind::Expr(id, kind))
-        }
+		// Mevcut modülün dışa açtığı tüm sembolleri kaydet
+		for &id in &item_ids {
+			let it = self.cre.get(id);
 
-        ItemKind::Impl{methods, ..} => {
-          for method_id in self.cre.extra_get(methods) {
-            let m_it = self.cre.get(method_id);
-            if let ItemKind::Function { .. } = m_it.kind {
-              let sym = if m_it.attr.is_bare_mangling() {
-                if let Some(name) = m_it.name {
-                  self.sin.str(name).to_string()
-                } else {
-                  ManglerBare::new(self.cre, self.deps, self.sin, m_it.path)
-                }
-              } else {
-                ManglerQW::new(self.cre, self.deps, self.sin, m_it.path)
-              };
-              self.scp.add_symbol(method_id, sym);
-            }
-          }
-          continue;
-        }
+			// if !item.is_public() { continue; }
 
-        _ => todo!("{it:#?}"),
-      };
+			let (name_sid, kind) = match it.kind {
+				// Modüller / İsim Alanları
+				ItemKind::NameSpace { .. } => (it.name.unwrap(), ExportKind::NameSpace(id)),
+				ItemKind::GenericNS { .. } => continue,
 
-      let name = self.sin.str(name_sid).to_string();
-      current_exports.insert(name, kind);
-    }
+				ItemKind::Using { kind } => (
+					it.name.unwrap(),
+					if let Some(generic) = generic {
+						ExportKind::GenericType(generic, kind)
+					} else {
+						ExportKind::Type(kind)
+					},
+				),
 
-    // Kapsamı kaydet
-    self.scp.map.insert(container_id, current_exports);
+				ItemKind::Variable { kind, .. } => {
+					let sym = if it.attr.is_bare_mangling() {
+						if let Some(name) = it.name {
+							self.sin.str(name).to_string()
+						} else {
+							ManglerBare::new(self.cre, self.deps, self.sin, it.path)
+						}
+					} else {
+						ManglerQW::new(self.cre, self.deps, self.sin, it.path)
+					};
+					self.scp.add_symbol(id, sym);
+					(it.name.unwrap(), ExportKind::Expr(id, kind))
+				}
 
-    // Yalnızca alt NameSpace'lerin içine gir
-    for &id in &item_ids {
-      let item = self.cre.get(id);
-      
-      if let ItemKind::NameSpace{..} = item.kind {
-        self.process_container(id.to_any())
-      }
-    }
-  }
+				ItemKind::Function { kind, .. } => {
+					let sym = if it.attr.contains(ItemAttr::Entry) {
+						String::from("qw_entry")
+					} else if it.attr.is_bare_mangling() {
+						if let Some(name) = it.name {
+							self.sin.str(name).to_string()
+						} else {
+							ManglerBare::new(self.cre, self.deps, self.sin, it.path)
+						}
+					} else {
+						ManglerQW::new(self.cre, self.deps, self.sin, it.path)
+					};
+					self.scp.add_symbol(id, sym);
+					(it.name.unwrap(), ExportKind::Expr(id, kind))
+				}
 
+				ItemKind::Impl { methods, .. } => {
+					for method_id in self.cre.extra_get(methods) {
+						let m_it = self.cre.get(method_id);
+						if let ItemKind::Function { .. } = m_it.kind {
+							let sym = if m_it.attr.is_bare_mangling() {
+								if let Some(name) = m_it.name {
+									self.sin.str(name).to_string()
+								} else {
+									ManglerBare::new(self.cre, self.deps, self.sin, m_it.path)
+								}
+							} else {
+								ManglerQW::new(self.cre, self.deps, self.sin, m_it.path)
+							};
+							self.scp.add_symbol(method_id, sym);
+						}
+					}
+					continue;
+				}
+
+				_ => todo!("{it:#?}"),
+			};
+
+			let name = self.sin.str(name_sid).to_string();
+			current_exports.insert(name, kind);
+		}
+
+		// Kapsamı kaydet
+		self.scp.map.insert(container_id, current_exports);
+
+		// Yalnızca alt NameSpace'lerin içine gir
+		for &id in &item_ids {
+			let item = self.cre.get(id);
+
+			if let ItemKind::NameSpace { .. } = item.kind {
+				self.process_container(id.to_any())
+			}
+		}
+	}
 }

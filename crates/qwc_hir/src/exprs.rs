@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -20,202 +20,301 @@ use crate::{ExprId, ExprRng, ItemId, TypeId};
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub enum Const {
-  // ZST
-  Unit,
+	// ZST
+	Unit,
 
-  // Primitive
-  Bool(bool),
-  Str(Sid),
-  Char(char),
-  
-  // Integer
-  U8(u8),
-  U16(u16),
-  U32(u32),
-  U64(u64),
-  U128(u128),
-  
-  I8(i8),
-  I16(i16),
-  I32(i32),
-  I64(i64),
-  I128(i128),
-  
-  // Bit
-  B8(u8),
-  B16(u16),
-  B32(u32),
-  B64(u64),
-  B128(u128),
+	// Primitive
+	Bool(bool),
+	Str(Sid),
+	Char(char),
 
-  // Float
-  F16(ieee::Half),
-  F32(ieee::Single),
-  F64(ieee::Double),
-  F128(ieee::Quad),
+	// Integer
+	U8(u8),
+	U16(u16),
+	U32(u32),
+	U64(u64),
+	U128(u128),
 
-  // Array
-  Array(TypeId, ExprRng /* must be const */),
+	I8(i8),
+	I16(i16),
+	I32(i32),
+	I64(i64),
+	I128(i128),
+
+	// Bit
+	B8(u8),
+	B16(u16),
+	B32(u32),
+	B64(u64),
+	B128(u128),
+
+	// Float
+	F16(ieee::Half),
+	F32(ieee::Single),
+	F64(ieee::Double),
+	F128(ieee::Quad),
+
+	// Array
+	Array(TypeId, ExprRng /* must be const */),
 }
-
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum IntArithmeticFlg {
-  Overflow, Checked, Saturating
+	Overflow,
+	Checked,
+	Saturating,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum IntArithmeticOp {
-  Add, Sub, Mul, Div, Rem
+	Add,
+	Sub,
+	Mul,
+	Div,
+	Rem,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum IntConditionOp {
-  Eq, Ne, Gt, Lt, GtEq, LtEq
+	Eq,
+	Ne,
+	Gt,
+	Lt,
+	GtEq,
+	LtEq,
 }
-
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum FloatArithmeticOp {
-  Add, Sub, Mul, Div, Rem
+	Add,
+	Sub,
+	Mul,
+	Div,
+	Rem,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum FloatConditionOp {
-  Eq, Ne, Gt, Lt, GtEq, LtEq
+	Eq,
+	Ne,
+	Gt,
+	Lt,
+	GtEq,
+	LtEq,
 }
-
-
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum BoolConditionOp {
-  Eq, Ne
+	Eq,
+	Ne,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum BoolLogicOp {
-  And, Or, Xor
+	And,
+	Or,
+	Xor,
 }
-
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub enum ExprKind {
-  GenericExpr{generic: ItemId, idx: u32},
-  GenericRaw{generic: ItemId, kind: ExprId},
-  Error,
-  
-  // Const
-  Const(Const),
+	GenericExpr {
+		generic: ItemId,
+		idx: u32,
+	},
+	GenericRaw {
+		generic: ItemId,
+		kind: ExprId,
+	},
+	Error,
 
-  // Addr
-  Ref(ExprId, bool /* ism */),
-  Deref(ExprId),
+	// Const
+	Const(Const),
 
-  // Ref
-  GlobalRef(ItemId),
-  LocalRef(u32),
+	// Addr
+	Ref(ExprId, bool /* ism */),
+	Deref(ExprId),
 
-  // Variable
-  Let{local: u32, init: ExprId},
+	// Ref
+	GlobalRef(ItemId),
+	LocalRef(u32),
 
-  // Code
-  Block{stmt: ExprRng, expr: Option<ExprId>},
+	// Variable
+	Let {
+		local: u32,
+		init: ExprId,
+	},
 
-  // TypeOf
-  TypeOf{kind: TypeId},
+	// Code
+	Block {
+		stmt: ExprRng,
+		expr: Option<ExprId>,
+	},
 
-  // Assign
-  Assign{lhs: ExprId, rhs: ExprId},
+	// TypeOf
+	TypeOf {
+		kind: TypeId,
+	},
 
-  // Loop
-  Loop{blok: ExprId, elsb: Option<ExprId>},
+	// Assign
+	Assign {
+		lhs: ExprId,
+		rhs: ExprId,
+	},
 
-  // Route
-  Return(ExprId),
-  Break(Option<ExprId>),
-  Continue,
+	// Loop
+	Loop {
+		blok: ExprId,
+		elsb: Option<ExprId>,
+	},
 
-  // Branch
-  If{cond: ExprId, then: ExprId, elsb: Option<ExprId>},
+	// Route
+	Return(ExprId),
+	Break(Option<ExprId>),
+	Continue,
 
-  // Call
-  Call{callee: ExprId, args: ExprRng},
-  
-  BoundSelfMethod{callee: ExprId, this: ExprId},
-  
-  // Field
-  Field{target: ExprId, idx: u32},
-  CombinatedInit{kind: TypeId, fields: ExprRng},
+	// Branch
+	If {
+		cond: ExprId,
+		then: ExprId,
+		elsb: Option<ExprId>,
+	},
 
-  // Integer
-  IntArithmetic{op: IntArithmeticOp, flg: IntArithmeticFlg, lhs: ExprId, rhs: ExprId},
-  AssignIntArithmetic{op: IntArithmeticOp, flg: IntArithmeticFlg, lhs: ExprId, rhs: ExprId},
-  
-  IntCondition{op: IntConditionOp, lhs: ExprId, rhs: ExprId},
-  
-  IntNeg(ExprId),
-  
-  // Floating
-  FloatArithmetic{op: FloatArithmeticOp, lhs: ExprId, rhs: ExprId},
-  AssignFloatArithmetic{op: FloatArithmeticOp, lhs: ExprId, rhs: ExprId},
-  
-  FloatCondition{op: FloatConditionOp, lhs: ExprId, rhs: ExprId},
-  
-  FloatNeg(ExprId),
-  
-  // Bool
-  BoolCondition{op: BoolConditionOp, lhs: ExprId, rhs: ExprId},
-  BoolLogic{op: BoolLogicOp, lhs: ExprId, rhs: ExprId},
-  BoolNot(ExprId),
+	// Call
+	Call {
+		callee: ExprId,
+		args: ExprRng,
+	},
 
-  // Cast
+	BoundSelfMethod {
+		callee: ExprId,
+		this: ExprId,
+	},
 
-  /// Primitive integer cast (x as i64, etc.)
-  IntCast(ExprId),
-  FloatCast(ExprId),
-  
-  IntToFloatCast(ExprId),
-  FloatToIntCast(ExprId),
+	// Field
+	Field {
+		target: ExprId,
+		idx: u32,
+	},
+	CombinatedInit {
+		kind: TypeId,
+		fields: ExprRng,
+	},
 
-  /// &Type => &Iface
-  CastToIfaceRef{ref_of_expr: ExprId, ref_of_type: TypeId, target_iface: TypeId},
-  
-  /// Type => Trait
-  CastToTrait{expr: ExprId, target_trait: TypeId},
-  
-  CastToPtr{expr: ExprId},
+	// Integer
+	IntArithmetic {
+		op: IntArithmeticOp,
+		flg: IntArithmeticFlg,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+	AssignIntArithmetic {
+		op: IntArithmeticOp,
+		flg: IntArithmeticFlg,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+
+	IntCondition {
+		op: IntConditionOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+
+	IntNeg(ExprId),
+
+	// Floating
+	FloatArithmetic {
+		op: FloatArithmeticOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+	AssignFloatArithmetic {
+		op: FloatArithmeticOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+
+	FloatCondition {
+		op: FloatConditionOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+
+	FloatNeg(ExprId),
+
+	// Bool
+	BoolCondition {
+		op: BoolConditionOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+	BoolLogic {
+		op: BoolLogicOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+	BoolNot(ExprId),
+
+	// Cast
+	/// Primitive integer cast (x as i64, etc.)
+	IntCast(ExprId),
+	FloatCast(ExprId),
+
+	IntToFloatCast(ExprId),
+	FloatToIntCast(ExprId),
+
+	/// &Type => &Iface
+	CastToIfaceRef {
+		ref_of_expr: ExprId,
+		ref_of_type: TypeId,
+		target_iface: TypeId,
+	},
+
+	/// Type => Trait
+	CastToTrait {
+		expr: ExprId,
+		target_trait: TypeId,
+	},
+
+	CastToPtr {
+		expr: ExprId,
+	},
 }
-
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum ExprCategory {
-  RValue,
-  LValueMut,
-  LValueImm,
+	RValue,
+	LValueMut,
+	LValueImm,
 }
 
 impl ExprCategory {
-  pub fn lvalue(ism: bool) -> Self {
-    if ism { ExprCategory::LValueMut } else { ExprCategory::LValueImm }
-  }
+	pub fn lvalue(ism: bool) -> Self {
+		if ism {
+			ExprCategory::LValueMut
+		} else {
+			ExprCategory::LValueImm
+		}
+	}
 
-  pub fn is_lvalue(&self) -> bool {
-    matches!(self, ExprCategory::LValueImm | ExprCategory::LValueMut)
-  }
+	pub fn is_lvalue(&self) -> bool {
+		matches!(self, ExprCategory::LValueImm | ExprCategory::LValueMut)
+	}
 }
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub struct Expr {
-  pub kind: ExprKind,
-  pub category: ExprCategory,
-  pub pos: Span,
+	pub kind: ExprKind,
+	pub category: ExprCategory,
+	pub pos: Span,
 
-  /// Evaluated Type
-  pub ety: TypeId
+	/// Evaluated Type
+	pub ety: TypeId,
 }

@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -18,61 +18,68 @@ use qwc_hir as hir;
 
 #[derive(Clone, Debug)]
 pub struct LocalVarInfo {
-  pub name: Sid,
-  pub ty: hir::TypeId,
-  pub ism: bool,
-  pub span: Span,
+	pub name: Sid,
+	pub ty: hir::TypeId,
+	pub ism: bool,
+	pub span: Span,
 }
 
 
 #[derive(Clone, Debug)]
 pub struct LocalScopeManager {
-  pub locals: Vec<LocalVarInfo>,
-  pub scopes: Vec<FxHashMap<Sid, u32>>,
+	pub locals: Vec<LocalVarInfo>,
+	pub scopes: Vec<FxHashMap<Sid, u32>>,
 }
 
 
 impl LocalScopeManager {
+	pub fn push_scope(&mut self) {
+		self.scopes.push(FxHashMap::default());
+	}
 
-  pub fn push_scope(&mut self) {
-    self.scopes.push(FxHashMap::default());
-  }
+	pub fn pop_scope(&mut self) {
+		self.scopes.pop();
+	}
 
-  pub fn pop_scope(&mut self) {
-    self.scopes.pop();
-  }
+	pub fn insert(&mut self, name: Sid, ty: hir::TypeId, ism: bool, span: impl Into<Span>) -> u32 {
+		let id = self.locals.len() as u32;
+		self.locals.push(LocalVarInfo {
+			name,
+			ty,
+			ism,
+			span: span.into(),
+		});
+		self
+			.scopes
+			.last_mut()
+			.expect("no active scope")
+			.insert(name, id);
+		id
+	}
 
-  pub fn insert(&mut self, name: Sid, ty: hir::TypeId, ism: bool, span: impl Into<Span>) -> u32 {
-    let id = self.locals.len() as u32;
-    self.locals.push(LocalVarInfo { name, ty, ism, span: span.into() });
-    self.scopes.last_mut().expect("no active scope").insert(name, id);
-    id
-  }
+	pub fn lookup(&self, name: &Sid) -> Option<u32> {
+		for scope in self.scopes.iter().rev() {
+			if let Some(&id) = scope.get(name) {
+				return Some(id);
+			}
+		}
+		None
+	}
 
-  pub fn lookup(&self, name: &Sid) -> Option<u32> {
-    for scope in self.scopes.iter().rev() {
-      if let Some(&id) = scope.get(name) {
-        return Some(id);
-      }
-    }
-    None
-  }
+	pub fn get_local(&self, id: u32) -> &LocalVarInfo {
+		&self.locals[id as usize]
+	}
 
-  pub fn get_local(&self, id: u32) -> &LocalVarInfo {
-    &self.locals[id as usize]
-  }
-
-  pub fn locals_len(&self) -> usize {
-    self.locals.len()
-  }
-
+	pub fn locals_len(&self) -> usize {
+		self.locals.len()
+	}
 }
 
 impl Default for LocalScopeManager {
-  fn default() -> Self {
-    Self {
-      locals: Vec::new(),
-      scopes: vec![FxHashMap::default()],
-    }
-  }
+	fn default() -> Self {
+		Self {
+			locals: Vec::new(),
+			scopes: vec![FxHashMap::default()],
+		}
+	}
 }

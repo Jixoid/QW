@@ -1,17 +1,23 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
 use qwc_comptime::{Evaluator, GetConst};
-use qwc_diagnostic::{Message, Status::{self, Success}, StatusApi, Summary, msg::{THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT}, ret_err};
+use qwc_diagnostic::{
+	Message,
+	Status::{self, Success},
+	StatusApi, Summary,
+	msg::{THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT},
+	ret_err,
+};
 use qwc_hir as hir;
 use qwc_mir::{self as mir, PushOkApi};
 use qwc_target::DialectOption;
@@ -22,233 +28,318 @@ use crate::{Ctx, Layouter};
 pub struct TypeLow;
 
 impl TypeLow {
+	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<mir::TypeId> {
+		if let Some(&id) = ctx.cmap.cache_type.get(&id) {
+			return Success(id);
+		}
 
-  pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<mir::TypeId> {
-    if let Some(&id) = ctx.cmap.cache_type.get(&id) { return Success(id) }
+		let it = ctx.get(id);
 
-    let it = ctx.get(id);
+		use hir::TypeKind::*;
+		let ty = match it.kind {
+			// Primitive
+			Unit => ctx.tin.ty_unit(),
 
-    use hir::TypeKind::*;
-    let ty = match it.kind {
-      // Primitive
-      Unit => ctx.tin.ty_unit(),
-      
-      Int(len, _) => Self::low_int(ctx, sum, len)?,
-      ArchInt(_) => ctx.tin.ty_arch_int(),
-      Bit(len) => Self::low_int(ctx, sum, len)?,
-      Float(len) => Self::low_float(ctx, sum, len)?,
-      Bool => ctx.tin.ty_bool(),
-      Char => ctx.tin.ty_i32(),
+			Int(len, _) => Self::low_int(ctx, sum, len)?,
+			ArchInt(_) => ctx.tin.ty_arch_int(),
+			Bit(len) => Self::low_int(ctx, sum, len)?,
+			Float(len) => Self::low_float(ctx, sum, len)?,
+			Bool => ctx.tin.ty_bool(),
+			Char => ctx.tin.ty_i32(),
 
-      Ref{kind, addrspace, ..} => Self::low_ref(ctx, sum, kind, addrspace)?,
-      Ptr{kind, addrspace, ..} => Self::low_ptr(ctx, sum, kind, addrspace)?,
+			Ref {
+				kind, addrspace, ..
+			} => Self::low_ref(ctx, sum, kind, addrspace)?,
+			Ptr {
+				kind, addrspace, ..
+			} => Self::low_ptr(ctx, sum, kind, addrspace)?,
 
-      // Combinated
-      Struct(rng) => Self::low_struct(ctx, sum, id, rng, id.cid())?,
-      ItemStruct{fields: rng, ..} => Self::low_struct(ctx, sum, id, rng, id.cid())?,
-      Tuple(rng) => Self::low_tuple(ctx, sum, rng, id.cid())?,
-      ItemTuple{fields: rng, ..} => Self::low_tuple(ctx, sum, rng, id.cid())?,
-      
-      ItemIface{methods: rng, ..} => Self::low_iface(ctx, sum, rng)?,
-      
-      TraitFrom{hidden, ..} => Self::low_trait_from(ctx, sum, hidden)?,
-      
-      ItemEnum{..} => ctx.tin.ty_i32(),
-      ItemFlag{..} => ctx.tin.ty_i32(),
-      
-      Option(inner) => Self::low(ctx, sum, inner)?,
-      
-      // Sequential
-      Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
+			// Combinated
+			Struct(rng) => Self::low_struct(ctx, sum, id, rng, id.cid())?,
+			ItemStruct { fields: rng, .. } => Self::low_struct(ctx, sum, id, rng, id.cid())?,
+			Tuple(rng) => Self::low_tuple(ctx, sum, rng, id.cid())?,
+			ItemTuple { fields: rng, .. } => Self::low_tuple(ctx, sum, rng, id.cid())?,
 
-      // Callable
-      Fun{self_kind, args, ret} => Self::low_fun(ctx, sum, self_kind, args, ret, id.cid())?,
-      
-      // Logic Error
-      ItemTrait{..} | AssociatedType{..} | GenericType{..} => panic!("this type must not have infiltrated this layer!"),
+			ItemIface { methods: rng, .. } => Self::low_iface(ctx, sum, rng)?,
 
-      kind @_ => todo!("{kind:#?}")
-    };
+			TraitFrom { hidden, .. } => Self::low_trait_from(ctx, sum, hidden)?,
 
-    ctx.cmap.cache_type.insert(id, ty);
+			ItemEnum { .. } => ctx.tin.ty_i32(),
+			ItemFlag { .. } => ctx.tin.ty_i32(),
 
-    Success(ty)
-  }
+			Option(inner) => Self::low(ctx, sum, inner)?,
 
+			// Sequential
+			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
 
-  fn low_int(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
-    let it = match len {
-      8   => ctx.tin.ty_i8(),
-      16  => ctx.tin.ty_i16(),
-      32  => ctx.tin.ty_i32(),
-      64  => ctx.tin.ty_i64(),
-      128 => ctx.tin.ty_i128(),
-      _ => unreachable!()
-    };
+			// Callable
+			Fun {
+				self_kind,
+				args,
+				ret,
+			} => Self::low_fun(ctx, sum, self_kind, args, ret, id.cid())?,
 
-    Success(it)
-  }
+			// Logic Error
+			ItemTrait { .. } | AssociatedType { .. } | GenericType { .. } => {
+				panic!("this type must not have infiltrated this layer!")
+			}
 
-  fn low_float(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
-    let it = match len {
-      16  => ctx.tin.ty_f16(),
-      32  => ctx.tin.ty_f32(),
-      64  => ctx.tin.ty_f64(),
-      128 => ctx.tin.ty_f128(),
-      _ => unreachable!()
-    };
+			kind @ _ => todo!("{kind:#?}"),
+		};
 
-    Success(it)
-  }
+		ctx.cmap.cache_type.insert(id, ty);
+
+		Success(ty)
+	}
 
 
-  fn low_ref(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId, addrspace: Option<hir::ExprId>) -> Status<mir::TypeId> {
-    let addr = addrspace.map(|id| Evaluator::new(ctx.src).eval(sum, id)).transpose()?.map(|cs| cs.get_u16(sum)).transpose()?;
-    
-    let addr = match (ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES), addr) {
-      (true, None) => ret_err!(sum, Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)),
-      (false, Some(..)) => ret_err!(sum, Message::error_nopos(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT)),
+	fn low_int(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
+		let it = match len {
+			8 => ctx.tin.ty_i8(),
+			16 => ctx.tin.ty_i16(),
+			32 => ctx.tin.ty_i32(),
+			64 => ctx.tin.ty_i64(),
+			128 => ctx.tin.ty_i128(),
+			_ => unreachable!(),
+		};
 
-      (true, Some(v)) => v,
-      (false, None) => 0,
-    };
-    
-    
-    use hir::TypeKind::*;
-    let it = match ctx.get(id).kind {
-      Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
-      
-      ItemIface{..} => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
-    
-      _ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
-    };
-    
-    Success(it)
-  }
+		Success(it)
+	}
 
-  fn low_ptr(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId, addrspace: Option<hir::ExprId>) -> Status<mir::TypeId> {
-    let addr = addrspace.map(|id| Evaluator::new(ctx.src).eval(sum, id)).transpose()?.map(|cs| cs.get_u16(sum)).transpose()?;
-    
-    let addr = match (ctx.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES), addr) {
-      (true, None) => ret_err!(sum, Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)),
-      (false, Some(..)) => ret_err!(sum, Message::error_nopos(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT)),
+	fn low_float(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
+		let it = match len {
+			16 => ctx.tin.ty_f16(),
+			32 => ctx.tin.ty_f32(),
+			64 => ctx.tin.ty_f64(),
+			128 => ctx.tin.ty_f128(),
+			_ => unreachable!(),
+		};
 
-      (true, Some(v)) => v,
-      (false, None) => 0,
-    };
+		Success(it)
+	}
 
 
-    use hir::TypeKind::*;
-    let it = match ctx.get(id).kind {
-      Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
-      
-      ItemIface{..} => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
-    
-      _ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
-    };
-    
-    Success(it)
-  }
+	fn low_ref(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::TypeId,
+		addrspace: Option<hir::ExprId>,
+	) -> Status<mir::TypeId> {
+		let addr = addrspace
+			.map(|id| Evaluator::new(ctx.src).eval(sum, id))
+			.transpose()?
+			.map(|cs| cs.get_u16(sum))
+			.transpose()?;
+
+		let addr = match (
+			ctx
+				.dialect
+				.contains(DialectOption::SPECIFIED_ADDRESS_SPACES),
+			addr,
+		) {
+			(true, None) => ret_err!(
+				sum,
+				Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)
+			),
+			(false, Some(..)) => ret_err!(
+				sum,
+				Message::error_nopos(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT)
+			),
+
+			(true, Some(v)) => v,
+			(false, None) => 0,
+		};
 
 
-  fn low_array(ctx: &mut Ctx, sum: &mut Summary, kind: hir::TypeId, ext: hir::ExprId) -> Status<mir::TypeId> {
-    let elem_ty = Self::low(ctx, sum, kind)?;
+		use hir::TypeKind::*;
+		let it = match ctx.get(id).kind {
+			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
 
-    let count = Evaluator::new(ctx.src).eval(sum, ext)?.get_u64(sum)?;
+			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
 
-    let kind = mir::TypeKind::Array(elem_ty, count);
-    mir::Type {
-      kind,
-      layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
-    }.push_ok(ctx.cre)
-  }
+			_ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
+		};
+
+		Success(it)
+	}
+
+	fn low_ptr(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::TypeId,
+		addrspace: Option<hir::ExprId>,
+	) -> Status<mir::TypeId> {
+		let addr = addrspace
+			.map(|id| Evaluator::new(ctx.src).eval(sum, id))
+			.transpose()?
+			.map(|cs| cs.get_u16(sum))
+			.transpose()?;
+
+		let addr = match (
+			ctx
+				.dialect
+				.contains(DialectOption::SPECIFIED_ADDRESS_SPACES),
+			addr,
+		) {
+			(true, None) => ret_err!(
+				sum,
+				Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)
+			),
+			(false, Some(..)) => ret_err!(
+				sum,
+				Message::error_nopos(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT)
+			),
+
+			(true, Some(v)) => v,
+			(false, None) => 0,
+		};
 
 
-  fn low_struct(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId, rng: hir::ThingRng, cid: hir::CID) -> Status<mir::TypeId> {
-    let kinds: Vec<hir::TypeId> = {
-      let krate = ctx.get_krate(cid);
-      krate.extra_get(rng).map(|id| {
-        let hir::Thing::NamedType(_, kind) = *krate.get(id) else { unreachable!() };
-        kind
-      }).collect()
-    };
+		use hir::TypeKind::*;
+		let it = match ctx.get(id).kind {
+			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
 
-    let is_c = ctx.get(id).attr.contains(hir::TypeAttr::C);
+			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
 
-    let mut sub = Vec::with_capacity(kinds.len());
-    for kind in kinds {
-      sub.push(TypeLow::low(ctx, sum, kind)?);
-    }
-    let rng = ctx.cre.extra(&sub);
+			_ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
+		};
+
+		Success(it)
+	}
 
 
-    // Post
-    let kind = mir::TypeKind::Struct(rng);
+	fn low_array(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		kind: hir::TypeId,
+		ext: hir::ExprId,
+	) -> Status<mir::TypeId> {
+		let elem_ty = Self::low(ctx, sum, kind)?;
 
-    mir::Type {
-      kind,
-      layout: Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, is_c)?,
-    }.push_ok(ctx.cre)
-  }
+		let count = Evaluator::new(ctx.src).eval(sum, ext)?.get_u64(sum)?;
 
-  fn low_tuple(ctx: &mut Ctx, sum: &mut Summary, rng: hir::TypeRng, cid: hir::CID) -> Status<mir::TypeId> {
-    let kinds: Vec<hir::TypeId> = {
-      let krate = ctx.get_krate(cid);
-      krate.extra_get(rng).collect()
-    };
+		let kind = mir::TypeKind::Array(elem_ty, count);
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
 
-    let mut sub = Vec::with_capacity(kinds.len());
-    for kind in kinds {
-      sub.push(TypeLow::low(ctx, sum, kind)?);
-    }
-    let rng = ctx.cre.extra(&sub);
 
-    // Post
-    let kind = mir::TypeKind::Struct(rng);
+	fn low_struct(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::TypeId,
+		rng: hir::ThingRng,
+		cid: hir::CID,
+	) -> Status<mir::TypeId> {
+		let kinds: Vec<hir::TypeId> = {
+			let krate = ctx.get_krate(cid);
+			krate
+				.extra_get(rng)
+				.map(|id| {
+					let hir::Thing::NamedType(_, kind) = *krate.get(id) else {
+						unreachable!()
+					};
+					kind
+				})
+				.collect()
+		};
 
-    mir::Type {
-      kind,
-      layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
-    }.push_ok(ctx.cre)
-  }
+		let is_c = ctx.get(id).attr.contains(hir::TypeAttr::C);
 
-  fn low_iface(_ctx: &mut Ctx, _sum: &mut Summary, _rng: hir::ThingRng) -> Status<mir::TypeId> {
-    todo!()
-  }
+		let mut sub = Vec::with_capacity(kinds.len());
+		for kind in kinds {
+			sub.push(TypeLow::low(ctx, sum, kind)?);
+		}
+		let rng = ctx.cre.extra(&sub);
 
-  fn low_trait_from(ctx: &mut Ctx, sum: &mut Summary, hidden: hir::TypeId) -> Status<mir::TypeId> {
-    TypeLow::low(ctx, sum, hidden)
-  }
 
-  fn low_fun(ctx: &mut Ctx, sum: &mut Summary, self_kind: Option<hir::TypeId>, args: hir::ThingRng, ret: hir::TypeId, cid: hir::CID) -> Status<mir::TypeId> {
-    let kinds: Vec<hir::TypeId> = {
-      let krate = ctx.get_krate(cid);
-      krate.extra_get(args).map(|id| {
-        let hir::Thing::NamedType(_, kind) = *krate.get(id) else { unreachable!() };
-        kind
-      }).collect()
-    };
+		// Post
+		let kind = mir::TypeKind::Struct(rng);
 
-    let mut ctn = Vec::with_capacity(kinds.len() + (self_kind.is_some() as usize));
-    if let Some(self_kind) = self_kind {
-      ctn.push(Self::low(ctx, sum, self_kind)?);
-    }
-    for kind in kinds {
-      ctn.push(Self::low(ctx, sum, kind)?);
-    }
-    let args = ctx.cre.extra(&ctn);
+		mir::Type {
+			kind,
+			layout: Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, is_c)?,
+		}
+		.push_ok(ctx.cre)
+	}
 
-    let ret = Self::low(ctx, sum, ret)?;
+	fn low_tuple(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		rng: hir::TypeRng,
+		cid: hir::CID,
+	) -> Status<mir::TypeId> {
+		let kinds: Vec<hir::TypeId> = {
+			let krate = ctx.get_krate(cid);
+			krate.extra_get(rng).collect()
+		};
 
-    // Post
-    let kind = mir::TypeKind::Fun{
-      args, ret,
-    };
+		let mut sub = Vec::with_capacity(kinds.len());
+		for kind in kinds {
+			sub.push(TypeLow::low(ctx, sum, kind)?);
+		}
+		let rng = ctx.cre.extra(&sub);
 
-    mir::Type{
-      kind,
-      layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
-    }.push_ok(ctx.cre)
-  }
+		// Post
+		let kind = mir::TypeKind::Struct(rng);
 
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
+
+	fn low_iface(_ctx: &mut Ctx, _sum: &mut Summary, _rng: hir::ThingRng) -> Status<mir::TypeId> {
+		todo!()
+	}
+
+	fn low_trait_from(ctx: &mut Ctx, sum: &mut Summary, hidden: hir::TypeId) -> Status<mir::TypeId> {
+		TypeLow::low(ctx, sum, hidden)
+	}
+
+	fn low_fun(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		self_kind: Option<hir::TypeId>,
+		args: hir::ThingRng,
+		ret: hir::TypeId,
+		cid: hir::CID,
+	) -> Status<mir::TypeId> {
+		let kinds: Vec<hir::TypeId> = {
+			let krate = ctx.get_krate(cid);
+			krate
+				.extra_get(args)
+				.map(|id| {
+					let hir::Thing::NamedType(_, kind) = *krate.get(id) else {
+						unreachable!()
+					};
+					kind
+				})
+				.collect()
+		};
+
+		let mut ctn = Vec::with_capacity(kinds.len() + (self_kind.is_some() as usize));
+		if let Some(self_kind) = self_kind {
+			ctn.push(Self::low(ctx, sum, self_kind)?);
+		}
+		for kind in kinds {
+			ctn.push(Self::low(ctx, sum, kind)?);
+		}
+		let args = ctx.cre.extra(&ctn);
+
+		let ret = Self::low(ctx, sum, ret)?;
+
+		// Post
+		let kind = mir::TypeKind::Fun { args, ret };
+
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
 }

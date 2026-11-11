@@ -1,16 +1,22 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
-use qwc_diagnostic::{Applicability, Label, Message, Span, Status::{self, Success}, Suggestion, Summary, msg::*, ret_err};
+use qwc_diagnostic::{
+	Applicability, Label, Message, Span,
+	Status::{self, Success},
+	Suggestion, Summary,
+	msg::*,
+	ret_err,
+};
 use qwc_ast as ast;
 use qwc_hir::{self as hir, CID, Deps};
 use qwc_string_interner::StrInterner;
@@ -21,251 +27,331 @@ use crate::{LocalScopeManager, Scope, ScopeKind, ScopeKindAst, ScopeKindHir, Sco
 
 #[derive(Copy, Clone)]
 pub struct LookupResult<'ast> {
-  pub kind: ScopeKind,
-  pub span: Span,
-  pub in_scope: &'ast Scope,
+	pub kind: ScopeKind,
+	pub span: Span,
+	pub in_scope: &'ast Scope,
 }
 
 impl<'ast> LookupResult<'ast> {
-  pub fn get_k(self) -> (ScopeKind, &'ast Scope, Span) {
-    (self.kind, self.in_scope, self.span)
-  }
+	pub fn get_k(self) -> (ScopeKind, &'ast Scope, Span) {
+		(self.kind, self.in_scope, self.span)
+	}
 }
 
 
 pub struct Resolver<'ast, 'loc, 'imod> {
-  scp: &'ast ScopeMap,
-  sin: &'ast StrInterner,
-  current: &'ast Scope,
-  loc: Option<&'loc LocalScopeManager>,
+	scp: &'ast ScopeMap,
+	sin: &'ast StrInterner,
+	current: &'ast Scope,
+	loc: Option<&'loc LocalScopeManager>,
 
-  ideps: &'imod Deps,
-  imods: &'imod [CID],
+	ideps: &'imod Deps,
+	imods: &'imod [CID],
 }
 
 
-fn find_did_you_mean<'a, S: Copy>(input: &str, candidates: &[(&'a str, S)]) -> Option<(&'a str, S)> {
-  let max_distance = (input.chars().count() / 3).max(1);
+fn find_did_you_mean<'a, S: Copy>(
+	input: &str,
+	candidates: &[(&'a str, S)],
+) -> Option<(&'a str, S)> {
+	let max_distance = (input.chars().count() / 3).max(1);
 
-  candidates
-    .iter()
-    .map(|&(candidate, span)| ((candidate, span), damerau_levenshtein(input, candidate)))
-    .filter(|&(_, dist)| dist <= max_distance)
-    .min_by_key(|&(_, dist)| dist)
-    .map(|(matched, _)| matched)
+	candidates
+		.iter()
+		.map(|&(candidate, span)| ((candidate, span), damerau_levenshtein(input, candidate)))
+		.filter(|&(_, dist)| dist <= max_distance)
+		.min_by_key(|&(_, dist)| dist)
+		.map(|(matched, _)| matched)
 }
 
 
 impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
+	pub fn new(
+		scp: &'ast ScopeMap,
+		sin: &'ast StrInterner,
+		current: &'ast Scope,
+		ideps: &'imod Deps,
+		imods: &'imod [CID],
+	) -> Self {
+		Self {
+			scp,
+			sin,
+			current,
+			loc: None,
+			imods,
+			ideps,
+		}
+	}
 
-  pub fn new(scp: &'ast ScopeMap, sin: &'ast StrInterner, current: &'ast Scope, ideps: &'imod Deps, imods: &'imod [CID]) -> Self {
-    Self { scp, sin, current, loc: None, imods, ideps }
-  }
+	pub fn with_locals(
+		scp: &'ast ScopeMap,
+		sin: &'ast StrInterner,
+		current: &'ast Scope,
+		ideps: &'imod Deps,
+		imods: &'imod [CID],
+		loc: Option<&'loc LocalScopeManager>,
+	) -> Self {
+		Self {
+			scp,
+			sin,
+			current,
+			loc,
+			imods,
+			ideps,
+		}
+	}
 
-  pub fn with_locals(scp: &'ast ScopeMap, sin: &'ast StrInterner, current: &'ast Scope, ideps: &'imod Deps, imods: &'imod [CID], loc: Option<&'loc LocalScopeManager>) -> Self {
-    Self { scp, sin, current, loc, imods, ideps }
-  }
+
+	pub fn lookup(&self, sum: &mut Summary, ident: ast::Ident) -> Status<LookupResult<'ast>> {
+		self.lookup_in_scope(sum, ident, self.current)
+	}
+
+	pub fn resolve_path(
+		&self,
+		sum: &mut Summary,
+		segments: &[ast::Ident],
+	) -> Status<LookupResult<'ast>> {
+		self.resolve_path_in_scope(sum, segments, self.current)
+	}
+
+	pub fn resolve_path_in_scope(
+		&self,
+		sum: &mut Summary,
+		segments: &[ast::Ident],
+		scope: &'ast Scope,
+	) -> Status<LookupResult<'ast>> {
+		if segments.is_empty() {
+			unreachable!()
+		}
+
+		// İlk segmenti ara
+		let current_target = self.lookup_in_scope(sum, segments[0], scope)?;
+
+		self.resolve_from_target(sum, current_target, segments[0], &segments[1..])
+	}
+
+	pub fn resolve_from_target(
+		&self,
+		sum: &mut Summary,
+		mut current_target: LookupResult<'ast>,
+		mut prev_seg: ast::Ident,
+		remaining: &[ast::Ident],
+	) -> Status<LookupResult<'ast>> {
+		// Kalan segmentleri eklemeli ara
+		for &seg in remaining {
+			match current_target.kind {
+				ScopeKind::Ast(ScopeKindAst::Module(id)) => {
+					let me_scope = self.scp.get(&id.to_any()).unwrap();
+
+					let finded = match me_scope.get(&seg.sid()) {
+						Some(v) => v,
+						None => {
+							let sugg = {
+								let mut pool = vec![];
+
+								for (&id, &(_, s)) in &me_scope.map {
+									pool.push((self.sin.str(id), s));
+								}
+
+								find_did_you_mean(self.sin.str(seg.sid()), &pool).map(|(str, span)| {
+									Suggestion::new(
+										DID_YOU_MEAN.args(&[str]),
+										Applicability::MaybeIncorrect,
+										str.to_string(),
+										Label::new(seg, YOU_SAID.args(&[self.sin.str(seg.sid())])),
+									) + Label::new(span, X_DEFINED_HERE.args(&[str]))
+								})
+							};
+
+							ret_err!(
+								sum,
+								Message::error(
+									NOT_FOUND_IN_SCOPE.args(&[self.sin.str(seg.sid()), self.sin.str(prev_seg.sid())]),
+									Label::new_pos(seg)
+								) + Label::new(
+									current_target.span,
+									X_DEFINED_HERE.args(&[self.sin.str(prev_seg.sid())])
+								) + sugg
+							);
+						}
+					};
+
+					current_target = LookupResult {
+						kind: finded.0,
+						span: finded.1,
+						in_scope: me_scope,
+					};
+				}
+
+				ScopeKind::Hir(ScopeKindHir::Module(item_id)) => {
+					let krate = self.ideps.get(item_id.cid());
+					let item: &hir::Item = krate.get(item_id);
+					let rng = match item.kind {
+						hir::ItemKind::RootNS { rng } | hir::ItemKind::NameSpace { rng, .. } => rng,
+						_ => panic!("This object does not have a scope"),
+					};
+
+					let mut found = None;
+					for id in krate.extra_get(rng) {
+						let it = krate.get(id);
+						match it.kind {
+							hir::ItemKind::NameSpace { .. } if it.name.unwrap() == seg.sid() => {
+								found = Some(ScopeKind::Hir(ScopeKindHir::Module(id)));
+								break;
+							}
+							hir::ItemKind::Using { kind } if it.name.unwrap() == seg.sid() => {
+								found = Some(ScopeKind::Hir(ScopeKindHir::Type(kind)));
+								break;
+							}
+							hir::ItemKind::Variable { kind, .. } | hir::ItemKind::Function { kind, .. }
+								if it.name.unwrap() == seg.sid() =>
+							{
+								found = Some(ScopeKind::Hir(ScopeKindHir::Expr(id, kind)));
+								break;
+							}
+							_ => {}
+						}
+					}
+
+					let next_kind = match found {
+						Some(k) => k,
+						None => {
+							ret_err!(
+								sum,
+								Message::error(
+									NOT_FOUND_IN_SCOPE.args(&[self.sin.str(seg.sid()), self.sin.str(prev_seg.sid())]),
+									Label::new_pos(seg)
+								) + Label::new(
+									current_target.span,
+									X_DEFINED_HERE.args(&[self.sin.str(prev_seg.sid())])
+								)
+							);
+						}
+					};
+
+					current_target = LookupResult {
+						kind: next_kind,
+						span: seg.into(),
+						in_scope: current_target.in_scope,
+					};
+				}
+
+				_ => {
+					ret_err!(
+						sum,
+						Message::error(
+							NOT_FOUND_IN_SCOPE.args(&[self.sin.str(seg.sid()), self.sin.str(prev_seg.sid())]),
+							Label::new_pos(seg)
+						)
+					);
+				}
+			}
+			prev_seg = seg;
+		}
+
+		Success(current_target)
+	}
 
 
-  pub fn lookup(&self, sum: &mut Summary, ident: ast::Ident) -> Status<LookupResult<'ast>> {
-    self.lookup_in_scope(sum, ident, self.current)
-  }
+	fn lookup_in_scope(
+		&self,
+		sum: &mut Summary,
+		ident: ast::Ident,
+		scope: &'ast Scope,
+	) -> Status<LookupResult<'ast>> {
+		// Local scope check (only when searching the starting/current scope)
+		if std::ptr::eq(scope, self.current)
+			&& let Some(loc) = self.loc
+			&& let Some(local_id) = loc.lookup(&ident.sid())
+		{
+			let local = loc.get_local(local_id);
+			return Success(LookupResult {
+				kind: ScopeKind::Ast(ScopeKindAst::Local(local_id)),
+				in_scope: scope,
+				span: local.span,
+			});
+		}
 
-  pub fn resolve_path(&self, sum: &mut Summary, segments: &[ast::Ident]) -> Status<LookupResult<'ast>> {
-    self.resolve_path_in_scope(sum, segments, self.current)
-  }
+		// Yerel Kapsam
+		if let Some(&(kind, span)) = scope.get(&ident.sid()) {
+			return Success(LookupResult {
+				kind,
+				in_scope: scope,
+				span,
+			});
+		}
 
-  pub fn resolve_path_in_scope(&self, sum: &mut Summary, segments: &[ast::Ident], scope: &'ast Scope) -> Status<LookupResult<'ast>> {
-    if segments.is_empty() { unreachable!() }
+		// Üst Kapsam Fallback
+		if let Some(parent_id) = scope.parent {
+			let parent = self.scp.get(&parent_id).unwrap();
 
-    // İlk segmenti ara
-    let current_target = self.lookup_in_scope(sum, segments[0], scope)?;
+			return self.lookup_in_scope(sum, ident, parent);
+		}
 
-    self.resolve_from_target(sum, current_target, segments[0], &segments[1..])
-  }
+		// Dış Bağımlılıklar Fallback
+		for &cid in self.imods {
+			let krate = self.ideps.get(cid);
+			if let Some(root_id) = krate.root() {
+				let root_item = krate.get(root_id);
+				let crate_sid = match krate.get(root_item.path) {
+					hir::DefPath::Root(crate_sid) => Some(*crate_sid),
+					_ => root_item.name,
+				};
+				if crate_sid == Some(ident.sid()) {
+					return Success(LookupResult {
+						kind: ScopeKind::Hir(ScopeKindHir::Module(root_id)),
+						in_scope: scope,
+						span: ident.into(),
+					});
+				}
+			}
+		}
 
-  pub fn resolve_from_target(&self, sum: &mut Summary, mut current_target: LookupResult<'ast>, mut prev_seg: ast::Ident, remaining: &[ast::Ident]) -> Status<LookupResult<'ast>> {
-    // Kalan segmentleri eklemeli ara
-    for &seg in remaining {
-      match current_target.kind {
-        ScopeKind::Ast(ScopeKindAst::Module(id)) => {
-          let me_scope = self.scp.get(&id.to_any()).unwrap();
+		// Suggestion
+		let sugg = {
+			let mut pool = vec![];
 
-          let finded = match me_scope.get(&seg.sid()) {
-            Some(v) => v,
-            None => {
-              let sugg = {
-                let mut pool = vec![];
-                
-                for (&id, &(_, s)) in &me_scope.map {
-                  pool.push((self.sin.str(id), s));
-                }
-                
-                find_did_you_mean(self.sin.str(seg.sid()), &pool).map(|(str, span)| {
-                  Suggestion::new(DID_YOU_MEAN.args(&[str]), Applicability::MaybeIncorrect, str.to_string(),
-                    Label::new(seg, YOU_SAID.args(&[
-                      self.sin.str(seg.sid())
-                    ])))
-                      + Label::new(span, X_DEFINED_HERE.args(&[str]))
-                })
-              };
+			if let Some(loc) = self.loc {
+				for local in &loc.locals {
+					pool.push((self.sin.str(local.name), local.span));
+				}
+			}
 
-              ret_err!(sum, Message::error(NOT_FOUND_IN_SCOPE
-                .args(&[
-                  self.sin.str(seg.sid()),
-                  self.sin.str(prev_seg.sid())
-                ]),
-                Label::new_pos(seg))
-                  + Label::new(current_target.span, X_DEFINED_HERE.args(&[self.sin.str(prev_seg.sid())]))
-                  + sugg
-              );
-            }
-          };
+			for (&id, &(_, s)) in &scope.map {
+				pool.push((self.sin.str(id), s));
+			}
 
-          current_target = LookupResult { kind: finded.0, span: finded.1, in_scope: me_scope };
-        }
+			for &cid in self.imods {
+				let krate = self.ideps.get(cid);
+				if let Some(root_id) = krate.root() {
+					let root_item = krate.get(root_id);
+					let crate_sid = match krate.get(root_item.path) {
+						hir::DefPath::Root(crate_sid) => Some(*crate_sid),
+						_ => root_item.name,
+					};
+					if let Some(crate_sid) = crate_sid {
+						pool.push((self.sin.str(crate_sid), ident.into()));
+					}
+				}
+			}
 
-        ScopeKind::Hir(ScopeKindHir::Module(item_id)) => {
-          let krate = self.ideps.get(item_id.cid());
-          let item: &hir::Item = krate.get(item_id);
-          let rng = match item.kind {
-            hir::ItemKind::RootNS{rng} | hir::ItemKind::NameSpace{rng, ..} => rng,
-            _ => panic!("This object does not have a scope"),
-          };
+			find_did_you_mean(self.sin.str(ident.sid()), &pool).map(|(str, span)| {
+				Suggestion::new(
+					DID_YOU_MEAN.args(&[str]),
+					Applicability::MaybeIncorrect,
+					str.to_string(),
+					Label::new(ident, YOU_SAID.args(&[self.sin.str(ident.sid())])),
+				) + Label::new(span, X_DEFINED_HERE.args(&[str]))
+			})
+		};
 
-          let mut found = None;
-          for id in krate.extra_get(rng) {
-            let it = krate.get(id);
-            match it.kind {
-              hir::ItemKind::NameSpace{..} if it.name.unwrap() == seg.sid() => {
-                found = Some(ScopeKind::Hir(ScopeKindHir::Module(id)));
-                break;
-              }
-              hir::ItemKind::Using{kind} if it.name.unwrap() == seg.sid() => {
-                found = Some(ScopeKind::Hir(ScopeKindHir::Type(kind)));
-                break;
-              }
-              hir::ItemKind::Variable{kind, ..} | hir::ItemKind::Function{kind, ..} if it.name.unwrap() == seg.sid() => {
-                found = Some(ScopeKind::Hir(ScopeKindHir::Expr(id, kind)));
-                break;
-              }
-              _ => {}
-            }
-          }
-
-          let next_kind = match found {
-            Some(k) => k,
-            None => {
-              ret_err!(sum, Message::error(NOT_FOUND_IN_SCOPE
-                .args(&[
-                  self.sin.str(seg.sid()),
-                  self.sin.str(prev_seg.sid())
-                ]),
-                Label::new_pos(seg))
-                 + Label::new(current_target.span, X_DEFINED_HERE.args(&[self.sin.str(prev_seg.sid())]))
-              );
-            }
-          };
-
-          current_target = LookupResult {
-            kind: next_kind,
-            span: seg.into(),
-            in_scope: current_target.in_scope,
-          };
-        }
-
-        _ => {
-          ret_err!(sum, Message::error(NOT_FOUND_IN_SCOPE.args(&[self.sin.str(seg.sid()), self.sin.str(prev_seg.sid())]), Label::new_pos(seg)));
-        }
-      }
-      prev_seg = seg;
-    }
-
-    Success(current_target)
-  }
-
-  
-  fn lookup_in_scope(&self, sum: &mut Summary, ident: ast::Ident, scope: &'ast Scope) -> Status<LookupResult<'ast>> {
-    // Local scope check (only when searching the starting/current scope)
-    if std::ptr::eq(scope, self.current) &&  let Some(loc) = self.loc && let Some(local_id) = loc.lookup(&ident.sid()) {
-      let local = loc.get_local(local_id);
-      return Success(LookupResult {
-        kind: ScopeKind::Ast(ScopeKindAst::Local(local_id)),
-        in_scope: scope,
-        span: local.span,
-      });
-    }
-
-    // Yerel Kapsam
-    if let Some(&(kind, span)) = scope.get(&ident.sid()) {
-      return Success(LookupResult { kind, in_scope: scope, span });
-    }
-
-    // Üst Kapsam Fallback
-    if let Some(parent_id) = scope.parent {
-      let parent = self.scp.get(&parent_id).unwrap();
-
-      return self.lookup_in_scope(sum, ident, parent);
-    }
-
-    // Dış Bağımlılıklar Fallback
-    for &cid in self.imods {
-      let krate = self.ideps.get(cid);
-      if let Some(root_id) = krate.root() {
-        let root_item = krate.get(root_id);
-        let crate_sid = match krate.get(root_item.path) {
-          hir::DefPath::Root(crate_sid) => Some(*crate_sid),
-          _ => root_item.name,
-        };
-        if crate_sid == Some(ident.sid()) {
-          return Success(LookupResult {
-            kind: ScopeKind::Hir(ScopeKindHir::Module(root_id)),
-            in_scope: scope,
-            span: ident.into(),
-          });
-        }
-      }
-    }
-
-    // Suggestion
-    let sugg = {
-      let mut pool = vec![];
-
-      if let Some(loc) = self.loc {
-        for local in &loc.locals {
-          pool.push((self.sin.str(local.name), local.span));
-        }
-      }
-      
-      for (&id, &(_, s)) in &scope.map {
-        pool.push((self.sin.str(id), s));
-      }
-
-      for &cid in self.imods {
-        let krate = self.ideps.get(cid);
-        if let Some(root_id) = krate.root() {
-          let root_item = krate.get(root_id);
-          let crate_sid = match krate.get(root_item.path) {
-            hir::DefPath::Root(crate_sid) => Some(*crate_sid),
-            _ => root_item.name,
-          };
-          if let Some(crate_sid) = crate_sid {
-            pool.push((self.sin.str(crate_sid), ident.into()));
-          }
-        }
-      }
-      
-      find_did_you_mean(self.sin.str(ident.sid()), &pool).map(|(str, span)| {
-        Suggestion::new(DID_YOU_MEAN.args(&[str]), Applicability::MaybeIncorrect, str.to_string(),
-          Label::new(ident, YOU_SAID.args(&[
-            self.sin.str(ident.sid())
-          ])))
-            + Label::new(span, X_DEFINED_HERE.args(&[str]))
-      })
-    };
-
-    // Hiçbir yerde bulunamadı
-    ret_err!(sum, Message::error(CANNOT_FIND_X_IN_SCOPE.args(&[self.sin.str(ident.sid())]), Label::new_pos(ident)) + sugg)
-  }
-
+		// Hiçbir yerde bulunamadı
+		ret_err!(
+			sum,
+			Message::error(
+				CANNOT_FIND_X_IN_SCOPE.args(&[self.sin.str(ident.sid())]),
+				Label::new_pos(ident)
+			) + sugg
+		)
+	}
 }

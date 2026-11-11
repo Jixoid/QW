@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -15,7 +15,12 @@ use std::cell::RefCell;
 use qwc_arena::Files;
 use qwc_ast::self as ast;
 use qwc_comptime::{Evaluator, GetConst};
-use qwc_diagnostic::{Label, Message, Span, Status::{Fail, Success}, StatusApi, Summary, msg::*};
+use qwc_diagnostic::{
+	Label, Message, Span,
+	Status::{Fail, Success},
+	StatusApi, Summary,
+	msg::*,
+};
 use qwc_hir::{self as hir, CID, Deps, HPoit, PathApi, PrimTypes};
 use qwc_resolve::{ImplFor, LocalScopeManager, Scope, ScopeMap};
 use qwc_string_interner::{Sid, StrInterner};
@@ -26,390 +31,590 @@ use crate::{ItemLow, ty_interner::TypeInterner, type_p::TypeLow};
 
 
 pub struct Ctx<'ast, 'hir, 'loc, 'imod> {
-  pub src:  &'ast ast::Krate,
-  pub sin:  &'ast StrInterner,
-  pub far:  &'ast Files,
-  pub scp:  &'ast ScopeMap,
-  pub lscp: &'ast Scope,
-  pub cre:  &'hir mut hir::Krate,
-  pub tin:  &'hir mut TypeInterner,
-  pub cmap: &'hir mut CacheMap,
-  pub loc:  &'loc mut LocalScopeManager,
-  pub imods: &'imod [CID],
-  pub ideps: &'imod mut Deps,
-  pub prims: &'imod PrimTypes,
-  pub type_impls: &'loc FxHashMap<hir::TypeId, TypeMethods>,
-  pub path: hir::DefPathId,
-  pub dialect: DialectOption,
+	pub src: &'ast ast::Krate,
+	pub sin: &'ast StrInterner,
+	pub far: &'ast Files,
+	pub scp: &'ast ScopeMap,
+	pub lscp: &'ast Scope,
+	pub cre: &'hir mut hir::Krate,
+	pub tin: &'hir mut TypeInterner,
+	pub cmap: &'hir mut CacheMap,
+	pub loc: &'loc mut LocalScopeManager,
+	pub imods: &'imod [CID],
+	pub ideps: &'imod mut Deps,
+	pub prims: &'imod PrimTypes,
+	pub type_impls: &'loc FxHashMap<hir::TypeId, TypeMethods>,
+	pub path: hir::DefPathId,
+	pub dialect: DialectOption,
 }
 
 
 pub struct TypeMethods {
-  pub traits: FxHashMap<hir::TypeId, ast::ItemId>,
-  pub inherent_methods: FxHashSet<Sid>,
-  pub methods: FxHashMap<Sid, Vec<ast::ItemId>>,
+	pub traits: FxHashMap<hir::TypeId, ast::ItemId>,
+	pub inherent_methods: FxHashSet<Sid>,
+	pub methods: FxHashMap<Sid, Vec<ast::ItemId>>,
 }
 
 
 pub struct LoopCtx {
-  pub ret_ty: Option<hir::TypeId>,
-  pub opt_ty: bool,
+	pub ret_ty: Option<hir::TypeId>,
+	pub opt_ty: bool,
 }
 
 
 pub struct FunCtx {
-  pub ret_ty: Option<hir::TypeId>,
-  #[allow(unused)]
-  pub sign_pos: Span,
-  pub loops: RefCell<Vec<LoopCtx>>,
+	pub ret_ty: Option<hir::TypeId>,
+	#[allow(unused)]
+	pub sign_pos: Span,
+	pub loops: RefCell<Vec<LoopCtx>>,
 }
 
 impl FunCtx {
-  pub fn new_fun(ret_ty: hir::TypeId, sign_pos: Span) -> Self {
-    Self {
-      ret_ty: Some(ret_ty),
-      sign_pos,
-      loops: RefCell::new(vec![]),
-    }
-  }
+	pub fn new_fun(ret_ty: hir::TypeId, sign_pos: Span) -> Self {
+		Self {
+			ret_ty: Some(ret_ty),
+			sign_pos,
+			loops: RefCell::new(vec![]),
+		}
+	}
 
-  pub fn new_const(pos: Span) -> Self {
-    Self {
-      ret_ty: None,
-      sign_pos: pos,
-      loops: RefCell::new(vec![]),
-    }
-  }
+	pub fn new_const(pos: Span) -> Self {
+		Self {
+			ret_ty: None,
+			sign_pos: pos,
+			loops: RefCell::new(vec![]),
+		}
+	}
 }
 
 
 pub struct CacheMap {
-  pub(crate) cache_type: FxHashMap<ast::TypeId, hir::TypeId>,
-  pub(crate) cache_item: FxHashMap<ast::ItemId, Option<hir::ItemId>>,
-  pub(crate) cache_expr: FxHashMap<ast::ExprId, hir::ExprId>,
-  
-  pub(crate) cache_generic_type: FxHashMap<(hir::TypeId, Vec<hir::AnyId>), hir::TypeId>,
-  pub(crate) cache_generic_type_rev: FxHashMap<hir::TypeId, (hir::ItemId, hir::TypeId, Vec<hir::AnyId>)>,
-  pub(crate) cache_generic_item: FxHashMap<(hir::ItemId, Vec<hir::AnyId>), hir::ItemId>,
-  pub(crate) cache_generic_expr: FxHashMap<(hir::ExprId, Vec<hir::AnyId>), hir::ExprId>,
+	pub(crate) cache_type: FxHashMap<ast::TypeId, hir::TypeId>,
+	pub(crate) cache_item: FxHashMap<ast::ItemId, Option<hir::ItemId>>,
+	pub(crate) cache_expr: FxHashMap<ast::ExprId, hir::ExprId>,
 
-  pub(crate) self_ty: Vec<hir::TypeId>,
-  pub(crate) current_trait: Vec<hir::TypeId>,
+	pub(crate) cache_generic_type: FxHashMap<(hir::TypeId, Vec<hir::AnyId>), hir::TypeId>,
+	pub(crate) cache_generic_type_rev:
+		FxHashMap<hir::TypeId, (hir::ItemId, hir::TypeId, Vec<hir::AnyId>)>,
+	pub(crate) cache_generic_item: FxHashMap<(hir::ItemId, Vec<hir::AnyId>), hir::ItemId>,
+	pub(crate) cache_generic_expr: FxHashMap<(hir::ExprId, Vec<hir::AnyId>), hir::ExprId>,
 
-  pub(crate) unsafe_level: usize,
-  pub(crate) relaxed_level: usize,
+	pub(crate) self_ty: Vec<hir::TypeId>,
+	pub(crate) current_trait: Vec<hir::TypeId>,
+
+	pub(crate) unsafe_level: usize,
+	pub(crate) relaxed_level: usize,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
-
-  pub fn get_krate(&self, cid: CID) -> &hir::Krate {
-    if cid == self.cre.cid() {
-      self.cre
-    } else {
-      self.ideps.get(cid)
-    }
-  }
-
-
-  pub fn poit<T: hir::HirKind + hir::GetApi<T> + PathApi>(&self, id: hir::HirId<T>) -> HPoit {
-    HPoit::new(self.cre, self.ideps, self.sin, self.get(id).path())
-  }
-
-  pub fn poit_path(&self, path: hir::DefPathId) -> HPoit {
-    HPoit::new(self.cre, self.ideps, self.sin, path)
-  }
-
-  pub fn type_path(&self, id: hir::TypeId) -> Option<hir::DefPathId> {
-    let ty = self.get(id);
-    match ty.kind {
-      hir::TypeKind::ItemStruct { path, .. }
-      | hir::TypeKind::ItemTuple { path, .. }
-      | hir::TypeKind::ItemTrait { path, .. }
-      | hir::TypeKind::ItemIface { path, .. }
-      | hir::TypeKind::ItemEnum { path, .. }
-      | hir::TypeKind::ItemFlag { path, .. } => Some(path),
-      hir::TypeKind::GenericRaw { kind, .. } => self.type_path(kind),
-      hir::TypeKind::TraitFrom { trait_ty, .. } => self.type_path(trait_ty),
-      hir::TypeKind::Ref{kind, ..} | hir::TypeKind::Ptr{kind, ..} => self.type_path(kind),
-      _ => None,
-    }
-  }
+	pub fn get_krate(&self, cid: CID) -> &hir::Krate {
+		if cid == self.cre.cid() {
+			self.cre
+		} else {
+			self.ideps.get(cid)
+		}
+	}
 
 
-  pub fn get<T: hir::HirKind + hir::GetApi<T>>(&self, id: hir::HirId<T>) -> &T {
-    self.get_krate(id.cid()).get(id)
-  }
-  
-  pub fn extra_get<T: hir::HirKind>(&self, rng: hir::Rng<T>) -> impl Iterator<Item = hir::HirId<T>> {
-    self.get_krate(rng.cid()).extra_get(rng)
-  }
+	pub fn poit<T: hir::HirKind + hir::GetApi<T> + PathApi>(&self, id: hir::HirId<T>) -> HPoit {
+		HPoit::new(self.cre, self.ideps, self.sin, self.get(id).path())
+	}
+
+	pub fn poit_path(&self, path: hir::DefPathId) -> HPoit {
+		HPoit::new(self.cre, self.ideps, self.sin, path)
+	}
+
+	pub fn type_path(&self, id: hir::TypeId) -> Option<hir::DefPathId> {
+		let ty = self.get(id);
+		match ty.kind {
+			hir::TypeKind::ItemStruct { path, .. }
+			| hir::TypeKind::ItemTuple { path, .. }
+			| hir::TypeKind::ItemTrait { path, .. }
+			| hir::TypeKind::ItemIface { path, .. }
+			| hir::TypeKind::ItemEnum { path, .. }
+			| hir::TypeKind::ItemFlag { path, .. } => Some(path),
+			hir::TypeKind::GenericRaw { kind, .. } => self.type_path(kind),
+			hir::TypeKind::TraitFrom { trait_ty, .. } => self.type_path(trait_ty),
+			hir::TypeKind::Ref { kind, .. } | hir::TypeKind::Ptr { kind, .. } => self.type_path(kind),
+			_ => None,
+		}
+	}
 
 
-  pub fn type_name(&self, sum: &mut Summary, id: hir::TypeId) -> String {
-    let eval = Evaluator::new(self.cre);
+	pub fn get<T: hir::HirKind + hir::GetApi<T>>(&self, id: hir::HirId<T>) -> &T {
+		self.get_krate(id.cid()).get(id)
+	}
 
-    let it = self.get(id);
-
-    match it.kind {
-      // Generic
-      hir::TypeKind::GenericType{generic, idx} => {
-        let hir::ItemKind::GenericNS { args, .. } = self.cre.get(generic).kind else { unreachable!() };
-        let Some(thing) = self.cre.extra_get(args).nth(idx as usize) else { unreachable!() };
-
-        let (hir::Thing::Name(name) | hir::Thing::NamedType(name, _)) = *self.cre.get(thing) else { unreachable!() };
-        self.sin.str(name).to_string()
-      }
-      hir::TypeKind::GenericRaw{generic, kind} => format!("<raw <{}>::{}>", self.poit(generic), self.type_name(sum, kind)),
-      hir::TypeKind::GenericSelfType => "Self".to_string(),
-      hir::TypeKind::AssociatedType{trait_ty, idx} => format!("{}::<{}>", self.type_name(sum, trait_ty), idx),
-      hir::TypeKind::Error => "{error}".to_string(),
-
-      // Primitive
-      hir::TypeKind::Unit => "()".to_string(),
-      hir::TypeKind::Never => "!".to_string(),
-      hir::TypeKind::Bool => "bool".to_string(),
-      hir::TypeKind::Char => "char".to_string(),
-      hir::TypeKind::Str => "str".to_string(),
-
-      hir::TypeKind::Bit(bits) => format!("b{}", bits),
-      
-      hir::TypeKind::Int(bits, true) => format!("i{}", bits),
-      hir::TypeKind::Int(bits, false) => format!("u{}", bits),
-      
-      hir::TypeKind::Float(bits) => format!("f{}", bits),
-
-      hir::TypeKind::Meta(kind) => format!("#{}", self.type_name(sum, kind)),
-      hir::TypeKind::Option(sub) => format!("?{}", self.type_name(sum, sub)),
-      
-      hir::TypeKind::ArchInt(true) => "isize".to_string(),
-      hir::TypeKind::ArchInt(false) => "usize".to_string(),
+	pub fn extra_get<T: hir::HirKind>(
+		&self,
+		rng: hir::Rng<T>,
+	) -> impl Iterator<Item = hir::HirId<T>> {
+		self.get_krate(rng.cid()).extra_get(rng)
+	}
 
 
-      // Reference
-      hir::TypeKind::Ref{kind, ism, addrspace} => format!("&{}{}{}",
-        if let Some(addr) = addrspace {format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())} else {String::new()},
-        if ism {"mut "} else {""},
-        self.type_name(sum, kind)
-      ),
+	pub fn type_name(&self, sum: &mut Summary, id: hir::TypeId) -> String {
+		let eval = Evaluator::new(self.cre);
 
-      hir::TypeKind::Ptr{kind, ism, addrspace} => format!("^{}{}{}",
-        if let Some(addr) = addrspace {format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())} else {String::new()},
-        if ism {"mut "} else {""},
-        self.type_name(sum, kind)
-      ),
+		let it = self.get(id);
 
-      
+		match it.kind {
+			// Generic
+			hir::TypeKind::GenericType { generic, idx } => {
+				let hir::ItemKind::GenericNS { args, .. } = self.cre.get(generic).kind else {
+					unreachable!()
+				};
+				let Some(thing) = self.cre.extra_get(args).nth(idx as usize) else {
+					unreachable!()
+				};
 
-      // Vector
-      hir::TypeKind::VScale(sub) => format!("[{} *]", self.type_name(sum, sub)),
-      hir::TypeKind::Vector(sub, len) => format!("[{} * {}]", self.type_name(sum, sub), eval.eval(sum, len).unwrap().get_u64(sum).unwrap()),
-      
+				let (hir::Thing::Name(name) | hir::Thing::NamedType(name, _)) = *self.cre.get(thing) else {
+					unreachable!()
+				};
+				self.sin.str(name).to_string()
+			}
+			hir::TypeKind::GenericRaw { generic, kind } => format!(
+				"<raw <{}>::{}>",
+				self.poit(generic),
+				self.type_name(sum, kind)
+			),
+			hir::TypeKind::GenericSelfType => "Self".to_string(),
+			hir::TypeKind::AssociatedType { trait_ty, idx } => {
+				format!("{}::<{}>", self.type_name(sum, trait_ty), idx)
+			}
+			hir::TypeKind::Error => "{error}".to_string(),
 
-      // Array
-      hir::TypeKind::Slice(sub) => format!("[{}]", self.type_name(sum, sub)),
-      hir::TypeKind::Array(sub, len) => format!("[{}; {}]", self.type_name(sum, sub), eval.eval(sum, len).unwrap().get_u64(sum).unwrap()),
-      
-      
-      // Combinated
-      hir::TypeKind::ItemStruct { path, .. }
-      | hir::TypeKind::ItemTuple { path, .. } => self.poit_path(path).to_string(),
+			// Primitive
+			hir::TypeKind::Unit => "()".to_string(),
+			hir::TypeKind::Never => "!".to_string(),
+			hir::TypeKind::Bool => "bool".to_string(),
+			hir::TypeKind::Char => "char".to_string(),
+			hir::TypeKind::Str => "str".to_string(),
 
-      hir::TypeKind::Struct(fields) => {
-        let krate = self.get_krate(id.cid());
-        let mut fields_str = vec![];
-        for fid in krate.extra_get(fields) {
-          let hir::Thing::NamedType(name, kind) = *krate.get(fid) else { unreachable!() };
-          fields_str.push(format!("{}: {}", self.sin.str(name), self.type_name(sum, kind)));
-        }
-        format!("{{{}}}", fields_str.join(", "))
-      }
+			hir::TypeKind::Bit(bits) => format!("b{}", bits),
 
-      hir::TypeKind::Tuple(fields) => {
-        let krate = self.get_krate(id.cid());
-        let fields_str: Vec<_> = krate.extra_get(fields).map(|fid| self.type_name(sum, fid)).collect();
-        format!("({})", fields_str.join(", "))
-      }
-      
-      hir::TypeKind::Range(sub) => format!("..{}", self.type_name(sum, sub)),
-      
-      // Trait
-      hir::TypeKind::ItemTrait{ path, .. } => self.poit_path(path).to_string(),
-      hir::TypeKind::ItemIface{ path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::Int(bits, true) => format!("i{}", bits),
+			hir::TypeKind::Int(bits, false) => format!("u{}", bits),
 
-      hir::TypeKind::TraitFrom {trait_ty, hidden} => format!("{} $({})", self.type_name(sum, trait_ty), self.type_name(sum, hidden)),
+			hir::TypeKind::Float(bits) => format!("f{}", bits),
 
-      // Enum
-      hir::TypeKind::ItemEnum{ path, .. } => self.poit_path(path).to_string(),
-      hir::TypeKind::ItemFlag{ path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::Meta(kind) => format!("#{}", self.type_name(sum, kind)),
+			hir::TypeKind::Option(sub) => format!("?{}", self.type_name(sum, sub)),
 
-      // Function
-      hir::TypeKind::Fun{self_kind, args, ret} => {
-        let krate = self.get_krate(id.cid());
-        let mut args_str = vec![];
-        
-        if let Some(id) = self_kind {
-          args_str.push(self.type_name(sum, id));
-        }
-        
-        for id in krate.extra_get(args) {
-          let hir::Thing::NamedType(name, kind) = *krate.get(id) else { unreachable!() };
+			hir::TypeKind::ArchInt(true) => "isize".to_string(),
+			hir::TypeKind::ArchInt(false) => "usize".to_string(),
 
-          args_str.push(format!("{}: {}", self.sin.str(name), self.type_name(sum, kind)));
-        }
-        
-        let ret_name = self.type_name(sum, ret);
-        format!("fun({}) -> {}", args_str.join(", "), ret_name)
-      }
-    }
-  }
+			// Reference
+			hir::TypeKind::Ref {
+				kind,
+				ism,
+				addrspace,
+			} => format!(
+				"&{}{}{}",
+				if let Some(addr) = addrspace {
+					format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
+				} else {
+					String::new()
+				},
+				if ism { "mut " } else { "" },
+				self.type_name(sum, kind)
+			),
+
+			hir::TypeKind::Ptr {
+				kind,
+				ism,
+				addrspace,
+			} => format!(
+				"^{}{}{}",
+				if let Some(addr) = addrspace {
+					format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
+				} else {
+					String::new()
+				},
+				if ism { "mut " } else { "" },
+				self.type_name(sum, kind)
+			),
+
+			// Vector
+			hir::TypeKind::VScale(sub) => format!("[{} *]", self.type_name(sum, sub)),
+			hir::TypeKind::Vector(sub, len) => format!(
+				"[{} * {}]",
+				self.type_name(sum, sub),
+				eval.eval(sum, len).unwrap().get_u64(sum).unwrap()
+			),
+
+			// Array
+			hir::TypeKind::Slice(sub) => format!("[{}]", self.type_name(sum, sub)),
+			hir::TypeKind::Array(sub, len) => format!(
+				"[{}; {}]",
+				self.type_name(sum, sub),
+				eval.eval(sum, len).unwrap().get_u64(sum).unwrap()
+			),
+
+			// Combinated
+			hir::TypeKind::ItemStruct { path, .. } | hir::TypeKind::ItemTuple { path, .. } => {
+				self.poit_path(path).to_string()
+			}
+
+			hir::TypeKind::Struct(fields) => {
+				let krate = self.get_krate(id.cid());
+				let mut fields_str = vec![];
+				for fid in krate.extra_get(fields) {
+					let hir::Thing::NamedType(name, kind) = *krate.get(fid) else {
+						unreachable!()
+					};
+					fields_str.push(format!(
+						"{}: {}",
+						self.sin.str(name),
+						self.type_name(sum, kind)
+					));
+				}
+				format!("{{{}}}", fields_str.join(", "))
+			}
+
+			hir::TypeKind::Tuple(fields) => {
+				let krate = self.get_krate(id.cid());
+				let fields_str: Vec<_> = krate
+					.extra_get(fields)
+					.map(|fid| self.type_name(sum, fid))
+					.collect();
+				format!("({})", fields_str.join(", "))
+			}
+
+			hir::TypeKind::Range(sub) => format!("..{}", self.type_name(sum, sub)),
+
+			// Trait
+			hir::TypeKind::ItemTrait { path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::ItemIface { path, .. } => self.poit_path(path).to_string(),
+
+			hir::TypeKind::TraitFrom { trait_ty, hidden } => format!(
+				"{} $({})",
+				self.type_name(sum, trait_ty),
+				self.type_name(sum, hidden)
+			),
+
+			// Enum
+			hir::TypeKind::ItemEnum { path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::ItemFlag { path, .. } => self.poit_path(path).to_string(),
+
+			// Function
+			hir::TypeKind::Fun {
+				self_kind,
+				args,
+				ret,
+			} => {
+				let krate = self.get_krate(id.cid());
+				let mut args_str = vec![];
+
+				if let Some(id) = self_kind {
+					args_str.push(self.type_name(sum, id));
+				}
+
+				for id in krate.extra_get(args) {
+					let hir::Thing::NamedType(name, kind) = *krate.get(id) else {
+						unreachable!()
+					};
+
+					args_str.push(format!(
+						"{}: {}",
+						self.sin.str(name),
+						self.type_name(sum, kind)
+					));
+				}
+
+				let ret_name = self.type_name(sum, ret);
+				format!("fun({}) -> {}", args_str.join(", "), ret_name)
+			}
+		}
+	}
 }
-
 
 
 #[macro_export]
 macro_rules! ctx {
-  ($lscp:ident -> $ctx:expr) => {
-    &mut Ctx{cre: $ctx.cre, tin: $ctx.tin, cmap: $ctx.cmap, imods: $ctx.imods, ideps: $ctx.ideps, prims: $ctx.prims, src: $ctx.src, sin: $ctx.sin, far: $ctx.far, scp: $ctx.scp, type_impls: $ctx.type_impls, loc: &mut *$ctx.loc, path: $ctx.path, $lscp, dialect: $ctx.dialect}
-  };
+	($lscp:ident -> $ctx:expr) => {
+		&mut Ctx {
+			cre: $ctx.cre,
+			tin: $ctx.tin,
+			cmap: $ctx.cmap,
+			imods: $ctx.imods,
+			ideps: $ctx.ideps,
+			prims: $ctx.prims,
+			src: $ctx.src,
+			sin: $ctx.sin,
+			far: $ctx.far,
+			scp: $ctx.scp,
+			type_impls: $ctx.type_impls,
+			loc: &mut *$ctx.loc,
+			path: $ctx.path,
+			$lscp,
+			dialect: $ctx.dialect,
+		}
+	};
 
-  ($lscp:ident, $path:ident -> $ctx:expr) => {
-    &mut Ctx{cre: $ctx.cre, tin: $ctx.tin, cmap: $ctx.cmap, imods: $ctx.imods, ideps: $ctx.ideps, prims: $ctx.prims, src: $ctx.src, sin: $ctx.sin, far: $ctx.far, scp: $ctx.scp, type_impls: $ctx.type_impls, loc: &mut *$ctx.loc, $lscp, path: $path, dialect: $ctx.dialect}
-  };
+	($lscp:ident, $path:ident -> $ctx:expr) => {
+		&mut Ctx {
+			cre: $ctx.cre,
+			tin: $ctx.tin,
+			cmap: $ctx.cmap,
+			imods: $ctx.imods,
+			ideps: $ctx.ideps,
+			prims: $ctx.prims,
+			src: $ctx.src,
+			sin: $ctx.sin,
+			far: $ctx.far,
+			scp: $ctx.scp,
+			type_impls: $ctx.type_impls,
+			loc: &mut *$ctx.loc,
+			$lscp,
+			path: $path,
+			dialect: $ctx.dialect,
+		}
+	};
 
-  (path $path:ident -> $ctx:expr) => {
-    &mut Ctx{cre: $ctx.cre, tin: $ctx.tin, cmap: $ctx.cmap, imods: $ctx.imods, ideps: $ctx.ideps, prims: $ctx.prims, src: $ctx.src, sin: $ctx.sin, far: $ctx.far, scp: $ctx.scp, type_impls: $ctx.type_impls, loc: &mut *$ctx.loc, lscp: $ctx.lscp, path: $path, dialect: $ctx.dialect}
-  };
+	(path $path:ident -> $ctx:expr) => {
+		&mut Ctx {
+			cre: $ctx.cre,
+			tin: $ctx.tin,
+			cmap: $ctx.cmap,
+			imods: $ctx.imods,
+			ideps: $ctx.ideps,
+			prims: $ctx.prims,
+			src: $ctx.src,
+			sin: $ctx.sin,
+			far: $ctx.far,
+			scp: $ctx.scp,
+			type_impls: $ctx.type_impls,
+			loc: &mut *$ctx.loc,
+			lscp: $ctx.lscp,
+			path: $path,
+			dialect: $ctx.dialect,
+		}
+	};
 
-  (loc $loc:ident -> $ctx:expr) => {
-    &mut Ctx{cre: $ctx.cre, tin: $ctx.tin, cmap: $ctx.cmap, imods: $ctx.imods, ideps: $ctx.ideps, prims: $ctx.prims, src: $ctx.src, sin: $ctx.sin, far: $ctx.far, scp: $ctx.scp, type_impls: $ctx.type_impls, loc: &mut $loc, lscp: $ctx.lscp, path: $ctx.path, dialect: $ctx.dialect}
-  }
+	(loc $loc:ident -> $ctx:expr) => {
+		&mut Ctx {
+			cre: $ctx.cre,
+			tin: $ctx.tin,
+			cmap: $ctx.cmap,
+			imods: $ctx.imods,
+			ideps: $ctx.ideps,
+			prims: $ctx.prims,
+			src: $ctx.src,
+			sin: $ctx.sin,
+			far: $ctx.far,
+			scp: $ctx.scp,
+			type_impls: $ctx.type_impls,
+			loc: &mut $loc,
+			lscp: $ctx.lscp,
+			path: $ctx.path,
+			dialect: $ctx.dialect,
+		}
+	};
 }
-
 
 
 pub struct HGen;
 
 impl<'ast, 'imod> HGen {
+	pub fn low(
+		src: &'ast ast::Krate,
+		sin: &'ast StrInterner,
+		far: &'ast Files,
+		scp: &'ast ScopeMap,
+		implst: Vec<ImplFor>,
+		imods: &'imod [CID],
+		ideps: &'imod mut Deps,
+		dialect: DialectOption,
+	) -> (Option<CID>, Summary) {
+		let cid = ideps.get_next_id();
+		let mut cre = hir::Krate::new(cid);
 
-  pub fn low(src: &'ast ast::Krate, sin: &'ast StrInterner, far: &'ast Files, scp: &'ast ScopeMap, implst: Vec<ImplFor>, imods: &'imod [CID], ideps: &'imod mut Deps, dialect: DialectOption) -> (Option<CID>, Summary) {
-    let cid = ideps.get_next_id();
-    let mut cre = hir::Krate::new(cid);
-    
-    let prims = *ideps.prims().expect("core primitive types must be initialized in deps");
-    let mut tin = TypeInterner::new();
-    let mut sum = Summary::new();
-    let mut cmap = CacheMap{
-      cache_type: FxHashMap::default(),
-      cache_item: FxHashMap::default(),
-      cache_expr: FxHashMap::default(),
-      cache_generic_type: FxHashMap::default(),
-      cache_generic_type_rev: FxHashMap::default(),
-      cache_generic_item: FxHashMap::default(),
-      cache_generic_expr: FxHashMap::default(),
-      self_ty: vec![],
-      current_trait: vec![],
-      unsafe_level: 0,
-      relaxed_level: 0,
-    };
-    let mut loc = LocalScopeManager::default();
-    
-    let root = src.root().unwrap();
-    let root_it = src.get(root);
-    let root_name = root_it.name.map(|n| n.sid())
-      .or_else(|| match *src.get(root_it.path) {
-        ast::DefPath::Root(sid) => Some(sid),
-        _ => None,
-      })
-      .or_else(|| sin.get("main"))
-      .unwrap_or_else(|| sin.sid_entry());
-    let root_path = cre.push(hir::DefPath::Root(root_name));
-    let lscp = scp.get(&root.to_any()).unwrap();
-    
-    // Pre 1
-    let type_impls = match Self::pre1(&mut Ctx{cre: &mut cre, tin: &mut tin, cmap: &mut cmap, src, sin, far, scp, lscp, imods, ideps, prims: &prims, type_impls: &FxHashMap::default(), loc: &mut loc, path: root_path, dialect}, &mut sum, implst) {
-      Err(..) => return (None, sum),
-      Ok(v) => v,
-    };
+		let prims = *ideps
+			.prims()
+			.expect("core primitive types must be initialized in deps");
+		let mut tin = TypeInterner::new();
+		let mut sum = Summary::new();
+		let mut cmap = CacheMap {
+			cache_type: FxHashMap::default(),
+			cache_item: FxHashMap::default(),
+			cache_expr: FxHashMap::default(),
+			cache_generic_type: FxHashMap::default(),
+			cache_generic_type_rev: FxHashMap::default(),
+			cache_generic_item: FxHashMap::default(),
+			cache_generic_expr: FxHashMap::default(),
+			self_ty: vec![],
+			current_trait: vec![],
+			unsafe_level: 0,
+			relaxed_level: 0,
+		};
+		let mut loc = LocalScopeManager::default();
 
-    // Start
-    if let Success(Some(root)) = ItemLow::low(&mut Ctx{cre: &mut cre, tin: &mut tin, cmap: &mut cmap, src, sin, far, scp, lscp, imods, ideps, prims: &prims, type_impls: &type_impls, loc: &mut loc, path: root_path, dialect}, &mut sum, root) {
-      cre.set_root(root);
-    }
-    
-    ideps.add(cre);
+		let root = src.root().unwrap();
+		let root_it = src.get(root);
+		let root_name = root_it
+			.name
+			.map(|n| n.sid())
+			.or_else(|| match *src.get(root_it.path) {
+				ast::DefPath::Root(sid) => Some(sid),
+				_ => None,
+			})
+			.or_else(|| sin.get("main"))
+			.unwrap_or_else(|| sin.sid_entry());
+		let root_path = cre.push(hir::DefPath::Root(root_name));
+		let lscp = scp.get(&root.to_any()).unwrap();
 
-    (Some(cid), sum)
-  }
+		// Pre 1
+		let type_impls = match Self::pre1(
+			&mut Ctx {
+				cre: &mut cre,
+				tin: &mut tin,
+				cmap: &mut cmap,
+				src,
+				sin,
+				far,
+				scp,
+				lscp,
+				imods,
+				ideps,
+				prims: &prims,
+				type_impls: &FxHashMap::default(),
+				loc: &mut loc,
+				path: root_path,
+				dialect,
+			},
+			&mut sum,
+			implst,
+		) {
+			Err(..) => return (None, sum),
+			Ok(v) => v,
+		};
 
+		// Start
+		if let Success(Some(root)) = ItemLow::low(
+			&mut Ctx {
+				cre: &mut cre,
+				tin: &mut tin,
+				cmap: &mut cmap,
+				src,
+				sin,
+				far,
+				scp,
+				lscp,
+				imods,
+				ideps,
+				prims: &prims,
+				type_impls: &type_impls,
+				loc: &mut loc,
+				path: root_path,
+				dialect,
+			},
+			&mut sum,
+			root,
+		) {
+			cre.set_root(root);
+		}
 
-  fn pre1(ctx: &mut Ctx, sum: &mut Summary, implst: Vec<ImplFor>) -> Result<FxHashMap<hir::TypeId, TypeMethods>, ()> {
-    let mut type_impls: FxHashMap<hir::TypeId, TypeMethods> = FxHashMap::default();
+		ideps.add(cre);
 
-    for ImplFor{ container, item } in implst {
-      let ast::ItemKind::Impl { type_ty, trait_ty, ctn: fields } = ctx.src.get(item).kind else { unreachable!() };
-
-      let lscp = ctx.scp.get(&container).unwrap();
-      let ctx = ctx!(lscp -> ctx);
-
-      let type_ty = match TypeLow::low(ctx, sum, type_ty) {
-        Success(v) => v,
-        Fail => continue,
-      };
-      
-      let trait_span = trait_ty.map(|id| ctx.src.get(id).pos);
-      let trait_ty = match trait_ty.map(|id| TypeLow::low(ctx, sum, id)).transpose() {
-        Success(v) => v,
-        Fail => continue,
-      };
-
-
-      // Reg
-      let reg = |tyfuns: &mut TypeMethods| -> Result<(), Message> {
-        if let Some(trait_ty) = trait_ty && tyfuns.traits.insert(trait_ty, item).is_some() {
-          return Err(Message::error(DUPLICATE_IDENTIFIER, Label::new_pos(trait_span.unwrap())));
-        }
-        
-        for id in ctx.src.extra_get(fields) {
-          if let ast::Field{kind: ast::FieldKind::Fun{..}, pos, name, ..} = ctx.src.get(id) {
-            let sid = name.unwrap().sid();
-
-            if trait_ty.is_none() && !tyfuns.inherent_methods.insert(sid) {
-              return Err(Message::error(DUPLICATE_IDENTIFIER, Label::new_pos(*pos)));
-            }
-            
-            let list = tyfuns.methods.entry(sid).or_default();
-            if !list.contains(&item) {
-              list.push(item);
-            }
-          }
-        }
-
-        Ok(())
-      };
+		(Some(cid), sum)
+	}
 
 
-      // Entry Api
-      use std::collections::hash_map::Entry::*;
+	fn pre1(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		implst: Vec<ImplFor>,
+	) -> Result<FxHashMap<hir::TypeId, TypeMethods>, ()> {
+		let mut type_impls: FxHashMap<hir::TypeId, TypeMethods> = FxHashMap::default();
 
-      match type_impls.entry(type_ty) {
-        Occupied(mut entry) => {
-          if let Err(msg) = reg(entry.get_mut()) { sum.add(msg); continue };
-        }
-        
-        Vacant(entry) => {
-          let tyfuns = TypeMethods {
-            traits: FxHashMap::default(),
-            methods: FxHashMap::default(),
-            inherent_methods: FxHashSet::default(),
-          };
-          
-          if let Err(msg) = reg(entry.insert(tyfuns)) { sum.add(msg); continue };
-        }
-      }
+		for ImplFor { container, item } in implst {
+			let ast::ItemKind::Impl {
+				type_ty,
+				trait_ty,
+				ctn: fields,
+			} = ctx.src.get(item).kind
+			else {
+				unreachable!()
+			};
 
-    }
+			let lscp = ctx.scp.get(&container).unwrap();
+			let ctx = ctx!(lscp -> ctx);
 
-    Ok(type_impls)
-  }
+			let type_ty = match TypeLow::low(ctx, sum, type_ty) {
+				Success(v) => v,
+				Fail => continue,
+			};
 
+			let trait_span = trait_ty.map(|id| ctx.src.get(id).pos);
+			let trait_ty = match trait_ty.map(|id| TypeLow::low(ctx, sum, id)).transpose() {
+				Success(v) => v,
+				Fail => continue,
+			};
+
+
+			// Reg
+			let reg = |tyfuns: &mut TypeMethods| -> Result<(), Message> {
+				if let Some(trait_ty) = trait_ty
+					&& tyfuns.traits.insert(trait_ty, item).is_some()
+				{
+					return Err(Message::error(
+						DUPLICATE_IDENTIFIER,
+						Label::new_pos(trait_span.unwrap()),
+					));
+				}
+
+				for id in ctx.src.extra_get(fields) {
+					if let ast::Field {
+						kind: ast::FieldKind::Fun { .. },
+						pos,
+						name,
+						..
+					} = ctx.src.get(id)
+					{
+						let sid = name.unwrap().sid();
+
+						if trait_ty.is_none() && !tyfuns.inherent_methods.insert(sid) {
+							return Err(Message::error(DUPLICATE_IDENTIFIER, Label::new_pos(*pos)));
+						}
+
+						let list = tyfuns.methods.entry(sid).or_default();
+						if !list.contains(&item) {
+							list.push(item);
+						}
+					}
+				}
+
+				Ok(())
+			};
+
+
+			// Entry Api
+			use std::collections::hash_map::Entry::*;
+
+			match type_impls.entry(type_ty) {
+				Occupied(mut entry) => {
+					if let Err(msg) = reg(entry.get_mut()) {
+						sum.add(msg);
+						continue;
+					};
+				}
+
+				Vacant(entry) => {
+					let tyfuns = TypeMethods {
+						traits: FxHashMap::default(),
+						methods: FxHashMap::default(),
+						inherent_methods: FxHashSet::default(),
+					};
+
+					if let Err(msg) = reg(entry.insert(tyfuns)) {
+						sum.add(msg);
+						continue;
+					};
+				}
+			}
+		}
+
+		Ok(type_impls)
+	}
 }

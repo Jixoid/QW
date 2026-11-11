@@ -1,17 +1,23 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
 use qwc_ast as ast;
-use qwc_diagnostic::{Label, Message, Status::{self, Success}, StatusApi, Summary, msg::*, ret_err};
+use qwc_diagnostic::{
+	Label, Message,
+	Status::{self, Success},
+	StatusApi, Summary,
+	msg::*,
+	ret_err,
+};
 use qwc_hir::{self as hir, ExprCategory};
 
 use super::helper;
@@ -19,98 +25,145 @@ use crate::{Ctx, ExprLow, FunCtx, LoopCtx, TypeMatch};
 
 
 // Loop
-pub fn low_loop(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, blok: ast::ExprId, elsb: Option<ast::ExprId>) -> Status<hir::ExprId> {
-  let (blok, lctx) = {
-    let lctx = LoopCtx{ret_ty: None, opt_ty: false};
-    
-    fctx.loops.borrow_mut().push(lctx);
-    let blok_hir = ExprLow::low(ctx, fctx, sum, blok);
-    
-    let check = (|| {
-      let ast::ExprKind::Block { expr, .. } = ctx.src.get(blok).kind else { unreachable!() };
-  
-      let Some(expr) = expr else { return Success(()) };
-  
-      let expr_hir = ExprLow::low(ctx, fctx, sum, expr)?;
-      let expr_ty = ctx.cre.get(expr_hir).ety;
+pub fn low_loop(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	blok: ast::ExprId,
+	elsb: Option<ast::ExprId>,
+) -> Status<hir::ExprId> {
+	let (blok, lctx) = {
+		let lctx = LoopCtx {
+			ret_ty: None,
+			opt_ty: false,
+		};
 
-      TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, expr_ty, ctx.get(expr_hir).pos, None)
-        //.add(Suggestion::new(YOU_MIGHT_HAVE_MEANT_TO_BREAK_THE_LOOP, Applicability::MaybeIncorrect, format!("{} {}{}", "break", expr_pos.str(ctx.far), ";"), Label::new_pos(expr_pos)))
-    })();
-    let lctx = fctx.loops.borrow_mut().pop().unwrap();
+		fctx.loops.borrow_mut().push(lctx);
+		let blok_hir = ExprLow::low(ctx, fctx, sum, blok);
 
-    check?;
-    (blok_hir?, lctx)
-  };
+		let check = (|| {
+			let ast::ExprKind::Block { expr, .. } = ctx.src.get(blok).kind else {
+				unreachable!()
+			};
 
-  let ety = match (lctx.opt_ty, lctx.ret_ty) {
-    (_, None) => ctx.prims.ty_unit,
+			let Some(expr) = expr else { return Success(()) };
 
-    (false, Some(ty)) => ty,
+			let expr_hir = ExprLow::low(ctx, fctx, sum, expr)?;
+			let expr_ty = ctx.cre.get(expr_hir).ety;
 
-    (true, Some(ty)) => ctx.tin.ty_option(ctx.cre, ctx.ideps, ty)
-  };
+			TypeMatch::matches(
+				ctx,
+				sum,
+				ctx.prims.ty_unit,
+				expr_ty,
+				ctx.get(expr_hir).pos,
+				None,
+			)
+			//.add(Suggestion::new(YOU_MIGHT_HAVE_MEANT_TO_BREAK_THE_LOOP, Applicability::MaybeIncorrect, format!("{} {}{}", "break", expr_pos.str(ctx.far), ";"), Label::new_pos(expr_pos)))
+		})();
+		let lctx = fctx.loops.borrow_mut().pop().unwrap();
 
-  let elsb = elsb.map(|id| ExprLow::low(ctx, fctx, sum, id)).transpose()?;
+		check?;
+		(blok_hir?, lctx)
+	};
 
-  let ety = helper::find_duo_res_ty(ctx, sum, it.pos, ety, elsb.map(|id| ctx.get(id).ety))?;
+	let ety = match (lctx.opt_ty, lctx.ret_ty) {
+		(_, None) => ctx.prims.ty_unit,
+
+		(false, Some(ty)) => ty,
+
+		(true, Some(ty)) => ctx.tin.ty_option(ctx.cre, ctx.ideps, ty),
+	};
+
+	let elsb = elsb
+		.map(|id| ExprLow::low(ctx, fctx, sum, id))
+		.transpose()?;
+
+	let ety = helper::find_duo_res_ty(ctx, sum, it.pos, ety, elsb.map(|id| ctx.get(id).ety))?;
 
 
-  // Post
-  let this = hir::Expr {
-    kind: hir::ExprKind::Loop {blok, elsb},
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety,
-  };
-  
-  Success(ctx.cre.push(this))
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::Loop { blok, elsb },
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	};
+
+	Success(ctx.cre.push(this))
 }
 
-pub fn low_while(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, cond: ast::ExprId, blok: ast::ExprId, elsb: Option<ast::ExprId>) -> Status<hir::ExprId> {
-  let cond_ast = ctx.src.get(cond);
-  let cond = ExprLow::low(ctx, fctx, sum, cond)?;
-  let cond_ty = ctx.cre.get(cond).ety;
+pub fn low_while(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	cond: ast::ExprId,
+	blok: ast::ExprId,
+	elsb: Option<ast::ExprId>,
+) -> Status<hir::ExprId> {
+	let cond_ast = ctx.src.get(cond);
+	let cond = ExprLow::low(ctx, fctx, sum, cond)?;
+	let cond_ty = ctx.cre.get(cond).ety;
 
-  if cond_ty != ctx.prims.ty_bool {
-    let found_ty = ctx.type_name(sum, cond_ty);
-    ret_err!(sum, Message::error(
-      EXPECTED_BUT_FOUND.args(&["bool", &found_ty]),
-      Label::new(cond_ast.pos, EXPECTED_X.args(&["bool"])),
-    ));
-  }
+	if cond_ty != ctx.prims.ty_bool {
+		let found_ty = ctx.type_name(sum, cond_ty);
+		ret_err!(
+			sum,
+			Message::error(
+				EXPECTED_BUT_FOUND.args(&["bool", &found_ty]),
+				Label::new(cond_ast.pos, EXPECTED_X.args(&["bool"])),
+			)
+		);
+	}
 
-  let blok = ExprLow::low(ctx, fctx, sum, blok)?;
-  let elsb = elsb.map(|id| ExprLow::low(ctx, fctx, sum, id)).transpose()?;
+	let blok = ExprLow::low(ctx, fctx, sum, blok)?;
+	let elsb = elsb
+		.map(|id| ExprLow::low(ctx, fctx, sum, id))
+		.transpose()?;
 
-  let ety = helper::find_duo_res_ty(ctx, sum, it.pos, ctx.cre.get(blok).ety, elsb.map(|id| ctx.cre.get(id).ety))?;
-
-
-  // Desugar
-  let brk = hir::Expr {
-    kind: hir::ExprKind::Break(None),
-    category: hir::ExprCategory::RValue,
-    pos: it.pos,
-    ety: ctx.prims.ty_never,
-  };
-  let brk = ctx.cre.push(brk);
-
-  let if_expr = hir::Expr {
-    kind: hir::ExprKind::If { cond, then: blok, elsb: Some(brk) },
-    category: hir::ExprCategory::RValue,
-    pos: it.pos,
-    ety, 
-  };
-  let if_expr = ctx.cre.push(if_expr);
+	let ety = helper::find_duo_res_ty(
+		ctx,
+		sum,
+		it.pos,
+		ctx.cre.get(blok).ety,
+		elsb.map(|id| ctx.cre.get(id).ety),
+	)?;
 
 
-  // Post
-  let this = hir::Expr {
-    kind: hir::ExprKind::Loop { blok: if_expr, elsb },
-    category: hir::ExprCategory::RValue,
-    pos: it.pos,
-    ety,
-  };
-  
-  Success(ctx.cre.push(this))
+	// Desugar
+	let brk = hir::Expr {
+		kind: hir::ExprKind::Break(None),
+		category: hir::ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.prims.ty_never,
+	};
+	let brk = ctx.cre.push(brk);
+
+	let if_expr = hir::Expr {
+		kind: hir::ExprKind::If {
+			cond,
+			then: blok,
+			elsb: Some(brk),
+		},
+		category: hir::ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	};
+	let if_expr = ctx.cre.push(if_expr);
+
+
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::Loop {
+			blok: if_expr,
+			elsb,
+		},
+		category: hir::ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	};
+
+	Success(ctx.cre.push(this))
 }

@@ -1,15 +1,20 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
-use std::{env, fs, io::Write, path::{Path, PathBuf}, time::{Duration, Instant}};
+use std::{
+	env, fs,
+	io::Write,
+	path::{Path, PathBuf},
+	time::{Duration, Instant},
+};
 use owo_colors::OwoColorize;
 use qwc_arena::Files;
 use qwc_ast as ast;
@@ -26,745 +31,1141 @@ use qwc_target::{Arch, DialectOption, Triple};
 use qwc_unit::Unit;
 use rustc_hash::FxHashMap;
 
-use crate::{BuildStartRoutine, BuildVariant, CodeModel, DumpStage, Error, LinkMode, OptLevel, RelocMode};
+use crate::{
+	BuildStartRoutine, BuildVariant, CodeModel, DumpStage, Error, LinkMode, OptLevel, RelocMode,
+};
 
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
-pub enum BuildKind { Exec, Lib }
+pub enum BuildKind {
+	Exec,
+	Lib,
+}
 
 #[derive(Clone, Debug)]
 pub struct DepArtifact {
-  pub name: String,
-  pub path: PathBuf,
+	pub name: String,
+	pub path: PathBuf,
 }
 
 #[derive(Clone)]
 pub struct CompileInfo<'a> {
-  pub path: &'a Path,
-  pub outdir: PathBuf,
-  pub outfile: Option<PathBuf>,
-  pub opt_level: OptLevel,
-  pub variant: BuildVariant,
-  pub dialect: DialectOption,
-  pub start_routine: BuildStartRoutine,
-  pub triple: Triple,
-  pub rtl: Option<String>,
-  pub reloc: RelocMode,
-  pub mcmodel: CodeModel,
-  pub link: LinkMode,
-  pub verbose: u8,
-  pub timings: bool,
-  pub usages: bool,
-  pub dump: Vec<DumpStage>,
-  pub check_only: bool,
-  pub execute: bool,
-  pub dolink: bool,
-  pub deps: Vec<DepArtifact>,
-  pub krate_name: Option<String>,
+	pub path: &'a Path,
+	pub outdir: PathBuf,
+	pub outfile: Option<PathBuf>,
+	pub opt_level: OptLevel,
+	pub variant: BuildVariant,
+	pub dialect: DialectOption,
+	pub start_routine: BuildStartRoutine,
+	pub triple: Triple,
+	pub rtl: Option<String>,
+	pub reloc: RelocMode,
+	pub mcmodel: CodeModel,
+	pub link: LinkMode,
+	pub verbose: u8,
+	pub timings: bool,
+	pub usages: bool,
+	pub dump: Vec<DumpStage>,
+	pub check_only: bool,
+	pub execute: bool,
+	pub dolink: bool,
+	pub deps: Vec<DepArtifact>,
+	pub krate_name: Option<String>,
 }
 
 
-pub fn read_file(fpath: &Path, base_path: ast::DefPathId, cre: &mut ast::Krate, sin: &mut StrInterner, far: &mut Files) -> Result<(ast::Item, Summary), Error> {
-  let fi = {
-    let fid = far.add(fpath);
-    far.get(fid)
-  };
+pub fn read_file(
+	fpath: &Path,
+	base_path: ast::DefPathId,
+	cre: &mut ast::Krate,
+	sin: &mut StrInterner,
+	far: &mut Files,
+) -> Result<(ast::Item, Summary), Error> {
+	let fi = {
+		let fid = far.add(fpath);
+		far.get(fid)
+	};
 
-  let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
+	let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
 
-  let submods_to_load = {
-    let mut submods_to_load = vec![];
-    
-    for id in cre.extra_get(rng) {
-      let it = cre.get(id);
-      
-      if let ast::ItemKind::ModuleUnloaded = it.kind {
-        let name = sin.str(it.name.unwrap().sid()).to_string();
-        let path = {
-          let path1 = fpath.parent().unwrap().join(name.clone() + ".qw");
-          let path2 = fpath.parent().unwrap().join(&name).join("mod.qw");
-          
-          match () {
-            _ if path1.exists() => path1,
-            _ if path2.exists() => path2,
-            _ => {
-              sum.add(Message::error(COULD_NOT_FIND_MODULE_FILE, 
-                Label::new(it.name.unwrap(), NOT_FOUND_IN_OR2.args(&[
-                  path1.to_str().unwrap(),
-                  path2.to_str().unwrap(),
-                ])
-              )));
-              continue;
-            }
-          }
-        };
-        
-        submods_to_load.push((id, path));
-      }
-    }
+	let submods_to_load = {
+		let mut submods_to_load = vec![];
 
-    submods_to_load
-  };
+		for id in cre.extra_get(rng) {
+			let it = cre.get(id);
 
-  for (id, path) in submods_to_load {
-    let mod_path = cre.get(id).path;
-    let _ = read_file(&path, mod_path, cre, sin, far).map(|(it, ssum)| {
-      let ast::ItemKind::Krate(rng) = it.kind else { unreachable!() };
-      
-      cre.get_mut(id).kind = ast::ItemKind::ModuleFile(rng, it.pos.fid());
+			if let ast::ItemKind::ModuleUnloaded = it.kind {
+				let name = sin.str(it.name.unwrap().sid()).to_string();
+				let path = {
+					let path1 = fpath.parent().unwrap().join(name.clone() + ".qw");
+					let path2 = fpath.parent().unwrap().join(&name).join("mod.qw");
 
-      sum += ssum;
-    });
-  }
+					match () {
+						_ if path1.exists() => path1,
+						_ if path2.exists() => path2,
+						_ => {
+							sum.add(Message::error(
+								COULD_NOT_FIND_MODULE_FILE,
+								Label::new(
+									it.name.unwrap(),
+									NOT_FOUND_IN_OR2.args(&[path1.to_str().unwrap(), path2.to_str().unwrap()]),
+								),
+							));
+							continue;
+						}
+					}
+				};
 
-  // Post
-  let this = ast::Item{
-    pos: start,
-    vis: ast::Visibility::Inherited,
-    name: None,
-    kind: ast::ItemKind::Krate(rng),
-    path: base_path,
-  };
+				submods_to_load.push((id, path));
+			}
+		}
 
-  Ok((this, sum))
+		submods_to_load
+	};
+
+	for (id, path) in submods_to_load {
+		let mod_path = cre.get(id).path;
+		let _ = read_file(&path, mod_path, cre, sin, far).map(|(it, ssum)| {
+			let ast::ItemKind::Krate(rng) = it.kind else {
+				unreachable!()
+			};
+
+			cre.get_mut(id).kind = ast::ItemKind::ModuleFile(rng, it.pos.fid());
+
+			sum += ssum;
+		});
+	}
+
+	// Post
+	let this = ast::Item {
+		pos: start,
+		vis: ast::Visibility::Inherited,
+		name: None,
+		kind: ast::ItemKind::Krate(rng),
+		path: base_path,
+	};
+
+	Ok((this, sum))
 }
 
 
-pub fn build_ast_krate(fpath: &Path, far: &mut Files, krate_name: &str) -> Result<(ast::Krate, StrInterner, BuildKind, Duration), Error> {
-  let mut cre = ast::Krate::default();
-  let mut sin = StrInterner::default();
+pub fn build_ast_krate(
+	fpath: &Path,
+	far: &mut Files,
+	krate_name: &str,
+) -> Result<(ast::Krate, StrInterner, BuildKind, Duration), Error> {
+	let mut cre = ast::Krate::default();
+	let mut sin = StrInterner::default();
 
-  let main_cwd = env::current_dir()?;
+	let main_cwd = env::current_dir()?;
 
-  let (raw_entry, bldkind) = if fpath.is_file() {
-    (fpath.to_path_buf(), BuildKind::Exec)
-  } else {
-    let path1 = fpath.join("src/main.qw");
-    let path2 = fpath.join("src/lib.qw");
+	let (raw_entry, bldkind) = if fpath.is_file() {
+		(fpath.to_path_buf(), BuildKind::Exec)
+	} else {
+		let path1 = fpath.join("src/main.qw");
+		let path2 = fpath.join("src/lib.qw");
 
-    match () {
-      _ if path1.exists() => (path1, BuildKind::Exec),
-      _ if path2.exists() => (path2, BuildKind::Lib),
-      _ => {
-        return Err(Error::New | format!("could not find entry file (`{:?}` or `{:?}`)", path1, path2));
-      }
-    }
-  };
+		match () {
+			_ if path1.exists() => (path1, BuildKind::Exec),
+			_ if path2.exists() => (path2, BuildKind::Lib),
+			_ => {
+				return Err(
+					Error::New | format!("could not find entry file (`{:?}` or `{:?}`)", path1, path2),
+				);
+			}
+		}
+	};
 
-  // Convert entry file path to be relative to main execution directory (main_cwd)
-  let entry_file = if let Ok(abs) = raw_entry.canonicalize() {
-    if let Ok(rel) = abs.strip_prefix(&main_cwd) {
-      rel.to_path_buf()
-    } else {
-      raw_entry
-    }
-  } else if let Ok(rel) = raw_entry.strip_prefix(&main_cwd) {
-    rel.to_path_buf()
-  } else {
-    raw_entry
-  };
+	// Convert entry file path to be relative to main execution directory (main_cwd)
+	let entry_file = if let Ok(abs) = raw_entry.canonicalize() {
+		if let Ok(rel) = abs.strip_prefix(&main_cwd) {
+			rel.to_path_buf()
+		} else {
+			raw_entry
+		}
+	} else if let Ok(rel) = raw_entry.strip_prefix(&main_cwd) {
+		rel.to_path_buf()
+	} else {
+		raw_entry
+	};
 
-  let crate_sid = sin.sid(&krate_name);
-  let root_path = cre.push(ast::DefPath::Root(crate_sid));
+	let crate_sid = sin.sid(&krate_name);
+	let root_path = cre.push(ast::DefPath::Root(crate_sid));
 
-  let now = Instant::now();
-  let (root, sum) = {
-    let (root, sum) = read_file(&entry_file, root_path, &mut cre, &mut sin, far)?;
+	let now = Instant::now();
+	let (root, sum) = {
+		let (root, sum) = read_file(&entry_file, root_path, &mut cre, &mut sin, far)?;
 
-    let id = cre.push(root);
+		let id = cre.push(root);
 
-    (id, sum)
-  };
-  let time = now.elapsed();
+		(id, sum)
+	};
+	let time = now.elapsed();
 
-  if !sum.is_empty() {
-    for emsg in &sum { eprintln!("{}", emsg.display_human(far)) };
+	if !sum.is_empty() {
+		for emsg in &sum {
+			eprintln!("{}", emsg.display_human(far))
+		}
 
-    eprint!("{}", sum);
+		eprint!("{}", sum);
 
-    if sum.sumerr() > 0 {
-      return Err(Error::New | "");
-    }
-  }
+		if sum.sumerr() > 0 {
+			return Err(Error::New | "");
+		}
+	}
 
-  cre.set_root(root);
+	cre.set_root(root);
 
-  Ok((cre, sin, bldkind, time))
+	Ok((cre, sin, bldkind, time))
 }
 
-pub fn build_ast_scope(ast_cre: &ast::Krate, sin: &mut StrInterner, far: &Files, imods: &[Imod<'_>]) -> Result<(ScopeMap, Vec<ImplFor>, Duration), Error> {
-  let now = Instant::now();
-  let ret = ScopeCollector::collect(ast_cre, sin, imods);
-  let time = now.elapsed();
+pub fn build_ast_scope(
+	ast_cre: &ast::Krate,
+	sin: &mut StrInterner,
+	far: &Files,
+	imods: &[Imod<'_>],
+) -> Result<(ScopeMap, Vec<ImplFor>, Duration), Error> {
+	let now = Instant::now();
+	let ret = ScopeCollector::collect(ast_cre, sin, imods);
+	let time = now.elapsed();
 
-  match ret {
-    Ok((v1, v2)) => Ok((v1, v2, time)),
-    Err(sum) => {
-      for emsg in &sum { eprintln!("{}", emsg.display_human(far)) };
-    
-      eprint!("{}", sum);
+	match ret {
+		Ok((v1, v2)) => Ok((v1, v2, time)),
+		Err(sum) => {
+			for emsg in &sum {
+				eprintln!("{}", emsg.display_human(far))
+			}
 
-      Err(Error::New | "")
-    }
-  }
+			eprint!("{}", sum);
+
+			Err(Error::New | "")
+		}
+	}
 }
 
-pub fn build_hir_krate(ast_cre: &ast::Krate, sin: &StrInterner, far: &Files, ast_scp: &ScopeMap, implst: Vec<ImplFor>, imods: &[hir::CID], ideps: &mut hir::Deps, dialect: DialectOption) -> Result<(hir::CID, Duration), Error> {
-  let now = Instant::now();
-  let (cid, sum) = HGen::low(ast_cre, sin, far, ast_scp, implst, imods, ideps, dialect);
-  let time = now.elapsed();
+pub fn build_hir_krate(
+	ast_cre: &ast::Krate,
+	sin: &StrInterner,
+	far: &Files,
+	ast_scp: &ScopeMap,
+	implst: Vec<ImplFor>,
+	imods: &[hir::CID],
+	ideps: &mut hir::Deps,
+	dialect: DialectOption,
+) -> Result<(hir::CID, Duration), Error> {
+	let now = Instant::now();
+	let (cid, sum) = HGen::low(ast_cre, sin, far, ast_scp, implst, imods, ideps, dialect);
+	let time = now.elapsed();
 
-  if !sum.is_empty() {
-    for emsg in &sum { eprintln!("{}", emsg.display_human(far)) };
-    
-    eprintln!("{}", sum);
+	if !sum.is_empty() {
+		for emsg in &sum {
+			eprintln!("{}", emsg.display_human(far))
+		}
 
-    if sum.sumerr() > 0 { return Err(Error::New | "") }
-  }
-  
-  cid.map(|cid| (cid, time)).ok_or(Error::New | "unknown")
+		eprintln!("{}", sum);
+
+		if sum.sumerr() > 0 {
+			return Err(Error::New | "");
+		}
+	}
+
+	cid.map(|cid| (cid, time)).ok_or(Error::New | "unknown")
 }
 
-pub fn build_hir_export(hir_cre: &hir::Krate, deps: &hir::Deps, sin: &StrInterner, far: &Files) -> Result<(ExportMap, Duration), Error> {
-  let now = Instant::now();
-  let ret = ExportMap::visit(hir_cre, deps, sin);
-  let time = now.elapsed();
+pub fn build_hir_export(
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
+	sin: &StrInterner,
+	far: &Files,
+) -> Result<(ExportMap, Duration), Error> {
+	let now = Instant::now();
+	let ret = ExportMap::visit(hir_cre, deps, sin);
+	let time = now.elapsed();
 
-  match ret {
-    Ok(v) => Ok((v, time)),
-    Err(sum) => {
-      for emsg in &sum { eprintln!("{}", emsg.display_human(far)) };
-    
-      eprint!("{}", sum);
+	match ret {
+		Ok(v) => Ok((v, time)),
+		Err(sum) => {
+			for emsg in &sum {
+				eprintln!("{}", emsg.display_human(far))
+			}
 
-      Err(Error::New | "")
-    }
-  }
+			eprint!("{}", sum);
+
+			Err(Error::New | "")
+		}
+	}
 }
 
-pub fn build_mir_krate(hir_cre: &hir::Krate, deps: &hir::Deps, sin: &StrInterner, far: &Files, layinfo: &mir::LayoutInfo, expmaps: &[ExportMap], dialect: DialectOption) -> Result<(mir::Krate, Duration), Error> {
-  let now = Instant::now();
-  let (mir_cre, sum) = MGen::low(hir_cre, deps, sin, layinfo, expmaps, dialect);
-  let time = now.elapsed();
+pub fn build_mir_krate(
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
+	sin: &StrInterner,
+	far: &Files,
+	layinfo: &mir::LayoutInfo,
+	expmaps: &[ExportMap],
+	dialect: DialectOption,
+) -> Result<(mir::Krate, Duration), Error> {
+	let now = Instant::now();
+	let (mir_cre, sum) = MGen::low(hir_cre, deps, sin, layinfo, expmaps, dialect);
+	let time = now.elapsed();
 
-  if !sum.is_empty() {
-    for emsg in &sum { eprintln!("{}", emsg.display_human(far)) };
-    
-    eprint!("{}", sum);
+	if !sum.is_empty() {
+		for emsg in &sum {
+			eprintln!("{}", emsg.display_human(far))
+		}
 
-    if sum.sumerr() > 0 { return Err(Error::New | "") }
-  }
+		eprint!("{}", sum);
 
-  Ok((mir_cre.unwrap(), time))
+		if sum.sumerr() > 0 {
+			return Err(Error::New | "");
+		}
+	}
+
+	Ok((mir_cre.unwrap(), time))
 }
 
-pub fn build_cgen(info: &CompileInfo, backend: &dyn ICodeGen, mir_cre: &mir::Krate, sin: &StrInterner, outdir: &Path, emit_ir: bool) -> Result<(Vec<u8>, Option<String>, Duration), Error> {
-  let now = Instant::now();
-  
-  let options = GenOptions {
-    triple: None,
-    emit_ir,
-    opt_level: match info.opt_level { OptLevel::O0 => cgen::Optimization::None, OptLevel::O1 => cgen::Optimization::Less, OptLevel::O2 => cgen::Optimization::Default, OptLevel::O3 => cgen::Optimization::Aggressive },
-    code_model: Some(match info.mcmodel { CodeModel::Small => cgen::CodeModel::Small, CodeModel::Medium => cgen::CodeModel::Medium, CodeModel::Large => cgen::CodeModel::Large, CodeModel::Kernel => cgen::CodeModel::Kernel }),
-    reloc_mode: Some(match info.reloc { RelocMode::PIC => cgen::RelocMode::PIC, RelocMode::Static => cgen::RelocMode::Static }),
-  };
+pub fn build_cgen(
+	info: &CompileInfo,
+	backend: &dyn ICodeGen,
+	mir_cre: &mir::Krate,
+	sin: &StrInterner,
+	outdir: &Path,
+	emit_ir: bool,
+) -> Result<(Vec<u8>, Option<String>, Duration), Error> {
+	let now = Instant::now();
 
-  let out = backend.generate(
-    mir_cre,
-    sin,
-    outdir,
-    &options,
-  ).map_err(Error::Str)?;
+	let options = GenOptions {
+		triple: None,
+		emit_ir,
+		opt_level: match info.opt_level {
+			OptLevel::O0 => cgen::Optimization::None,
+			OptLevel::O1 => cgen::Optimization::Less,
+			OptLevel::O2 => cgen::Optimization::Default,
+			OptLevel::O3 => cgen::Optimization::Aggressive,
+		},
+		code_model: Some(match info.mcmodel {
+			CodeModel::Small => cgen::CodeModel::Small,
+			CodeModel::Medium => cgen::CodeModel::Medium,
+			CodeModel::Large => cgen::CodeModel::Large,
+			CodeModel::Kernel => cgen::CodeModel::Kernel,
+		}),
+		reloc_mode: Some(match info.reloc {
+			RelocMode::PIC => cgen::RelocMode::PIC,
+			RelocMode::Static => cgen::RelocMode::Static,
+		}),
+	};
 
-  let time = now.elapsed();
+	let out = backend
+		.generate(mir_cre, sin, outdir, &options)
+		.map_err(Error::Str)?;
 
-  Ok((out.binary, out.text_ir, time))
+	let time = now.elapsed();
+
+	Ok((out.binary, out.text_ir, time))
 }
 
-pub fn build_run(info: &CompileInfo, backend: &dyn IRun, target: &Path, args: &[&str]) -> Result<(), Error> {
-  if info.verbose > 0 {
-    eprintln!("{}", "Running".green().bold());
-  }
+pub fn build_run(
+	info: &CompileInfo,
+	backend: &dyn IRun,
+	target: &Path,
+	args: &[&str],
+) -> Result<(), Error> {
+	if info.verbose > 0 {
+		eprintln!("{}", "Running".green().bold());
+	}
 
-  let exitcode = backend.run(target, args)?;
+	let exitcode = backend.run(target, args)?;
 
-  if exitcode != 0 {
-    eprintln!("{}{} {}", "Exit Code".green().bold(), ":".bright_black(), exitcode);
-  }
+	if exitcode != 0 {
+		eprintln!(
+			"{}{} {}",
+			"Exit Code".green().bold(),
+			":".bright_black(),
+			exitcode
+		);
+	}
 
-  Ok(())
+	Ok(())
 }
 
-pub fn build_link(info: &CompileInfo, backend: &dyn ILinkObj, outdir: &Path, bld_kind: BuildKind) -> Result<(), Error> {
-  if info.triple.0.is_circt() || info.triple.0.is_spirv() {
-    if let Some(custom) = &info.outfile {
-      let artifact_name = if info.triple.0.is_spirv() { "out.spv" } else { "out.mlir" };
-      let src = outdir.join(artifact_name);
-      if src.exists() {
-        if let Some(parent) = custom.parent() {
-          if !parent.as_os_str().is_empty() && !parent.exists() {
-            fs::create_dir_all(parent)?;
-          }
-        }
-        fs::copy(&src, custom)?;
-      }
-    }
-    return Ok(());
-  }
+pub fn build_link(
+	info: &CompileInfo,
+	backend: &dyn ILinkObj,
+	outdir: &Path,
+	bld_kind: BuildKind,
+) -> Result<(), Error> {
+	if info.triple.0.is_circt() || info.triple.0.is_spirv() {
+		if let Some(custom) = &info.outfile {
+			let artifact_name = if info.triple.0.is_spirv() {
+				"out.spv"
+			} else {
+				"out.mlir"
+			};
+			let src = outdir.join(artifact_name);
+			if src.exists() {
+				if let Some(parent) = custom.parent() {
+					if !parent.as_os_str().is_empty() && !parent.exists() {
+						fs::create_dir_all(parent)?;
+					}
+				}
+				fs::copy(&src, custom)?;
+			}
+		}
+		return Ok(());
+	}
 
-  if info.verbose > 0 {
-    eprintln!("{}", "Linking".green().bold());
-  }
+	if info.verbose > 0 {
+		eprintln!("{}", "Linking".green().bold());
+	}
 
-  fn get_rtl(rtl: &Option<String>) -> Result<&str, Error> {
-    match rtl {
-      Some(s) => Ok(s),
-      None => {
-        let path = Path::new("/usr/lib/qwc/rtl");
-        if path.exists() { Ok(path.to_str().unwrap()) } else { Err(Error::New | "rtl sources not found") }
-      }
-    }
-  }
-  
-  let mut deps = vec![];
-  let mut args = vec![];
+	fn get_rtl(rtl: &Option<String>) -> Result<&str, Error> {
+		match rtl {
+			Some(s) => Ok(s),
+			None => {
+				let path = Path::new("/usr/lib/qwc/rtl");
+				if path.exists() {
+					Ok(path.to_str().unwrap())
+				} else {
+					Err(Error::New | "rtl sources not found")
+				}
+			}
+		}
+	}
 
-  args.push("-L/usr/lib");
+	let mut deps = vec![];
+	let mut args = vec![];
 
-  let src = if info.link == LinkMode::Exec && bld_kind == BuildKind::Exec {
-    let rt = match info.start_routine {
-      BuildStartRoutine::CQRT => { args.push("-lc"); "cqrt" },
-      BuildStartRoutine::CRT  => { args.push("-lc"); "crt" },
-      BuildStartRoutine::QRT  => "qrt",
-    };
-  
-    Some(format!("{}/obj/{}.o", get_rtl(&info.rtl)?, rt))
-  } else {
-    None
-  };
+	args.push("-L/usr/lib");
 
-  if let Some(str) = &src {
-    args.push(str);
-  }
+	let src = if info.link == LinkMode::Exec && bld_kind == BuildKind::Exec {
+		let rt = match info.start_routine {
+			BuildStartRoutine::CQRT => {
+				args.push("-lc");
+				"cqrt"
+			}
+			BuildStartRoutine::CRT => {
+				args.push("-lc");
+				"crt"
+			}
+			BuildStartRoutine::QRT => "qrt",
+		};
 
-  for dep in &info.deps {
-    deps.push(dep.path.clone());
-  }
+		Some(format!("{}/obj/{}.o", get_rtl(&info.rtl)?, rt))
+	} else {
+		None
+	};
 
-  let deps: Vec<&Path> = deps.iter().map(|it| it.as_path()).collect();
+	if let Some(str) = &src {
+		args.push(str);
+	}
 
-  let link_target = match info.link {
-    LinkMode::Shared => cgen::LinkTarget::Shared,
-    LinkMode::Exec => cgen::LinkTarget::Exec,
-  };
+	for dep in &info.deps {
+		deps.push(dep.path.clone());
+	}
 
-  let options = LinkOptions {
-    target: Some(link_target),
-    triple: None,
-    is_dynamic: true,
-    lto: false,
-    strip: matches!(info.variant, BuildVariant::Release),
-    reloc_mode: Some(cgen::RelocMode::PIC),
-    code_model: Some(cgen::CodeModel::Small),
-    output: info.outfile.clone(),
-  };
+	let deps: Vec<&Path> = deps.iter().map(|it| it.as_path()).collect();
 
-  let out = backend.link(
-    outdir.canonicalize().unwrap().as_path(),
-    outdir.canonicalize().unwrap().as_path(),
-    &deps,
-    &args,
-    &options,
-  );
-  
-  if let Err(err) = out {
-    eprintln!("{}{} {}", "Linker Error".green().bold(), ":".bright_black(), err);
-    return Err(Error::New | err);
-  }
+	let link_target = match info.link {
+		LinkMode::Shared => cgen::LinkTarget::Shared,
+		LinkMode::Exec => cgen::LinkTarget::Exec,
+	};
 
-  Ok(())
+	let options = LinkOptions {
+		target: Some(link_target),
+		triple: None,
+		is_dynamic: true,
+		lto: false,
+		strip: matches!(info.variant, BuildVariant::Release),
+		reloc_mode: Some(cgen::RelocMode::PIC),
+		code_model: Some(cgen::CodeModel::Small),
+		output: info.outfile.clone(),
+	};
+
+	let out = backend.link(
+		outdir.canonicalize().unwrap().as_path(),
+		outdir.canonicalize().unwrap().as_path(),
+		&deps,
+		&args,
+		&options,
+	);
+
+	if let Err(err) = out {
+		eprintln!(
+			"{}{} {}",
+			"Linker Error".green().bold(),
+			":".bright_black(),
+			err
+		);
+		return Err(Error::New | err);
+	}
+
+	Ok(())
 }
 
 
 pub fn compile(info: CompileInfo) -> Result<(), Error> {
-  if let Some(outfile) = &info.outfile {
-    validate_outfile(outfile, info.link)?;
-  }
+	if let Some(outfile) = &info.outfile {
+		validate_outfile(outfile, info.link)?;
+	}
 
-  let crate_name = if let Some(name) = &info.krate_name {
-    name.to_string()
-  } else if info.path.is_file() {
-    info.path.file_stem().and_then(|s| s.to_str()).unwrap_or("main").to_string()
-  } else {
-    info.path.file_name().and_then(|s| s.to_str()).unwrap_or("main").to_string()
-  };
-
-
-  if info.verbose > 0 {
-    eprintln!("{}{} {}", "Compiling".green().bold(), ":".bright_black(), &crate_name);
-  }
-
-
-  // Layout
-  let hir_layinfo = hir::LayoutInfo{
-    str_lay:  hir::Layout::DST,
-    bool_lay: hir::Layout::STATIC,
-    i8_lay:   hir::Layout::STATIC,
-    i16_lay:  hir::Layout::STATIC,
-    i32_lay:  hir::Layout::STATIC,
-    i64_lay:  hir::Layout::STATIC,
-    i128_lay: hir::Layout::STATIC,
-    bf16_lay: hir::Layout::STATIC,
-    f16_lay:  hir::Layout::STATIC,
-    f32_lay:  hir::Layout::STATIC,
-    f64_lay:  hir::Layout::STATIC,
-    f128_lay: hir::Layout::STATIC,
-    ptr_size: hir::Layout::STATIC,
-  };
-
-  let mir_layinfo = mir::LayoutInfo{
-    fun: 0,
-    ptr: {
-      let mut map = FxHashMap::default();
-      map.insert(0, qwc_mir::Layout::new_sst(8, 8));
-      map
-    },
-    int: {
-      let mut map = FxHashMap::default();
-      map.insert(128, qwc_mir::Layout::new_sst(16, 16));
-      map.insert(64,  qwc_mir::Layout::new_sst(8, 8));
-      map.insert(32,  qwc_mir::Layout::new_sst(4, 4));
-      map.insert(16,  qwc_mir::Layout::new_sst(2, 2));
-      map.insert(8,   qwc_mir::Layout::new_sst(1, 1));
-      map
-    },
-    float: {
-      let mut map = FxHashMap::default();
-      map.insert(mir::FloatKind::F128, qwc_mir::Layout::new_sst(16, 16));
-      map.insert(mir::FloatKind::F64,  qwc_mir::Layout::new_sst(8, 8));
-      map.insert(mir::FloatKind::F32,  qwc_mir::Layout::new_sst(4, 4));
-      map.insert(mir::FloatKind::F16,  qwc_mir::Layout::new_sst(2, 2));
-      map.insert(mir::FloatKind::BF16, qwc_mir::Layout::new_sst(2, 2));
-      map
-    },
-    nint: Some(64),
-  };
-  
-
-  let outdir = &info.outdir;
-  if !outdir.exists() {
-    fs::create_dir_all(outdir)?;
-  }
-
-  let mut far = Files::default();
-
-  // PASS 1 (parse)
-  if info.verbose > 1 { eprintln!("{}", "PASS 1 (parse)".red().bold()) }
-  let (ast_cre, mut sin, bld_kind, time_pass1_parse) = build_ast_krate(info.path, &mut far, &crate_name)?;
-  if info.dump.contains(&DumpStage::Ast) { eprintln!("{}", ast::Dump{cre: &ast_cre, sin: &sin, far: &far}) }
-
-  // Core setup
-  let mut deps = hir::Deps::default();
-  let core_cid = deps.get_next_id();
-  let (core_cre, core_exp, prims, prim_op) = qwc_intrinsic::new_core(core_cid, &mut sin, &hir_layinfo, info.triple.0);
-  deps.add(core_cre);
-  deps.set_prims(prims);
-  deps.set_prim_op(prim_op);
-  let core_name = sin.sid("core");
-
-  // Load external dependency units (.qwu)
-  let mut dep_exps = Vec::with_capacity(info.deps.len());
-  let mut imod_cids = Vec::with_capacity(1 + info.deps.len());
-  imod_cids.push(core_cid);
-
-  for dep in &info.deps {
-    let mut file = fs::File::open(&dep.path.join("out.qwu"))
-      .map_err(|e| Error::New | format!("cannot open dependency '{}' at {:?}: {}", dep.name, dep.path.join("out.qwu"), e))?;
-    let (dep_hir, dep_exp) = Unit::deserialize(&mut file, &mut sin)
-      .map_err(|e| Error::New | format!("cannot deserialize dependency '{}' at {:?}: {}", dep.name, dep.path.join("out.qwu"), e))?;
-    let dep_cid = deps.add(dep_hir);
-    imod_cids.push(dep_cid);
-    dep_exps.push(dep_exp);
-  }
-
-  let mut all_exps = Vec::with_capacity(1 + info.deps.len());
-  all_exps.push(core_exp);
-  all_exps.extend(dep_exps);
-
-  let mut imods = Vec::with_capacity(all_exps.len());
-  imods.push(Imod::new(core_name, &all_exps[0]));
-  for (dep, exp) in info.deps.iter().zip(all_exps[1..].iter()) {
-    let name_sid = sin.sid(&dep.name);
-    imods.push(Imod::new(name_sid, exp));
-  }
-
-  // PASS 1 (scope)
-  if info.verbose > 1 { eprintln!("{}", "PASS 1 (scope)".red().bold()) }
-  let (scp, implst, time_pass1_scope) = build_ast_scope(&ast_cre, &mut sin, &far, &imods)?;
-  if info.dump.contains(&DumpStage::Scope) { eprintln!("{}", qwc_resolve::dump_scp::Dump{scp: &scp, sin: &sin, root: ast_cre.root().unwrap().to_any()}) }
-
-  // PASS 2 (hgen)
-  if info.verbose > 1 { eprintln!("{}", "PASS 2 (hgen)".red().bold()) }
-  let (hir_cid, time_pass2_hgen) = build_hir_krate(&ast_cre, &sin, &far, &scp, implst, &imod_cids, &mut deps, info.dialect)?;
-  let hir_cre = deps.get(hir_cid);
-  if info.dump.contains(&DumpStage::Hir) { eprintln!("{}", hir::Dump{cre: hir_cre, deps: &deps, sin: &sin}) }
-
-  if info.check_only { return Ok(()) }
-
-  // DROP scp
-  drop(scp);
-
-  // PASS 2 (export)
-  if info.verbose > 1 { eprintln!("{}", "PASS 2 (export)".red().bold()) }
-  let (exp, time_pass2_export) = build_hir_export(hir_cre, &deps, &sin, &far)?;
-  if info.dump.contains(&DumpStage::Export) { eprintln!("{}", qwc_resolve::dump_exp::Dump{exp: &exp, cre: hir_cre, deps: Some(&deps), sin: &sin, root: hir_cre.root().unwrap().to_any()}) }
-
-  // QWU save
-  let mut qwu = fs::File::create(outdir.join("out.qwu"))?;
-  Unit::serialize(&mut qwu, hir_cre, &exp, &sin)?;
-  qwu.flush()?;
-
-  // PASS 3 (mgen)
-  if info.verbose > 1 { eprintln!("{}", "PASS 3 (mgen)".red().bold()) }
-  let (mir_cre, time_pass3_mgen) = build_mir_krate(hir_cre, &deps, &sin, &far, &mir_layinfo, &all_exps, info.dialect)?;
-  if info.dump.contains(&DumpStage::Mir) { eprint!("{}", mir::Dump{cre: &mir_cre, sin: &sin}) }
-
-  // Choose Backend
-  let backend: Box<dyn IBackend> = match info.triple.0 {
-    Arch::X86_64 | Arch::I686 | Arch::ARM | Arch::AArch64 | Arch::RiscV32 | Arch::RiscV64 => Box::new(qwc_cgen_llvm::Gen),
-
-    Arch::SpirV32 | Arch::SpirV64 => Box::new(qwc_cgen_spirv::Gen),
-
-    Arch::CIRCT => Box::new(qwc_cgen_circt::Gen),
-  };
+	let crate_name = if let Some(name) = &info.krate_name {
+		name.to_string()
+	} else if info.path.is_file() {
+		info
+			.path
+			.file_stem()
+			.and_then(|s| s.to_str())
+			.unwrap_or("main")
+			.to_string()
+	} else {
+		info
+			.path
+			.file_name()
+			.and_then(|s| s.to_str())
+			.unwrap_or("main")
+			.to_string()
+	};
 
 
-  // PASS 4 (cgen)
-  if info.verbose > 1 { eprintln!("{}", "PASS 4 (cgen)".red().bold()) }
-  let (_out, llir, time_pass4_cgen) = build_cgen(
-    &info,
-    backend.code_gen().as_ref(),
-    &mir_cre,
-    &sin,
-    outdir,
-    info.dump.contains(&DumpStage::Lir),
-  )?;
+	if info.verbose > 0 {
+		eprintln!(
+			"{}{} {}",
+			"Compiling".green().bold(),
+			":".bright_black(),
+			&crate_name
+		);
+	}
 
-  if info.dump.contains(&DumpStage::Lir) {
-    eprintln!("{}", llir.unwrap());
-  }
 
-  if info.dolink {
-    build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind)?;
-  }
+	// Layout
+	let hir_layinfo = hir::LayoutInfo {
+		str_lay: hir::Layout::DST,
+		bool_lay: hir::Layout::STATIC,
+		i8_lay: hir::Layout::STATIC,
+		i16_lay: hir::Layout::STATIC,
+		i32_lay: hir::Layout::STATIC,
+		i64_lay: hir::Layout::STATIC,
+		i128_lay: hir::Layout::STATIC,
+		bf16_lay: hir::Layout::STATIC,
+		f16_lay: hir::Layout::STATIC,
+		f32_lay: hir::Layout::STATIC,
+		f64_lay: hir::Layout::STATIC,
+		f128_lay: hir::Layout::STATIC,
+		ptr_size: hir::Layout::STATIC,
+	};
 
-  if info.verbose > 0 {
-    eprintln!("{}{} {}", "Compiled".green().bold(), ":".bright_black(), &crate_name);
-  }
+	let mir_layinfo = mir::LayoutInfo {
+		fun: 0,
+		ptr: {
+			let mut map = FxHashMap::default();
+			map.insert(0, qwc_mir::Layout::new_sst(8, 8));
+			map
+		},
+		int: {
+			let mut map = FxHashMap::default();
+			map.insert(128, qwc_mir::Layout::new_sst(16, 16));
+			map.insert(64, qwc_mir::Layout::new_sst(8, 8));
+			map.insert(32, qwc_mir::Layout::new_sst(4, 4));
+			map.insert(16, qwc_mir::Layout::new_sst(2, 2));
+			map.insert(8, qwc_mir::Layout::new_sst(1, 1));
+			map
+		},
+		float: {
+			let mut map = FxHashMap::default();
+			map.insert(mir::FloatKind::F128, qwc_mir::Layout::new_sst(16, 16));
+			map.insert(mir::FloatKind::F64, qwc_mir::Layout::new_sst(8, 8));
+			map.insert(mir::FloatKind::F32, qwc_mir::Layout::new_sst(4, 4));
+			map.insert(mir::FloatKind::F16, qwc_mir::Layout::new_sst(2, 2));
+			map.insert(mir::FloatKind::BF16, qwc_mir::Layout::new_sst(2, 2));
+			map
+		},
+		nint: Some(64),
+	};
 
-  if info.execute {
-    if info.link == LinkMode::Shared {
-      eprintln!("{}{} {}", "warning".yellow().bold(), ":".bright_black(), "cannot execute a shared library; --exec is ignored");
-    } else if let Some(link) = backend.run() {
-      let run_target = if let Some(outfile) = &info.outfile {
-        outfile.as_path()
-      } else {
-        outdir
-      };
-      build_run(&info, link.as_ref(), run_target, &[])?;
-    } else {
-      return Err(Error::New | format!("this target not have a run feature"));
-    }
-  }
 
-  // Timings
-  if info.timings {
-    let pass1 = time_pass1_parse + time_pass1_scope;
-    let pass2 = time_pass2_hgen + time_pass2_export;
-    let pass3 = time_pass3_mgen;
-    let pass4 = time_pass4_cgen;
+	let outdir = &info.outdir;
+	if !outdir.exists() {
+		fs::create_dir_all(outdir)?;
+	}
 
-    eprintln!("{}{} {:?}", "timings".yellow().bold(), ":".bright_black(), (pass1 + pass2 + pass3 + pass4));
-    
-    if info.verbose > 1 {
-      eprintln!("  {}{} {:?}", "pass 1".yellow(), ":".bright_black(), pass1);
-      if info.verbose > 2 {
-        eprintln!("    {}{} {:?}", "parse".cyan(), ":".bright_black(), time_pass1_parse);
-        eprintln!("    {}{} {:?}", "scope".cyan(), ":".bright_black(), time_pass1_scope);
-      }
-      
-      eprintln!("  {}{} {:?}", "pass 2".yellow(), ":".bright_black(), pass2);
-      if info.verbose > 2 {
-        eprintln!("    {}{} {:?}", "hgen".cyan(), ":".bright_black(), time_pass2_hgen);
-        eprintln!("    {}{} {:?}", "export".cyan(), ":".bright_black(), time_pass2_export);
-      }
-      
-      eprintln!("  {}{} {:?}", "pass 3".yellow(), ":".bright_black(), pass3);
-      if info.verbose > 2 {
-        eprintln!("    {}{} {:?}", "mgen".cyan(), ":".bright_black(), time_pass3_mgen);
-      }
-      
-      eprintln!("  {}{} {:?}", "pass 4".yellow(), ":".bright_black(), pass4);
-      if info.verbose > 2 {
-        eprintln!("    {}{} {:?}", "cgen".cyan(), ":".bright_black(), time_pass4_cgen);
-      }
-      
-      eprintln!()
-    }
-  }
+	let mut far = Files::default();
 
-  // Usages
-  if info.usages {
-    let (ast_used, ast_alloc) = (ast_cre.size_all_used(), ast_cre.size_all_alloc());
-    let (hir_used, hir_alloc) = (hir_cre.size_all_used(), hir_cre.size_all_alloc());
-    let (mir_used, mir_alloc) = (mir_cre.size_all_used(), mir_cre.size_all_alloc());
+	// PASS 1 (parse)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 1 (parse)".red().bold())
+	}
+	let (ast_cre, mut sin, bld_kind, time_pass1_parse) =
+		build_ast_krate(info.path, &mut far, &crate_name)?;
+	if info.dump.contains(&DumpStage::Ast) {
+		eprintln!(
+			"{}",
+			ast::Dump {
+				cre: &ast_cre,
+				sin: &sin,
+				far: &far
+			}
+		)
+	}
 
-    eprintln!("{}: {} {} {}", "usages".yellow().bold(), humanize_size(ast_used + hir_used + mir_used), "/".bright_black(), humanize_size(ast_alloc + hir_alloc + mir_alloc));
+	// Core setup
+	let mut deps = hir::Deps::default();
+	let core_cid = deps.get_next_id();
+	let (core_cre, core_exp, prims, prim_op) =
+		qwc_intrinsic::new_core(core_cid, &mut sin, &hir_layinfo, info.triple.0);
+	deps.add(core_cre);
+	deps.set_prims(prims);
+	deps.set_prim_op(prim_op);
+	let core_name = sin.sid("core");
 
-    if info.verbose > 1 {
-      eprintln!("  {}: {} {} {}", "ast".yellow(), humanize_size(ast_used), "/".bright_black(), humanize_size(ast_alloc));
-      if info.verbose > 2 {
-        eprintln!("    {}: {}", "type".cyan(), humanize_size(ast_cre.size_used::<ast::Type>()));
-        eprintln!("    {}: {}", "expr".cyan(), humanize_size(ast_cre.size_used::<ast::Expr>()));
-        eprintln!("    {}: {}", "item".cyan(), humanize_size(ast_cre.size_used::<ast::Item>()));
-        eprintln!("    {}: {}", "patt".cyan(), humanize_size(ast_cre.size_used::<ast::Patt>()));
-        eprintln!("    {}: {}", "field".cyan(), humanize_size(ast_cre.size_used::<ast::Field>()));
-        eprintln!("    {}: {}", "thing".cyan(), humanize_size(ast_cre.size_used::<ast::Thing>()));
-        eprintln!("    {}: {}", "extra".cyan(), humanize_size(ast_cre.size_used::<ast::AnyId>()));
-      }
-      
-      eprintln!("  {}: {} {} {}", "hir".yellow(), humanize_size(hir_used), "/".bright_black(), humanize_size(hir_alloc));
-      if info.verbose > 2 {
-        eprintln!("    {}: {}", "type".cyan(), humanize_size(hir_cre.size_used::<hir::Type>()));
-        eprintln!("    {}: {}", "expr".cyan(), humanize_size(hir_cre.size_used::<hir::Expr>()));
-        eprintln!("    {}: {}", "item".cyan(), humanize_size(hir_cre.size_used::<hir::Item>()));
-        eprintln!("    {}: {}", "thing".cyan(), humanize_size(hir_cre.size_used::<hir::Thing>()));
-        eprintln!("    {}: {}", "dpath".cyan(), humanize_size(hir_cre.size_used::<hir::DefPath>()));
-        eprintln!("    {}: {}", "extra".cyan(), humanize_size(hir_cre.size_used::<hir::AnyId>()));
-      }
+	// Load external dependency units (.qwu)
+	let mut dep_exps = Vec::with_capacity(info.deps.len());
+	let mut imod_cids = Vec::with_capacity(1 + info.deps.len());
+	imod_cids.push(core_cid);
 
-      eprintln!("  {}: {} {} {}", "mir".yellow(), humanize_size(mir_used), "/".bright_black(), humanize_size(mir_alloc));
-      if info.verbose > 2 {
-        eprintln!("    {}: {}", "type".cyan(), humanize_size(mir_cre.size_used::<mir::Type>()));
-        eprintln!("    {}: {}", "symb".cyan(), humanize_size(mir_cre.size_used::<mir::Symbol>()));
-        eprintln!("    {}: {}", "blok".cyan(), humanize_size(mir_cre.size_used::<mir::Block>()));
-        eprintln!("    {}: {}", "inst".cyan(), humanize_size(mir_cre.size_used::<mir::Inst>()));
-        eprintln!("    {}: {}", "value".cyan(), humanize_size(mir_cre.size_used::<mir::Value>()));
-        eprintln!("    {}: {}", "extra".cyan(), humanize_size(mir_cre.size_used::<mir::AnyId>()));
-      }
+	for dep in &info.deps {
+		let mut file = fs::File::open(&dep.path.join("out.qwu")).map_err(|e| {
+			Error::New
+				| format!(
+					"cannot open dependency '{}' at {:?}: {}",
+					dep.name,
+					dep.path.join("out.qwu"),
+					e
+				)
+		})?;
+		let (dep_hir, dep_exp) = Unit::deserialize(&mut file, &mut sin).map_err(|e| {
+			Error::New
+				| format!(
+					"cannot deserialize dependency '{}' at {:?}: {}",
+					dep.name,
+					dep.path.join("out.qwu"),
+					e
+				)
+		})?;
+		let dep_cid = deps.add(dep_hir);
+		imod_cids.push(dep_cid);
+		dep_exps.push(dep_exp);
+	}
 
-      eprintln!()
-    }
-  }
+	let mut all_exps = Vec::with_capacity(1 + info.deps.len());
+	all_exps.push(core_exp);
+	all_exps.extend(dep_exps);
 
-  Ok(())
+	let mut imods = Vec::with_capacity(all_exps.len());
+	imods.push(Imod::new(core_name, &all_exps[0]));
+	for (dep, exp) in info.deps.iter().zip(all_exps[1..].iter()) {
+		let name_sid = sin.sid(&dep.name);
+		imods.push(Imod::new(name_sid, exp));
+	}
+
+	// PASS 1 (scope)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 1 (scope)".red().bold())
+	}
+	let (scp, implst, time_pass1_scope) = build_ast_scope(&ast_cre, &mut sin, &far, &imods)?;
+	if info.dump.contains(&DumpStage::Scope) {
+		eprintln!(
+			"{}",
+			qwc_resolve::dump_scp::Dump {
+				scp: &scp,
+				sin: &sin,
+				root: ast_cre.root().unwrap().to_any()
+			}
+		)
+	}
+
+	// PASS 2 (hgen)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 2 (hgen)".red().bold())
+	}
+	let (hir_cid, time_pass2_hgen) = build_hir_krate(
+		&ast_cre,
+		&sin,
+		&far,
+		&scp,
+		implst,
+		&imod_cids,
+		&mut deps,
+		info.dialect,
+	)?;
+	let hir_cre = deps.get(hir_cid);
+	if info.dump.contains(&DumpStage::Hir) {
+		eprintln!(
+			"{}",
+			hir::Dump {
+				cre: hir_cre,
+				deps: &deps,
+				sin: &sin
+			}
+		)
+	}
+
+	if info.check_only {
+		return Ok(());
+	}
+
+	// DROP scp
+	drop(scp);
+
+	// PASS 2 (export)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 2 (export)".red().bold())
+	}
+	let (exp, time_pass2_export) = build_hir_export(hir_cre, &deps, &sin, &far)?;
+	if info.dump.contains(&DumpStage::Export) {
+		eprintln!(
+			"{}",
+			qwc_resolve::dump_exp::Dump {
+				exp: &exp,
+				cre: hir_cre,
+				deps: Some(&deps),
+				sin: &sin,
+				root: hir_cre.root().unwrap().to_any()
+			}
+		)
+	}
+
+	// QWU save
+	let mut qwu = fs::File::create(outdir.join("out.qwu"))?;
+	Unit::serialize(&mut qwu, hir_cre, &exp, &sin)?;
+	qwu.flush()?;
+
+	// PASS 3 (mgen)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 3 (mgen)".red().bold())
+	}
+	let (mir_cre, time_pass3_mgen) = build_mir_krate(
+		hir_cre,
+		&deps,
+		&sin,
+		&far,
+		&mir_layinfo,
+		&all_exps,
+		info.dialect,
+	)?;
+	if info.dump.contains(&DumpStage::Mir) {
+		eprint!(
+			"{}",
+			mir::Dump {
+				cre: &mir_cre,
+				sin: &sin
+			}
+		)
+	}
+
+	// Choose Backend
+	let backend: Box<dyn IBackend> = match info.triple.0 {
+		Arch::X86_64 | Arch::I686 | Arch::ARM | Arch::AArch64 | Arch::RiscV32 | Arch::RiscV64 => {
+			Box::new(qwc_cgen_llvm::Gen)
+		}
+
+		Arch::SpirV32 | Arch::SpirV64 => Box::new(qwc_cgen_spirv::Gen),
+
+		Arch::CIRCT => Box::new(qwc_cgen_circt::Gen),
+	};
+
+
+	// PASS 4 (cgen)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 4 (cgen)".red().bold())
+	}
+	let (_out, llir, time_pass4_cgen) = build_cgen(
+		&info,
+		backend.code_gen().as_ref(),
+		&mir_cre,
+		&sin,
+		outdir,
+		info.dump.contains(&DumpStage::Lir),
+	)?;
+
+	if info.dump.contains(&DumpStage::Lir) {
+		eprintln!("{}", llir.unwrap());
+	}
+
+	if info.dolink {
+		build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind)?;
+	}
+
+	if info.verbose > 0 {
+		eprintln!(
+			"{}{} {}",
+			"Compiled".green().bold(),
+			":".bright_black(),
+			&crate_name
+		);
+	}
+
+	if info.execute {
+		if info.link == LinkMode::Shared {
+			eprintln!(
+				"{}{} {}",
+				"warning".yellow().bold(),
+				":".bright_black(),
+				"cannot execute a shared library; --exec is ignored"
+			);
+		} else if let Some(link) = backend.run() {
+			let run_target = if let Some(outfile) = &info.outfile {
+				outfile.as_path()
+			} else {
+				outdir
+			};
+			build_run(&info, link.as_ref(), run_target, &[])?;
+		} else {
+			return Err(Error::New | format!("this target not have a run feature"));
+		}
+	}
+
+	// Timings
+	if info.timings {
+		let pass1 = time_pass1_parse + time_pass1_scope;
+		let pass2 = time_pass2_hgen + time_pass2_export;
+		let pass3 = time_pass3_mgen;
+		let pass4 = time_pass4_cgen;
+
+		eprintln!(
+			"{}{} {:?}",
+			"timings".yellow().bold(),
+			":".bright_black(),
+			(pass1 + pass2 + pass3 + pass4)
+		);
+
+		if info.verbose > 1 {
+			eprintln!("  {}{} {:?}", "pass 1".yellow(), ":".bright_black(), pass1);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}{} {:?}",
+					"parse".cyan(),
+					":".bright_black(),
+					time_pass1_parse
+				);
+				eprintln!(
+					"    {}{} {:?}",
+					"scope".cyan(),
+					":".bright_black(),
+					time_pass1_scope
+				);
+			}
+
+			eprintln!("  {}{} {:?}", "pass 2".yellow(), ":".bright_black(), pass2);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}{} {:?}",
+					"hgen".cyan(),
+					":".bright_black(),
+					time_pass2_hgen
+				);
+				eprintln!(
+					"    {}{} {:?}",
+					"export".cyan(),
+					":".bright_black(),
+					time_pass2_export
+				);
+			}
+
+			eprintln!("  {}{} {:?}", "pass 3".yellow(), ":".bright_black(), pass3);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}{} {:?}",
+					"mgen".cyan(),
+					":".bright_black(),
+					time_pass3_mgen
+				);
+			}
+
+			eprintln!("  {}{} {:?}", "pass 4".yellow(), ":".bright_black(), pass4);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}{} {:?}",
+					"cgen".cyan(),
+					":".bright_black(),
+					time_pass4_cgen
+				);
+			}
+
+			eprintln!()
+		}
+	}
+
+	// Usages
+	if info.usages {
+		let (ast_used, ast_alloc) = (ast_cre.size_all_used(), ast_cre.size_all_alloc());
+		let (hir_used, hir_alloc) = (hir_cre.size_all_used(), hir_cre.size_all_alloc());
+		let (mir_used, mir_alloc) = (mir_cre.size_all_used(), mir_cre.size_all_alloc());
+
+		eprintln!(
+			"{}: {} {} {}",
+			"usages".yellow().bold(),
+			humanize_size(ast_used + hir_used + mir_used),
+			"/".bright_black(),
+			humanize_size(ast_alloc + hir_alloc + mir_alloc)
+		);
+
+		if info.verbose > 1 {
+			eprintln!(
+				"  {}: {} {} {}",
+				"ast".yellow(),
+				humanize_size(ast_used),
+				"/".bright_black(),
+				humanize_size(ast_alloc)
+			);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}: {}",
+					"type".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Type>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"expr".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Expr>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"item".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Item>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"patt".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Patt>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"field".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Field>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"thing".cyan(),
+					humanize_size(ast_cre.size_used::<ast::Thing>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"extra".cyan(),
+					humanize_size(ast_cre.size_used::<ast::AnyId>())
+				);
+			}
+
+			eprintln!(
+				"  {}: {} {} {}",
+				"hir".yellow(),
+				humanize_size(hir_used),
+				"/".bright_black(),
+				humanize_size(hir_alloc)
+			);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}: {}",
+					"type".cyan(),
+					humanize_size(hir_cre.size_used::<hir::Type>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"expr".cyan(),
+					humanize_size(hir_cre.size_used::<hir::Expr>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"item".cyan(),
+					humanize_size(hir_cre.size_used::<hir::Item>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"thing".cyan(),
+					humanize_size(hir_cre.size_used::<hir::Thing>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"dpath".cyan(),
+					humanize_size(hir_cre.size_used::<hir::DefPath>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"extra".cyan(),
+					humanize_size(hir_cre.size_used::<hir::AnyId>())
+				);
+			}
+
+			eprintln!(
+				"  {}: {} {} {}",
+				"mir".yellow(),
+				humanize_size(mir_used),
+				"/".bright_black(),
+				humanize_size(mir_alloc)
+			);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}: {}",
+					"type".cyan(),
+					humanize_size(mir_cre.size_used::<mir::Type>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"symb".cyan(),
+					humanize_size(mir_cre.size_used::<mir::Symbol>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"blok".cyan(),
+					humanize_size(mir_cre.size_used::<mir::Block>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"inst".cyan(),
+					humanize_size(mir_cre.size_used::<mir::Inst>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"value".cyan(),
+					humanize_size(mir_cre.size_used::<mir::Value>())
+				);
+				eprintln!(
+					"    {}: {}",
+					"extra".cyan(),
+					humanize_size(mir_cre.size_used::<mir::AnyId>())
+				);
+			}
+
+			eprintln!()
+		}
+	}
+
+	Ok(())
 }
 
 fn humanize_size(size: usize) -> String {
-  let (val, set) = 'a: {
-    let mut i = 0;
-    let mut size = size as f64;
+	let (val, set) = 'a: {
+		let mut i = 0;
+		let mut size = size as f64;
 
-    loop {
-      if size > 1024.0 { size /= 1024.0; i += 1; }
-      else { break 'a (size, i); }
-    }
-  };
+		loop {
+			if size > 1024.0 {
+				size /= 1024.0;
+				i += 1;
+			} else {
+				break 'a (size, i);
+			}
+		}
+	};
 
-  let letter = match set { 0 => "b", 1 => "kb", 2 => "mb", 3 => "gb", 4 => "tb", _ => todo!() };
+	let letter = match set {
+		0 => "b",
+		1 => "kb",
+		2 => "mb",
+		3 => "gb",
+		4 => "tb",
+		_ => todo!(),
+	};
 
-  format!("{:.2}{}", val, letter)
+	format!("{:.2}{}", val, letter)
 }
 
 pub fn validate_outfile(outfile: &Path, link: LinkMode) -> Result<(), Error> {
-  let file_name = outfile.file_name().and_then(|s| s.to_str()).unwrap_or("");
-  let ext = outfile.extension().and_then(|s| s.to_str());
+	let file_name = outfile.file_name().and_then(|s| s.to_str()).unwrap_or("");
+	let ext = outfile.extension().and_then(|s| s.to_str());
 
-  match link {
-    LinkMode::Shared => {
-      let is_so = ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so");
-      if !is_so {
-        return Err(Error::New | format!(
-          "shared library output file must have a '.so' extension: '{}'",
-          outfile.display()
-        ));
-      }
-    }
-    LinkMode::Exec => {
-      if ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so") {
-        return Err(Error::New | format!(
-          "output file '{}' has a '.so' extension, but --link exec was specified (did you mean '--link shared'?)",
-          outfile.display()
-        ));
-      }
+	match link {
+		LinkMode::Shared => {
+			let is_so = ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so");
+			if !is_so {
+				return Err(
+					Error::New
+						| format!(
+							"shared library output file must have a '.so' extension: '{}'",
+							outfile.display()
+						),
+				);
+			}
+		}
+		LinkMode::Exec => {
+			if ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so") {
+				return Err(
+					Error::New
+						| format!(
+							"output file '{}' has a '.so' extension, but --link exec was specified (did you mean '--link shared'?)",
+							outfile.display()
+						),
+				);
+			}
 
-      if let Some(e) = ext {
-        if e.chars().all(|c| c.is_ascii_digit()) {
-          return Ok(());
-        }
+			if let Some(e) = ext {
+				if e.chars().all(|c| c.is_ascii_digit()) {
+					return Ok(());
+				}
 
-        match e {
-          "qw" | "qwu" => {
-            return Err(Error::New | format!(
-              "cannot use QW source/unit file extension '.{}' for executable output: '{}'",
-              e, outfile.display()
-            ));
-          }
-          "o" | "obj" | "a" | "lib" | "ll" | "bc" | "s" | "asm" | "c" | "h" | "cpp" | "hpp" => {
-            return Err(Error::New | format!(
-              "invalid output file extension '.{}' for executable: '{}'",
-              e, outfile.display()
-            ));
-          }
-          "elf" | "bin" | "exe" | "out" | "run" | "spv" | "mlir" => {}
-          _ => {
-            return Err(Error::New | format!(
-              "invalid output file extension '.{}' for executable '{}'; expected no extension or one of: .elf, .bin, .exe, .out, .run, .spv, .mlir",
-              e, outfile.display()
-            ));
-          }
-        }
-      }
-    }
-  }
+				match e {
+					"qw" | "qwu" => {
+						return Err(
+							Error::New
+								| format!(
+									"cannot use QW source/unit file extension '.{}' for executable output: '{}'",
+									e,
+									outfile.display()
+								),
+						);
+					}
+					"o" | "obj" | "a" | "lib" | "ll" | "bc" | "s" | "asm" | "c" | "h" | "cpp" | "hpp" => {
+						return Err(
+							Error::New
+								| format!(
+									"invalid output file extension '.{}' for executable: '{}'",
+									e,
+									outfile.display()
+								),
+						);
+					}
+					"elf" | "bin" | "exe" | "out" | "run" | "spv" | "mlir" => {}
+					_ => {
+						return Err(
+							Error::New
+								| format!(
+									"invalid output file extension '.{}' for executable '{}'; expected no extension or one of: .elf, .bin, .exe, .out, .run, .spv, .mlir",
+									e,
+									outfile.display()
+								),
+						);
+					}
+				}
+			}
+		}
+	}
 
-  Ok(())
+	Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
-  use std::path::Path;
+	use super::*;
+	use std::path::Path;
 
-  #[test]
-  fn test_validate_outfile_shared() {
-    assert!(validate_outfile(Path::new("libtest.so"), LinkMode::Shared).is_ok());
-    assert!(validate_outfile(Path::new("libtest.so.1"), LinkMode::Shared).is_ok());
-    assert!(validate_outfile(Path::new("path/to/libtest.so"), LinkMode::Shared).is_ok());
+	#[test]
+	fn test_validate_outfile_shared() {
+		assert!(validate_outfile(Path::new("libtest.so"), LinkMode::Shared).is_ok());
+		assert!(validate_outfile(Path::new("libtest.so.1"), LinkMode::Shared).is_ok());
+		assert!(validate_outfile(Path::new("path/to/libtest.so"), LinkMode::Shared).is_ok());
 
-    assert!(validate_outfile(Path::new("libtest"), LinkMode::Shared).is_err());
-    assert!(validate_outfile(Path::new("libtest.a"), LinkMode::Shared).is_err());
-    assert!(validate_outfile(Path::new("libtest.dll"), LinkMode::Shared).is_err());
-    assert!(validate_outfile(Path::new("libtest.qw"), LinkMode::Shared).is_err());
-  }
+		assert!(validate_outfile(Path::new("libtest"), LinkMode::Shared).is_err());
+		assert!(validate_outfile(Path::new("libtest.a"), LinkMode::Shared).is_err());
+		assert!(validate_outfile(Path::new("libtest.dll"), LinkMode::Shared).is_err());
+		assert!(validate_outfile(Path::new("libtest.qw"), LinkMode::Shared).is_err());
+	}
 
-  #[test]
-  fn test_validate_outfile_exec() {
-    assert!(validate_outfile(Path::new("myapp"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("path/to/myapp"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.elf"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.bin"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.exe"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.out"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.run"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("myapp.spv"), LinkMode::Exec).is_ok());
-    assert!(validate_outfile(Path::new("app-1.0"), LinkMode::Exec).is_ok());
+	#[test]
+	fn test_validate_outfile_exec() {
+		assert!(validate_outfile(Path::new("myapp"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("path/to/myapp"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.elf"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.bin"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.exe"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.out"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.run"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp.spv"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("app-1.0"), LinkMode::Exec).is_ok());
 
-    assert!(validate_outfile(Path::new("myapp.so"), LinkMode::Exec).is_err());
-    assert!(validate_outfile(Path::new("myapp.qw"), LinkMode::Exec).is_err());
-    assert!(validate_outfile(Path::new("myapp.qwu"), LinkMode::Exec).is_err());
-    assert!(validate_outfile(Path::new("myapp.o"), LinkMode::Exec).is_err());
-    assert!(validate_outfile(Path::new("myapp.a"), LinkMode::Exec).is_err());
-    assert!(validate_outfile(Path::new("myapp.txt"), LinkMode::Exec).is_err());
-  }
+		assert!(validate_outfile(Path::new("myapp.so"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.qw"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.qwu"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.o"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.a"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.txt"), LinkMode::Exec).is_err());
+	}
 }

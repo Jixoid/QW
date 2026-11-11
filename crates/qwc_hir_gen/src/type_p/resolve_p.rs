@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -20,192 +20,289 @@ use qwc_resolve as resolve;
 use crate::{Ctx, ctx, ItemLow, TypeLow};
 
 
-
 // Resolve
-pub fn low_nick(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Type, ident: Ident) -> Status<hir::TypeId> {
-  let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods).lookup(sum, ident)?.get_k();
-  low_resolved(ctx, sum, it, kind, lscp)
+pub fn low_nick(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Type,
+	ident: Ident,
+) -> Status<hir::TypeId> {
+	let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods)
+		.lookup(sum, ident)?
+		.get_k();
+	low_resolved(ctx, sum, it, kind, lscp)
 }
 
-pub fn low_path(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Type, rng: ast::TypeRng) -> Status<hir::TypeId> {
-  let ids = ctx.src.extra_get(rng).collect_vec();
-  if ids.is_empty() { unreachable!() }
+pub fn low_path(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Type,
+	rng: ast::TypeRng,
+) -> Status<hir::TypeId> {
+	let ids = ctx.src.extra_get(rng).collect_vec();
+	if ids.is_empty() {
+		unreachable!()
+	}
 
-  let first = ctx.src.get(ids[0]);
+	let first = ctx.src.get(ids[0]);
 
-  if let ast::TypeKind::SelfT = first.kind {
-    let self_ty = match ctx.cmap.self_ty.last() {
-      Some(&v) => v,
-      None => ret_err!(sum, Message::error(SELF_TYPE_IS_ONLY_ALLOWED_IN_ASSOCIATED_CONTEXT, Label::new_pos(first.pos))),
-    };
+	if let ast::TypeKind::SelfT = first.kind {
+		let self_ty = match ctx.cmap.self_ty.last() {
+			Some(&v) => v,
+			None => ret_err!(
+				sum,
+				Message::error(
+					SELF_TYPE_IS_ONLY_ALLOWED_IN_ASSOCIATED_CONTEXT,
+					Label::new_pos(first.pos)
+				)
+			),
+		};
 
-    if ids.len() == 1 {
-      return Status::Success(self_ty);
-    }
+		if ids.len() == 1 {
+			return Status::Success(self_ty);
+		}
 
-    let mut segments = vec![];
-    for &id in &ids[1..] {
-      let item = ctx.src.get(id);
-      match item.kind {
-        ast::TypeKind::Nick(ident) => segments.push(ident),
-        ast::TypeKind::SelfT => ret_err!(sum, Message::error(
-          X_IN_PATHS_CAN_ONLY_BE_USED_IN_START_POSITION.args(&["Self"]),
-          Label::new_pos(item.pos)
-        )),
-        _ => ret_err!(sum, Message::fatal_pos(
-          ICE_UNREACHABLE,
-          Label::new(item.pos, ICE_EXPECTED_BUT_FOUND.args(&["Nick", &format!("{:#?}", item.kind)]))
-        )),
-      }
-    }
+		let mut segments = vec![];
+		for &id in &ids[1..] {
+			let item = ctx.src.get(id);
+			match item.kind {
+				ast::TypeKind::Nick(ident) => segments.push(ident),
+				ast::TypeKind::SelfT => ret_err!(
+					sum,
+					Message::error(
+						X_IN_PATHS_CAN_ONLY_BE_USED_IN_START_POSITION.args(&["Self"]),
+						Label::new_pos(item.pos)
+					)
+				),
+				_ => ret_err!(
+					sum,
+					Message::fatal_pos(
+						ICE_UNREACHABLE,
+						Label::new(
+							item.pos,
+							ICE_EXPECTED_BUT_FOUND.args(&["Nick", &format!("{:#?}", item.kind)])
+						)
+					)
+				),
+			}
+		}
 
-    let first_seg = segments[0];
-    let (kind, span) = match ctx.lscp.get(&first_seg.sid()) {
-      Some(&(kind, span)) => (kind, span),
-      None => {
-        ret_err!(sum, Message::error(
-          NOT_FOUND_IN_SCOPE.args(&[ctx.sin.str(first_seg.sid()), "Self"]),
-          Label::new_pos(first_seg)
-        ));
-      }
-    };
+		let first_seg = segments[0];
+		let (kind, span) = match ctx.lscp.get(&first_seg.sid()) {
+			Some(&(kind, span)) => (kind, span),
+			None => {
+				ret_err!(
+					sum,
+					Message::error(
+						NOT_FOUND_IN_SCOPE.args(&[ctx.sin.str(first_seg.sid()), "Self"]),
+						Label::new_pos(first_seg)
+					)
+				);
+			}
+		};
 
-    let target = LookupResult {
-      kind,
-      span,
-      in_scope: ctx.lscp,
-    };
+		let target = LookupResult {
+			kind,
+			span,
+			in_scope: ctx.lscp,
+		};
 
-    let (final_target, lscp) = if segments.len() > 1 {
-      let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
-      let res = resolver.resolve_from_target(sum, target, first_seg, &segments[1..])?;
-      (res.kind, res.in_scope)
-    } else {
-      (target.kind, target.in_scope)
-    };
+		let (final_target, lscp) = if segments.len() > 1 {
+			let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
+			let res = resolver.resolve_from_target(sum, target, first_seg, &segments[1..])?;
+			(res.kind, res.in_scope)
+		} else {
+			(target.kind, target.in_scope)
+		};
 
-    return low_resolved_kind(ctx, sum, it.pos, final_target, lscp);
-  }
+		return low_resolved_kind(ctx, sum, it.pos, final_target, lscp);
+	}
 
-  let mut segment = vec![];
-  for &id in &ids {
-    let item = ctx.src.get(id);
-    match item.kind {
-      ast::TypeKind::Nick(ident) => segment.push(ident),
-      ast::TypeKind::SelfT => ret_err!(sum, Message::error(
-        X_IN_PATHS_CAN_ONLY_BE_USED_IN_START_POSITION.args(&["Self"]),
-        Label::new_pos(item.pos)
-      )),
-      _ => ret_err!(sum, Message::fatal_pos(
-        ICE_UNREACHABLE,
-        Label::new(item.pos, ICE_EXPECTED_BUT_FOUND.args(&["Nick", &format!("{:#?}", item.kind)]))
-      )),
-    }
-  }
+	let mut segment = vec![];
+	for &id in &ids {
+		let item = ctx.src.get(id);
+		match item.kind {
+			ast::TypeKind::Nick(ident) => segment.push(ident),
+			ast::TypeKind::SelfT => ret_err!(
+				sum,
+				Message::error(
+					X_IN_PATHS_CAN_ONLY_BE_USED_IN_START_POSITION.args(&["Self"]),
+					Label::new_pos(item.pos)
+				)
+			),
+			_ => ret_err!(
+				sum,
+				Message::fatal_pos(
+					ICE_UNREACHABLE,
+					Label::new(
+						item.pos,
+						ICE_EXPECTED_BUT_FOUND.args(&["Nick", &format!("{:#?}", item.kind)])
+					)
+				)
+			),
+		}
+	}
 
-  let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods).resolve_path(sum, &segment)?.get_k();
-  low_resolved(ctx, sum, it, kind, lscp)
+	let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods)
+		.resolve_path(sum, &segment)?
+		.get_k();
+	low_resolved(ctx, sum, it, kind, lscp)
 }
 
 
-fn low_resolved(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Type, kind: resolve::ScopeKind, lscp: &resolve::Scope) -> Status<hir::TypeId> {
-  low_resolved_kind(ctx, sum, it.pos, kind, lscp)
+fn low_resolved(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Type,
+	kind: resolve::ScopeKind,
+	lscp: &resolve::Scope,
+) -> Status<hir::TypeId> {
+	low_resolved_kind(ctx, sum, it.pos, kind, lscp)
 }
 
-pub fn low_resolved_kind(ctx: &mut Ctx, sum: &mut Summary, pos: Span, kind: resolve::ScopeKind, lscp: &resolve::Scope) -> Status<hir::TypeId> {
-  let ty = match kind {
-    resolve::ScopeKind::Ast(ast_kind) => match ast_kind {
-      resolve::ScopeKindAst::Type(item) => {
-        let item = ItemLow::low(ctx!(lscp -> ctx), sum, item)?.unwrap();
-        let hir::ItemKind::Using { kind } = ctx.get(item).kind else { unreachable!() };
-        kind
-      }
+pub fn low_resolved_kind(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	pos: Span,
+	kind: resolve::ScopeKind,
+	lscp: &resolve::Scope,
+) -> Status<hir::TypeId> {
+	let ty = match kind {
+		resolve::ScopeKind::Ast(ast_kind) => match ast_kind {
+			resolve::ScopeKindAst::Type(item) => {
+				let item = ItemLow::low(ctx!(lscp -> ctx), sum, item)?.unwrap();
+				let hir::ItemKind::Using { kind } = ctx.get(item).kind else {
+					unreachable!()
+				};
+				kind
+			}
 
-      resolve::ScopeKindAst::TypeParam(generic, idx, ..) => {
-        let generic_hir = ItemLow::low(ctx, sum, generic)?.unwrap();
-        ctx.tin.ty_generic_type(ctx.cre, generic_hir, idx)
-      }
+			resolve::ScopeKindAst::TypeParam(generic, idx, ..) => {
+				let generic_hir = ItemLow::low(ctx, sum, generic)?.unwrap();
+				ctx.tin.ty_generic_type(ctx.cre, generic_hir, idx)
+			}
 
-      resolve::ScopeKindAst::AssocType(idx, field) => {
-        let field_obj = ctx.src.get(field);
-        match field_obj.kind {
-          ast::FieldKind::Type(Some(ty)) => {
-            TypeLow::low(ctx!(lscp -> ctx), sum, ty)?
-          }
+			resolve::ScopeKindAst::AssocType(idx, field) => {
+				let field_obj = ctx.src.get(field);
+				match field_obj.kind {
+					ast::FieldKind::Type(Some(ty)) => TypeLow::low(ctx!(lscp -> ctx), sum, ty)?,
 
-          ast::FieldKind::Type(None) => {
-            let trait_ty = *ctx.cmap.current_trait.last().expect("associated type outside trait");
-            hir::Type {
-              kind: hir::TypeKind::AssociatedType { trait_ty, idx },
-              layout: hir::Layout::DSAT,
-              attr: TypeAttr::empty(),
-            }.push(ctx.cre)
-          }
+					ast::FieldKind::Type(None) => {
+						let trait_ty = *ctx
+							.cmap
+							.current_trait
+							.last()
+							.expect("associated type outside trait");
+						hir::Type {
+							kind: hir::TypeKind::AssociatedType { trait_ty, idx },
+							layout: hir::Layout::DSAT,
+							attr: TypeAttr::empty(),
+						}
+						.push(ctx.cre)
+					}
 
-          _ => unreachable!(),
-        }
-      }
+					_ => unreachable!(),
+				}
+			}
 
-      // Expr
-      resolve::ScopeKindAst::Expr(item) => {
-        let span = ctx.src.get(item).pos;
+			// Expr
+			resolve::ScopeKindAst::Expr(item) => {
+				let span = ctx.src.get(item).pos;
 
-        ret_err!(sum, Message::error(EXPECTED_BUT_FOUND.args(&["type", "expr"]), Label::new_pos(span)))
-      }
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
+						Label::new_pos(span)
+					)
+				)
+			}
 
-      // Module
-      resolve::ScopeKindAst::Module(item) => {
-        let span = ctx.src.get(item).pos;
+			// Module
+			resolve::ScopeKindAst::Module(item) => {
+				let span = ctx.src.get(item).pos;
 
-        ret_err!(sum, Message::error(EXPECTED_BUT_FOUND.args(&["type", "module"]), Label::new_pos(span)))
-      }
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "module"]),
+						Label::new_pos(span)
+					)
+				)
+			}
 
-      resolve::ScopeKindAst::ExprParam(.., thing) => {
-        let span = ctx.src.get(thing).pos;
+			resolve::ScopeKindAst::ExprParam(.., thing) => {
+				let span = ctx.src.get(thing).pos;
 
-        ret_err!(sum, Message::error(EXPECTED_BUT_FOUND.args(&["type", "expr"]), Label::new_pos(span)))
-      }
-      
-      resolve::ScopeKindAst::GenericType(generic, kind) => {
-        let generic_item = ItemLow::low(ctx, sum, generic)?.unwrap();
-        let kind = match ctx.cmap.cache_type.get(&kind) {
-          Some(&cached) => cached,
-          None => TypeLow::low(ctx, sum, kind)?,
-        };
-        hir::Type {
-          kind: hir::TypeKind::GenericRaw { generic: generic_item, kind },
-          attr: TypeAttr::empty(),
-          layout: hir::Layout::META,
-        }.push(ctx.cre)
-      }
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
+						Label::new_pos(span)
+					)
+				)
+			}
 
-      resolve::ScopeKindAst::GenericExpr(..) => {
-        ret_err!(sum, Message::error(EXPECTED_BUT_FOUND.args(&["type", "expr"]), Label::new_pos(pos)))
-      }
+			resolve::ScopeKindAst::GenericType(generic, kind) => {
+				let generic_item = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let kind = match ctx.cmap.cache_type.get(&kind) {
+					Some(&cached) => cached,
+					None => TypeLow::low(ctx, sum, kind)?,
+				};
+				hir::Type {
+					kind: hir::TypeKind::GenericRaw {
+						generic: generic_item,
+						kind,
+					},
+					attr: TypeAttr::empty(),
+					layout: hir::Layout::META,
+				}
+				.push(ctx.cre)
+			}
 
-      resolve::ScopeKindAst::Local(..) => panic!("value in type position"),
-    },
+			resolve::ScopeKindAst::GenericExpr(..) => {
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
+						Label::new_pos(pos)
+					)
+				)
+			}
 
-    resolve::ScopeKind::Hir(hir_kind) => match hir_kind {
-      resolve::ScopeKindHir::Type(ty) => ty,
+			resolve::ScopeKindAst::Local(..) => panic!("value in type position"),
+		},
 
-      resolve::ScopeKindHir::GenericType(generic, kind) => {
-        hir::Type {
-          kind: hir::TypeKind::GenericRaw { generic, kind },
-          attr: TypeAttr::empty(),
-          layout: hir::Layout::META,
-        }.push(ctx.cre)
-      }
+		resolve::ScopeKind::Hir(hir_kind) => match hir_kind {
+			resolve::ScopeKindHir::Type(ty) => ty,
 
-      resolve::ScopeKindHir::Expr(..) | resolve::ScopeKindHir::Module(..) => {
-        ret_err!(sum, Message::error(EXPECTED_BUT_FOUND.args(&["type", "expr"]), Label::new_pos(pos)))
-      }
-    }
-  };
+			resolve::ScopeKindHir::GenericType(generic, kind) => hir::Type {
+				kind: hir::TypeKind::GenericRaw { generic, kind },
+				attr: TypeAttr::empty(),
+				layout: hir::Layout::META,
+			}
+			.push(ctx.cre),
 
-  if ctx.dialect.contains(qwc_target::DialectOption::DENY_FLOAT) && matches!(ctx.get(ty).kind, hir::TypeKind::Float(..)) {
-    ret_err!(sum, Message::error(FLOATS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(pos)));
-  }
+			resolve::ScopeKindHir::Expr(..) | resolve::ScopeKindHir::Module(..) => {
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
+						Label::new_pos(pos)
+					)
+				)
+			}
+		},
+	};
 
-  Status::Success(ty)
+	if ctx.dialect.contains(qwc_target::DialectOption::DENY_FLOAT)
+		&& matches!(ctx.get(ty).kind, hir::TypeKind::Float(..))
+	{
+		ret_err!(
+			sum,
+			Message::error(FLOATS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(pos))
+		);
+	}
+
+	Status::Success(ty)
 }

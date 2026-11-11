@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -21,82 +21,106 @@ use crate::{Export, ExportKind, ExportMap};
 
 
 pub struct Dump<'a> {
-  pub exp: &'a ExportMap,
-  pub cre: &'a Krate,
-  pub deps: Option<&'a Deps>,
-  pub sin: &'a StrInterner,
-  pub root: AnyId,
+	pub exp: &'a ExportMap,
+	pub cre: &'a Krate,
+	pub deps: Option<&'a Deps>,
+	pub sin: &'a StrInterner,
+	pub root: AnyId,
 }
 
 impl<'a> Dump<'a> {
-  pub fn new(exp: &'a ExportMap, cre: &'a Krate, sin: &'a StrInterner, root: AnyId) -> Self {
-    Self { exp, cre, deps: None, sin, root }
-  }
+	pub fn new(exp: &'a ExportMap, cre: &'a Krate, sin: &'a StrInterner, root: AnyId) -> Self {
+		Self {
+			exp,
+			cre,
+			deps: None,
+			sin,
+			root,
+		}
+	}
 
-  pub fn with_deps(exp: &'a ExportMap, cre: &'a Krate, deps: &'a Deps, sin: &'a StrInterner, root: AnyId) -> Self {
-    Self { exp, cre, deps: Some(deps), sin, root }
-  }
+	pub fn with_deps(
+		exp: &'a ExportMap,
+		cre: &'a Krate,
+		deps: &'a Deps,
+		sin: &'a StrInterner,
+		root: AnyId,
+	) -> Self {
+		Self {
+			exp,
+			cre,
+			deps: Some(deps),
+			sin,
+			root,
+		}
+	}
 }
 
 impl<'a> fmt::Display for Dump<'a> {
-  fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-    writeln!(f, "{}", "Export Dump".cyan().bold())?;
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		writeln!(f, "{}", "Export Dump".cyan().bold())?;
 
-    if let Some(root_export) = self.exp.get(&self.root) {
-      if root_export.map.is_empty() {
-        writeln!(f, "  {}", "<empty export>".bright_black())?;
-      } else {
-        dump(self, root_export, 0, f)?;
-      }
-    } else {
-      writeln!(f, "  {}", "<empty export>".bright_black())?;
-    }
+		if let Some(root_export) = self.exp.get(&self.root) {
+			if root_export.map.is_empty() {
+				writeln!(f, "  {}", "<empty export>".bright_black())?;
+			} else {
+				dump(self, root_export, 0, f)?;
+			}
+		} else {
+			writeln!(f, "  {}", "<empty export>".bright_black())?;
+		}
 
-    Ok(())
-  }
+		Ok(())
+	}
 }
 
 
 fn dump(dmp: &Dump, exp: &Export, indent: usize, f: &mut fmt::Formatter) -> fmt::Result {
-  let mut entries: Vec<_> = exp.map.iter().collect();
-  entries.sort_by_key(|(name_str, _)| *name_str);
+	let mut entries: Vec<_> = exp.map.iter().collect();
+	entries.sort_by_key(|(name_str, _)| *name_str);
 
-  for (name_str, kind) in entries {
+	for (name_str, kind) in entries {
+		match kind {
+			ExportKind::NameSpace(id) => {
+				write_indent(f, indent)?;
+				writeln!(f, "{} {} {{", kw("namespace"), name(name_str))?;
 
-    match kind {
-      ExportKind::NameSpace(id) => {
-        write_indent(f, indent)?;
-        writeln!(f, "{} {} {{", kw("namespace"), name(name_str))?;
+				if let Some(sub_export) = dmp.exp.get(&id.to_any()) {
+					dump(dmp, sub_export, indent + 1, f)?;
+				}
 
-        if let Some(sub_export) = dmp.exp.get(&id.to_any()) {
-          dump(dmp, sub_export, indent + 1, f)?;
-        }
+				write_indent(f, indent)?;
+				writeln!(f, "}}")?;
+			}
 
-        write_indent(f, indent)?;
-        writeln!(f, "}}")?;
-      }
+			ExportKind::Type(..) => {
+				write_indent(f, indent)?;
+				writeln!(f, "{} {}{}", kw("type"), name(name_str), punct(";"))?;
+			}
 
-      ExportKind::Type(..) => {
-        write_indent(f, indent)?;
-        writeln!(f, "{} {}{}", kw("type"), name(name_str), punct(";"))?;
-      }
-      
-      ExportKind::GenericType(..) => {
-        write_indent(f, indent)?;
-        writeln!(f, "{}{} {}{}", kw("type"), punct("<>"), name(name_str), punct(";"))?;
-      }
+			ExportKind::GenericType(..) => {
+				write_indent(f, indent)?;
+				writeln!(
+					f,
+					"{}{} {}{}",
+					kw("type"),
+					punct("<>"),
+					name(name_str),
+					punct(";")
+				)?;
+			}
 
-      ExportKind::Expr(_id, ty_id) => {
-        write_indent(f, indent)?;
-        write!(f, "{} {}{} ", kw("expr"), name(name_str), punct(":"))?;
-        let dummy = Deps::default();
-        let deps = dmp.deps.unwrap_or(&dummy);
-        let ctx = DumpCtx::new(dmp.cre, deps, dmp.sin);
-        ty_id.dump(&ctx, f, indent)?;
-        writeln!(f, "{}", punct(";"))?;
-      }
-    }
-  }
+			ExportKind::Expr(_id, ty_id) => {
+				write_indent(f, indent)?;
+				write!(f, "{} {}{} ", kw("expr"), name(name_str), punct(":"))?;
+				let dummy = Deps::default();
+				let deps = dmp.deps.unwrap_or(&dummy);
+				let ctx = DumpCtx::new(dmp.cre, deps, dmp.sin);
+				ty_id.dump(&ctx, f, indent)?;
+				writeln!(f, "{}", punct(";"))?;
+			}
+		}
+	}
 
-  Ok(())
+	Ok(())
 }

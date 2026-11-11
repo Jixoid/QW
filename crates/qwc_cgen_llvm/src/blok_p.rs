@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -14,14 +14,23 @@ use inkwell::values::FunctionValue;
 use qwc_mir::{Block, BlokId, BlokRng, Inst, Terminator, Type, TypeKind};
 use rustc_hash::FxHashMap;
 
-use crate::{FunCtx, InstLow, ValueLow, cgen::{CtxI, CtxM}};
+use crate::{
+	FunCtx, InstLow, ValueLow,
+	cgen::{CtxI, CtxM},
+};
 
 
 pub struct BlokLow;
 
 impl BlokLow {
-
-	pub fn low_fn<'ctx>(uctx: &mut CtxM<'ctx>, ictx: &CtxI<'ctx, '_>, fv: FunctionValue<'ctx>, ty: &Type, entry: BlokId, blocks: BlokRng) {
+	pub fn low_fn<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		fv: FunctionValue<'ctx>,
+		ty: &Type,
+		entry: BlokId,
+		blocks: BlokRng,
+	) {
 		let is_ret_unit = match ty.kind {
 			TypeKind::Fun { ret, .. } => {
 				let ret_ty: &Type = ictx.cre.get(ret);
@@ -32,16 +41,15 @@ impl BlokLow {
 
 		let mut fctx = FunCtx::new(fv.get_params());
 
-		let mut bb_map: FxHashMap<BlokId, inkwell::basic_block::BasicBlock<'ctx>> = FxHashMap::default();
+		let mut bb_map: FxHashMap<BlokId, inkwell::basic_block::BasicBlock<'ctx>> =
+			FxHashMap::default();
 
 		let entry_bb = ictx.ctx.append_basic_block(fv, "entry");
 		bb_map.insert(entry, entry_bb);
 
 		for id in ictx.cre.extra_get(blocks) {
 			if id != entry {
-				let llvm_bb = ictx
-					.ctx
-					.append_basic_block(fv, &format!("bb_{}", id.idx()));
+				let llvm_bb = ictx.ctx.append_basic_block(fv, &format!("bb_{}", id.idx()));
 				bb_map.insert(id, llvm_bb);
 			}
 		}
@@ -68,11 +76,16 @@ impl BlokLow {
 					ictx.builder.build_unconditional_branch(target_bb).unwrap();
 				}
 
-				Terminator::Branch{cond,then_bb,else_bb} => {
+				Terminator::Branch {
+					cond,
+					then_bb,
+					else_bb,
+				} => {
 					let cond_val = ValueLow::low(uctx, ictx, &fctx, &cond).into_int_value();
 					let llvm_then = bb_map[&then_bb];
 					let llvm_else = bb_map[&else_bb];
-					ictx.builder
+					ictx
+						.builder
 						.build_conditional_branch(cond_val, llvm_then, llvm_else)
 						.unwrap();
 				}
@@ -81,7 +94,8 @@ impl BlokLow {
 					if is_ret_unit {
 						ictx.builder.build_return(None).unwrap();
 					} else {
-						let ret_val: Option<inkwell::values::BasicValueEnum<'ctx>> = val.map(|val| ValueLow::low(uctx, ictx, &fctx, &val));
+						let ret_val: Option<inkwell::values::BasicValueEnum<'ctx>> =
+							val.map(|val| ValueLow::low(uctx, ictx, &fctx, &val));
 						let ret_ref = ret_val
 							.as_ref()
 							.map(|v| v as &dyn inkwell::values::BasicValue);
@@ -103,5 +117,4 @@ impl BlokLow {
 			}
 		}
 	}
-
 }

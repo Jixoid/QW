@@ -1,26 +1,26 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
 #![feature(try_trait_v2)]
 #![feature(try_trait_v2_residual)]
 
-mod diag;
-mod span;
-mod poit;
-mod ice;
-mod sum;
-mod display;
 mod collect;
+mod diag;
+mod display;
+mod ice;
 pub mod msg;
+mod poit;
+mod span;
+mod sum;
 
 pub use span::Span;
 pub use poit::Poit;

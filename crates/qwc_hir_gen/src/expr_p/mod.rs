@@ -1,12 +1,12 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
@@ -31,91 +31,111 @@ macro_rules! err_bypass {
   };
 }
 
+mod block_p;
+mod cast_p;
 mod condition_p;
+mod const_p;
+mod helper;
+mod loop_p;
 mod op_unary_p;
 mod operator_p;
 mod resolve_p;
-mod scope_p;
 mod route_p;
-mod const_p;
-mod block_p;
-mod loop_p;
-mod cast_p;
+mod scope_p;
 mod spec_p;
-mod helper;
-
 
 
 pub struct ExprLow;
 
 impl ExprLow {
+	pub fn low(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		if let Some(&id) = ctx.cmap.cache_expr.get(&id) {
+			return Status::Success(id);
+		}
 
-  pub fn low(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, id: ast::ExprId) -> Status<hir::ExprId> {
-    if let Some(&id) = ctx.cmap.cache_expr.get(&id) { return Status::Success(id) }
+		let it = ctx.src.get(id);
 
-    let it = ctx.src.get(id);
-    
-    use ast::ExprKind::*;
+		use ast::ExprKind::*;
 
-    let it = match it.kind {
-      // Resolve
-      Nick(ident)   => resolve_p::low_nick(ctx, sum, it, ident)?,
-      Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
-      SelfS() => resolve_p::low_self(ctx, sum, it)?,
-      SelfB() => resolve_p::low_self_big(ctx, sum, it)?,
+		let it = match it.kind {
+			// Resolve
+			Nick(ident) => resolve_p::low_nick(ctx, sum, it, ident)?,
+			Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
+			SelfS() => resolve_p::low_self(ctx, sum, it)?,
+			SelfB() => resolve_p::low_self_big(ctx, sum, it)?,
 
-      // Const
-      Unit => const_p::low_unit(ctx, it)?,
-      Bool(.., v)   => const_p::low_bool(ctx, it, v)?,
-      Number(span)  => const_p::low_number(ctx, sum, it, span)?,
-      Float(span)   => const_p::low_float(ctx, sum, it, span)?,
-      String(_, sid) => const_p::low_string(ctx, it, sid)?,
-      Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,
+			// Const
+			Unit => const_p::low_unit(ctx, it)?,
+			Bool(.., v) => const_p::low_bool(ctx, it, v)?,
+			Number(span) => const_p::low_number(ctx, sum, it, span)?,
+			Float(span) => const_p::low_float(ctx, sum, it, span)?,
+			String(_, sid) => const_p::low_string(ctx, it, sid)?,
+			Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,
 
-      Array(args) => const_p::low_array(ctx, sum, fctx, it, args)?,
-      
-      // Block
-      Block{rng, expr, ..} => block_p::low_block(ctx, fctx, sum, it, rng, expr)?,
-      Let{item, kind, init, ism} => block_p::low_let(ctx, fctx, sum, it, item, kind, init, ism)?,
-      
-      // Condition
-      If{cond, then, elsb} => condition_p::low_if(ctx, fctx, sum, it, cond, then, elsb)?,
+			Array(args) => const_p::low_array(ctx, sum, fctx, it, args)?,
 
-      // Loop
-      Loop{blok, elsb} => loop_p::low_loop(ctx, fctx, sum, it, blok, elsb)?,
-      While{cond, blok, elsb} => loop_p::low_while(ctx, fctx, sum, it, cond, blok, elsb)?,
+			// Block
+			Block { rng, expr, .. } => block_p::low_block(ctx, fctx, sum, it, rng, expr)?,
+			Let {
+				item,
+				kind,
+				init,
+				ism,
+			} => block_p::low_let(ctx, fctx, sum, it, item, kind, init, ism)?,
 
-      // Route
-      Return{val, ..} => route_p::low_return(ctx, fctx, sum, it, val)?,
-      Break{val, ..} => route_p::low_break(ctx, fctx, sum, it, val)?,
-      Continue{..} => route_p::low_continue(ctx, fctx, sum, it)?,
+			// Condition
+			If { cond, then, elsb } => condition_p::low_if(ctx, fctx, sum, it, cond, then, elsb)?,
 
-      // Operator
-      Unary{op, val} => op_unary_p::low_unary(ctx, fctx, sum, op, it, val)?,
-      Binary{op, lhs, rhs} => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs)?,
-      
-      Assign{lhs, rhs, op_span} => operator_p::low_assign(ctx, fctx, sum, it, lhs, rhs, op_span)?,
-      AssignOp{op, lhs, rhs, op_span} => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
+			// Loop
+			Loop { blok, elsb } => loop_p::low_loop(ctx, fctx, sum, it, blok, elsb)?,
+			While { cond, blok, elsb } => loop_p::low_while(ctx, fctx, sum, it, cond, blok, elsb)?,
 
-      Call{callee, args} => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
+			// Route
+			Return { val, .. } => route_p::low_return(ctx, fctx, sum, it, val)?,
+			Break { val, .. } => route_p::low_break(ctx, fctx, sum, it, val)?,
+			Continue { .. } => route_p::low_continue(ctx, fctx, sum, it)?,
 
-      FieldCreate{lhs, fields, brace_span} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, fields, brace_span)?,
-      Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng)?,
+			// Operator
+			Unary { op, val } => op_unary_p::low_unary(ctx, fctx, sum, op, it, val)?,
+			Binary { op, lhs, rhs } => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs)?,
 
-      Cast{expr, kind} => cast_p::low_cast(ctx, fctx, sum, it, expr, kind)?,
+			Assign { lhs, rhs, op_span } => {
+				operator_p::low_assign(ctx, fctx, sum, it, lhs, rhs, op_span)?
+			}
+			AssignOp {
+				op,
+				lhs,
+				rhs,
+				op_span,
+			} => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
 
-      Spec{callee, args} => spec_p::low_specialize(ctx, fctx, sum, it, callee, args)?,
+			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
 
-      // Scope
-      Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok)?,
-      Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok)?,
-      
-      _ => todo!("{:#?}", it)
-    };
+			FieldCreate {
+				lhs,
+				fields,
+				brace_span,
+			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, fields, brace_span)?,
+			Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng)?,
 
-    ctx.cmap.cache_expr.insert(id, it);
+			Cast { expr, kind } => cast_p::low_cast(ctx, fctx, sum, it, expr, kind)?,
 
-    Status::Success(it)
-  }
+			Spec { callee, args } => spec_p::low_specialize(ctx, fctx, sum, it, callee, args)?,
 
+			// Scope
+			Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok)?,
+			Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok)?,
+
+			_ => todo!("{:#?}", it),
+		};
+
+		ctx.cmap.cache_expr.insert(id, it);
+
+		Status::Success(it)
+	}
 }

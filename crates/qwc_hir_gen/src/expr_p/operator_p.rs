@@ -1,17 +1,23 @@
 /*
-  This file is part of QAOS
+	This file is part of QAOS
 
-  This file is licensed under the GNU General Public License version 3 (GPL3).
+	This file is licensed under the GNU General Public License version 3 (GPL3).
 
-  You should have received a copy of the GNU General Public License
-  along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
 
-  Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
 
 use itertools::{Itertools, izip};
-use qwc_diagnostic::{Label, Message, Span, Status::{self, Success}, Summary, msg::*, ret_err, send_err};
+use qwc_diagnostic::{
+	Label, Message, Span,
+	Status::{self, Success},
+	Summary,
+	msg::*,
+	ret_err, send_err,
+};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast::{self as ast, Ident};
 use qwc_string_interner::Sid;
@@ -22,821 +28,1135 @@ use crate::{Ctx, ExprLow, TypeMatch, expr_p::const_p, FunCtx, Infer};
 
 
 // Binary
-pub fn low_binary(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, op: ast::BinaryOp, lhs: ast::ExprId, rhs: ast::ExprId) -> Status<hir::ExprId> {
-  let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
-  let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
-  
-  err_bypass!(ctx, it.pos, lhs, rhs);
+pub fn low_binary(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: ast::ExprId,
+	rhs: ast::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
+	let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
 
-  use ast::BinaryOp::*;
-  
-  let ex = match op {
-    // Arithmetic
-    Add | Sub | Mul | Div | Rem => low_binary_arithmetic(ctx, sum, it, op, lhs, rhs)?,
+	err_bypass!(ctx, it.pos, lhs, rhs);
 
-    Gt | Lt | GtEq | LtEq | Eq | Ne => low_binary_condition(ctx, sum, it, op, lhs, rhs)?,
+	use ast::BinaryOp::*;
 
-    And | Or | Xor => low_binary_logic(ctx, it, op, lhs, rhs)?,
+	let ex = match op {
+		// Arithmetic
+		Add | Sub | Mul | Div | Rem => low_binary_arithmetic(ctx, sum, it, op, lhs, rhs)?,
 
-    _ => todo!("{op:#?}")
-  };
+		Gt | Lt | GtEq | LtEq | Eq | Ne => low_binary_condition(ctx, sum, it, op, lhs, rhs)?,
 
-  Success(ex)
+		And | Or | Xor => low_binary_logic(ctx, it, op, lhs, rhs)?,
+
+		_ => todo!("{op:#?}"),
+	};
+
+	Success(ex)
 }
 
-fn low_binary_arithmetic(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Expr, op: ast::BinaryOp, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<hir::ExprId> {
-  let lhs_ex = ctx.cre.get(lhs);
-  let rhs_ex = ctx.cre.get(rhs);
+fn low_binary_arithmetic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ex = ctx.cre.get(lhs);
+	let rhs_ex = ctx.cre.get(rhs);
 
-  let lhs_ty = ctx.get(lhs_ex.ety);
+	let lhs_ty = ctx.get(lhs_ex.ety);
 
-  if lhs_ex.ety == rhs_ex.ety {
-    if matches!(lhs_ty.kind, hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)) {
-      use ast::BinaryOp::*;
-      let op = match op {
-        Add => hir::IntArithmeticOp::Add,
-        Sub => hir::IntArithmeticOp::Sub,
-        Mul => hir::IntArithmeticOp::Mul,
-        Div => hir::IntArithmeticOp::Div,
-        Rem => hir::IntArithmeticOp::Rem,
-        _ => unreachable!(),
-      };
-      let flg = hir::IntArithmeticFlg::Overflow;
-      
-      return hir::Expr {
-        kind: hir::ExprKind::IntArithmetic { op, flg, lhs, rhs },
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: lhs_ex.ety,
-      }.push_ok(ctx.cre);
-    }
+	if lhs_ex.ety == rhs_ex.ety {
+		if matches!(
+			lhs_ty.kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+		) {
+			use ast::BinaryOp::*;
+			let op = match op {
+				Add => hir::IntArithmeticOp::Add,
+				Sub => hir::IntArithmeticOp::Sub,
+				Mul => hir::IntArithmeticOp::Mul,
+				Div => hir::IntArithmeticOp::Div,
+				Rem => hir::IntArithmeticOp::Rem,
+				_ => unreachable!(),
+			};
+			let flg = hir::IntArithmeticFlg::Overflow;
 
-    if matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
-      use ast::BinaryOp::*;
-      let op = match op {
-        Add => hir::FloatArithmeticOp::Add,
-        Sub => hir::FloatArithmeticOp::Sub,
-        Mul => hir::FloatArithmeticOp::Mul,
-        Div => hir::FloatArithmeticOp::Div,
-        Rem => hir::FloatArithmeticOp::Rem,
-        _ => unreachable!(),
-      };
+			return hir::Expr {
+				kind: hir::ExprKind::IntArithmetic { op, flg, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: lhs_ex.ety,
+			}
+			.push_ok(ctx.cre);
+		}
 
-      return hir::Expr {
-        kind: hir::ExprKind::FloatArithmetic { op, lhs, rhs },
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: lhs_ex.ety,
-      }.push_ok(ctx.cre);
-    }
-  }
+		if matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
+			use ast::BinaryOp::*;
+			let op = match op {
+				Add => hir::FloatArithmeticOp::Add,
+				Sub => hir::FloatArithmeticOp::Sub,
+				Mul => hir::FloatArithmeticOp::Mul,
+				Div => hir::FloatArithmeticOp::Div,
+				Rem => hir::FloatArithmeticOp::Rem,
+				_ => unreachable!(),
+			};
 
-  use ast::BinaryOp::*;
-  let (op_trt, op_sid) = match op {
-    Add => (ctx.ideps.prim_op().unwrap().op_add, ctx.sin.sid_add()),
-    Sub => (ctx.ideps.prim_op().unwrap().op_sub, ctx.sin.sid_sub()),
-    Mul => (ctx.ideps.prim_op().unwrap().op_mul, ctx.sin.sid_mul()),
-    Div => (ctx.ideps.prim_op().unwrap().op_div, ctx.sin.sid_div()),
-    Rem => (ctx.ideps.prim_op().unwrap().op_rem, ctx.sin.sid_rem()),
-    _ => unreachable!()
-  };
-  
-  // Find Impl
-  let (op_fun, op_ret) = Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos)
-    .map_err(||
-      send_err!(sum, Message::error(X_NOT_IMPLEMENTED_FOR_TYPE
-        .args(&[
-          "trait",
-          &format!("{}<{}>", ctx.type_name(sum, op_trt), ctx.type_name(sum, ctx.cre.get(rhs).ety)),
-          &ctx.type_name(sum, ctx.cre.get(lhs).ety),
-        ]),
-        Label::new_pos(it.pos)
-      ))
-    )?;
-  
-  
-  let args = ctx.cre.extra(&[lhs, rhs]);
+			return hir::Expr {
+				kind: hir::ExprKind::FloatArithmetic { op, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: lhs_ex.ety,
+			}
+			.push_ok(ctx.cre);
+		}
+	}
 
-  let it = hir::Expr {
-    kind: hir::ExprKind::Call { callee: op_fun, args },
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: op_ret,
-  }.push(ctx.cre);
+	use ast::BinaryOp::*;
+	let (op_trt, op_sid) = match op {
+		Add => (ctx.ideps.prim_op().unwrap().op_add, ctx.sin.sid_add()),
+		Sub => (ctx.ideps.prim_op().unwrap().op_sub, ctx.sin.sid_sub()),
+		Mul => (ctx.ideps.prim_op().unwrap().op_mul, ctx.sin.sid_mul()),
+		Div => (ctx.ideps.prim_op().unwrap().op_div, ctx.sin.sid_div()),
+		Rem => (ctx.ideps.prim_op().unwrap().op_rem, ctx.sin.sid_rem()),
+		_ => unreachable!(),
+	};
 
-  Success(it)
+	// Find Impl
+	let (op_fun, op_ret) =
+		Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos).map_err(|| {
+			send_err!(
+				sum,
+				Message::error(
+					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+						"trait",
+						&format!(
+							"{}<{}>",
+							ctx.type_name(sum, op_trt),
+							ctx.type_name(sum, ctx.cre.get(rhs).ety)
+						),
+						&ctx.type_name(sum, ctx.cre.get(lhs).ety),
+					]),
+					Label::new_pos(it.pos)
+				)
+			)
+		})?;
+
+
+	let args = ctx.cre.extra(&[lhs, rhs]);
+
+	let it = hir::Expr {
+		kind: hir::ExprKind::Call {
+			callee: op_fun,
+			args,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: op_ret,
+	}
+	.push(ctx.cre);
+
+	Success(it)
 }
 
-fn low_binary_condition(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Expr, op: ast::BinaryOp, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<hir::ExprId> {
-  let lhs_ety = ctx.cre.get(lhs).ety;
-  let rhs_ety = ctx.cre.get(rhs).ety;
+fn low_binary_condition(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
 
-  let lhs_ty = ctx.get(lhs_ety);
+	let lhs_ty = ctx.get(lhs_ety);
 
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)) {
-    use ast::BinaryOp::*;
-    
-    let op = match op {
-      Gt   => hir::IntConditionOp::Gt,
-      Lt   => hir::IntConditionOp::Lt,
-      GtEq => hir::IntConditionOp::GtEq,
-      LtEq => hir::IntConditionOp::LtEq,
-      Eq   => hir::IntConditionOp::Eq,
-      Ne   => hir::IntConditionOp::Ne,
-      _ => panic!()
-    };
+	if lhs_ety == rhs_ety
+		&& matches!(
+			lhs_ty.kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+		) {
+		use ast::BinaryOp::*;
 
-    let this = hir::Expr {
-      kind: hir::ExprKind::IntCondition{ op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_bool,
-    };
-    
-    return Success(ctx.cre.push(this));
-  }
+		let op = match op {
+			Gt => hir::IntConditionOp::Gt,
+			Lt => hir::IntConditionOp::Lt,
+			GtEq => hir::IntConditionOp::GtEq,
+			LtEq => hir::IntConditionOp::LtEq,
+			Eq => hir::IntConditionOp::Eq,
+			Ne => hir::IntConditionOp::Ne,
+			_ => panic!(),
+		};
 
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Bit(..)) {
-    use ast::BinaryOp::*;
-    
-    let op = match op {
-      Gt   => hir::IntConditionOp::Gt,
-      Lt   => hir::IntConditionOp::Lt,
-      GtEq => hir::IntConditionOp::GtEq,
-      LtEq => hir::IntConditionOp::LtEq,
-      Eq   => hir::IntConditionOp::Eq,
-      Ne   => hir::IntConditionOp::Ne,
-      _ => panic!()
-    };
+		let this = hir::Expr {
+			kind: hir::ExprKind::IntCondition { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		};
 
-    let this = hir::Expr {
-      kind: hir::ExprKind::IntCondition{ op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_bool,
-    };
-    
-    return Success(ctx.cre.push(this));
-  }
-  
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Char) {
-    use ast::BinaryOp::*;
-    
-    let op = match op {
-      Gt   => hir::IntConditionOp::Gt,
-      Lt   => hir::IntConditionOp::Lt,
-      GtEq => hir::IntConditionOp::GtEq,
-      LtEq => hir::IntConditionOp::LtEq,
-      Eq   => hir::IntConditionOp::Eq,
-      Ne   => hir::IntConditionOp::Ne,
-      _ => panic!()
-    };
+		return Success(ctx.cre.push(this));
+	}
 
-    let this = hir::Expr {
-      kind: hir::ExprKind::IntCondition{ op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_bool,
-    };
-    
-    return Success(ctx.cre.push(this));
-  }
+	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Bit(..)) {
+		use ast::BinaryOp::*;
 
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
-    use ast::BinaryOp::*;
-    
-    let op = match op {
-      Gt   => hir::FloatConditionOp::Gt,
-      Lt   => hir::FloatConditionOp::Lt,
-      GtEq => hir::FloatConditionOp::GtEq,
-      LtEq => hir::FloatConditionOp::LtEq,
-      Eq   => hir::FloatConditionOp::Eq,
-      Ne   => hir::FloatConditionOp::Ne,
-      _ => panic!()
-    };
+		let op = match op {
+			Gt => hir::IntConditionOp::Gt,
+			Lt => hir::IntConditionOp::Lt,
+			GtEq => hir::IntConditionOp::GtEq,
+			LtEq => hir::IntConditionOp::LtEq,
+			Eq => hir::IntConditionOp::Eq,
+			Ne => hir::IntConditionOp::Ne,
+			_ => panic!(),
+		};
 
-    let this = hir::Expr {
-      kind: hir::ExprKind::FloatCondition{ op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_bool,
-    };
-    
-    return Success(ctx.cre.push(this));
-  }
-  
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Bool) {
-    use ast::BinaryOp::*;
-    
-    let op = match op {
-      Eq   => hir::BoolConditionOp::Eq,
-      Ne   => hir::BoolConditionOp::Ne,
+		let this = hir::Expr {
+			kind: hir::ExprKind::IntCondition { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		};
 
-      Gt | Lt | GtEq | LtEq => ret_err!(sum, Message::error(X_NOT_IMPLEMENTED_FOR_TYPE
-        .args(&[
-          "trait",
-          &format!("{}<{}>", ctx.type_name(sum, ctx.ideps.prim_op().unwrap().op_partial_ord), ctx.type_name(sum, rhs_ety)),
-          &ctx.type_name(sum, lhs_ety),
-        ]),
-        Label::new_pos(it.pos)
-      )),
+		return Success(ctx.cre.push(this));
+	}
 
-      _ => panic!()
-    };
+	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Char) {
+		use ast::BinaryOp::*;
 
-    let this = hir::Expr {
-      kind: hir::ExprKind::BoolCondition{ op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_bool,
-    };
-    
-    return Success(ctx.cre.push(this));
-  }
+		let op = match op {
+			Gt => hir::IntConditionOp::Gt,
+			Lt => hir::IntConditionOp::Lt,
+			GtEq => hir::IntConditionOp::GtEq,
+			LtEq => hir::IntConditionOp::LtEq,
+			Eq => hir::IntConditionOp::Eq,
+			Ne => hir::IntConditionOp::Ne,
+			_ => panic!(),
+		};
+
+		let this = hir::Expr {
+			kind: hir::ExprKind::IntCondition { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		};
+
+		return Success(ctx.cre.push(this));
+	}
+
+	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
+		use ast::BinaryOp::*;
+
+		let op = match op {
+			Gt => hir::FloatConditionOp::Gt,
+			Lt => hir::FloatConditionOp::Lt,
+			GtEq => hir::FloatConditionOp::GtEq,
+			LtEq => hir::FloatConditionOp::LtEq,
+			Eq => hir::FloatConditionOp::Eq,
+			Ne => hir::FloatConditionOp::Ne,
+			_ => panic!(),
+		};
+
+		let this = hir::Expr {
+			kind: hir::ExprKind::FloatCondition { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		};
+
+		return Success(ctx.cre.push(this));
+	}
+
+	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Bool) {
+		use ast::BinaryOp::*;
+
+		let op = match op {
+			Eq => hir::BoolConditionOp::Eq,
+			Ne => hir::BoolConditionOp::Ne,
+
+			Gt | Lt | GtEq | LtEq => ret_err!(
+				sum,
+				Message::error(
+					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+						"trait",
+						&format!(
+							"{}<{}>",
+							ctx.type_name(sum, ctx.ideps.prim_op().unwrap().op_partial_ord),
+							ctx.type_name(sum, rhs_ety)
+						),
+						&ctx.type_name(sum, lhs_ety),
+					]),
+					Label::new_pos(it.pos)
+				)
+			),
+
+			_ => panic!(),
+		};
+
+		let this = hir::Expr {
+			kind: hir::ExprKind::BoolCondition { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		};
+
+		return Success(ctx.cre.push(this));
+	}
 
 
-  use ast::BinaryOp::*;
-  let (op_trt, op_sid) = match op {
-    Eq => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_eq()),
-    Ne => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_ne()),
-    Lt => (ctx.ideps.prim_op().unwrap().op_partial_ord, ctx.sin.sid_lt()),
-    LtEq => (ctx.ideps.prim_op().unwrap().op_partial_ord, ctx.sin.sid_le()),
-    Gt => (ctx.ideps.prim_op().unwrap().op_partial_ord, ctx.sin.sid_gt()),
-    GtEq => (ctx.ideps.prim_op().unwrap().op_partial_ord, ctx.sin.sid_ge()),
-    _ => panic!("unsupported condition operator: {:?}", op),
-  };
+	use ast::BinaryOp::*;
+	let (op_trt, op_sid) = match op {
+		Eq => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_eq()),
+		Ne => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_ne()),
+		Lt => (
+			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.sin.sid_lt(),
+		),
+		LtEq => (
+			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.sin.sid_le(),
+		),
+		Gt => (
+			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.sin.sid_gt(),
+		),
+		GtEq => (
+			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.sin.sid_ge(),
+		),
+		_ => panic!("unsupported condition operator: {:?}", op),
+	};
 
-  let (op_fun, op_ret) = Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos)
-    .map_err(||
-      send_err!(sum, Message::error(X_NOT_IMPLEMENTED_FOR_TYPE
-        .args(&[
-          "trait",
-          &format!("{}<{}>", ctx.type_name(sum, op_trt), ctx.type_name(sum, rhs_ety)),
-          &ctx.type_name(sum, lhs_ety),
-        ]),
-        Label::new_pos(it.pos)
-      ))
-    )?;
+	let (op_fun, op_ret) =
+		Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos).map_err(|| {
+			send_err!(
+				sum,
+				Message::error(
+					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+						"trait",
+						&format!(
+							"{}<{}>",
+							ctx.type_name(sum, op_trt),
+							ctx.type_name(sum, rhs_ety)
+						),
+						&ctx.type_name(sum, lhs_ety),
+					]),
+					Label::new_pos(it.pos)
+				)
+			)
+		})?;
 
-  let op_fun_ty = ctx.cre.get(op_fun).ety;
-  let (self_kind, param_ty) = if let hir::TypeKind::Fun { self_kind, args, .. } = ctx.get(op_fun_ty).kind {
-    let param_ty = ctx.extra_get(args).next().map(|id| {
-      let hir::Thing::NamedType(_, ty) = *ctx.get(id) else { unreachable!() };
-      ty
-    });
-    (self_kind, param_ty)
-  } else { (None, None) };
+	let op_fun_ty = ctx.cre.get(op_fun).ety;
+	let (self_kind, param_ty) = if let hir::TypeKind::Fun {
+		self_kind, args, ..
+	} = ctx.get(op_fun_ty).kind
+	{
+		let param_ty = ctx.extra_get(args).next().map(|id| {
+			let hir::Thing::NamedType(_, ty) = *ctx.get(id) else {
+				unreachable!()
+			};
+			ty
+		});
+		(self_kind, param_ty)
+	} else {
+		(None, None)
+	};
 
-  let lhs_arg = match self_kind {
-    Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref{ism: true, ..}) => {
-      let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, true, None);
-      hir::Expr {
-        kind: hir::ExprKind::Ref(lhs, true),
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: ty,
-      }.push(ctx.cre)
-    }
-    Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref{ism: false, ..}) => {
-      let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, false, None);
-      hir::Expr {
-        kind: hir::ExprKind::Ref(lhs, false),
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: ty,
-      }.push(ctx.cre)
-    }
-    _ => lhs,
-  };
+	let lhs_arg = match self_kind {
+		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
+			let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, true, None);
+			hir::Expr {
+				kind: hir::ExprKind::Ref(lhs, true),
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ty,
+			}
+			.push(ctx.cre)
+		}
+		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
+			let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, false, None);
+			hir::Expr {
+				kind: hir::ExprKind::Ref(lhs, false),
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ty,
+			}
+			.push(ctx.cre)
+		}
+		_ => lhs,
+	};
 
-  let rhs_arg = match param_ty {
-    Some(param_ty) if matches!(ctx.get(param_ty).kind, hir::TypeKind::Ref{ism: true, ..}) => {
-      let ty = ctx.tin.ty_ref(ctx.cre, rhs_ety, true, None);
-      hir::Expr {
-        kind: hir::ExprKind::Ref(rhs, true),
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: ty,
-      }.push(ctx.cre)
-    }
-    Some(param_ty) if matches!(ctx.get(param_ty).kind, hir::TypeKind::Ref{ism: false, ..}) => {
-      let ty = ctx.tin.ty_ref(ctx.cre, rhs_ety, false, None);
-      hir::Expr {
-        kind: hir::ExprKind::Ref(rhs, false),
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: ty,
-      }.push(ctx.cre)
-    }
-    _ => rhs,
-  };
+	let rhs_arg = match param_ty {
+		Some(param_ty) if matches!(ctx.get(param_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
+			let ty = ctx.tin.ty_ref(ctx.cre, rhs_ety, true, None);
+			hir::Expr {
+				kind: hir::ExprKind::Ref(rhs, true),
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ty,
+			}
+			.push(ctx.cre)
+		}
+		Some(param_ty)
+			if matches!(
+				ctx.get(param_ty).kind,
+				hir::TypeKind::Ref { ism: false, .. }
+			) =>
+		{
+			let ty = ctx.tin.ty_ref(ctx.cre, rhs_ety, false, None);
+			hir::Expr {
+				kind: hir::ExprKind::Ref(rhs, false),
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ty,
+			}
+			.push(ctx.cre)
+		}
+		_ => rhs,
+	};
 
-  let args = ctx.cre.extra(&[lhs_arg, rhs_arg]);
+	let args = ctx.cre.extra(&[lhs_arg, rhs_arg]);
 
-  let this = hir::Expr {
-    kind: hir::ExprKind::Call { callee: op_fun, args },
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: op_ret,
-  }.push(ctx.cre);
+	let this = hir::Expr {
+		kind: hir::ExprKind::Call {
+			callee: op_fun,
+			args,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: op_ret,
+	}
+	.push(ctx.cre);
 
-  Success(this)
+	Success(this)
 }
 
-fn low_binary_logic(ctx: &mut Ctx, it: &ast::Expr, op: ast::BinaryOp, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<hir::ExprId> {
-  let lhs_ex = ctx.cre.get(lhs);
-  let rhs_ex = ctx.cre.get(rhs);
+fn low_binary_logic(
+	ctx: &mut Ctx,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ex = ctx.cre.get(lhs);
+	let rhs_ex = ctx.cre.get(rhs);
 
-  let lhs_ty = ctx.get(lhs_ex.ety);
+	let lhs_ty = ctx.get(lhs_ex.ety);
 
-  if lhs_ex.ety != rhs_ex.ety { panic!() }
+	if lhs_ex.ety != rhs_ex.ety {
+		panic!()
+	}
 
-  if !matches!(lhs_ty.kind, hir::TypeKind::Bool{..} ) { panic!() }
+	if !matches!(lhs_ty.kind, hir::TypeKind::Bool { .. }) {
+		panic!()
+	}
 
-  use ast::BinaryOp::*;
-  
-  let kind = match op {
-    And => hir::ExprKind::If {
-      cond: lhs,
-      then: rhs,
-      elsb: Some(const_p::low_bool(ctx, it, false)?),
-    },
+	use ast::BinaryOp::*;
 
-    Or => hir::ExprKind::If {
-      cond: lhs,
-      then: const_p::low_bool(ctx, it, true)?,
-      elsb: Some(rhs),
-    },
+	let kind = match op {
+		And => hir::ExprKind::If {
+			cond: lhs,
+			then: rhs,
+			elsb: Some(const_p::low_bool(ctx, it, false)?),
+		},
 
-    Xor => hir::ExprKind::BoolLogic {
-      op: hir::BoolLogicOp::Xor,
-      lhs,
-      rhs,
-    },
+		Or => hir::ExprKind::If {
+			cond: lhs,
+			then: const_p::low_bool(ctx, it, true)?,
+			elsb: Some(rhs),
+		},
 
-    _ => unreachable!()
-  };
+		Xor => hir::ExprKind::BoolLogic {
+			op: hir::BoolLogicOp::Xor,
+			lhs,
+			rhs,
+		},
+
+		_ => unreachable!(),
+	};
 
 
-  // Post
-  let this = hir::Expr {
-    kind,
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: ctx.prims.ty_bool,
-  };
+	// Post
+	let this = hir::Expr {
+		kind,
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.prims.ty_bool,
+	};
 
-  Success(ctx.cre.push(this))
+	Success(ctx.cre.push(this))
 }
 
 
 // Assign
-pub fn low_assign(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, lhs: ast::ExprId, rhs: ast::ExprId, op_span: Span) -> Status<hir::ExprId> {
-  if ctx.dialect.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS) {
-    ret_err!(sum, Message::error(MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT, Label::new_pos(op_span)));
-  }
+pub fn low_assign(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	lhs: ast::ExprId,
+	rhs: ast::ExprId,
+	op_span: Span,
+) -> Status<hir::ExprId> {
+	if ctx
+		.dialect
+		.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS)
+	{
+		ret_err!(
+			sum,
+			Message::error(
+				MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT,
+				Label::new_pos(op_span)
+			)
+		);
+	}
 
-  let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
-  let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
-  err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
+	let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
+	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
+	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
-  helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
+	helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
 
-  let lhs_ty = ctx.cre.get(lhs_hir).ety;
-  let rhs_ty = ctx.cre.get(rhs_hir).ety;
+	let lhs_ty = ctx.cre.get(lhs_hir).ety;
+	let rhs_ty = ctx.cre.get(rhs_hir).ety;
 
-  TypeMatch::matches(ctx, sum, lhs_ty, rhs_ty, op_span, None)?;
+	TypeMatch::matches(ctx, sum, lhs_ty, rhs_ty, op_span, None)?;
 
-  // Post
-  let this = hir::Expr{
-    kind: hir::ExprKind::Assign {lhs: lhs_hir, rhs: rhs_hir},
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: ctx.prims.ty_unit,
-  };
-  
-  Success(ctx.cre.push(this))
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::Assign {
+			lhs: lhs_hir,
+			rhs: rhs_hir,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.prims.ty_unit,
+	};
+
+	Success(ctx.cre.push(this))
 }
 
 
 // Assign Op
-pub fn low_assign_op(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, op: ast::BinaryOp, lhs: ast::ExprId, rhs: ast::ExprId, op_span: Span) -> Status<hir::ExprId> {
-  if ctx.dialect.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS) {
-    ret_err!(sum, Message::error(MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT, Label::new_pos(op_span)));
-  }
+pub fn low_assign_op(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: ast::ExprId,
+	rhs: ast::ExprId,
+	op_span: Span,
+) -> Status<hir::ExprId> {
+	if ctx
+		.dialect
+		.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS)
+	{
+		ret_err!(
+			sum,
+			Message::error(
+				MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT,
+				Label::new_pos(op_span)
+			)
+		);
+	}
 
-  let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
-  let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
-  err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
+	let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
+	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
+	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
-  helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
+	helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
 
-  // Op
-  use ast::BinaryOp::*;
-  
-  let ex = match op {
-    // Arithmetic
-    Add | Sub | Mul | Div | Rem => low_assign_arithmetic(ctx, sum, it, op, lhs_hir, rhs_hir)?,
+	// Op
+	use ast::BinaryOp::*;
 
-    _ => todo!("{op:#?}")
-  };
+	let ex = match op {
+		// Arithmetic
+		Add | Sub | Mul | Div | Rem => low_assign_arithmetic(ctx, sum, it, op, lhs_hir, rhs_hir)?,
 
-  Success(ex)
+		_ => todo!("{op:#?}"),
+	};
+
+	Success(ex)
 }
 
-fn low_assign_arithmetic(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Expr, op: ast::BinaryOp, lhs: hir::ExprId, rhs: hir::ExprId) -> Status<hir::ExprId> {
-  let lhs_ety = ctx.cre.get(lhs).ety;
-  let rhs_ety = ctx.cre.get(rhs).ety;
+fn low_assign_arithmetic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
 
-  let lhs_ty = ctx.get(lhs_ety);
+	let lhs_ty = ctx.get(lhs_ety);
 
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)) {
-    use ast::BinaryOp::*;
-    let op = match op {
-      Add => hir::IntArithmeticOp::Add,
-      Sub => hir::IntArithmeticOp::Sub,
-      Mul => hir::IntArithmeticOp::Mul,
-      Div => hir::IntArithmeticOp::Div,
-      Rem => hir::IntArithmeticOp::Rem,
-      _ => unreachable!(),
-    };
-    let flg = hir::IntArithmeticFlg::Overflow;
-    
-    return hir::Expr {
-      kind: hir::ExprKind::AssignIntArithmetic { op, flg, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_unit,
-    }.push_ok(ctx.cre);
-  }
-  
-  if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
-    use ast::BinaryOp::*;
-    let op = match op {
-      Add => hir::FloatArithmeticOp::Add,
-      Sub => hir::FloatArithmeticOp::Sub,
-      Mul => hir::FloatArithmeticOp::Mul,
-      Div => hir::FloatArithmeticOp::Div,
-      Rem => hir::FloatArithmeticOp::Rem,
-      _ => unreachable!(),
-    };
-    
-    return hir::Expr {
-      kind: hir::ExprKind::AssignFloatArithmetic { op, lhs, rhs },
-      category: ExprCategory::RValue,
-      pos: it.pos,
-      ety: ctx.prims.ty_unit,
-    }.push_ok(ctx.cre);
-  }
+	if lhs_ety == rhs_ety
+		&& matches!(
+			lhs_ty.kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+		) {
+		use ast::BinaryOp::*;
+		let op = match op {
+			Add => hir::IntArithmeticOp::Add,
+			Sub => hir::IntArithmeticOp::Sub,
+			Mul => hir::IntArithmeticOp::Mul,
+			Div => hir::IntArithmeticOp::Div,
+			Rem => hir::IntArithmeticOp::Rem,
+			_ => unreachable!(),
+		};
+		let flg = hir::IntArithmeticFlg::Overflow;
 
-  use ast::BinaryOp::*;
-  let (op_trt, op_sid) = match op {
-    Add => (ctx.ideps.prim_op().unwrap().op_add_assign, ctx.sin.sid_add_assign()),
-    Sub => (ctx.ideps.prim_op().unwrap().op_sub_assign, ctx.sin.sid_sub_assign()),
-    Mul => (ctx.ideps.prim_op().unwrap().op_mul_assign, ctx.sin.sid_mul_assign()),
-    Div => (ctx.ideps.prim_op().unwrap().op_div_assign, ctx.sin.sid_div_assign()),
-    Rem => (ctx.ideps.prim_op().unwrap().op_rem_assign, ctx.sin.sid_rem_assign()),
-    _ => unreachable!()
-  };
-  
-  // Find Impl
-  let (op_fun, op_ret) = Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos)
-    .map_err(||
-      send_err!(sum, Message::error(X_NOT_IMPLEMENTED_FOR_TYPE
-        .args(&[
-          "trait",
-          &format!("{}<{}>", ctx.type_name(sum, op_trt), ctx.type_name(sum, ctx.cre.get(rhs).ety)),
-          &ctx.type_name(sum, ctx.cre.get(lhs).ety),
-        ]),
-        Label::new_pos(it.pos)
-      ))
-    )?;
+		return hir::Expr {
+			kind: hir::ExprKind::AssignIntArithmetic { op, flg, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push_ok(ctx.cre);
+	}
 
-  let op_fun_ty = ctx.cre.get(op_fun).ety;
-  let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind { self_kind } else { None };
+	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
+		use ast::BinaryOp::*;
+		let op = match op {
+			Add => hir::FloatArithmeticOp::Add,
+			Sub => hir::FloatArithmeticOp::Sub,
+			Mul => hir::FloatArithmeticOp::Mul,
+			Div => hir::FloatArithmeticOp::Div,
+			Rem => hir::FloatArithmeticOp::Rem,
+			_ => unreachable!(),
+		};
 
-  let lhs_arg = match self_kind {
-    Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref{ism: true, ..}) => {
-      let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, true, None);
-      hir::Expr {
-        kind: hir::ExprKind::Ref(lhs, true),
-        category: ExprCategory::RValue,
-        pos: it.pos,
-        ety: ty,
-      }.push(ctx.cre)
-    }
+		return hir::Expr {
+			kind: hir::ExprKind::AssignFloatArithmetic { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push_ok(ctx.cre);
+	}
 
-    _ => lhs,
-  };
-  
-  let args = ctx.cre.extra(&[lhs_arg, rhs]);
+	use ast::BinaryOp::*;
+	let (op_trt, op_sid) = match op {
+		Add => (
+			ctx.ideps.prim_op().unwrap().op_add_assign,
+			ctx.sin.sid_add_assign(),
+		),
+		Sub => (
+			ctx.ideps.prim_op().unwrap().op_sub_assign,
+			ctx.sin.sid_sub_assign(),
+		),
+		Mul => (
+			ctx.ideps.prim_op().unwrap().op_mul_assign,
+			ctx.sin.sid_mul_assign(),
+		),
+		Div => (
+			ctx.ideps.prim_op().unwrap().op_div_assign,
+			ctx.sin.sid_div_assign(),
+		),
+		Rem => (
+			ctx.ideps.prim_op().unwrap().op_rem_assign,
+			ctx.sin.sid_rem_assign(),
+		),
+		_ => unreachable!(),
+	};
 
-  let it = hir::Expr {
-    kind: hir::ExprKind::Call { callee: op_fun, args },
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: op_ret,
-  }.push(ctx.cre);
+	// Find Impl
+	let (op_fun, op_ret) =
+		Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, op_sid, it.pos).map_err(|| {
+			send_err!(
+				sum,
+				Message::error(
+					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+						"trait",
+						&format!(
+							"{}<{}>",
+							ctx.type_name(sum, op_trt),
+							ctx.type_name(sum, ctx.cre.get(rhs).ety)
+						),
+						&ctx.type_name(sum, ctx.cre.get(lhs).ety),
+					]),
+					Label::new_pos(it.pos)
+				)
+			)
+		})?;
 
-  Success(it)
+	let op_fun_ty = ctx.cre.get(op_fun).ety;
+	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
+		self_kind
+	} else {
+		None
+	};
+
+	let lhs_arg = match self_kind {
+		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
+			let ty = ctx.tin.ty_ref(ctx.cre, lhs_ety, true, None);
+			hir::Expr {
+				kind: hir::ExprKind::Ref(lhs, true),
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ty,
+			}
+			.push(ctx.cre)
+		}
+
+		_ => lhs,
+	};
+
+	let args = ctx.cre.extra(&[lhs_arg, rhs]);
+
+	let it = hir::Expr {
+		kind: hir::ExprKind::Call {
+			callee: op_fun,
+			args,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: op_ret,
+	}
+	.push(ctx.cre);
+
+	Success(it)
 }
 
 
 // Call & Index
-pub fn low_call(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, callee: ast::ExprId, args: ast::ExprRng) -> Status<hir::ExprId> {
-  let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
-  
-  let this = if let hir::ExprKind::BoundSelfMethod { callee: my_callee, this } = ctx.cre.get(callee).kind {
-    callee = my_callee;
-    Some(this)
-  } else { None };
-  
-  err_bypass!(ctx, it.pos, callee);
+pub fn low_call(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	callee: ast::ExprId,
+	args: ast::ExprRng,
+) -> Status<hir::ExprId> {
+	let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
 
-  if let Some(this) = this {
-    err_bypass!(ctx, it.pos, this);
-  }
+	let this = if let hir::ExprKind::BoundSelfMethod {
+		callee: my_callee,
+		this,
+	} = ctx.cre.get(callee).kind
+	{
+		callee = my_callee;
+		Some(this)
+	} else {
+		None
+	};
 
-  let mut user_args = Vec::with_capacity(args.count() as usize);
-  for id in ctx.src.extra_get(args) {
-    let id = ExprLow::low(ctx, fctx, sum, id)?;
-    err_bypass!(ctx, it.pos, id);
-    user_args.push(id);
-  }
+	err_bypass!(ctx, it.pos, callee);
 
-  // Target Function Selection via Infer
-  if let Some(this) = this {
-    callee = Infer::resolve_method(ctx, sum, this, callee, &user_args, it.pos)?;
-  }
+	if let Some(this) = this {
+		err_bypass!(ctx, it.pos, this);
+	}
 
-  let callee_ety = ctx.cre.get(callee).ety;
+	let mut user_args = Vec::with_capacity(args.count() as usize);
+	for id in ctx.src.extra_get(args) {
+		let id = ExprLow::low(ctx, fctx, sum, id)?;
+		err_bypass!(ctx, it.pos, id);
+		user_args.push(id);
+	}
 
-  let hir::TypeKind::Fun{self_kind, args: trait_args, ret: trait_ret} = ctx.get(callee_ety).kind else {
-    ret_err!(sum, Message::error(X_NOT_IMPLEMENTED_FOR_TYPE.args(&["trait", "core::ops::Call", &ctx.type_name(sum, callee_ety)]), Label::new_pos(it.pos)))
-  };
-  
+	// Target Function Selection via Infer
+	if let Some(this) = this {
+		callee = Infer::resolve_method(ctx, sum, this, callee, &user_args, it.pos)?;
+	}
 
-  // Self Check
-  let explicit_self = match (self_kind, this) {
-    (None, None) => false,
+	let callee_ety = ctx.cre.get(callee).ety;
 
-    // Member Called
-    (Some(kind), Some(this)) => {
-      let this_ty = ctx.cre.get(this).ety;
-
-      TypeMatch::matches(ctx, sum, kind, this_ty, ctx.cre.get(this).pos, None)?;
-      false
-    }
-
-    // Non Member
-    (None, Some(..)) => {
-      let fn_name = if let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind { ctx.poit(item).to_string() } else { panic!() };
-      ret_err!(sum, Message::error(USE_ASSOCIATED_FUNCTION_SYNTAX_INSTEAD.args(&[&fn_name]), Label::new_pos(it.pos)));
-    }
-
-    (Some(..), None) => true
-  };
-
-  let args_hir = {
-    let mut vec = vec![];
-
-    if let Some(this) = this {
-      vec.push(this);
-    }
-
-    vec.extend(&user_args);
-
-    ctx.cre.extra(&vec)
-  };
+	let hir::TypeKind::Fun {
+		self_kind,
+		args: trait_args,
+		ret: trait_ret,
+	} = ctx.get(callee_ety).kind
+	else {
+		ret_err!(
+			sum,
+			Message::error(
+				X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+					"trait",
+					"core::ops::Call",
+					&ctx.type_name(sum, callee_ety)
+				]),
+				Label::new_pos(it.pos)
+			)
+		)
+	};
 
 
-  let args_ct = user_args.len() as u32;
+	// Self Check
+	let explicit_self = match (self_kind, this) {
+		(None, None) => false,
 
-  let trait_ct = if explicit_self {trait_args.count()+1} else {trait_args.count()};
+		// Member Called
+		(Some(kind), Some(this)) => {
+			let this_ty = ctx.cre.get(this).ety;
+
+			TypeMatch::matches(ctx, sum, kind, this_ty, ctx.cre.get(this).pos, None)?;
+			false
+		}
+
+		// Non Member
+		(None, Some(..)) => {
+			let fn_name = if let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind {
+				ctx.poit(item).to_string()
+			} else {
+				panic!()
+			};
+			ret_err!(
+				sum,
+				Message::error(
+					USE_ASSOCIATED_FUNCTION_SYNTAX_INSTEAD.args(&[&fn_name]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+
+		(Some(..), None) => true,
+	};
+
+	let args_hir = {
+		let mut vec = vec![];
+
+		if let Some(this) = this {
+			vec.push(this);
+		}
+
+		vec.extend(&user_args);
+
+		ctx.cre.extra(&vec)
+	};
 
 
-  if args_ct != trait_ct {
-    let extra1 = if trait_ct > args_ct {
-      Some(X_ARGUMENTS_ARE_MISSING.args(&[&(trait_ct-args_ct).to_string()]))
-    } else {
-      None
-    };
+	let args_ct = user_args.len() as u32;
 
-    ret_err!(sum, Message::error(FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-      .args(&[
-        &trait_ct.to_string(),
-        &args_ct.to_string(),
-      ]),
-      Label::new_pos(it.pos))
-        + extra1
-    )
-  }
-
-  if explicit_self {
-    let self_arg = user_args[0];
-    let self_ty = ctx.cre.get(self_arg).ety;
-    TypeMatch::matches(ctx, sum, self_kind.unwrap(), self_ty, ctx.cre.get(self_arg).pos, None)?;
-
-    for (&supp_hir, trt) in izip!(&user_args[1..], ctx.extra_get(trait_args)) {
-      let hir::Thing::NamedType(_, trt_ty) = *ctx.get(trt) else { unreachable!() };
-      
-      let supp_ty = ctx.cre.get(supp_hir).ety;
-
-      TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
-    }
-  } else {
-    for (&supp_hir, trt) in izip!(&user_args, ctx.extra_get(trait_args)) {
-      let hir::Thing::NamedType(_, trt_ty) = *ctx.get(trt) else { unreachable!() };
-      
-      let supp_ty = ctx.cre.get(supp_hir).ety;
-
-      TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
-    }
-  }
+	let trait_ct = if explicit_self {
+		trait_args.count() + 1
+	} else {
+		trait_args.count()
+	};
 
 
-  // Post
-  let this = hir::Expr {
-    kind: hir::ExprKind::Call { callee, args: args_hir },
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: trait_ret,
-  };
+	if args_ct != trait_ct {
+		let extra1 = if trait_ct > args_ct {
+			Some(X_ARGUMENTS_ARE_MISSING.args(&[&(trait_ct - args_ct).to_string()]))
+		} else {
+			None
+		};
 
-  Success(ctx.cre.push(this))
+		ret_err!(
+			sum,
+			Message::error(
+				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+					.args(&[&trait_ct.to_string(), &args_ct.to_string(),]),
+				Label::new_pos(it.pos)
+			) + extra1
+		)
+	}
+
+	if explicit_self {
+		let self_arg = user_args[0];
+		let self_ty = ctx.cre.get(self_arg).ety;
+		TypeMatch::matches(
+			ctx,
+			sum,
+			self_kind.unwrap(),
+			self_ty,
+			ctx.cre.get(self_arg).pos,
+			None,
+		)?;
+
+		for (&supp_hir, trt) in izip!(&user_args[1..], ctx.extra_get(trait_args)) {
+			let hir::Thing::NamedType(_, trt_ty) = *ctx.get(trt) else {
+				unreachable!()
+			};
+
+			let supp_ty = ctx.cre.get(supp_hir).ety;
+
+			TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
+		}
+	} else {
+		for (&supp_hir, trt) in izip!(&user_args, ctx.extra_get(trait_args)) {
+			let hir::Thing::NamedType(_, trt_ty) = *ctx.get(trt) else {
+				unreachable!()
+			};
+
+			let supp_ty = ctx.cre.get(supp_hir).ety;
+
+			TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
+		}
+	}
+
+
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::Call {
+			callee,
+			args: args_hir,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: trait_ret,
+	};
+
+	Success(ctx.cre.push(this))
 }
 
 
 // Field Create
-pub fn low_field_create(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, lhs: ast::ExprId, fields: ast::ThingRng, brace_span: Span) -> Status<hir::ExprId> {
-  let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
-  
-  let hir::ExprKind::TypeOf{kind} = ctx.cre.get(lhs).kind else {
-    ret_err!(sum, Message::error(ONLY_TYPES_CAN_BE_INITIALIZED_IN_THIS_WAY, Label::new_pos(brace_span)))
-  };
+pub fn low_field_create(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	lhs: ast::ExprId,
+	fields: ast::ThingRng,
+	brace_span: Span,
+) -> Status<hir::ExprId> {
+	let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
 
-  if matches!(ctx.get(kind).kind, hir::TypeKind::GenericRaw { .. }) {
-    ret_err!(sum, Message::error(CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION, Label::new_pos(brace_span)));
-  }
+	let hir::ExprKind::TypeOf { kind } = ctx.cre.get(lhs).kind else {
+		ret_err!(
+			sum,
+			Message::error(
+				ONLY_TYPES_CAN_BE_INITIALIZED_IN_THIS_WAY,
+				Label::new_pos(brace_span)
+			)
+		)
+	};
 
-
-  // Get Keys
-  let (keys, sort) = {
-    let fields = match ctx.get(kind).kind {
-      hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => fields,
-      _ => panic!(),
-    };
-    let krate = ctx.get_krate(kind.cid());
-    
-    let mut keys = FxHashMap::default();
-    let mut sort = vec![];
-    
-    for id in krate.extra_get(fields) {
-      let hir::Thing::NamedType(name, kind) = *krate.get(id) else { unreachable!() };
-      
-      keys.insert(name, kind);
-      sort.push(name);
-    }
-    
-    (keys, sort)
-  };
+	if matches!(ctx.get(kind).kind, hir::TypeKind::GenericRaw { .. }) {
+		ret_err!(
+			sum,
+			Message::error(
+				CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION,
+				Label::new_pos(brace_span)
+			)
+		);
+	}
 
 
-  // Gived Keys
-  let gived_keys = {
-    let mut gived_keys = FxHashMap::default();
+	// Get Keys
+	let (keys, sort) = {
+		let fields = match ctx.get(kind).kind {
+			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => fields,
+			_ => panic!(),
+		};
+		let krate = ctx.get_krate(kind.cid());
 
-    for id in ctx.src.extra_get(fields) {
-      let ast::ThingKind::NamedExpr(name, expr) = ctx.src.get(id).kind else { unreachable!() };
-      
-      let expr = ExprLow::low(ctx, fctx, sum, expr)?;
-      let expr_ty = ctx.cre.get(expr).ety;
+		let mut keys = FxHashMap::default();
+		let mut sort = vec![];
 
-      if let Some(&kind) = keys.get(&name.sid()) {
-        if kind != expr_ty {
-          TypeMatch::matches(ctx, sum, kind, expr_ty, ctx.cre.get(expr).pos, None)?;
-        }
-      } else {
-        ret_err!(sum, Message::error(HAS_NO_FIELD_NAMED_X.args(&[name.str(ctx.far)]), Label::new_pos(name)))
-      }
+		for id in krate.extra_get(fields) {
+			let hir::Thing::NamedType(name, kind) = *krate.get(id) else {
+				unreachable!()
+			};
 
+			keys.insert(name, kind);
+			sort.push(name);
+		}
 
-      use std::collections::hash_map::Entry::*;
-      match gived_keys.entry(name.sid()) {
-        Vacant(entry) => {entry.insert((<Ident as Into<Span>>::into(name), expr));},
-
-        Occupied(entry) => {
-          ret_err!(sum, Message::error(FIELD_X_SPECIFIED_MORE_THAN_ONCE.args(&[name.str(ctx.far)]), Label::new_pos(name))
-            + Label::new(entry.get().0, FIRST_DEFINITION_HERE)
-          )
-        }
-      }
-    }
-
-    gived_keys
-  };
+		(keys, sort)
+	};
 
 
-  // Missing Keys
-  {
-    let missing_keys: Vec<Sid> = keys.keys().filter(|&k| !gived_keys.contains_key(k)).copied().collect();
+	// Gived Keys
+	let gived_keys = {
+		let mut gived_keys = FxHashMap::default();
 
-    if !missing_keys.is_empty() {
-      let mut emsg = String::new();
+		for id in ctx.src.extra_get(fields) {
+			let ast::ThingKind::NamedExpr(name, expr) = ctx.src.get(id).kind else {
+				unreachable!()
+			};
 
-      for sid in missing_keys {
-        emsg += &format!("`{}` ", ctx.sin.str(sid));
-      }
-      emsg.pop();
+			let expr = ExprLow::low(ctx, fctx, sum, expr)?;
+			let expr_ty = ctx.cre.get(expr).ety;
 
-      ret_err!(sum, Message::error(MISSING_FIELDS_X_ININITIALIZER.args(&[&emsg]), Label::new_pos(brace_span)))
-    }
-  };
+			if let Some(&kind) = keys.get(&name.sid()) {
+				if kind != expr_ty {
+					TypeMatch::matches(ctx, sum, kind, expr_ty, ctx.cre.get(expr).pos, None)?;
+				}
+			} else {
+				ret_err!(
+					sum,
+					Message::error(
+						HAS_NO_FIELD_NAMED_X.args(&[name.str(ctx.far)]),
+						Label::new_pos(name)
+					)
+				)
+			}
 
 
-  // Resort
-  let sorted: Vec<hir::ExprId> = sort.iter().map(|sid| gived_keys.get(sid).unwrap().1).collect();
+			use std::collections::hash_map::Entry::*;
+			match gived_keys.entry(name.sid()) {
+				Vacant(entry) => {
+					entry.insert((<Ident as Into<Span>>::into(name), expr));
+				}
 
-  let fields = ctx.cre.extra(&sorted);
+				Occupied(entry) => {
+					ret_err!(
+						sum,
+						Message::error(
+							FIELD_X_SPECIFIED_MORE_THAN_ONCE.args(&[name.str(ctx.far)]),
+							Label::new_pos(name)
+						) + Label::new(entry.get().0, FIRST_DEFINITION_HERE)
+					)
+				}
+			}
+		}
+
+		gived_keys
+	};
 
 
-  // Post
-  let this = hir::Expr {
-    kind: hir::ExprKind::CombinatedInit { kind, fields },
-    category: ExprCategory::RValue,
-    pos: it.pos,
-    ety: kind,
-  };
+	// Missing Keys
+	{
+		let missing_keys: Vec<Sid> = keys
+			.keys()
+			.filter(|&k| !gived_keys.contains_key(k))
+			.copied()
+			.collect();
 
-  Success(ctx.cre.push(this))
+		if !missing_keys.is_empty() {
+			let mut emsg = String::new();
+
+			for sid in missing_keys {
+				emsg += &format!("`{}` ", ctx.sin.str(sid));
+			}
+			emsg.pop();
+
+			ret_err!(
+				sum,
+				Message::error(
+					MISSING_FIELDS_X_ININITIALIZER.args(&[&emsg]),
+					Label::new_pos(brace_span)
+				)
+			)
+		}
+	};
+
+
+	// Resort
+	let sorted: Vec<hir::ExprId> = sort
+		.iter()
+		.map(|sid| gived_keys.get(sid).unwrap().1)
+		.collect();
+
+	let fields = ctx.cre.extra(&sorted);
+
+
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::CombinatedInit { kind, fields },
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: kind,
+	};
+
+	Success(ctx.cre.push(this))
 }
 
 
 // Member
-pub fn low_member(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, it: &ast::Expr, rng: ast::ExprRng) -> Status<hir::ExprId> {
-  let ids = ctx.src.extra_get(rng).collect_vec();
-  let mut current_id = ExprLow::low(ctx, fctx, sum, ids[0])?;
+pub fn low_member(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	rng: ast::ExprRng,
+) -> Status<hir::ExprId> {
+	let ids = ctx.src.extra_get(rng).collect_vec();
+	let mut current_id = ExprLow::low(ctx, fctx, sum, ids[0])?;
 
-  for &id in &ids[1..] {
-    err_bypass!(ctx, it.pos, current_id);
+	for &id in &ids[1..] {
+		err_bypass!(ctx, it.pos, current_id);
 
-    let ast::ExprKind::Nick(ident) = ctx.src.get(id).kind else { panic!("expected field identifier"); };
-
-    
-    // Basic Search
-    let bsearch = match ctx.get(ctx.cre.get(current_id).ety).kind {
-      hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => Some(low_member_struct(ctx, it, current_id, ident, fields)?),
-
-      _ => None,
-    }.flatten();
-
-    if let Some(chain) = bsearch {
-      current_id = chain; continue;
-    }
+		let ast::ExprKind::Nick(ident) = ctx.src.get(id).kind else {
+			panic!("expected field identifier");
+		};
 
 
-    // Impl Search
-    let isearch = Infer::lookup_method(ctx, sum, current_id, ident.sid());
+		// Basic Search
+		let bsearch = match ctx.get(ctx.cre.get(current_id).ety).kind {
+			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
+				Some(low_member_struct(ctx, it, current_id, ident, fields)?)
+			}
 
-    if let Success(chain) = isearch {
-      current_id = chain; continue;
-    }
+			_ => None,
+		}
+		.flatten();
+
+		if let Some(chain) = bsearch {
+			current_id = chain;
+			continue;
+		}
 
 
-    ret_err!(sum, Message::error(HAS_NO_FIELD_NAMED_X.args(&[ident.str(ctx.far)]), Label::new_pos(ident)));
-  }
+		// Impl Search
+		let isearch = Infer::lookup_method(ctx, sum, current_id, ident.sid());
 
-  Success(current_id)
+		if let Success(chain) = isearch {
+			current_id = chain;
+			continue;
+		}
+
+
+		ret_err!(
+			sum,
+			Message::error(
+				HAS_NO_FIELD_NAMED_X.args(&[ident.str(ctx.far)]),
+				Label::new_pos(ident)
+			)
+		);
+	}
+
+	Success(current_id)
 }
 
-pub fn low_member_struct(ctx: &mut Ctx, it: &ast::Expr, chain: hir::ExprId, ident: Ident, fields: hir::ThingRng) -> Status<Option<hir::ExprId>> {
-  let krate = ctx.get_krate(ctx.cre.get(chain).ety.cid());
+pub fn low_member_struct(
+	ctx: &mut Ctx,
+	it: &ast::Expr,
+	chain: hir::ExprId,
+	ident: Ident,
+	fields: hir::ThingRng,
+) -> Status<Option<hir::ExprId>> {
+	let krate = ctx.get_krate(ctx.cre.get(chain).ety.cid());
 
-  let mut found = None;
+	let mut found = None;
 
-  for (idx, id) in krate.extra_get(fields).enumerate() {
-    let hir::Thing::NamedType(name, fty) = *krate.get(id) else { unreachable!() };
-    if name == ident.sid() {
-      found = Some((idx as u32, fty));
-      break;
-    }
-  }
-  
-  let Some(found) = found else { return Success(None); };
+	for (idx, id) in krate.extra_get(fields).enumerate() {
+		let hir::Thing::NamedType(name, fty) = *krate.get(id) else {
+			unreachable!()
+		};
+		if name == ident.sid() {
+			found = Some((idx as u32, fty));
+			break;
+		}
+	}
 
-  let current = ctx.cre.get(chain);
+	let Some(found) = found else {
+		return Success(None);
+	};
+
+	let current = ctx.cre.get(chain);
 
 
-  // Post
-  let this = hir::Expr {
-    kind: hir::ExprKind::Field {
-      target: chain,
-      idx: found.0,
-    },
-    category: current.category,
-    pos: it.pos,
-    ety: found.1,
-  };
+	// Post
+	let this = hir::Expr {
+		kind: hir::ExprKind::Field {
+			target: chain,
+			idx: found.0,
+		},
+		category: current.category,
+		pos: it.pos,
+		ety: found.1,
+	};
 
-  Success(Some(ctx.cre.push(this)))
+	Success(Some(ctx.cre.push(this)))
 }
