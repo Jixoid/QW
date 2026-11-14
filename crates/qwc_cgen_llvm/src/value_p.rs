@@ -11,7 +11,7 @@
 
 
 use inkwell::{
-	llvm_sys::core::LLVMConstBitCast,
+	llvm_sys::{LLVMValue, core::LLVMConstBitCast},
 	types::AsTypeRef,
 	values::{
 		AnyValue, AnyValueEnum, ArrayValue, AsValueRef, BasicValue, BasicValueEnum, FloatValue,
@@ -85,7 +85,7 @@ impl ValueLow {
 					ictx.ctx.f16_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<_, FloatValue<'ctx>>(val_ref)
+				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -99,7 +99,7 @@ impl ValueLow {
 					ictx.ctx.f32_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<_, FloatValue<'ctx>>(val_ref)
+				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -113,7 +113,7 @@ impl ValueLow {
 					ictx.ctx.f64_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<_, FloatValue<'ctx>>(val_ref)
+				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -131,7 +131,7 @@ impl ValueLow {
 						ictx.ctx.f128_type().as_type_ref(),
 					);
 
-					std::mem::transmute::<_, FloatValue<'ctx>>(val_ref)
+					std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
 				}
 				.as_basic_value_enum()
 			}

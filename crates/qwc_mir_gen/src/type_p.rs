@@ -84,7 +84,7 @@ impl TypeLow {
 				panic!("this type must not have infiltrated this layer!")
 			}
 
-			kind @ _ => todo!("{kind:#?}"),
+			kind => todo!("{kind:#?}"),
 		};
 
 		ctx.cmap.cache_type.insert(id, ty);

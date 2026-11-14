@@ -351,7 +351,7 @@ impl DumpHandler for Type {
 			| ItemEnum { path, .. }
 			| ItemFlag { path, .. } => path.dump(ctx, f, 0)?,
 
-			Int(len, sig) => write!(f, "{}", format!("{}{len}", if sig { "i" } else { "u" }))?,
+			Int(len, sig) => write!(f, "{}{len}", if sig { "i" } else { "u" })?,
 			ArchInt(sig) => write!(f, "{}", ty(if sig { "isize" } else { "usize" }))?,
 			Float(len) => write!(f, "{}{}", ty("f"), ty(len))?,
 			Bit(len) => write!(f, "{}{}", ty("b"), ty(len))?,

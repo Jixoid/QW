@@ -18,7 +18,7 @@ use crate::Mangler;
 pub struct ManglerQW;
 
 impl Mangler for ManglerQW {
-	fn new(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
+	fn generate(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
 		format!("qw_{}", read(cre, deps, sin, id))
 	}
 }

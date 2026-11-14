@@ -177,11 +177,7 @@ impl FunBuilder {
 
 		for (i, block_data) in self.blocks.into_iter().enumerate() {
 			let mut inst_ids = Vec::with_capacity(block_data.pre_insts.len() + block_data.insts.len());
-			for inst in block_data
-				.pre_insts
-				.into_iter()
-				.chain(block_data.insts.into_iter())
-			{
+			for inst in block_data.pre_insts.into_iter().chain(block_data.insts) {
 				inst_ids.push(inst.push(cre));
 			}
 			let insts = if inst_ids.is_empty() {

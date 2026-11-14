@@ -129,13 +129,11 @@ pub fn find_deps(
 					}
 				}
 
-				if !wgit.exists() {
-					if fs::create_dir_all(&wgit).is_err() {
-						ret_err!(
-							sum,
-							Message::error_nopos(FOLDER_X_CAN_NOT_CREATED.args(&[wgit.to_str().unwrap()]))
-						);
-					}
+				if !wgit.exists() && fs::create_dir_all(&wgit).is_err() {
+					ret_err!(
+						sum,
+						Message::error_nopos(FOLDER_X_CAN_NOT_CREATED.args(&[wgit.to_str().unwrap()]))
+					);
 				}
 
 				let hash = &mut FxHasher::default();

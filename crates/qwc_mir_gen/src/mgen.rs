@@ -48,11 +48,7 @@ impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
 	}
 
 	pub fn get_symbol(&self, id: hir::ItemId) -> Option<&str> {
-		self
-			.expmaps
-			.get(&id.cid())
-			.map(|exp| exp.symbol(&id))
-			.flatten()
+		self.expmaps.get(&id.cid()).and_then(|exp| exp.symbol(&id))
 	}
 }
 
@@ -65,7 +61,7 @@ pub struct CacheMap {
 
 pub struct MGen;
 
-impl<'ast, 'hir, 'mir, 'a> MGen {
+impl<'ast, 'hir, 'a> MGen {
 	pub fn low(
 		src: &'hir hir::Krate,
 		deps: &'hir hir::Deps,

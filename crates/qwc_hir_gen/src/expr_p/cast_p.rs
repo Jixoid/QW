@@ -166,8 +166,7 @@ fn cast_to_iface_ref(
 	ctx
 		.type_impls
 		.get(&expr_unwrap)
-		.map(|tyfuns| tyfuns.traits.get(&target_unwrap))
-		.flatten()
+		.and_then(|tyfuns| tyfuns.traits.get(&target_unwrap))
 		.status()
 		.map_err(|| {
 			send_err!(
@@ -230,8 +229,7 @@ fn cast_to_trait(
 	ctx
 		.type_impls
 		.get(&expr_ty)
-		.map(|tyfuns| tyfuns.traits.get(&target))
-		.flatten()
+		.and_then(|tyfuns| tyfuns.traits.get(&target))
 		.status()
 		.map_err(|| {
 			send_err!(

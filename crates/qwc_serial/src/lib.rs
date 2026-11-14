@@ -189,10 +189,10 @@ impl<'a> EncodeCtx<'a> {
 	}
 
 	pub fn map_encode<T: 'static>(&mut self, val: &T) -> Result<u32, EncodeErr> {
-		if let Some(ref mut map) = self.map {
-			if let Some(id) = map.map_encode_any(TypeId::of::<T>(), val)? {
-				return Ok(id);
-			}
+		if let Some(ref mut map) = self.map
+			&& let Some(id) = map.map_encode_any(TypeId::of::<T>(), val)?
+		{
+			return Ok(id);
 		}
 		Err(EncodeErr::MissingMap)
 	}

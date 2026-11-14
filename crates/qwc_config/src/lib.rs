@@ -178,7 +178,7 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 					"circt" => Arch::CIRCT,
 					"spirv" => Arch::SpirV64,
 
-					c @ _ => return Err(format!("unknown arch: {c}")),
+					c => return Err(format!("unknown arch: {c}")),
 				};
 
 				check2(&mut setup.arch, it)?

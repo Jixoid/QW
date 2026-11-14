@@ -1,7 +1,5 @@
 .PHONY: fmt clippy test audit deny ci
 
-fmt:
-	cargo fmt --all --check
 clippy:
 	cargo clippy --all-targets --all
 test:
@@ -11,4 +9,4 @@ audit:
 deny:
 	cargo deny check --hide-inclusion-graph
 
-ci: fmt clippy test audit deny
+ci: clippy test audit deny

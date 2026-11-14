@@ -139,15 +139,15 @@ pub fn low_generic(
 	}
 
 	// Reqs
-	let reqs = ctx
+	let _reqs = ctx
 		.src
 		.extra_get(reqs)
 		.map(|id| {
-			let ast::ThingKind::NamedTypeList(name, traits) = ctx.src.get(id).kind else {
+			let ast::ThingKind::NamedTypeList(_name, traits) = ctx.src.get(id).kind else {
 				unreachable!()
 			};
 
-			let traits = ctx
+			let _traits = ctx
 				.src
 				.extra_get(traits)
 				.map(|id| TypeLow::low(ctx, sum, id))

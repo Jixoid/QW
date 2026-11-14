@@ -21,5 +21,5 @@ pub use bare::ManglerBare;
 
 
 pub trait Mangler {
-	fn new(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String;
+	fn generate(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String;
 }

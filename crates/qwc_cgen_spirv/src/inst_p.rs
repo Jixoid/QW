@@ -321,6 +321,7 @@ impl InstLow {
 		Ok(())
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub fn low_term(
 		b: &mut Builder,
 		cre: &mir::Krate,
@@ -355,11 +356,11 @@ impl InstLow {
 					.copied()
 					.ok_or_else(|| format!("SPIR-V: undefined else block {:?}", else_bb))?;
 
-				if let Some(merge_bb) = Self::find_merge_block(cre, *then_bb, *else_bb, all_blocks) {
-					if let Some(&merge_label) = block_map.get(&merge_bb) {
-						b.selection_merge(merge_label, SelectionControl::NONE)
-							.map_err(|e| e.to_string())?;
-					}
+				if let Some(merge_bb) = Self::find_merge_block(cre, *then_bb, *else_bb, all_blocks)
+					&& let Some(&merge_label) = block_map.get(&merge_bb)
+				{
+					b.selection_merge(merge_label, SelectionControl::NONE)
+						.map_err(|e| e.to_string())?;
 				}
 
 				b.branch_conditional(cond_w, then_label, else_label, vec![])
@@ -431,12 +432,9 @@ impl InstLow {
 		}
 
 		let else_reach = Self::reachable_blocks(cre, else_bb);
-		for &blk in all_blocks {
-			if then_reach.contains(&blk) && else_reach.contains(&blk) {
-				return Some(blk);
-			}
-		}
-
-		None
+		all_blocks
+			.iter()
+			.find(|&&blk| then_reach.contains(&blk) && else_reach.contains(&blk))
+			.copied()
 	}
 }

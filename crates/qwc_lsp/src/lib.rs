@@ -81,6 +81,12 @@ impl CoreUnit {
 	}
 }
 
+impl Default for CoreUnit {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
 pub struct AnalysisState {
 	pub scope_map: ScopeMap,
 	pub impl_for: Vec<ImplFor>,
@@ -281,70 +287,70 @@ impl Backend {
 		// Check qw.conf for dependencies
 		if project_root.join("qw.conf").exists() {
 			let mut conf_far = Files::default();
-			if let Ok(conf) = qwc_config::read_conf(&project_root, &mut conf_far) {
-				if !conf.deps.is_empty() {
-					let mut dep_sum = Summary::new();
-					if let qwc_diagnostic::Status::Success(dep_list) =
-						qwc_deps::find_deps(&mut dep_sum, &project_root, &conf.deps)
-					{
-						for (dep_name, dep_dir) in dep_list {
-							let lib_path = dep_dir.join("src/lib.qw");
-							let main_path = dep_dir.join("src/main.qw");
-							let dep_entry = if vfs.exists(&lib_path) {
-								lib_path
-							} else if vfs.exists(&main_path) {
-								main_path
-							} else {
-								dep_dir.clone()
-							};
+			if let Ok(conf) = qwc_config::read_conf(&project_root, &mut conf_far)
+				&& !conf.deps.is_empty()
+			{
+				let mut dep_sum = Summary::new();
+				if let qwc_diagnostic::Status::Success(dep_list) =
+					qwc_deps::find_deps(&mut dep_sum, &project_root, &conf.deps)
+				{
+					for (dep_name, dep_dir) in dep_list {
+						let lib_path = dep_dir.join("src/lib.qw");
+						let main_path = dep_dir.join("src/main.qw");
+						let dep_entry = if vfs.exists(&lib_path) {
+							lib_path
+						} else if vfs.exists(&main_path) {
+							main_path
+						} else {
+							dep_dir.clone()
+						};
 
-							if vfs.exists(&dep_entry) {
-								let mut dep_cre = ast::Krate::default();
-								let dep_root_path = dep_cre.push(ast::DefPath::Root(sin.sid(&dep_name)));
-								let (dep_root_item, dep_ssum) = Self::load_module_file(
-									&dep_entry,
-									dep_root_path,
-									&mut dep_cre,
-									&mut sin,
-									&mut far,
-									&vfs,
-								);
-								let dep_clean = dep_ssum.sumerr() == 0;
-								summary += dep_ssum;
-								let dep_root_id = dep_cre.push(dep_root_item);
-								dep_cre.set_root(dep_root_id);
+						if vfs.exists(&dep_entry) {
+							let mut dep_cre = ast::Krate::default();
+							let dep_root_path = dep_cre.push(ast::DefPath::Root(sin.sid(&dep_name)));
+							let (dep_root_item, dep_ssum) = Self::load_module_file(
+								&dep_entry,
+								dep_root_path,
+								&mut dep_cre,
+								&mut sin,
+								&mut far,
+								&vfs,
+							);
+							let dep_clean = dep_ssum.sumerr() == 0;
+							summary += dep_ssum;
+							let dep_root_id = dep_cre.push(dep_root_item);
+							dep_cre.set_root(dep_root_id);
 
-								if dep_clean {
-									let dep_imods = [Imod::new(self.core.core_name_sid, &self.core.core_exp)];
-									if let Ok((dep_scope_map, dep_impl_for)) =
-										ScopeCollector::collect(&dep_cre, &mut sin, &dep_imods)
-									{
-										let dep_imod_cids = [core_cid];
-										let (dep_hir_cid, dep_hir_sum) = HGen::low(
-											&dep_cre,
-											&sin,
-											&far,
-											&dep_scope_map,
-											dep_impl_for,
-											&dep_imod_cids,
-											&mut deps,
-											DialectOption::empty(),
-										);
-										summary += dep_hir_sum;
-										if let Some(dep_cid) = dep_hir_cid {
-											let dep_hir_cre = deps.get(dep_cid);
-											if let Ok(dep_exp) = ExportMap::visit(dep_hir_cre, &deps, &sin) {
-												let dep_sid = sin.sid(&dep_name);
-												dep_exps.push((dep_sid, dep_exp, dep_cid));
-											}
+							if dep_clean {
+								let dep_imods = [Imod::new(self.core.core_name_sid, &self.core.core_exp)];
+								if let Ok((dep_scope_map, dep_impl_for)) =
+									ScopeCollector::collect(&dep_cre, &mut sin, &dep_imods)
+								{
+									let dep_imod_cids = [core_cid];
+									let (dep_hir_cid, dep_hir_sum) = HGen::low(
+										&dep_cre,
+										&sin,
+										&far,
+										&dep_scope_map,
+										dep_impl_for,
+										&dep_imod_cids,
+										&mut deps,
+										DialectOption::empty(),
+									);
+									summary += dep_hir_sum;
+									if let Some(dep_cid) = dep_hir_cid {
+										let dep_hir_cre = deps.get(dep_cid);
+										if let Ok(dep_exp) = ExportMap::visit(dep_hir_cre, &deps, &sin) {
+											let dep_sid = sin.sid(&dep_name);
+											dep_exps.push((dep_sid, dep_exp, dep_cid));
 										}
 									}
 								}
 							}
 						}
 					}
-					summary += dep_sum;
 				}
+				summary += dep_sum;
 			}
 		}
 
@@ -626,15 +632,15 @@ impl Backend {
 impl LanguageServer for Backend {
 	async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
 		if let Some(folders) = params.workspace_folders {
-			if let Some(first) = folders.first() {
-				if let Ok(path) = first.uri.to_file_path() {
-					*self.workspace_root.write().await = Some(path);
-				}
-			}
-		} else if let Some(uri) = params.root_uri {
-			if let Ok(path) = uri.to_file_path() {
+			if let Some(first) = folders.first()
+				&& let Ok(path) = first.uri.to_file_path()
+			{
 				*self.workspace_root.write().await = Some(path);
 			}
+		} else if let Some(uri) = params.root_uri
+			&& let Ok(path) = uri.to_file_path()
+		{
+			*self.workspace_root.write().await = Some(path);
 		}
 
 		Ok(InitializeResult {
@@ -684,14 +690,14 @@ impl LanguageServer for Backend {
 		let uri = params.text_document.uri;
 		let version = params.text_document.version;
 
-		if let Some(change) = params.content_changes.into_iter().last() {
-			if let Ok(path) = uri.to_file_path() {
-				{
-					let mut vfs = self.vfs.write().await;
-					vfs.set_overlay(&path, change.text.into_bytes(), version);
-				}
-				self.analyze_workspace(Some(&uri)).await;
+		if let Some(change) = params.content_changes.into_iter().last()
+			&& let Ok(path) = uri.to_file_path()
+		{
+			{
+				let mut vfs = self.vfs.write().await;
+				vfs.set_overlay(&path, change.text.into_bytes(), version);
 			}
+			self.analyze_workspace(Some(&uri)).await;
 		}
 	}
 
@@ -724,47 +730,47 @@ impl LanguageServer for Backend {
 		let mut actions = Vec::new();
 
 		for diag in params.context.diagnostics {
-			if let Some(ref data) = diag.data {
-				if let Ok(fixes) = serde_json::from_value::<Vec<serde_json::Value>>(data.clone()) {
-					for fix in fixes {
-						let title = fix
-							.get("title")
-							.and_then(|v| v.as_str())
-							.unwrap_or("Apply suggestion");
-						let replacement = fix
-							.get("replacement")
-							.and_then(|v| v.as_str())
-							.unwrap_or("");
-						if let Some(range_val) = fix.get("range") {
-							if let Ok(range) = serde_json::from_value::<Range>(range_val.clone()) {
-								let action_title = if !replacement.is_empty() {
-									format!("{}: `{}`", title, replacement)
-								} else {
-									title.to_string()
-								};
+			if let Some(ref data) = diag.data
+				&& let Ok(fixes) = serde_json::from_value::<Vec<serde_json::Value>>(data.clone())
+			{
+				for fix in fixes {
+					let title = fix
+						.get("title")
+						.and_then(|v| v.as_str())
+						.unwrap_or("Apply suggestion");
+					let replacement = fix
+						.get("replacement")
+						.and_then(|v| v.as_str())
+						.unwrap_or("");
+					if let Some(range_val) = fix.get("range")
+						&& let Ok(range) = serde_json::from_value::<Range>(range_val.clone())
+					{
+						let action_title = if !replacement.is_empty() {
+							format!("{}: `{}`", title, replacement)
+						} else {
+							title.to_string()
+						};
 
-								let mut changes = std::collections::HashMap::new();
-								changes.insert(
-									params.text_document.uri.clone(),
-									vec![TextEdit {
-										range,
-										new_text: replacement.to_string(),
-									}],
-								);
+						let mut changes = std::collections::HashMap::new();
+						changes.insert(
+							params.text_document.uri.clone(),
+							vec![TextEdit {
+								range,
+								new_text: replacement.to_string(),
+							}],
+						);
 
-								actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-									title: action_title,
-									kind: Some(CodeActionKind::QUICKFIX),
-									diagnostics: Some(vec![diag.clone()]),
-									edit: Some(WorkspaceEdit {
-										changes: Some(changes),
-										..Default::default()
-									}),
-									is_preferred: Some(true),
-									..Default::default()
-								}));
-							}
-						}
+						actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+							title: action_title,
+							kind: Some(CodeActionKind::QUICKFIX),
+							diagnostics: Some(vec![diag.clone()]),
+							edit: Some(WorkspaceEdit {
+								changes: Some(changes),
+								..Default::default()
+							}),
+							is_preferred: Some(true),
+							..Default::default()
+						}));
 					}
 				}
 			}

@@ -46,12 +46,11 @@ pub fn low_break(
 		.cloned()
 		.expect("break used outside of loop");
 
-	if let Some(val_id) = val {
-		if let Some(slot) = frame.result_slot {
-			if let Some(v) = ExprLow::low(ctx, sum, bbld, val_id)? {
-				bbld.build_store(slot.into(), frame.result_ty, v);
-			}
-		}
+	if let Some(val_id) = val
+		&& let Some(slot) = frame.result_slot
+		&& let Some(v) = ExprLow::low(ctx, sum, bbld, val_id)?
+	{
+		bbld.build_store(slot.into(), frame.result_ty, v);
 	}
 
 	RawTerminator::Jump(frame.exit_bb).terminate(bbld);

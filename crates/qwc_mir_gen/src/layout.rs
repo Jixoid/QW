@@ -96,7 +96,7 @@ fn lay_struct(cre: &Krate, rng: TypeRng, is_c: bool) -> Status<Layout> {
 
 			match lay {
 				Layout::SST { .. } => var.push((it, lay)),
-				Layout::ZST { .. } => {
+				Layout::ZST => {
 					if is_c {
 						var.push((it, lay));
 					}
@@ -107,7 +107,7 @@ fn lay_struct(cre: &Krate, rng: TypeRng, is_c: bool) -> Status<Layout> {
 		}
 
 		if !is_c {
-			var.sort_by(|(_, a), (_, b)| b.align().cmp(&a.align()));
+			var.sort_by_key(|(_, a)| std::cmp::Reverse(a.align()));
 		}
 		var
 	};
@@ -124,7 +124,7 @@ fn lay_struct(cre: &Krate, rng: TypeRng, is_c: bool) -> Status<Layout> {
 		}
 
 		if is_c && align > 1 {
-			off = ((off + align as u64 - 1) / align as u64) * align as u64;
+			off = off.div_ceil(align as u64) * align as u64;
 		}
 
 		(align, off)
@@ -145,10 +145,7 @@ fn lay_array(cre: &Krate, ty: TypeId, count: u64) -> Status<Layout> {
 	let it = if lay.is_zst() || count == 0 {
 		Layout::new_zst()
 	} else {
-		Layout::new_sst(
-			lay.aligned_size().unwrap() * (count as u64),
-			lay.align().unwrap(),
-		)
+		Layout::new_sst(lay.aligned_size().unwrap() * count, lay.align().unwrap())
 	};
 
 	Success(it)

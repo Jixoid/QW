@@ -430,6 +430,7 @@ impl ItemLow {
 		Status::Success((method_item, hir_kind, loc, fctx))
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub(crate) fn finish_fun_field(
 		ctx: &mut Ctx,
 		sum: &mut Summary,

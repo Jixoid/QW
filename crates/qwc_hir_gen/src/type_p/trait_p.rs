@@ -155,7 +155,7 @@ pub fn low_iface(
 	sum: &mut Summary,
 	path: ast::DefPathId,
 	rng: ast::FieldRng,
-	reqs: ast::TypeRng,
+	_reqs: ast::TypeRng,
 ) -> Status<hir::TypeId> {
 	// Dummy
 	let path = helper::low_defpath(ctx, path);

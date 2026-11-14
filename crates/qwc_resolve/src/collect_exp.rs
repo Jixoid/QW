@@ -105,10 +105,10 @@ impl<'a> ExportCollector<'a> {
 						if let Some(name) = it.name {
 							self.sin.str(name).to_string()
 						} else {
-							ManglerBare::new(self.cre, self.deps, self.sin, it.path)
+							ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
 						}
 					} else {
-						ManglerQW::new(self.cre, self.deps, self.sin, it.path)
+						ManglerQW::generate(self.cre, self.deps, self.sin, it.path)
 					};
 					self.scp.add_symbol(id, sym);
 					(it.name.unwrap(), ExportKind::Expr(id, kind))
@@ -121,10 +121,10 @@ impl<'a> ExportCollector<'a> {
 						if let Some(name) = it.name {
 							self.sin.str(name).to_string()
 						} else {
-							ManglerBare::new(self.cre, self.deps, self.sin, it.path)
+							ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
 						}
 					} else {
-						ManglerQW::new(self.cre, self.deps, self.sin, it.path)
+						ManglerQW::generate(self.cre, self.deps, self.sin, it.path)
 					};
 					self.scp.add_symbol(id, sym);
 					(it.name.unwrap(), ExportKind::Expr(id, kind))
@@ -138,10 +138,10 @@ impl<'a> ExportCollector<'a> {
 								if let Some(name) = m_it.name {
 									self.sin.str(name).to_string()
 								} else {
-									ManglerBare::new(self.cre, self.deps, self.sin, m_it.path)
+									ManglerBare::generate(self.cre, self.deps, self.sin, m_it.path)
 								}
 							} else {
-								ManglerQW::new(self.cre, self.deps, self.sin, m_it.path)
+								ManglerQW::generate(self.cre, self.deps, self.sin, m_it.path)
 							};
 							self.scp.add_symbol(method_id, sym);
 						}

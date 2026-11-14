@@ -106,6 +106,7 @@ pub fn low_block(
 
 
 // Variable
+#[allow(clippy::too_many_arguments)]
 pub fn low_let(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,

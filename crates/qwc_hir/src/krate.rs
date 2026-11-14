@@ -97,7 +97,7 @@ pub struct EagerData {
 
 #[derive(Clone)]
 pub enum KrateData {
-	Eager(EagerData),
+	Eager(Box<EagerData>),
 	Lazy(std::sync::Arc<LazyKrateData>),
 }
 
@@ -118,14 +118,14 @@ impl Krate {
 		Self {
 			root: None,
 			cid,
-			data: KrateData::Eager(EagerData {
+			data: KrateData::Eager(Box::new(EagerData {
 				list_type: Arena::new(),
 				list_expr: Arena::new(),
 				list_item: Arena::new(),
 				list_thin: Arena::new(),
 				list_dpath: Arena::new(),
 				extra_data: (Arena::new(), Arena::new()),
-			}),
+			})),
 		}
 	}
 

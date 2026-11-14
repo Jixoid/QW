@@ -341,11 +341,11 @@ fn main_cmd(cmd: MainCommands) {
 				BuildVariant::RelWithDebInfo => "relwithdebinfo",
 			};
 
-			if let Some(outfile) = &out {
-				if let Err(err) = compile::validate_outfile(outfile, link) {
-					eprintln!("{}{} {}", "error".red().bold(), ":".bright_black(), err);
-					std::process::exit(1);
-				}
+			if let Some(outfile) = &out
+				&& let Err(err) = compile::validate_outfile(outfile, link)
+			{
+				eprintln!("{}{} {}", "error".red().bold(), ":".bright_black(), err);
+				std::process::exit(1);
 			}
 
 			let outdir = outdir.unwrap_or_else(|| {
@@ -375,7 +375,7 @@ fn main_cmd(cmd: MainCommands) {
 					"circt" => Arch::CIRCT,
 					"spirv" => Arch::SpirV64,
 
-					c @ _ => {
+					c => {
 						eprintln!("unknown arch: {c}");
 						std::process::exit(1)
 					}
@@ -389,10 +389,9 @@ fn main_cmd(cmd: MainCommands) {
 
 			let execute = if link == LinkMode::Shared && exec {
 				eprintln!(
-					"{}{} {}",
+					"{}{} cannot execute a shared library; --exec is ignored",
 					"warning".yellow().bold(),
-					":".bright_black(),
-					"cannot execute a shared library; --exec is ignored"
+					":".bright_black()
 				);
 				false
 			} else {

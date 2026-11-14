@@ -424,22 +424,22 @@ impl TypeMatch {
 		}
 
 		if let Some(assoc_types) = assoc_types {
-			if let hir::TypeKind::AssociatedType { idx, .. } = ty1_ty {
-				if let Some(&expected) = assoc_types.get(&idx) {
-					if expected == ty2 {
-						return Status::Success(());
-					} else {
-						return Self::matches(ctx, sum, expected, ty2, pos, Some(assoc_types));
-					}
+			if let hir::TypeKind::AssociatedType { idx, .. } = ty1_ty
+				&& let Some(&expected) = assoc_types.get(&idx)
+			{
+				if expected == ty2 {
+					return Status::Success(());
+				} else {
+					return Self::matches(ctx, sum, expected, ty2, pos, Some(assoc_types));
 				}
 			}
-			if let hir::TypeKind::AssociatedType { idx, .. } = ty2_ty {
-				if let Some(&expected) = assoc_types.get(&idx) {
-					if ty1 == expected {
-						return Status::Success(());
-					} else {
-						return Self::matches(ctx, sum, ty1, expected, pos, Some(assoc_types));
-					}
+			if let hir::TypeKind::AssociatedType { idx, .. } = ty2_ty
+				&& let Some(&expected) = assoc_types.get(&idx)
+			{
+				if ty1 == expected {
+					return Status::Success(());
+				} else {
+					return Self::matches(ctx, sum, ty1, expected, pos, Some(assoc_types));
 				}
 			}
 		}

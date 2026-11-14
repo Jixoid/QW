@@ -148,6 +148,7 @@ pub fn low_impl(
 	Status::Success(impl_item)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn low_impl_validate(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
@@ -214,8 +215,7 @@ fn low_impl_validate(
 			ctx
 				.type_impls
 				.get(&type_ty)
-				.map(|tms| tms.traits.get(&req).map(|_| ()))
-				.flatten()
+				.and_then(|tms| tms.traits.get(&req).map(|_| ()))
 				.status()
 				.map_err(|| {
 					send_err!(
@@ -320,16 +320,16 @@ fn low_impl_validate(
 	}
 
 	for (sid, (ident, _, pos)) in &impl_types_map {
-		if let Some(expected_types) = &expected_types {
-			if !expected_types.iter().any(|(exp_sid, _)| exp_sid == sid) {
-				ret_err!(
-					sum,
-					Message::error(
-						METHOD_NOT_A_MEMBER_OF_IFACE.args(&[ident.str(ctx.far), &trait_name]),
-						Label::new(*pos, NOT_A_MEMBER_OF_IFACE.args(&[&trait_name]))
-					)
-				);
-			}
+		if let Some(expected_types) = &expected_types
+			&& !expected_types.iter().any(|(exp_sid, _)| exp_sid == sid)
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					METHOD_NOT_A_MEMBER_OF_IFACE.args(&[ident.str(ctx.far), &trait_name]),
+					Label::new(*pos, NOT_A_MEMBER_OF_IFACE.args(&[&trait_name]))
+				)
+			);
 		}
 	}
 
@@ -339,9 +339,8 @@ fn low_impl_validate(
 		let missing = expected_methods
 			.iter()
 			.map(|(sid, _)| sid)
-			.filter_map(|sid| {
-				(!impl_method_map.contains_key(sid)).then(|| format!("`{}`", ctx.sin.str(*sid)))
-			})
+			.filter(|&sid| !impl_method_map.contains_key(sid))
+			.map(|sid| format!("`{}`", ctx.sin.str(*sid)))
 			.collect_vec()
 			.into_boxed_slice();
 
@@ -361,9 +360,8 @@ fn low_impl_validate(
 		let missing = expected_types
 			.iter()
 			.map(|(sid, _)| sid)
-			.filter_map(|sid| {
-				(!impl_types_map.contains_key(sid)).then(|| format!("`{}`", ctx.sin.str(*sid)))
-			})
+			.filter(|&sid| !impl_types_map.contains_key(sid))
+			.map(|sid| format!("`{}`", ctx.sin.str(*sid)))
 			.collect_vec()
 			.into_boxed_slice();
 

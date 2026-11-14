@@ -141,7 +141,7 @@ pub fn low_cast_to_iface_ref(
 
 	let fat_val = bbld.build_load(slot, fatptr);
 
-	Success(fat_val.into())
+	Success(fat_val)
 }
 
 pub fn low_cast_to_trait(

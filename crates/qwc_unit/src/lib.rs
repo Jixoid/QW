@@ -168,7 +168,7 @@ impl Unit {
 
 		// Drop enc so str_map can be accessed
 		let written_so_far = enc.written();
-		drop(enc);
+		let _ = enc;
 
 		// StringTable section
 		let string_table_offset = written_so_far as u64;
@@ -200,7 +200,7 @@ impl Unit {
 		export_offset.encode(&mut enc)?;
 		impl_offset.encode(&mut enc)?;
 		extra_offset.encode(&mut enc)?;
-		drop(enc);
+		let _ = enc;
 
 		// Patch footer_offset in header
 		LittleEndian::write_u64(

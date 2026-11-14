@@ -417,6 +417,7 @@ macro_rules! ctx {
 pub struct HGen;
 
 impl<'ast, 'imod> HGen {
+	#[allow(clippy::too_many_arguments)]
 	pub fn low(
 		src: &'ast ast::Krate,
 		sin: &'ast StrInterner,

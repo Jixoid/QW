@@ -55,7 +55,7 @@ impl ICodeGen for GenCIRCT {
 			SymbLow::low(&mut ctx, id)?;
 		}
 
-		drop(ctx);
+		let _ = ctx;
 		let text = adap.finish();
 		let text_clone = text.clone();
 

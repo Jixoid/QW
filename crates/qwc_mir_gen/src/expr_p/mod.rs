@@ -158,7 +158,7 @@ impl ExprLow {
 				cast_p::low_cast_to_trait(ctx, sum, bbld, expr, target_trait)?
 			}
 
-			c @ _ => todo!("{c:#?}"),
+			c => todo!("{c:#?}"),
 		};
 
 		Success(it)
@@ -246,7 +246,7 @@ impl ExprLow {
 
 		let fat_val = bbld.build_load(slot, fatptr);
 
-		Success(fat_val.into())
+		Success(fat_val)
 	}
 
 	fn low_const_array(
@@ -329,7 +329,7 @@ impl ExprLow {
 		let target_ty = TypeLow::low(ctx, sum, it.ety)?;
 		let val = bbld.build_load(ptr_val, target_ty);
 
-		Success(val.into())
+		Success(val)
 	}
 
 
@@ -688,7 +688,7 @@ impl ExprLow {
 
 		let val = bbld.build_load(slot, kind);
 
-		Success(val.into())
+		Success(val)
 	}
 
 
@@ -722,6 +722,6 @@ impl ExprLow {
 			})
 			.unwrap();
 		let val = bbld.build_load(field_ptr.into(), field_ty);
-		Success(val.into())
+		Success(val)
 	}
 }

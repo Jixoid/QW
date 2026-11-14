@@ -453,7 +453,7 @@ fn low_binary_logic(
 		panic!()
 	}
 
-	if !matches!(lhs_ty.kind, hir::TypeKind::Bool { .. }) {
+	if !matches!(lhs_ty.kind, hir::TypeKind::Bool) {
 		panic!()
 	}
 
@@ -544,6 +544,7 @@ pub fn low_assign(
 
 
 // Assign Op
+#[allow(clippy::too_many_arguments)]
 pub fn low_assign_op(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,

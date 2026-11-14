@@ -19,7 +19,7 @@ use crate::Mangler;
 pub struct ManglerBare;
 
 impl Mangler for ManglerBare {
-	fn new(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
+	fn generate(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
 		let target_cre = if id.cid() == cre.cid() {
 			cre
 		} else {
@@ -30,8 +30,8 @@ impl Mangler for ManglerBare {
 		match it {
 			DefPath::Root(name) => sin.str(name).to_string(),
 			DefPath::Path { name, .. } => sin.str(name).to_string(),
-			DefPath::Impl { base, .. } => Self::new(cre, deps, sin, base),
-			DefPath::Spec { base, .. } => Self::new(cre, deps, sin, base),
+			DefPath::Impl { base, .. } => Self::generate(cre, deps, sin, base),
+			DefPath::Spec { base, .. } => Self::generate(cre, deps, sin, base),
 			DefPath::AnonymousTuple(..) => String::from("tuple"),
 		}
 	}

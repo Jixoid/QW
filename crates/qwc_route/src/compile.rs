@@ -189,7 +189,7 @@ pub fn build_ast_krate(
 		raw_entry
 	};
 
-	let crate_sid = sin.sid(&krate_name);
+	let crate_sid = sin.sid(krate_name);
 	let root_path = cre.push(ast::DefPath::Root(crate_sid));
 
 	let now = Instant::now();
@@ -243,6 +243,7 @@ pub fn build_ast_scope(
 	}
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_hir_krate(
 	ast_cre: &ast::Krate,
 	sin: &StrInterner,
@@ -403,10 +404,11 @@ pub fn build_link(
 			};
 			let src = outdir.join(artifact_name);
 			if src.exists() {
-				if let Some(parent) = custom.parent() {
-					if !parent.as_os_str().is_empty() && !parent.exists() {
-						fs::create_dir_all(parent)?;
-					}
+				if let Some(parent) = custom.parent()
+					&& !parent.as_os_str().is_empty()
+					&& !parent.exists()
+				{
+					fs::create_dir_all(parent)?;
 				}
 				fs::copy(&src, custom)?;
 			}
@@ -532,7 +534,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			"{}{} {}",
 			"Compiling".green().bold(),
 			":".bright_black(),
-			&crate_name
+			crate_name
 		);
 	}
 
@@ -623,7 +625,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	imod_cids.push(core_cid);
 
 	for dep in &info.deps {
-		let mut file = fs::File::open(&dep.path.join("out.qwu")).map_err(|e| {
+		let mut file = fs::File::open(dep.path.join("out.qwu")).map_err(|e| {
 			Error::New
 				| format!(
 					"cannot open dependency '{}' at {:?}: {}",
@@ -790,17 +792,16 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			"{}{} {}",
 			"Compiled".green().bold(),
 			":".bright_black(),
-			&crate_name
+			crate_name
 		);
 	}
 
 	if info.execute {
 		if info.link == LinkMode::Shared {
 			eprintln!(
-				"{}{} {}",
+				"{}{} cannot execute a shared library; --exec is ignored",
 				"warning".yellow().bold(),
-				":".bright_black(),
-				"cannot execute a shared library; --exec is ignored"
+				":".bright_black()
 			);
 		} else if let Some(link) = backend.run() {
 			let run_target = if let Some(outfile) = &info.outfile {
@@ -810,7 +811,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			};
 			build_run(&info, link.as_ref(), run_target, &[])?;
 		} else {
-			return Err(Error::New | format!("this target not have a run feature"));
+			return Err(Error::New | "this target not have a run feature".to_string());
 		}
 	}
 

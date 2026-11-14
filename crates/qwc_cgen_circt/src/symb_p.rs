@@ -59,7 +59,7 @@ impl SymbLow {
 		};
 
 		let mut ports = Vec::new();
-		for (idx, arg_id) in ctx.src.extra_get(args).into_iter().enumerate() {
+		for (idx, arg_id) in ctx.src.extra_get(args).enumerate() {
 			let ty_str = low_type(ctx.src, arg_id)?;
 			ports.push(format!("in %arg{} : {}", idx, ty_str));
 		}

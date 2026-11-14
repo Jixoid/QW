@@ -140,10 +140,10 @@ impl SymbLow {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
 			} else {
-				ManglerBare::new(ctx.src, ctx.deps, ctx.sin, it.path)
+				ManglerBare::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 			}
 		} else {
-			ManglerQW::new(ctx.src, ctx.deps, ctx.sin, it.path)
+			ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 		};
 
 		let ety = TypeLow::low(ctx, sum, kind)?;
@@ -182,10 +182,10 @@ impl SymbLow {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
 			} else {
-				ManglerBare::new(ctx.src, ctx.deps, ctx.sin, it.path)
+				ManglerBare::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 			}
 		} else {
-			ManglerQW::new(ctx.src, ctx.deps, ctx.sin, it.path)
+			ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 		};
 
 		let shader = if it.attr.contains(ItemAttr::ShaderVertex) {
@@ -267,10 +267,10 @@ impl SymbLow {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
 			} else {
-				ManglerBare::new(ctx.src, ctx.deps, ctx.sin, it.path)
+				ManglerBare::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 			}
 		} else {
-			ManglerQW::new(ctx.src, ctx.deps, ctx.sin, it.path)
+			ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 		};
 
 		let ety = TypeLow::low(ctx, sum, kind)?;
@@ -322,13 +322,7 @@ impl SymbLow {
 		methods: hir::ItemRng,
 	) -> Status<()> {
 		let is_iface = trait_ty
-			.map(|id| {
-				if let hir::TypeKind::ItemIface { .. } = ctx.get(id).kind {
-					true
-				} else {
-					false
-				}
-			})
+			.map(|id| matches!(ctx.get(id).kind, hir::TypeKind::ItemIface { .. }))
 			.unwrap_or(false);
 		let is_trait = trait_ty.is_some();
 
@@ -362,7 +356,7 @@ impl SymbLow {
 			let size = struct_type.layout.size().unwrap_or(0);
 			let align = struct_type.layout.align().unwrap_or(1) as u64;
 
-			let vmt_sym_name = ManglerQW::new(ctx.src, ctx.deps, ctx.sin, it.path);
+			let vmt_sym_name = ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path);
 			let table = ctx.cre.extra(&method_symbs);
 
 			let arch_int_ty = ctx.tin.ty_arch_int();
@@ -420,17 +414,17 @@ impl SymbLow {
 				trait_ty: Some(i),
 				methods,
 			} = it.kind
+				&& s == struct_ty
+				&& i == iface_ty
 			{
-				if s == struct_ty && i == iface_ty {
-					Self::low_impl(ctx, sum, it, s, Some(i), methods)?;
-					return Success(
-						*ctx
-							.cmap
-							.cache_vmt
-							.get(&(struct_ty, iface_ty))
-							.expect("vmt must be cached"),
-					);
-				}
+				Self::low_impl(ctx, sum, it, s, Some(i), methods)?;
+				return Success(
+					*ctx
+						.cmap
+						.cache_vmt
+						.get(&(struct_ty, iface_ty))
+						.expect("vmt must be cached"),
+				);
 			}
 		}
 

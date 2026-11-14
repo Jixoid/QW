@@ -171,10 +171,11 @@ impl ILinkObj for GenLLVM {
 			}
 		};
 
-		if let Some(parent) = out_path.parent() {
-			if !parent.as_os_str().is_empty() && !parent.exists() {
-				fs::create_dir_all(parent).map_err(|err| format!("io: {err}"))?;
-			}
+		if let Some(parent) = out_path.parent()
+			&& !parent.as_os_str().is_empty()
+			&& !parent.exists()
+		{
+			fs::create_dir_all(parent).map_err(|err| format!("io: {err}"))?;
 		}
 
 		cmd.arg("-o").arg(&out_path);
@@ -196,7 +197,7 @@ impl ILinkObj for GenLLVM {
 			eprint!("{}", String::from_utf8_lossy(&out.stderr));
 			eprint!("{}", String::from_utf8_lossy(&out.stdout));
 
-			return Err(format!("linker return error"));
+			return Err("linker return error".to_string());
 		}
 
 		Ok(())

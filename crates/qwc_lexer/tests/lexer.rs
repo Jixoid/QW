@@ -262,7 +262,7 @@ fn parse_nested_generic() {
 	let mut files = Files::default();
 	let fid = files.add_buffer(Path::new("t.qw"), b"Add<Vec2<i32>>".to_vec());
 	let mut lx = Lexer::new(files.get(fid));
-	let mut sum = &mut Summary::new();
+	let sum = &mut Summary::new();
 
 	// test
 	let out_s = lx.get(sum).unwrap();
@@ -285,7 +285,7 @@ fn parse_nested_generic() {
 	assert_eq!(lx.peek(sum).unwrap().kind(), WK::Gt2);
 
 	// split `>>` into two `>`
-	lx.split_token(&mut sum).unwrap();
+	lx.split_token(sum).unwrap();
 
 	assert_eq!(lx.get(sum).unwrap().kind(), WK::Gt);
 	assert_eq!(lx.get(sum).unwrap().kind(), WK::Gt);

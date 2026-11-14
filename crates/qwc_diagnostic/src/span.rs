@@ -42,7 +42,7 @@ impl Span {
 	}
 
 
-	#[cfg(any(feature = "lexer-internal"))]
+	#[cfg(feature = "lexer-internal")]
 	pub fn new(off: u32, len: NonZero<u16>, fid: u16) -> Self {
 		Self {
 			off,
