@@ -211,9 +211,16 @@ impl InstLow {
 			Expr::IntUnary { op, kind, val } => {
 				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, Some(kind))?;
 				let res_ty = ty_low.low(b, cre, kind)?;
+				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
 
 				let res = match op {
-					mir::IntUnaryOp::Not => b.not(res_ty, None, val_w),
+					mir::IntUnaryOp::Not => {
+						if is_bool {
+							b.logical_not(res_ty, None, val_w)
+						} else {
+							b.not(res_ty, None, val_w)
+						}
+					}
 					mir::IntUnaryOp::Neg => b.s_negate(res_ty, None, val_w),
 				}
 				.map_err(|e| e.to_string())?;

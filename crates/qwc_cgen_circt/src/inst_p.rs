@@ -172,6 +172,71 @@ impl InstLow {
 				.unwrap();
 			}
 
+			IntUnary { op, kind, val } => {
+				let dest = it
+					.dest
+					.ok_or_else(|| "unary instruction without destination".to_string())?;
+				let ty_str = low_type(ctx.src, kind)?;
+				let val_str = low_val(&val)?;
+
+				match op {
+					mir::IntUnaryOp::Not => {
+						let is_bool = matches!(ctx.src.get(kind).kind, mir::TypeKind::Bool);
+						if is_bool {
+							writeln!(
+								ctx.adap.stream(),
+								"  %c_true_{} = hw.constant true",
+								dest.get()
+							)
+							.unwrap();
+							writeln!(
+								ctx.adap.stream(),
+								"  %{} = comb.xor {}, %c_true_{} : i1",
+								dest.get(),
+								val_str,
+								dest.get()
+							)
+							.unwrap();
+						} else {
+							writeln!(
+								ctx.adap.stream(),
+								"  %c_allones_{} = hw.constant -1 : {}",
+								dest.get(),
+								ty_str
+							)
+							.unwrap();
+							writeln!(
+								ctx.adap.stream(),
+								"  %{} = comb.xor {}, %c_allones_{} : {}",
+								dest.get(),
+								val_str,
+								dest.get(),
+								ty_str
+							)
+							.unwrap();
+						}
+					}
+					mir::IntUnaryOp::Neg => {
+						writeln!(
+							ctx.adap.stream(),
+							"  %c_zero_{} = hw.constant 0 : {}",
+							dest.get(),
+							ty_str
+						)
+						.unwrap();
+						writeln!(
+							ctx.adap.stream(),
+							"  %{} = comb.sub %c_zero_{}, {} : {}",
+							dest.get(),
+							dest.get(),
+							val_str,
+							ty_str
+						)
+						.unwrap();
+					}
+				}
+			}
+
 			c => return Err(format!("unsupported expression in CIRCT: {:?}", c)),
 		}
 

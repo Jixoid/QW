@@ -245,14 +245,26 @@ impl InstLow {
 				};
 			}
 
-			Expr::IntUnary { op, kind: _, val } => {
+			Expr::IntUnary { op, kind, val } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val).into_int_value();
+				let is_bool = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Bool);
 
 				match op {
 					mir::IntUnaryOp::Not => {
-						fctx
-							.ssa_map
-							.insert(dest, ictx.builder.build_not(val, "").unwrap().into());
+						let res = if is_bool {
+							let i8_ty = ictx.ctx.i8_type();
+							let val_i8 = ictx.builder.build_int_z_extend(val, i8_ty, "").unwrap();
+							let one = i8_ty.const_int(1, false);
+							let xor_i8 = ictx.builder.build_xor(val_i8, one, "").unwrap();
+							ictx
+								.builder
+								.build_int_truncate(xor_i8, ictx.ctx.bool_type(), "")
+								.unwrap()
+								.into()
+						} else {
+							ictx.builder.build_not(val, "").unwrap().into()
+						};
+						fctx.ssa_map.insert(dest, res);
 					}
 					mir::IntUnaryOp::Neg => {
 						fctx
