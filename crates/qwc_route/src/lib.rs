@@ -30,16 +30,7 @@ use qwc_target::{Abi, Arch, Sys, Triple, Vendor, get_dialect};
 
 
 pub fn route() {
-	let args: Vec<String> = std::env::args()
-		.map(|a| {
-			if a == "-exec" {
-				"--exec".to_string()
-			} else {
-				a
-			}
-		})
-		.collect();
-	main_cmd(Cli::parse_from(args).command);
+	main_cmd(Cli::parse_from(std::env::args()).command);
 }
 
 
