@@ -157,12 +157,6 @@ pub fn new_core(
 		let ty_u64 = reg!("u64"  => TypeKind::Int(64, false),  layinfo.i64_lay);
 		let ty_u128 = reg!("u128" => TypeKind::Int(128, false), layinfo.i128_lay);
 
-		let ty_b8 = reg!("b8"   => TypeKind::Bit(8),   layinfo.i8_lay);
-		let ty_b16 = reg!("b16"  => TypeKind::Bit(16),  layinfo.i16_lay);
-		let ty_b32 = reg!("b32"  => TypeKind::Bit(32),  layinfo.i32_lay);
-		let ty_b64 = reg!("b64"  => TypeKind::Bit(64),  layinfo.i64_lay);
-		let ty_b128 = reg!("b128" => TypeKind::Bit(128), layinfo.i128_lay);
-
 		let ty_f16 = reg_cond!("f16"  => TypeKind::Float(16),  layinfo.f16_lay, !is_circt);
 		let ty_f32 = reg_cond!("f32"  => TypeKind::Float(32),  layinfo.f32_lay, !is_circt);
 		let ty_f64 = reg_cond!("f64"  => TypeKind::Float(64),  layinfo.f64_lay, !is_circt);
@@ -189,11 +183,6 @@ pub fn new_core(
 			ty_u32,
 			ty_u64,
 			ty_u128,
-			ty_b8,
-			ty_b16,
-			ty_b32,
-			ty_b64,
-			ty_b128,
 			ty_f16,
 			ty_f32,
 			ty_f64,
@@ -775,6 +764,7 @@ pub fn new_core(
 			let ty_ordering = cre.push(Type {
 				kind: TypeKind::ItemEnum {
 					values: enum_fields,
+					repr: prim_ty.ty_i32,
 					path: path_ordering,
 				},
 				layout: layinfo.i32_lay,

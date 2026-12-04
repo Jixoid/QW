@@ -109,6 +109,15 @@ impl ExprLow {
 				None
 			}
 			IntNeg(val) => Some(integer_p::low_int_neg(ctx, sum, bbld, val)?),
+			IntNot(val) => Some(integer_p::low_int_not(ctx, sum, bbld, val)?),
+
+			IntLogic { op, lhs, rhs } => {
+				Some(integer_p::low_int_logic(ctx, sum, bbld, op, lhs, rhs)?)
+			}
+			AssignIntLogic { op, lhs, rhs } => {
+				integer_p::low_assign_int_logic(ctx, sum, bbld, op, lhs, rhs)?;
+				None
+			}
 
 			IntCondition { op, lhs, rhs } => {
 				Some(integer_p::low_int_condition(ctx, sum, bbld, op, lhs, rhs)?)
@@ -192,12 +201,6 @@ impl ExprLow {
 			I32(i) => mir::Const::I32(i as u32).into(),
 			I64(i) => mir::Const::I64(i as u64).into(),
 			I128(i) => mir::Const::I128(i as u128).into(),
-
-			B8(i) => mir::Const::I8(i).into(),
-			B16(i) => mir::Const::I16(i).into(),
-			B32(i) => mir::Const::I32(i).into(),
-			B64(i) => mir::Const::I64(i).into(),
-			B128(i) => mir::Const::I128(i).into(),
 
 			F16(fp) => mir::Const::F16(fp).into(),
 			F32(fp) => mir::Const::F32(fp).into(),

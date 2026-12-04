@@ -88,8 +88,8 @@ impl TypeLow {
 			Iface { fields, reqs, path } => trait_p::low_iface(ctx, sum, path, fields, reqs)?,
 
 			// Enum
-			Enum { fields, path } => enum_p::low_enum(ctx, sum, path, fields)?,
-			Flags { fields, path } => enum_p::low_flags(ctx, sum, path, fields)?,
+			Enum { repr, fields, path } => enum_p::low_enum(ctx, sum, path, repr, fields)?,
+			Flags { repr, fields, path } => enum_p::low_flags(ctx, sum, path, repr, fields)?,
 
 			// Variant
 			Option(kind) => variant_p::low_option(ctx, sum, kind)?,

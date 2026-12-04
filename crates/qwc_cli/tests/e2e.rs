@@ -386,3 +386,196 @@ pub fun main() {
 		"no field named",
 	);
 }
+
+#[test]
+fn e2e_postfix_ref_deref_chaining() {
+	let env = QwTestEnv::new("postfix_ref_deref");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var x: i32 = 10;
+	let p: &mut i32 = x.&mut;
+	p.^ = 37;
+	let r: &i32 = x.&;
+	exit(r.^);
+}
+"#,
+	);
+	assert_eq!(code, 37);
+}
+
+#[test]
+fn e2e_bitwise_shift_and_precedence() {
+	let env = QwTestEnv::new("bitwise_shift");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var bits: u32 = 0 as u32;
+	bits |= (1 as u32) << (3 as u32);
+	bits |= (1 as u32) << (1 as u32);
+	if bits & (8 as u32) == (8 as u32) {
+		bits ^= 2 as u32;
+		bits >>= 1 as u32;
+		let inv: u8 = !(0 as u8);
+		if inv == (255 as u8) {
+			exit(bits as i32);
+		}
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 4);
+}
+
+#[test]
+fn e2e_logical_xor_bool_and_rejects_int() {
+	let env = QwTestEnv::new("logical_xor");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	if (true ^^ false) && !(true ^^ true) {
+		exit(29);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 29);
+
+	env.check_err(
+		r#"
+![entry]
+pub fun main() {
+	let bad: bool = 1 ^^ 2;
+}
+"#,
+		"expected `bool`",
+	);
+}
+
+#[test]
+fn e2e_enum_auto_and_explicit_repr() {
+	let env = QwTestEnv::new("enum_repr");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+enum Color {
+	Red,
+	Green = 10,
+	Blue,
+}
+
+enum Status: i16 {
+	Err = -2,
+	Ok = 20,
+}
+
+![entry]
+pub fun main() {
+	let c: Color = Color::Blue;
+	let s: Status = Status::Ok;
+	if c == Color::Blue && s != Status::Err {
+		exit((c as i32) + (s as i32));
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 31);
+}
+
+#[test]
+fn e2e_flags_auto_explicit_and_overlap() {
+	let env = QwTestEnv::new("flags_ops");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+flags Perm: u8 {
+	Read,
+	Write,
+	Exec,
+}
+
+![entry]
+pub fun main() {
+	let rw: Perm = Perm::Read | Perm::Write;
+	let we: Perm = Perm::Write | Perm::Exec;
+	if (rw >< we) && !(Perm::Read >< Perm::Exec) {
+		exit(rw as i32);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 3);
+}
+
+#[test]
+fn e2e_enum_and_flags_repr_validation_errors() {
+	let env = QwTestEnv::new("enum_flags_err");
+
+	// Enum value does not fit in u8
+	env.check_err(
+		r#"
+enum TooBig: u8 {
+	A = 300,
+}
+![entry]
+pub fun main() {}
+"#,
+		"E0004",
+	);
+
+	// Enum repr must be an integer
+	env.check_err(
+		r#"
+enum BadRepr: f32 {
+	A,
+}
+![entry]
+pub fun main() {}
+"#,
+		"expected `integer`",
+	);
+
+	// Flags repr must be unsigned integer
+	env.check_err(
+		r#"
+flags SignedFlags: i32 {
+	A,
+}
+![entry]
+pub fun main() {}
+"#,
+		"expected `unsigned integer`",
+	);
+
+	// Flags overflow u8 (9th bit = 256)
+	env.check_err(
+		r#"
+flags TooMany: u8 {
+	F0, F1, F2, F3, F4, F5, F6, F7, F8,
+}
+![entry]
+pub fun main() {}
+"#,
+		"E0004",
+	);
+}

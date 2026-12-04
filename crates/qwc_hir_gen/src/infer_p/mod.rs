@@ -252,7 +252,9 @@ impl Infer {
 		};
 		let found_const = {
 			let krate = ctx.get_krate(target_unraw_ty.cid());
-			if let hir::TypeKind::ItemEnum { values, .. } = krate.get(target_unraw_ty).kind {
+			if let hir::TypeKind::ItemEnum { values, .. } | hir::TypeKind::ItemFlag { values, .. } =
+				krate.get(target_unraw_ty).kind
+			{
 				krate.extra_get(values).find_map(|field_id| {
 					if let hir::Thing::NamedConst(name, cons) = *krate.get(field_id)
 						&& name == sid

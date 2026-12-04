@@ -208,7 +208,6 @@ impl<'a> Specialization<'a> {
 			| hir::TypeKind::Int(..)
 			| hir::TypeKind::ArchInt(..)
 			| hir::TypeKind::Float(..)
-			| hir::TypeKind::Bit(..)
 			| hir::TypeKind::Error => return id,
 
 			_ => {}

@@ -52,6 +52,10 @@ pub fn low_binary(
 
 		And | Or | Xor => low_binary_logic(ctx, sum, it, op, lhs, rhs)?,
 
+		BitAnd | BitOr | BitXor | Shl | Shr => low_binary_bit(ctx, sum, it, op, lhs, rhs)?,
+
+		Overlap => low_binary_overlap(ctx, sum, it, lhs, rhs)?,
+
 		_ => todo!("{op:#?}"),
 	};
 
@@ -204,27 +208,25 @@ fn low_binary_condition(
 		return Success(ctx.cre.push(this));
 	}
 
-	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Bit(..)) {
-		use ast::BinaryOp::*;
-
+	if lhs_ety == rhs_ety
+		&& matches!(
+			lhs_ty.kind,
+			hir::TypeKind::ItemEnum { .. } | hir::TypeKind::ItemFlag { .. }
+		) && matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+	{
 		let op = match op {
-			Gt => hir::IntConditionOp::Gt,
-			Lt => hir::IntConditionOp::Lt,
-			GtEq => hir::IntConditionOp::GtEq,
-			LtEq => hir::IntConditionOp::LtEq,
-			Eq => hir::IntConditionOp::Eq,
-			Ne => hir::IntConditionOp::Ne,
-			_ => panic!(),
+			ast::BinaryOp::Eq => hir::IntConditionOp::Eq,
+			ast::BinaryOp::Ne => hir::IntConditionOp::Ne,
+			_ => unreachable!(),
 		};
 
-		let this = hir::Expr {
+		return hir::Expr {
 			kind: hir::ExprKind::IntCondition { op, lhs, rhs },
 			category: ExprCategory::RValue,
 			pos: it.pos,
 			ety: ctx.prims.ty_bool,
-		};
-
-		return Success(ctx.cre.push(this));
+		}
+		.push_ok(ctx.cre);
 	}
 
 	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Char) {
@@ -510,6 +512,182 @@ fn low_binary_logic(
 	Success(ctx.cre.push(this))
 }
 
+fn low_binary_bit(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
+	let lhs_ty = ctx.get(lhs_ety);
+
+	if lhs_ety != rhs_ety {
+		let l_name = ctx.type_name(sum, lhs_ety);
+		let r_name = ctx.type_name(sum, rhs_ety);
+		ret_err!(
+			sum,
+			Message::error(
+				MISMATCHED_TYPES.args(&[&l_name, &r_name]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	use ast::BinaryOp::*;
+
+	// Primitive integer bitwise & shift
+	if matches!(
+		lhs_ty.kind,
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+	) || (matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
+		&& matches!(
+			op,
+			ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::BitXor
+		)) {
+		let op = match op {
+			BitAnd => hir::IntLogicOp::And,
+			BitOr => hir::IntLogicOp::Or,
+			BitXor => hir::IntLogicOp::Xor,
+			Shl => hir::IntLogicOp::Shl,
+			Shr => hir::IntLogicOp::Shr,
+			_ => unreachable!(),
+		};
+
+		return hir::Expr {
+			kind: hir::ExprKind::IntLogic { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: lhs_ety,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	// Flags bitwise `&`, `|`, `^`
+	if matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
+		&& matches!(op, BitAnd | BitOr | BitXor)
+	{
+		let op = match op {
+			BitAnd => hir::IntLogicOp::And,
+			BitOr => hir::IntLogicOp::Or,
+			BitXor => hir::IntLogicOp::Xor,
+			_ => unreachable!(),
+		};
+
+		return hir::Expr {
+			kind: hir::ExprKind::IntLogic { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: lhs_ety,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	// Non-short-circuiting bool `&`, `|`, `^`
+	if matches!(lhs_ty.kind, hir::TypeKind::Bool) && matches!(op, BitAnd | BitOr | BitXor) {
+		let op = match op {
+			BitAnd => hir::BoolLogicOp::And,
+			BitOr => hir::BoolLogicOp::Or,
+			BitXor => hir::BoolLogicOp::Xor,
+			_ => unreachable!(),
+		};
+
+		return hir::Expr {
+			kind: hir::ExprKind::BoolLogic { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	let found = ctx.type_name(sum, lhs_ety);
+	ret_err!(
+		sum,
+		Message::error(
+			EXPECTED_BUT_FOUND.args(&["integer", &found]),
+			Label::new_pos(it.pos)
+		)
+	)
+}
+
+fn low_binary_overlap(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
+
+	if lhs_ety != rhs_ety {
+		let l_name = ctx.type_name(sum, lhs_ety);
+		let r_name = ctx.type_name(sum, rhs_ety);
+		ret_err!(
+			sum,
+			Message::error(
+				MISMATCHED_TYPES.args(&[&l_name, &r_name]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	if let hir::TypeKind::ItemFlag { repr, .. } = ctx.get(lhs_ety).kind {
+		let and_expr = hir::Expr {
+			kind: hir::ExprKind::IntLogic {
+				op: hir::IntLogicOp::And,
+				lhs,
+				rhs,
+			},
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: lhs_ety,
+		}
+		.push(ctx.cre);
+
+		let zero_const = match ctx.get(repr).kind {
+			hir::TypeKind::Int(8, false) => hir::Const::U8(0),
+			hir::TypeKind::Int(16, false) => hir::Const::U16(0),
+			hir::TypeKind::Int(32, false) => hir::Const::U32(0),
+			hir::TypeKind::Int(64, false) => hir::Const::U64(0),
+			hir::TypeKind::Int(128, false) => hir::Const::U128(0),
+			_ => hir::Const::U64(0),
+		};
+
+		let zero_expr = hir::Expr {
+			kind: hir::ExprKind::Const(zero_const),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: lhs_ety,
+		}
+		.push(ctx.cre);
+
+		return hir::Expr {
+			kind: hir::ExprKind::IntCondition {
+				op: hir::IntConditionOp::Ne,
+				lhs: and_expr,
+				rhs: zero_expr,
+			},
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_bool,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	let found = ctx.type_name(sum, lhs_ety);
+	ret_err!(
+		sum,
+		Message::error(
+			EXPECTED_BUT_FOUND.args(&["flags", &found]),
+			Label::new_pos(it.pos)
+		)
+	)
+}
+
 
 // Assign
 pub fn low_assign(
@@ -598,10 +776,74 @@ pub fn low_assign_op(
 		// Arithmetic
 		Add | Sub | Mul | Div | Rem => low_assign_arithmetic(ctx, sum, it, op, lhs_hir, rhs_hir)?,
 
+		// Bitwise & Shift
+		BitAnd | BitOr | BitXor | Shl | Shr => low_assign_bit(ctx, sum, it, op, lhs_hir, rhs_hir)?,
+
 		_ => todo!("{op:#?}"),
 	};
 
 	Success(ex)
+}
+
+fn low_assign_bit(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
+	let lhs_ty = ctx.get(lhs_ety);
+
+	if lhs_ety != rhs_ety {
+		let l_name = ctx.type_name(sum, lhs_ety);
+		let r_name = ctx.type_name(sum, rhs_ety);
+		ret_err!(
+			sum,
+			Message::error(
+				MISMATCHED_TYPES.args(&[&l_name, &r_name]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	if matches!(
+		lhs_ty.kind,
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+	) || (matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
+		&& matches!(
+			op,
+			ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::BitXor
+		)) {
+		use ast::BinaryOp::*;
+		let op = match op {
+			BitAnd => hir::IntLogicOp::And,
+			BitOr => hir::IntLogicOp::Or,
+			BitXor => hir::IntLogicOp::Xor,
+			Shl => hir::IntLogicOp::Shl,
+			Shr => hir::IntLogicOp::Shr,
+			_ => unreachable!(),
+		};
+
+		return hir::Expr {
+			kind: hir::ExprKind::AssignIntLogic { op, lhs, rhs },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	let found = ctx.type_name(sum, lhs_ety);
+	ret_err!(
+		sum,
+		Message::error(
+			EXPECTED_BUT_FOUND.args(&["integer", &found]),
+			Label::new_pos(it.pos)
+		)
+	)
 }
 
 fn low_assign_arithmetic(

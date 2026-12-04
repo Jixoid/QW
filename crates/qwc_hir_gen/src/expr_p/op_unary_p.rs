@@ -232,6 +232,19 @@ fn low_unary_not(
 		.push_ok(ctx.cre);
 	}
 
+	// Primitive integer / flags bitwise not (`!int`, `!flags`)
+	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::ItemFlag { .. } =
+		val_ty.kind
+	{
+		return hir::Expr {
+			kind: hir::ExprKind::IntNot(val),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: val_ety,
+		}
+		.push_ok(ctx.cre);
+	}
+
 	// Trait lookup: Not
 	let op_trt = ctx.ideps.prim_op().unwrap().op_not;
 	let op_sid = ctx.sin.sid_not();

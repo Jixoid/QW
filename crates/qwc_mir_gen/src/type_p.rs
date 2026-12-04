@@ -48,7 +48,6 @@ impl TypeLow {
 					ctx.tin.ty_arch_uint()
 				}
 			}
-			Bit(len) => Self::low_int(ctx, sum, len, false)?,
 			Float(len) => Self::low_float(ctx, sum, len)?,
 			Bool => ctx.tin.ty_bool(),
 			Char => ctx.tin.ty_u32(),
@@ -70,8 +69,7 @@ impl TypeLow {
 
 			TraitFrom { hidden, .. } => Self::low_trait_from(ctx, sum, hidden)?,
 
-			ItemEnum { .. } => ctx.tin.ty_i32(),
-			ItemFlag { .. } => ctx.tin.ty_i32(),
+			ItemEnum { repr, .. } | ItemFlag { repr, .. } => Self::low(ctx, sum, repr)?,
 
 			Option(inner) => Self::low(ctx, sum, inner)?,
 

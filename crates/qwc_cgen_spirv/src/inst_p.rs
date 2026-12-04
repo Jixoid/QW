@@ -234,6 +234,15 @@ impl InstLow {
 							b.bitwise_xor(res_ty, None, lhs_w, rhs_w)
 						}
 					}
+					mir::IntLogicOp::Shl => b.shift_left_logical(res_ty, None, lhs_w, rhs_w),
+					mir::IntLogicOp::Shr => {
+						let is_signed = matches!(cre.get(kind).kind, mir::TypeKind::Int(_, true));
+						if is_signed {
+							b.shift_right_arithmetic(res_ty, None, lhs_w, rhs_w)
+						} else {
+							b.shift_right_logical(res_ty, None, lhs_w, rhs_w)
+						}
+					}
 				}
 				.map_err(|e| e.to_string())?;
 

@@ -401,8 +401,17 @@ impl DumpHandler for Type {
 			}
 
 			// Enum
-			TypeKind::Enum { fields, path: _ } => {
-				write!(f, "{} {{ ", "enum".blue().bold())?;
+			TypeKind::Enum {
+				repr,
+				fields,
+				path: _,
+			} => {
+				write!(f, "{}", "enum".blue().bold())?;
+				if let Some(repr) = repr {
+					write!(f, ": ")?;
+					repr.dump(cre, sin, far, f, indent)?;
+				}
+				write!(f, " {{ ")?;
 				let mut first = true;
 				for thing_id in cre.extra_get(fields) {
 					if !first {
@@ -414,8 +423,17 @@ impl DumpHandler for Type {
 				write!(f, " }}")?;
 			}
 
-			TypeKind::Flags { fields, path: _ } => {
-				write!(f, "{} {{ ", "flags".blue().bold())?;
+			TypeKind::Flags {
+				repr,
+				fields,
+				path: _,
+			} => {
+				write!(f, "{}", "flags".blue().bold())?;
+				if let Some(repr) = repr {
+					write!(f, ": ")?;
+					repr.dump(cre, sin, far, f, indent)?;
+				}
+				write!(f, " {{ ")?;
 				let mut first = true;
 				for thing_id in cre.extra_get(fields) {
 					if !first {
@@ -936,12 +954,18 @@ impl DumpHandler for Expr {
 					BinaryOp::Or => "||",
 					BinaryOp::Xor => "^^",
 
+					BinaryOp::BitAnd => "&",
+					BinaryOp::BitOr => "|",
+					BinaryOp::BitXor => "^",
+
 					BinaryOp::Shl => "<<",
 					BinaryOp::Shr => ">>",
 
-					BinaryOp::Pipe => "|",
+					BinaryOp::Pipe => "->",
 					BinaryOp::Range => "..",
 					BinaryOp::RangeEq => "..=",
+					BinaryOp::Overlap => "><",
+					BinaryOp::Intersect => ">=<",
 				};
 				write!(f, "(")?;
 				lhs.dump(cre, sin, far, f, indent)?;

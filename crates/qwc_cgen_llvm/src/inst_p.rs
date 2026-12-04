@@ -228,14 +228,10 @@ impl InstLow {
 				);
 			}
 
-			Expr::IntLogic {
-				op,
-				kind: _,
-				lhs,
-				rhs,
-			} => {
+			Expr::IntLogic { op, kind, lhs, rhs } => {
 				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_int_value();
 				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_int_value();
+				let is_signed = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Int(_, true));
 
 				match op {
 					mir::IntLogicOp::And => {
@@ -254,6 +250,24 @@ impl InstLow {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_or(lhs, rhs, "").unwrap().into());
+					}
+
+					mir::IntLogicOp::Shl => {
+						fctx.ssa_map.insert(
+							dest,
+							ictx.builder.build_left_shift(lhs, rhs, "").unwrap().into(),
+						);
+					}
+
+					mir::IntLogicOp::Shr => {
+						fctx.ssa_map.insert(
+							dest,
+							ictx
+								.builder
+								.build_right_shift(lhs, rhs, is_signed, "")
+								.unwrap()
+								.into(),
+						);
 					}
 				};
 			}

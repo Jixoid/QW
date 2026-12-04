@@ -43,7 +43,6 @@ pub enum TypeKind {
 	Int(u16, bool),
 	ArchInt(bool),
 	Float(u16),
-	Bit(u16),
 	Bool,
 	Char,
 
@@ -106,11 +105,13 @@ pub enum TypeKind {
 
 	// Enum
 	ItemEnum {
-		values: ThingRng, /* NamedExpr => name = expr */
+		repr: TypeId,
+		values: ThingRng, /* NamedConst => name = const */
 		path: DefPathId,
 	},
 	ItemFlag {
-		values: ThingRng, /* NamedExpr => name = expr */
+		repr: TypeId,
+		values: ThingRng, /* NamedConst => name = const */
 		path: DefPathId,
 	},
 
@@ -200,12 +201,6 @@ pub struct PrimTypes {
 	pub ty_u32: TypeId,
 	pub ty_u64: TypeId,
 	pub ty_u128: TypeId,
-
-	pub ty_b8: TypeId,
-	pub ty_b16: TypeId,
-	pub ty_b32: TypeId,
-	pub ty_b64: TypeId,
-	pub ty_b128: TypeId,
 
 	pub ty_f16: TypeId,
 	pub ty_f32: TypeId,

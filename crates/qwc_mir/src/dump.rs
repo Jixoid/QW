@@ -460,6 +460,8 @@ impl DumpHandler for Expr {
 					And => "and",
 					Or => "or",
 					Xor => "xor",
+					Shl => "shl",
+					Shr => "shr",
 				};
 				write!(f, "{} ", kw(op))?;
 				kind.dump(cre, sin, f, indent)?;

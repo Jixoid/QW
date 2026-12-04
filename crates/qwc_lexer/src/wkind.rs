@@ -58,6 +58,13 @@ pub enum WK {
 	/// ^
 	Caret,
 
+	/// &=
+	AmpEq,
+	/// |=
+	PipeEq,
+	/// ^=
+	CaretEq,
+
 	/// &&
 	Amp2,
 	/// ||

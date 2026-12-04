@@ -354,7 +354,6 @@ impl DumpHandler for Type {
 			Int(len, sig) => write!(f, "{}{len}", if sig { "i" } else { "u" })?,
 			ArchInt(sig) => write!(f, "{}", ty(if sig { "isize" } else { "usize" }))?,
 			Float(len) => write!(f, "{}{}", ty("f"), ty(len))?,
-			Bit(len) => write!(f, "{}{}", ty("b"), ty(len))?,
 			Bool => write!(f, "{}", ty("bool"))?,
 			Char => write!(f, "{}", ty("char"))?,
 			Str => write!(f, "{}", ty("str"))?,
@@ -789,8 +788,41 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			ExprKind::IntLogic { op: iop, lhs, rhs } => {
+				write!(f, "{}", punct("("))?;
+				lhs.dump(ctx, f, indent)?;
+				let op_str = match iop {
+					crate::IntLogicOp::And => "&",
+					crate::IntLogicOp::Or => "|",
+					crate::IntLogicOp::Xor => "^",
+					crate::IntLogicOp::Shl => "<<",
+					crate::IntLogicOp::Shr => ">>",
+				};
+				write!(f, " {} ", op(op_str))?;
+				rhs.dump(ctx, f, indent)?;
+				write!(f, "{}", punct(")"))?;
+			}
+
+			ExprKind::AssignIntLogic { op: iop, lhs, rhs } => {
+				lhs.dump(ctx, f, indent)?;
+				let op_str = match iop {
+					crate::IntLogicOp::And => "&=",
+					crate::IntLogicOp::Or => "|=",
+					crate::IntLogicOp::Xor => "^=",
+					crate::IntLogicOp::Shl => "<<=",
+					crate::IntLogicOp::Shr => ">>=",
+				};
+				write!(f, " {} ", op(op_str))?;
+				rhs.dump(ctx, f, indent)?;
+			}
+
 			ExprKind::IntNeg(val) => {
 				write!(f, "{}", punct("-"))?;
+				val.dump(ctx, f, indent)?;
+			}
+
+			ExprKind::IntNot(val) => {
+				write!(f, "{}", punct("!"))?;
 				val.dump(ctx, f, indent)?;
 			}
 
@@ -1053,47 +1085,6 @@ impl DumpHandler for Const {
 				f,
 				"{}{}{}{}",
 				punct("{i128}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-
-			Const::B8(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{u8}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::B16(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{u16}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::B32(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{u32}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::B64(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{u64}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::B128(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{u128}"),
 				punct("("),
 				lit_num(i),
 				punct(")")

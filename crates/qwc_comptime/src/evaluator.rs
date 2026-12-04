@@ -114,6 +114,30 @@ impl<'a> Evaluator<'a> {
 					Const::U64(a)
 				}
 
+				hir::ExprKind::IntNeg(inner) => {
+					let v = self.eval(sum, inner)?.get_i128(sum)?;
+					match v.checked_neg() {
+						Some(neg) => Const::I128(neg),
+						None => ret_err!(
+							sum,
+							Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(it.pos))
+						),
+					}
+				}
+
+				hir::ExprKind::IntLogic { op, lhs, rhs } => {
+					let l = self.eval(sum, lhs)?.get_u128(sum)?;
+					let r = self.eval(sum, rhs)?.get_u128(sum)?;
+					let res = match op {
+						hir::IntLogicOp::And => l & r,
+						hir::IntLogicOp::Or => l | r,
+						hir::IntLogicOp::Xor => l ^ r,
+						hir::IntLogicOp::Shl => l.checked_shl(r as u32).unwrap_or(0),
+						hir::IntLogicOp::Shr => l.checked_shr(r as u32).unwrap_or(0),
+					};
+					Const::U128(res)
+				}
+
 				hir::ExprKind::GenericExpr { .. } => ret_err!(
 					sum,
 					Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(it.pos))
@@ -135,9 +159,45 @@ impl<'a> Evaluator<'a> {
 pub trait GetConst {
 	fn get_u16(self, sum: &mut Summary) -> Status<u16>;
 	fn get_u64(self, sum: &mut Summary) -> Status<u64>;
+	fn get_u128(self, sum: &mut Summary) -> Status<u128>;
+	fn get_i128(self, sum: &mut Summary) -> Status<i128>;
 }
 
 impl GetConst for Const {
+	fn get_u128(self, sum: &mut Summary) -> Status<u128> {
+		let val = match self {
+			Const::U8(v) => v as u128,
+			Const::U16(v) => v as u128,
+			Const::U32(v) => v as u128,
+			Const::U64(v) => v as u128,
+			Const::U128(v) => v,
+			Const::I8(v) if v >= 0 => v as u128,
+			Const::I16(v) if v >= 0 => v as u128,
+			Const::I32(v) if v >= 0 => v as u128,
+			Const::I64(v) if v >= 0 => v as u128,
+			Const::I128(v) if v >= 0 => v as u128,
+			_ => ret_err!(sum, Message::error_nopos(CANNOT_CONVERT_TO_INT)),
+		};
+		Status::Success(val)
+	}
+
+	fn get_i128(self, sum: &mut Summary) -> Status<i128> {
+		let val = match self {
+			Const::I8(v) => v as i128,
+			Const::I16(v) => v as i128,
+			Const::I32(v) => v as i128,
+			Const::I64(v) => v as i128,
+			Const::I128(v) => v,
+			Const::U8(v) => v as i128,
+			Const::U16(v) => v as i128,
+			Const::U32(v) => v as i128,
+			Const::U64(v) => v as i128,
+			Const::U128(v) if v <= i128::MAX as u128 => v as i128,
+			_ => ret_err!(sum, Message::error_nopos(CANNOT_CONVERT_TO_INT)),
+		};
+		Status::Success(val)
+	}
+
 	fn get_u16(self, sum: &mut Summary) -> Status<u16> {
 		let val = match self {
 			Const::U8(v) => v as u16,

@@ -45,32 +45,49 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?;
 
-	let rng = {
-		let sub = literal_p::pre_nick_no_field_init(ctx!(cre, sin, far, lex, sum, side))?;
-
-		let mut ctn = vec![lhs, sub];
-
-		loop {
-			match lex.peek_k(sum)? {
-				(WK::Dot, _) => {
-					lex.bump(sum)?;
-					ctn.push(literal_p::pre_nick_no_field_init(ctx!(
-						cre, sin, far, lex, sum, side
-					))?);
-				}
-
-				(WK::Colon2, c) => ret_err!(
-					sum,
-					Message::error(CANNOT_FIELD_ACCESS_AFTER_MEMBER, Label::new_pos(c))
-				),
-
-				_ => break,
+	// Postfix deref `x.^` and ref `x.&` / `x.&mut`
+	match lex.peek(sum)?.kind() {
+		WK::Caret => {
+			lex.bump(sum)?;
+			return Expr {
+				pos: lex.pos_extend(start),
+				kind: ExprKind::Unary {
+					op: qwc_ast::UnaryOp::Deref,
+					val: lhs,
+				},
 			}
+			.push_ok(cre);
 		}
+		WK::Amp => {
+			lex.bump(sum)?;
+			let ism = if lex.peek(sum)?.kind() == WK::Mut {
+				lex.bump(sum)?;
+				true
+			} else {
+				false
+			};
+			return Expr {
+				pos: lex.pos_extend(start),
+				kind: ExprKind::Unary {
+					op: qwc_ast::UnaryOp::Ref { ism },
+					val: lhs,
+				},
+			}
+			.push_ok(cre);
+		}
+		_ => {}
+	}
 
-		cre.extra(&ctn)
-	};
+	let sub = literal_p::pre_nick_no_field_init(ctx!(cre, sin, far, lex, sum, side))?;
 
+	if let (WK::Colon2, c) = lex.peek_k(sum)? {
+		ret_err!(
+			sum,
+			Message::error(CANNOT_FIELD_ACCESS_AFTER_MEMBER, Label::new_pos(c))
+		);
+	}
+
+	let rng = cre.extra(&[lhs, sub]);
 
 	// Post
 	Expr {

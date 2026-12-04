@@ -120,7 +120,7 @@ impl ExprParser {
 				WK::Colon2 => postfix_p::post_scope_spec(ctx, start, lhs, rest)?,
 
 				// Operator
-				WK::Bang2 | WK::Question | WK::Amp | WK::Caret => operator_p::post_unary(ctx, start, lhs)?,
+				WK::Bang2 | WK::Question => operator_p::post_unary(ctx, start, lhs)?,
 
 				// Call & Index
 				WK::ParenL => operator_p::post_call(ctx, start, lhs)?,

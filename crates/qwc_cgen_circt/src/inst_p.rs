@@ -128,10 +128,19 @@ impl InstLow {
 				let lhs_str = low_val(ctx.adap, &lhs, &ty_str)?;
 				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
+				let is_signed = matches!(ctx.src.get(kind).kind, mir::TypeKind::Int(_, true));
 				let op_str = match op {
 					mir::IntLogicOp::And => "comb.and",
 					mir::IntLogicOp::Or => "comb.or",
 					mir::IntLogicOp::Xor => "comb.xor",
+					mir::IntLogicOp::Shl => "comb.shl",
+					mir::IntLogicOp::Shr => {
+						if is_signed {
+							"comb.shrs"
+						} else {
+							"comb.shru"
+						}
+					}
 				};
 
 				writeln!(

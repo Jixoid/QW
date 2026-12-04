@@ -27,29 +27,33 @@ pub fn get_infix_bp(op: WK) -> Option<(u8, u8)> {
 		Eq | ArrowLeft => Some((11, 10)),
 
 		// Combinated Assign
-		Lt2Eq | Gt2Eq | Amp2Eq | Pipe2Eq | Caret2Eq | AddEq | SubEq | MulEq | DivEq | RemEq => {
-			Some((11, 10))
-		}
+		Lt2Eq | Gt2Eq | AmpEq | PipeEq | CaretEq | Amp2Eq | Pipe2Eq | Caret2Eq | AddEq | SubEq
+		| MulEq | DivEq | RemEq => Some((11, 10)),
 
-		// Logical
+		// Pipe Stream (a -> b -> c)
+		ArrowRight => Some((15, 16)),
+
+		// Logical (bool only)
 		Pipe2 => Some((20, 21)),
 		Caret2 => Some((22, 23)),
 		Amp2 => Some((24, 25)),
 
-		// Equality
-		Eq2 | BangEq => Some((30, 31)),
+		// Equality & Overlap/Intersect
+		Eq2 | BangEq | GtLt | GtEqLt => Some((30, 31)),
 
 		// Size Comparisons
 		Lt | Gt | LtEq | GtEq => Some((35, 36)),
 
-		// Pipe Stream
-		Pipe => Some((40, 41)),
-
 		// Range
-		Dot2 | Dot2Eq => Some((45, 46)),
+		Dot2 | Dot2Eq => Some((40, 41)),
+
+		// Bitwise (higher than ==, <, >)
+		Pipe => Some((45, 46)),
+		Caret => Some((47, 48)),
+		Amp => Some((49, 50)),
 
 		// Shift
-		Lt2 | Gt2 => Some((50, 51)),
+		Lt2 | Gt2 => Some((52, 53)),
 
 		// Arithmetic
 		Add | Sub => Some((60, 61)),
@@ -118,6 +122,15 @@ pub fn parse_binary_op(op: WK) -> BinOp {
 		WK::LtEq => BinOp::Bin(BinaryOp::LtEq),
 		WK::GtEq => BinOp::Bin(BinaryOp::GtEq),
 
+		// Bitwise
+		WK::Amp => BinOp::Bin(BinaryOp::BitAnd),
+		WK::Pipe => BinOp::Bin(BinaryOp::BitOr),
+		WK::Caret => BinOp::Bin(BinaryOp::BitXor),
+
+		WK::AmpEq => BinOp::AssignOp(BinaryOp::BitAnd),
+		WK::PipeEq => BinOp::AssignOp(BinaryOp::BitOr),
+		WK::CaretEq => BinOp::AssignOp(BinaryOp::BitXor),
+
 		// Logical
 		WK::Amp2 => BinOp::Bin(BinaryOp::And),
 		WK::Pipe2 => BinOp::Bin(BinaryOp::Or),
@@ -128,7 +141,11 @@ pub fn parse_binary_op(op: WK) -> BinOp {
 		WK::Caret2Eq => BinOp::AssignOp(BinaryOp::Xor),
 
 		// Pipe
-		WK::Pipe => BinOp::Bin(BinaryOp::Pipe),
+		WK::ArrowRight => BinOp::Bin(BinaryOp::Pipe),
+
+		// Overlap / Intersect
+		WK::GtLt => BinOp::Bin(BinaryOp::Overlap),
+		WK::GtEqLt => BinOp::Bin(BinaryOp::Intersect),
 
 		// Range
 		WK::Dot2 => BinOp::Bin(BinaryOp::Range),

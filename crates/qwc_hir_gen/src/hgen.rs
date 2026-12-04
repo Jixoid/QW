@@ -191,8 +191,6 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::Char => "char".to_string(),
 			hir::TypeKind::Str => "str".to_string(),
 
-			hir::TypeKind::Bit(bits) => format!("b{}", bits),
-
 			hir::TypeKind::Int(bits, true) => format!("i{}", bits),
 			hir::TypeKind::Int(bits, false) => format!("u{}", bits),
 

@@ -68,10 +68,12 @@ pub enum TypeKind {
 
 	// Enum
 	Enum {
+		repr: Option<TypeId>,
 		fields: ThingRng, /* Name | NamedExpr */
 		path: DefPathId,
 	},
 	Flags {
+		repr: Option<TypeId>,
 		fields: ThingRng, /* Name | NamedExpr */
 		path: DefPathId,
 	},

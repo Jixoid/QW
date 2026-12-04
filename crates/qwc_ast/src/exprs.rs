@@ -35,11 +35,18 @@ pub enum BinaryOp {
 	Or,
 	Xor,
 
+	BitAnd,
+	BitOr,
+	BitXor,
+
 	Shl,
 	Shr,
 
 	Range,
 	RangeEq,
+
+	Overlap,
+	Intersect,
 
 	Pipe,
 }

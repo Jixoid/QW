@@ -130,6 +130,13 @@ impl TypeParser {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.peek(sum)?;
 
+		let repr = if lex.peek(sum)?.kind() == WK::Colon {
+			lex.bump(sum)?;
+			Some(Self::read_type(ctx!(cre, sin, far, lex, sum, side))?)
+		} else {
+			None
+		};
+
 		lex.get(sum)?.expect_kind(sum, WK::BraceL)?;
 
 		let vals = {
@@ -181,7 +188,11 @@ impl TypeParser {
 		// Post
 		Type {
 			pos: lex.pos_extend(start),
-			kind: TypeKind::Enum { fields: vals, path },
+			kind: TypeKind::Enum {
+				repr,
+				fields: vals,
+				path,
+			},
 		}
 		.push_ok(cre)
 	}
@@ -190,6 +201,13 @@ impl TypeParser {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.peek(sum)?;
 
+		let repr = if lex.peek(sum)?.kind() == WK::Colon {
+			lex.bump(sum)?;
+			Some(Self::read_type(ctx!(cre, sin, far, lex, sum, side))?)
+		} else {
+			None
+		};
+
 		lex.get(sum)?.expect_kind(sum, WK::BraceL)?;
 
 		let vals = {
@@ -241,7 +259,11 @@ impl TypeParser {
 		// Post
 		Type {
 			pos: lex.pos_extend(start),
-			kind: TypeKind::Flags { fields: vals, path },
+			kind: TypeKind::Flags {
+				repr,
+				fields: vals,
+				path,
+			},
 		}
 		.push_ok(cre)
 	}

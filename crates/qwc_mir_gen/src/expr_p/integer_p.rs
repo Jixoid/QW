@@ -187,3 +187,84 @@ pub fn low_int_neg(
 
 	Success(this.into())
 }
+
+pub fn low_int_not(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	val: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	let this = mir::Expr::IntUnary {
+		op: mir::IntUnaryOp::Not,
+		kind,
+		val,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(this.into())
+}
+
+pub fn low_int_logic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: hir::IntLogicOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
+	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+
+	let op = match op {
+		hir::IntLogicOp::And => mir::IntLogicOp::And,
+		hir::IntLogicOp::Or => mir::IntLogicOp::Or,
+		hir::IntLogicOp::Xor => mir::IntLogicOp::Xor,
+		hir::IntLogicOp::Shl => mir::IntLogicOp::Shl,
+		hir::IntLogicOp::Shr => mir::IntLogicOp::Shr,
+	};
+
+	let this = mir::Expr::IntLogic { op, kind, lhs, rhs }
+		.emit(bbld)
+		.unwrap();
+
+	Success(this.into())
+}
+
+pub fn low_assign_int_logic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: hir::IntLogicOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<()> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
+	let lhs_val = bbld.build_load(target, kind);
+	let rhs_val = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+
+	let op = match op {
+		hir::IntLogicOp::And => mir::IntLogicOp::And,
+		hir::IntLogicOp::Or => mir::IntLogicOp::Or,
+		hir::IntLogicOp::Xor => mir::IntLogicOp::Xor,
+		hir::IntLogicOp::Shl => mir::IntLogicOp::Shl,
+		hir::IntLogicOp::Shr => mir::IntLogicOp::Shr,
+	};
+
+	let res = mir::Expr::IntLogic {
+		op,
+		kind,
+		lhs: lhs_val,
+		rhs: rhs_val,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	bbld.build_store(target, kind, res.into());
+	Success(())
+}

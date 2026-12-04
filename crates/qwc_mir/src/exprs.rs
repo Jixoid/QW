@@ -120,6 +120,8 @@ mod int_s {
 		And,
 		Or,
 		Xor,
+		Shl,
+		Shr,
 	}
 
 

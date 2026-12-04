@@ -41,13 +41,6 @@ pub enum Const {
 	I64(i64),
 	I128(i128),
 
-	// Bit
-	B8(u8),
-	B16(u16),
-	B32(u32),
-	B64(u64),
-	B128(u128),
-
 	// Float
 	F16(ieee::Half),
 	F32(ieee::Single),
@@ -83,6 +76,15 @@ pub enum IntConditionOp {
 	Lt,
 	GtEq,
 	LtEq,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum IntLogicOp {
+	And,
+	Or,
+	Xor,
+	Shl,
+	Shr,
 }
 
 
@@ -225,7 +227,19 @@ pub enum ExprKind {
 		rhs: ExprId,
 	},
 
+	IntLogic {
+		op: IntLogicOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+	AssignIntLogic {
+		op: IntLogicOp,
+		lhs: ExprId,
+		rhs: ExprId,
+	},
+
 	IntNeg(ExprId),
+	IntNot(ExprId),
 
 	// Floating
 	FloatArithmetic {
