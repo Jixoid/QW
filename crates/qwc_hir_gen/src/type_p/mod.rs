@@ -616,25 +616,27 @@ impl TypeMatch {
 				match (self_1_ty, self_2_ty) {
 					(
 						hir::TypeKind::Ref {
+							kind: k1,
 							ism: ism_1,
 							addrspace: as1,
-							..
 						},
 						hir::TypeKind::Ref {
+							kind: k2,
 							ism: ism_2,
 							addrspace: as2,
-							..
 						},
 					) if ism_1 == ism_2 => {
-						let eval = Evaluator::new(ctx.cre);
-
 						let len1 = if let Some(id) = as1 {
-							eval.eval(sum, id)?.get_u64(sum)?
+							Evaluator::new(ctx.get_krate(id.cid()))
+								.eval(sum, id)?
+								.get_u64(sum)?
 						} else {
 							0
 						};
 						let len2 = if let Some(id) = as2 {
-							eval.eval(sum, id)?.get_u64(sum)?
+							Evaluator::new(ctx.get_krate(id.cid()))
+								.eval(sum, id)?
+								.get_u64(sum)?
 						} else {
 							0
 						};
@@ -648,6 +650,12 @@ impl TypeMatch {
 									Label::new_pos(pos)
 								)
 							);
+						}
+
+						if !matches!(ctx.get(k1).kind, hir::TypeKind::GenericSelfType)
+							&& !matches!(ctx.get(k2).kind, hir::TypeKind::GenericSelfType)
+						{
+							TypeMatch::matches(ctx, sum, k1, k2, pos, assoc_types)?;
 						}
 					}
 

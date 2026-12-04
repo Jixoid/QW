@@ -17,6 +17,7 @@ use qwc_diagnostic::Status;
 
 
 // AstId
+#[repr(transparent)]
 #[derive(Debug, Copy, Clone)]
 pub struct AstId<T>
 where

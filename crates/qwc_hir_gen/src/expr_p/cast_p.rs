@@ -303,10 +303,7 @@ fn cast_to_ptr(
 
 	// Post
 	hir::Expr {
-		kind: hir::ExprKind::CastToTrait {
-			expr,
-			target_trait: target,
-		},
+		kind: hir::ExprKind::CastToPtr { expr },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: target,

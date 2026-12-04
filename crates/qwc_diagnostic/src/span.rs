@@ -59,6 +59,10 @@ impl Span {
 
 
 	pub fn str<'a>(&self, far: &'a Files) -> &'a str {
+		if self.is_builtin() {
+			return "";
+		}
+
 		let rng = (self.off as usize)
 			..((self.off as usize) + (NonZero::<u16>::new(self.len).unwrap().get() as usize));
 
@@ -219,5 +223,11 @@ mod tests {
 			int2.end,
 			[NonZero::new(2).unwrap(), NonZero::new(8).unwrap()]
 		);
+	}
+
+	#[test]
+	fn test_span_builtin_str() {
+		let files = Files::default();
+		assert_eq!(Span::BUILTIN.str(&files), "");
 	}
 }

@@ -940,6 +940,8 @@ impl DumpHandler for Expr {
 					BinaryOp::Shr => ">>",
 
 					BinaryOp::Pipe => "|",
+					BinaryOp::Range => "..",
+					BinaryOp::RangeEq => "..=",
 				};
 				write!(f, "(")?;
 				lhs.dump(cre, sin, far, f, indent)?;

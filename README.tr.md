@@ -1,6 +1,6 @@
 # QW Programlama Dili
 
-QW, Rust ile geliştirilmiş minimalist, modern bir sistem programlama dili ve modüler derleyici altyapısıdır. QAOS ekosisteminin bir parçası olarak, verimli ve düşük seviyeli makine kodu üretimi ve JIT için LLVM kullanan, arena bellek yönetimli temiz bir mimariye odaklanmaktadır.
+QW, Rust ile geliştirilmiş minimalist, modern bir sistem programlama dili ve modüler derleyici altyapısıdır. QAOS ekosisteminin bir parçası olarak, yerel makine kodu için LLVM, GPU shader'ları için SPIR-V ve donanım için CIRCT/MLIR arka uçlarını destekleyen, arena bellek yönetimli temiz bir mimariye odaklanmaktadır.
 
 Diğer diller: [en](README.md) | [Dökümantasyon Dizini](doc/README.md)
 
@@ -13,7 +13,7 @@ Diğer diller: [en](README.md) | [Dökümantasyon Dizini](doc/README.md)
 - **Polimorfizm ve Fat Pointer'lar:** Tekil veri kalıtımlı değer yapıları (struct), negatif ofsetli Sanal Metot Tabloları (VMT) üzerinden sıfır maliyetli yukarı çevrim (upcasting) ve dinamik arayüz (iface) çağrıları.
 - **SIMD ve Ölçeklenebilir Vektörler:** Sabit boyutlu SIMD vektörleri (`[T * N]`) ve mimariden bağımsız ölçeklenebilir vektörler (`[T *]`) için birinci sınıf dil desteği.
 - **Yüksek Performanslı Çok Aşamalı Derleyici:** Bitişik bellek arenaları, hafif 32-bit düğüm kimlikleri (ID) ve merkezi string dize havuzu (interner) üzerine inşa edilmiştir.
-- **Entegre Araçlar ve JIT:** LLVM bitcode üretimi, hızlı kontrol (`check`), aşama profillemesi (`--timings`, `--usages`) ve bellek içi JIT çalıştırma (`qw run`) desteğine sahip `qw` komut satırı arayüzü.
+- **Entegre Araçlar ve Çoklu Arka Uç:** Yerel nesne dosyası üretimi ve `ld.lld` bağlama, SPIR-V ve CIRCT kod üretimi, hızlı kontrol (`check`), LSP (`lsp`), aşama profillemesi (`--timings`, `--usages`) ve yerel çalıştırma (`qw run`) desteğine sahip `qw` komut satırı arayüzü.
 
 ---
 
@@ -22,13 +22,13 @@ Diğer diller: [en](README.md) | [Dökümantasyon Dizini](doc/README.md)
 Derleme hattı dört bağımsız ve ayrık aşamadan oluşur:
 
 ```
-Kaynak (.qw) ──> Aşama 1: Ayrıştırma ve Kapsam ──> Aşama 2: HIR ve Tipler ──> Aşama 3: MIR ve Bellek ──> Aşama 4: LLVM ve JIT
+Kaynak (.qw) ──> Aşama 1: Ayrıştırma ve Kapsam ──> Aşama 2: HIR ve Tipler ──> Aşama 3: MIR ve Bellek ──> Aşama 4: Arka Uçlar (LLVM / SPIR-V / CIRCT)
 ```
 
 1. **Aşama 1 (Önyüz):** Bayt seviyesinde hızlı sözcüksel analiz (`qwc_lexer`), Pratt sözdizim analizi (`qwc_parse`), AST arenası (`qwc_ast`) ve sözcüksel kapsam/içe aktarma çözümlemesi (`qwc_resolve`).
-2. **Aşama 2 (Anlamsal Analiz):** Üst seviye ara temsil üretimi (`qwc_hir_gen`), tip çıkarımı ve katı imza denetimi, yerleşik çekirdek tipler (`qwc_intrinsic`), sembol dışa aktarım haritası (`ExportMap`) ve QW Birim serileştirmesi (`.qwu`).
+2. **Aşama 2 (Anlamsal Analiz):** Üst seviye ara temsil üretimi (`qwc_hir_gen`), tip denetimi ve katı imza kontrolü, yerleşik çekirdek tipler (`qwc_intrinsic`), sembol dışa aktarım haritası (`ExportMap`) ve QW Birim serileştirmesi (`.qwu`).
 3. **Aşama 3 (Orta Seviye IR ve Yerleşim):** Kontrol Akış Çizgesi (CFG) inşası (`qwc_mir`), bellek boyutu ve hizalama hesaplamaları, VMT tabloları üretimi ve Fat Pointer çözümlemesi.
-4. **Aşama 4 (Arka Uç ve Yürütme):** Inkwell ile LLVM IR üretimi (`qwc_cgen_llvm`), bitcode çıktısı (`build/out.bc`), metin formatında LLVM IR (`build/out.ll`) ve bellek içi JIT yürütme.
+4. **Aşama 4 (Arka Uçlar ve Yürütme):** Inkwell ile yerel LLVM nesne çıktısı (`qwc_cgen_llvm`, `build/<variant>/out.o`), `ld.lld` ile bağlama ve yerel yürütme, ayrıca SPIR-V (`qwc_cgen_spirv`) ve CIRCT (`qwc_cgen_circt`) arka uçları.
 
 Ayrıntılı bilgi için [Derleyici Mimarisi (Architecture.md)](doc/Architecture.md) belgesine göz atabilirsiniz.
 
@@ -46,13 +46,13 @@ cargo build --release
 
 ```bash
 # Yeni bir paket oluşturun
-cargo run -- init my_project
+cargo run -- init --path my_project
 cd my_project
 
-# JIT ile hemen çalıştırın
+# Derleyip yerel olarak çalıştırın
 cargo run -- run
 
-# LLVM bitcode derlemesi yapın
+# Yerel derleme çıktısı üretin
 cargo run -- build
 ```
 

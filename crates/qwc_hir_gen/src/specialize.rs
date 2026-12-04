@@ -390,6 +390,7 @@ impl<'a> Specialization<'a> {
 					},
 				);
 
+				let self_kind = self_kind.map(|ty| self.sub_spec_type(ctx, sum, ty));
 				hir::Type {
 					kind: hir::TypeKind::Fun {
 						self_kind,

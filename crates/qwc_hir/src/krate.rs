@@ -16,7 +16,8 @@ use qwc_serial_macro::{Decode, Encode};
 use qwc_arena::Arena;
 
 use crate::{
-	AnyId, AnyRng, DefPath, DefPathId, Expr, Item, ItemId, PrimOps, PrimTypes, Rng, Thing, Type,
+	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimOps, PrimTypes, Rng, Thing,
+	ThingId, Type, TypeId,
 	id::{HirId, HirKind, NodeKind, SpecAny},
 };
 
@@ -408,18 +409,18 @@ pub trait GetApi<T: HirKind> {
 }
 
 
-impl<T: HirKind> PushApi<T> for Type {
-	fn push(krate: &mut Krate, obj: Self) -> HirId<T> {
+impl PushApi<Type> for Type {
+	fn push(krate: &mut Krate, obj: Self) -> TypeId {
 		let eager = match &mut krate.data {
 			KrateData::Eager(eager) => eager,
 			KrateData::Lazy(_) => panic!("cannot push to lazy krate"),
 		};
-		HirId::<T>::new(krate.cid, u32::try_from(eager.list_type.push(obj)).unwrap())
+		TypeId::new(krate.cid, u32::try_from(eager.list_type.push(obj)).unwrap())
 	}
 }
 
-impl<T: HirKind> GetApi<T> for Type {
-	fn get(krate: &Krate, id: HirId<T>) -> &Self {
+impl GetApi<Type> for Type {
+	fn get(krate: &Krate, id: TypeId) -> &Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &krate.data {
 			KrateData::Eager(eager) => &eager.list_type[id.idx() as usize],
@@ -428,7 +429,7 @@ impl<T: HirKind> GetApi<T> for Type {
 			}
 		}
 	}
-	fn get_mut(krate: &mut Krate, id: HirId<T>) -> &mut Self {
+	fn get_mut(krate: &mut Krate, id: TypeId) -> &mut Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &mut krate.data {
 			KrateData::Eager(eager) => &mut eager.list_type[id.idx() as usize],
@@ -438,18 +439,18 @@ impl<T: HirKind> GetApi<T> for Type {
 }
 
 
-impl<T: HirKind> PushApi<T> for Expr {
-	fn push(krate: &mut Krate, obj: Self) -> HirId<T> {
+impl PushApi<Expr> for Expr {
+	fn push(krate: &mut Krate, obj: Self) -> ExprId {
 		let eager = match &mut krate.data {
 			KrateData::Eager(eager) => eager,
 			KrateData::Lazy(_) => panic!("cannot push to lazy krate"),
 		};
-		HirId::<T>::new(krate.cid, u32::try_from(eager.list_expr.push(obj)).unwrap())
+		ExprId::new(krate.cid, u32::try_from(eager.list_expr.push(obj)).unwrap())
 	}
 }
 
-impl<T: HirKind> GetApi<T> for Expr {
-	fn get(krate: &Krate, id: HirId<T>) -> &Self {
+impl GetApi<Expr> for Expr {
+	fn get(krate: &Krate, id: ExprId) -> &Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &krate.data {
 			KrateData::Eager(eager) => &eager.list_expr[id.idx() as usize],
@@ -458,7 +459,7 @@ impl<T: HirKind> GetApi<T> for Expr {
 			}
 		}
 	}
-	fn get_mut(krate: &mut Krate, id: HirId<T>) -> &mut Self {
+	fn get_mut(krate: &mut Krate, id: ExprId) -> &mut Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &mut krate.data {
 			KrateData::Eager(eager) => &mut eager.list_expr[id.idx() as usize],
@@ -468,18 +469,18 @@ impl<T: HirKind> GetApi<T> for Expr {
 }
 
 
-impl<T: HirKind> PushApi<T> for Item {
-	fn push(krate: &mut Krate, obj: Self) -> HirId<T> {
+impl PushApi<Item> for Item {
+	fn push(krate: &mut Krate, obj: Self) -> ItemId {
 		let eager = match &mut krate.data {
 			KrateData::Eager(eager) => eager,
 			KrateData::Lazy(_) => panic!("cannot push to lazy krate"),
 		};
-		HirId::<T>::new(krate.cid, u32::try_from(eager.list_item.push(obj)).unwrap())
+		ItemId::new(krate.cid, u32::try_from(eager.list_item.push(obj)).unwrap())
 	}
 }
 
-impl<T: HirKind> GetApi<T> for Item {
-	fn get(krate: &Krate, id: HirId<T>) -> &Self {
+impl GetApi<Item> for Item {
+	fn get(krate: &Krate, id: ItemId) -> &Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &krate.data {
 			KrateData::Eager(eager) => &eager.list_item[id.idx() as usize],
@@ -488,7 +489,7 @@ impl<T: HirKind> GetApi<T> for Item {
 			}
 		}
 	}
-	fn get_mut(krate: &mut Krate, id: HirId<T>) -> &mut Self {
+	fn get_mut(krate: &mut Krate, id: ItemId) -> &mut Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &mut krate.data {
 			KrateData::Eager(eager) => &mut eager.list_item[id.idx() as usize],
@@ -498,18 +499,18 @@ impl<T: HirKind> GetApi<T> for Item {
 }
 
 
-impl<T: HirKind> PushApi<T> for Thing {
-	fn push(krate: &mut Krate, obj: Self) -> HirId<T> {
+impl PushApi<Thing> for Thing {
+	fn push(krate: &mut Krate, obj: Self) -> ThingId {
 		let eager = match &mut krate.data {
 			KrateData::Eager(eager) => eager,
 			KrateData::Lazy(_) => panic!("cannot push to lazy krate"),
 		};
-		HirId::<T>::new(krate.cid, u32::try_from(eager.list_thin.push(obj)).unwrap())
+		ThingId::new(krate.cid, u32::try_from(eager.list_thin.push(obj)).unwrap())
 	}
 }
 
-impl<T: HirKind> GetApi<T> for Thing {
-	fn get(krate: &Krate, id: HirId<T>) -> &Self {
+impl GetApi<Thing> for Thing {
+	fn get(krate: &Krate, id: ThingId) -> &Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &krate.data {
 			KrateData::Eager(eager) => &eager.list_thin[id.idx() as usize],
@@ -518,7 +519,7 @@ impl<T: HirKind> GetApi<T> for Thing {
 			}
 		}
 	}
-	fn get_mut(krate: &mut Krate, id: HirId<T>) -> &mut Self {
+	fn get_mut(krate: &mut Krate, id: ThingId) -> &mut Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &mut krate.data {
 			KrateData::Eager(eager) => &mut eager.list_thin[id.idx() as usize],
@@ -528,21 +529,21 @@ impl<T: HirKind> GetApi<T> for Thing {
 }
 
 
-impl<T: HirKind> PushApi<T> for DefPath {
-	fn push(krate: &mut Krate, obj: Self) -> HirId<T> {
+impl PushApi<DefPath> for DefPath {
+	fn push(krate: &mut Krate, obj: Self) -> DefPathId {
 		let eager = match &mut krate.data {
 			KrateData::Eager(eager) => eager,
 			KrateData::Lazy(_) => panic!("cannot push to lazy krate"),
 		};
-		HirId::<T>::new(
+		DefPathId::new(
 			krate.cid,
 			u32::try_from(eager.list_dpath.push(obj)).unwrap(),
 		)
 	}
 }
 
-impl<T: HirKind> GetApi<T> for DefPath {
-	fn get(krate: &Krate, id: HirId<T>) -> &Self {
+impl GetApi<DefPath> for DefPath {
+	fn get(krate: &Krate, id: DefPathId) -> &Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &krate.data {
 			KrateData::Eager(eager) => &eager.list_dpath[id.idx() as usize],
@@ -551,7 +552,7 @@ impl<T: HirKind> GetApi<T> for DefPath {
 			}
 		}
 	}
-	fn get_mut(krate: &mut Krate, id: HirId<T>) -> &mut Self {
+	fn get_mut(krate: &mut Krate, id: DefPathId) -> &mut Self {
 		assert_eq!(id.cid(), krate.cid);
 		match &mut krate.data {
 			KrateData::Eager(eager) => &mut eager.list_dpath[id.idx() as usize],

@@ -17,11 +17,18 @@ use qwc_mir as mir;
 #[derive(Default)]
 pub struct Module {
 	str: String,
+	const_id: usize,
 }
 
 impl Module {
 	pub fn stream(&mut self) -> &mut dyn fmt::Write {
 		&mut self.str
+	}
+
+	pub fn next_const_id(&mut self) -> usize {
+		let id = self.const_id;
+		self.const_id += 1;
+		id
 	}
 
 	pub fn finish(self) -> String {
@@ -40,25 +47,73 @@ pub fn low_type(cre: &mir::Krate, ty: mir::TypeId) -> Result<String, String> {
 	}
 }
 
-pub fn low_val(val: &mir::Value) -> Result<String, String> {
+pub fn low_val(adap: &mut Module, val: &mir::Value, ty_str: &str) -> Result<String, String> {
 	match val {
 		mir::Value::SSA(ssa) => Ok(format!("%{}", ssa.get())),
 		mir::Value::Param(idx) => Ok(format!("%arg{}", idx)),
-		mir::Value::Const(c) => match c {
-			mir::Const::Bool(b) => Ok(if *b {
-				"true".to_string()
-			} else {
-				"false".to_string()
-			}),
-			mir::Const::I8(v) => Ok(format!("{}", *v as i8)),
-			mir::Const::I16(v) => Ok(format!("{}", *v as i16)),
-			mir::Const::I32(v) => Ok(format!("{}", *v as i32)),
-			mir::Const::I64(v) => Ok(format!("{}", *v as i64)),
-			mir::Const::I128(v) => Ok(format!("{}", *v as i128)),
-			mir::Const::Unit => Ok("()".to_string()),
+		mir::Value::Const(c) => {
+			let cid = adap.next_const_id();
+			let name = format!("%c{cid}");
+			match c {
+				mir::Const::Bool(b) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {}",
+						if *b { "true" } else { "false" }
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::I8(v) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {} : {ty_str}",
+						*v as i8
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::I16(v) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {} : {ty_str}",
+						*v as i16
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::I32(v) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {} : {ty_str}",
+						*v as i32
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::I64(v) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {} : {ty_str}",
+						*v as i64
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::I128(v) => {
+					writeln!(
+						adap.stream(),
+						"  {name} = hw.constant {} : {ty_str}",
+						*v as i128
+					)
+					.unwrap();
+					Ok(name)
+				}
+				mir::Const::Unit => Ok("()".to_string()),
 
-			_ => Err(format!("unsupported constant in CIRCT: {:?}", c)),
-		},
+				_ => Err(format!("unsupported constant in CIRCT: {:?}", c)),
+			}
+		}
 		mir::Value::GlobalRef(..) => Err("global references not supported in CIRCT".to_string()),
 	}
 }

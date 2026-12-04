@@ -43,11 +43,23 @@ pub fn low_specialize(
 		hir::ExprKind::GenericRaw { generic, kind } => (generic, KindTarget::Expr(kind)),
 		hir::ExprKind::TypeOf { kind } => {
 			let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(kind).kind else {
-				panic!("{:#?}", ctx.get(kind).kind)
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["generic", "type"]),
+						Label::new_pos(it.pos)
+					)
+				);
 			};
 			(generic, KindTarget::Type(kind))
 		}
-		_ => panic!(),
+		_ => ret_err!(
+			sum,
+			Message::error(
+				EXPECTED_BUT_FOUND.args(&["generic", "expr"]),
+				Label::new_pos(it.pos)
+			)
+		),
 	};
 
 	let hir::ItemKind::GenericNS {

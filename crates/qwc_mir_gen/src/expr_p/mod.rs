@@ -157,6 +157,7 @@ impl ExprLow {
 			CastToTrait { expr, target_trait } => {
 				cast_p::low_cast_to_trait(ctx, sum, bbld, expr, target_trait)?
 			}
+			CastToPtr { expr } => ExprLow::low(ctx, sum, bbld, expr)?,
 
 			c => todo!("{c:#?}"),
 		};
@@ -220,6 +221,34 @@ impl ExprLow {
 		let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
 		let ptr = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
 		let aint = ctx.tin.ty_arch_int();
+		let byte_len = ctx.sin.str(sid).len();
+
+		let arr_kind = mir::TypeKind::Array(ctx.tin.ty_u8(), byte_len as u64);
+		let arr_ty = mir::Type {
+			kind: arr_kind,
+			layout: crate::layout::Layouter::layout(sum, &arr_kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push(ctx.cre);
+
+		let str_sym = mir::Symbol {
+			name: ctx.cre.sym(&format!("qw_str_{}", sid.as_u32())),
+			kind: mir::SymbolKind::Variable {
+				value: mir::Const::Str(sid).into(),
+				ism: false,
+			},
+			stat: mir::SymbolStat::Private,
+			ety: arr_ty,
+			shader: None,
+		}
+		.push(ctx.cre);
+
+		let len_const = match ctx.tin.layinfo.nint.unwrap() {
+			8 => mir::Const::I8(byte_len as u8),
+			16 => mir::Const::I16(byte_len as u16),
+			32 => mir::Const::I32(byte_len as u32),
+			64 => mir::Const::I64(byte_len as u64),
+			_ => unreachable!(),
+		};
 
 		let slot = bbld.build_alloca(fatptr);
 
@@ -230,7 +259,7 @@ impl ExprLow {
 				idx: 0,
 			})
 			.unwrap();
-		bbld.build_store(f0.into(), ptr, mir::Const::Str(sid).into());
+		bbld.build_store(f0.into(), ptr, Value::GlobalRef(str_sym));
 		let f1 = bbld
 			.emit(mir::Expr::Gep {
 				target: slot,
@@ -238,11 +267,7 @@ impl ExprLow {
 				idx: 1,
 			})
 			.unwrap();
-		bbld.build_store(
-			f1.into(),
-			aint,
-			mir::Const::I32(ctx.sin.str(sid).len() as u32 - 1).into(),
-		);
+		bbld.build_store(f1.into(), aint, len_const.into());
 
 		let fat_val = bbld.build_load(slot, fatptr);
 
@@ -373,7 +398,14 @@ impl ExprLow {
 		expr: Option<hir::ExprId>,
 	) -> Status<Option<Value>> {
 		for id in ctx.src.extra_get(stmt) {
+			if bbld.is_current_terminated() {
+				return Success(None);
+			}
 			ExprLow::low(ctx, sum, bbld, id)?;
+		}
+
+		if bbld.is_current_terminated() {
+			return Success(None);
 		}
 
 		let ret = match expr {
@@ -448,11 +480,10 @@ impl ExprLow {
 		// Lower body
 		bbld.switch_to(body_bb);
 		let body_val = ExprLow::low(ctx, sum, bbld, blok)?;
-		if let (Some(slot), Some(val)) = (result_slot, body_val) {
-			bbld.build_store(slot, loop_ty, val);
-		}
-
 		if !bbld.is_current_terminated() {
+			if let (Some(slot), Some(val)) = (result_slot, body_val) {
+				bbld.build_store(slot, loop_ty, val);
+			}
 			bbld.terminate(RawTerminator::Jump(body_bb));
 		}
 
@@ -464,10 +495,10 @@ impl ExprLow {
 			bbld.switch_to(else_bb);
 
 			let else_val = ExprLow::low(ctx, sum, bbld, elsb)?;
-			if let (Some(slot), Some(val)) = (result_slot, else_val) {
-				bbld.build_store(slot, loop_ty, val);
-			}
 			if !bbld.is_current_terminated() {
+				if let (Some(slot), Some(val)) = (result_slot, else_val) {
+					bbld.build_store(slot, loop_ty, val);
+				}
 				bbld.terminate(RawTerminator::Jump(exit_bb));
 			}
 		}
@@ -587,27 +618,36 @@ impl ExprLow {
 		// Lower then
 		bbld.switch_to(then_bb);
 		let then_val = ExprLow::low(ctx, sum, bbld, then)?;
-		if let (Some(slot), Some(val)) = (result_slot, then_val) {
-			bbld.build_store(slot, if_ty, val);
-		}
+		let mut merge_reachable = false;
 		if !bbld.is_current_terminated() {
+			if let (Some(slot), Some(val)) = (result_slot, then_val) {
+				bbld.build_store(slot, if_ty, val);
+			}
 			bbld.terminate(RawTerminator::Jump(merge_bb));
+			merge_reachable = true;
 		}
 
 		// Lower else if present
 		if let Some(elsb_id) = elsb {
 			bbld.switch_to(else_bb);
 			let else_val = ExprLow::low(ctx, sum, bbld, elsb_id)?;
-			if let (Some(slot), Some(val)) = (result_slot, else_val) {
-				bbld.build_store(slot, if_ty, val);
-			}
 			if !bbld.is_current_terminated() {
+				if let (Some(slot), Some(val)) = (result_slot, else_val) {
+					bbld.build_store(slot, if_ty, val);
+				}
 				bbld.terminate(RawTerminator::Jump(merge_bb));
+				merge_reachable = true;
 			}
+		} else {
+			merge_reachable = true;
 		}
 
 		// Switch to merge_bb
 		bbld.switch_to(merge_bb);
+		if !merge_reachable {
+			bbld.terminate(RawTerminator::Unreachable);
+			return Success(Value::Const(mir::Const::Unit));
+		}
 
 		if let Some(slot) = result_slot {
 			let dest = bbld.build_load(slot, if_ty);

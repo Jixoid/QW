@@ -19,7 +19,8 @@ pub struct ManglerQW;
 
 impl Mangler for ManglerQW {
 	fn generate(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
-		format!("qw_{}", read(cre, deps, sin, id))
+		let body = read(cre, deps, sin, id);
+		format!("qw_{}", body.trim_start_matches('_'))
 	}
 }
 

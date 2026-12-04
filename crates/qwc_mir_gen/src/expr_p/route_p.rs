@@ -29,9 +29,6 @@ pub fn low_return(
 
 	RawTerminator::Return(val).terminate(bbld);
 
-	let dead_bb = bbld.create_block();
-	bbld.switch_to(dead_bb);
-
 	Success(())
 }
 
@@ -55,9 +52,6 @@ pub fn low_break(
 
 	RawTerminator::Jump(frame.exit_bb).terminate(bbld);
 
-	let dead_bb = bbld.create_block();
-	bbld.switch_to(dead_bb);
-
 	Success(())
 }
 
@@ -68,9 +62,6 @@ pub fn low_continue(_ctx: &mut Ctx, _sum: &mut Summary, bbld: &mut FunBuilder) -
 		.expect("continue used outside of loop");
 
 	RawTerminator::Jump(frame.continue_bb).terminate(bbld);
-
-	let dead_bb = bbld.create_block();
-	bbld.switch_to(dead_bb);
 
 	Success(())
 }

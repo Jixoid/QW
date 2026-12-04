@@ -69,7 +69,8 @@ pub fn low_loop(
 	};
 
 	let ety = match (lctx.opt_ty, lctx.ret_ty) {
-		(_, None) => ctx.prims.ty_unit,
+		(false, None) => ctx.prims.ty_never,
+		(true, None) => ctx.prims.ty_unit,
 
 		(false, Some(ty)) => ty,
 
@@ -118,7 +119,13 @@ pub fn low_while(
 		);
 	}
 
-	let blok = ExprLow::low(ctx, fctx, sum, blok)?;
+	fctx.loops.borrow_mut().push(LoopCtx {
+		ret_ty: None,
+		opt_ty: false,
+	});
+	let blok_res = ExprLow::low(ctx, fctx, sum, blok);
+	let _ = fctx.loops.borrow_mut().pop();
+	let blok = blok_res?;
 	let elsb = elsb
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
 		.transpose()?;

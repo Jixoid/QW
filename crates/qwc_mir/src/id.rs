@@ -18,6 +18,7 @@ use crate::{Block, Inst, Krate, PushApi, Symbol, Type, Value};
 
 
 // AstId
+#[repr(transparent)]
 #[derive(Debug, Copy, Clone)]
 pub struct MirId<T>
 where

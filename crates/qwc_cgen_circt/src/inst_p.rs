@@ -44,8 +44,8 @@ impl InstLow {
 					.dest
 					.ok_or_else(|| "arithmetic instruction without destination".to_string())?;
 				let ty_str = low_type(ctx.src, kind)?;
-				let lhs_str = low_val(&lhs)?;
-				let rhs_str = low_val(&rhs)?;
+				let lhs_str = low_val(ctx.adap, &lhs, &ty_str)?;
+				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
 				let op_str = match op {
 					mir::IntArithmeticOp::Add => "comb.add",
@@ -84,8 +84,8 @@ impl InstLow {
 					.dest
 					.ok_or_else(|| "condition instruction without destination".to_string())?;
 				let ty_str = low_type(ctx.src, kind)?;
-				let lhs_str = low_val(&lhs)?;
-				let rhs_str = low_val(&rhs)?;
+				let lhs_str = low_val(ctx.adap, &lhs, &ty_str)?;
+				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
 				let pred = match op {
 					mir::IntConditionOp::Eq => "eq",
@@ -125,8 +125,8 @@ impl InstLow {
 					.dest
 					.ok_or_else(|| "logic instruction without destination".to_string())?;
 				let ty_str = low_type(ctx.src, kind)?;
-				let lhs_str = low_val(&lhs)?;
-				let rhs_str = low_val(&rhs)?;
+				let lhs_str = low_val(ctx.adap, &lhs, &ty_str)?;
+				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
 				let op_str = match op {
 					mir::IntLogicOp::And => "comb.and",
@@ -156,9 +156,9 @@ impl InstLow {
 					.dest
 					.ok_or_else(|| "select instruction without destination".to_string())?;
 				let ty_str = low_type(ctx.src, kind)?;
-				let cond_str = low_val(&cond)?;
-				let then_str = low_val(&then_val)?;
-				let else_str = low_val(&else_val)?;
+				let cond_str = low_val(ctx.adap, &cond, "i1")?;
+				let then_str = low_val(ctx.adap, &then_val, &ty_str)?;
+				let else_str = low_val(ctx.adap, &else_val, &ty_str)?;
 
 				writeln!(
 					ctx.adap.stream(),
@@ -177,7 +177,7 @@ impl InstLow {
 					.dest
 					.ok_or_else(|| "unary instruction without destination".to_string())?;
 				let ty_str = low_type(ctx.src, kind)?;
-				let val_str = low_val(&val)?;
+				let val_str = low_val(ctx.adap, &val, &ty_str)?;
 
 				match op {
 					mir::IntUnaryOp::Not => {

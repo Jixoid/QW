@@ -20,19 +20,23 @@ use qwc_diagnostic::{
 use qwc_lexer::WK;
 
 use crate::{
-	ctx, ExprParser,
-	expr_p::{literal_p, postfix_p},
-	WordCheck, Ctx, TypeParser,
+	Ctx, ExprParser, TypeParser, WordCheck, ctx,
+	expr_p::{ExprRestriction, literal_p, postfix_p},
 };
 
 
 // Postfix
-pub fn post_scope_spec(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
+pub fn post_scope_spec(
+	ctx: &mut Ctx,
+	start: Span,
+	lhs: ExprId,
+	rest: ExprRestriction,
+) -> Status<ExprId> {
 	ctx.lex.get(ctx.sum)?;
 
 	match ctx.lex.peek(ctx.sum)?.kind() {
-		WK::Lt => post_specialize(ctx, start, lhs),
-		_ => post_scope(ctx, start, lhs),
+		WK::Lt => post_specialize(ctx, start, lhs, rest),
+		_ => post_scope(ctx, start, lhs, rest),
 	}
 }
 
@@ -42,7 +46,7 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 	lex.get(sum)?;
 
 	let rng = {
-		let sub = literal_p::pre_nick(ctx!(cre, sin, far, lex, sum, side))?;
+		let sub = literal_p::pre_nick_no_field_init(ctx!(cre, sin, far, lex, sum, side))?;
 
 		let mut ctn = vec![lhs, sub];
 
@@ -50,7 +54,9 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 			match lex.peek_k(sum)? {
 				(WK::Dot, _) => {
 					lex.bump(sum)?;
-					ctn.push(literal_p::pre_nick(ctx!(cre, sin, far, lex, sum, side))?);
+					ctn.push(literal_p::pre_nick_no_field_init(ctx!(
+						cre, sin, far, lex, sum, side
+					))?);
 				}
 
 				(WK::Colon2, c) => ret_err!(
@@ -74,12 +80,17 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 	.push_ok(cre)
 }
 
-pub fn post_scope(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
+pub fn post_scope(
+	ctx: &mut Ctx,
+	start: Span,
+	lhs: ExprId,
+	rest: ExprRestriction,
+) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.peek(sum)?;
 
 	let rng = {
-		let sub = literal_p::pre_nick(ctx!(cre, sin, far, lex, sum, side))?;
+		let sub = literal_p::pre_nick_no_field_init(ctx!(cre, sin, far, lex, sum, side))?;
 
 		let mut ctn = vec![lhs, sub];
 
@@ -96,10 +107,12 @@ pub fn post_scope(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 					}
 					.push(ctx.cre);
 
-					return post_specialize(ctx, start, this);
+					return post_specialize(ctx, start, this, rest);
 				}
 
-				ctn.push(literal_p::pre_nick(ctx!(cre, sin, far, lex, sum, side))?);
+				ctn.push(literal_p::pre_nick_no_field_init(ctx!(
+					cre, sin, far, lex, sum, side
+				))?);
 			} else {
 				break;
 			}
@@ -116,7 +129,7 @@ pub fn post_scope(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 	}
 	.push(cre);
 
-	if lex.peek(sum)?.kind() == WK::BraceL {
+	if !rest.contains(ExprRestriction::NO_FIELD_INIT) && lex.peek(sum)?.kind() == WK::BraceL {
 		postfix_p::post_field_create(ctx, start, this)
 	} else {
 		Success(this)
@@ -124,10 +137,16 @@ pub fn post_scope(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 }
 
 
-pub fn post_specialize(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
+pub fn post_specialize(
+	ctx: &mut Ctx,
+	start: Span,
+	lhs: ExprId,
+	rest: ExprRestriction,
+) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?;
 
+	lex.split_token(sum)?;
 	let args = if lex.peek(sum)?.kind() == WK::Gt {
 		lex.bump(sum)?;
 		AnyRng::empty()
@@ -145,8 +164,11 @@ pub fn post_specialize(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId
 
 			args.push(arg);
 
+			lex.split_token(sum)?;
+
 			match lex.get_k(sum)? {
 				(WK::Comma, _) => {
+					lex.split_token(sum)?;
 					if lex.peek(sum)?.kind() == WK::Gt {
 						lex.bump(sum)?;
 						break;
@@ -170,7 +192,7 @@ pub fn post_specialize(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId
 	}
 	.push(cre);
 
-	if lex.peek(sum)?.kind() == WK::BraceL {
+	if !rest.contains(ExprRestriction::NO_FIELD_INIT) && lex.peek(sum)?.kind() == WK::BraceL {
 		postfix_p::post_field_create(ctx, start, this)
 	} else {
 		Success(this)

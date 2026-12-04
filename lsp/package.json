@@ -36,8 +36,8 @@
       "properties": {
         "qw.lsp.serverPath": {
           "type": "string",
-          "default": "qwd.debug",
-          "description": "Path to the QW language server executable"
+          "default": "qw.debug",
+          "description": "Path to the QW compiler executable"
         }
       }
     },

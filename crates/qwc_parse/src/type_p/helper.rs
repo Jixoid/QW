@@ -160,7 +160,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng)> {
 			(WK::ParenR, _) => break,
 			(WK::Comma, _) => continue,
 
-			(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenL)?,
+			(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
 		}
 	}
 

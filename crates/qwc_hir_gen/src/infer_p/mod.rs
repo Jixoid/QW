@@ -236,13 +236,7 @@ impl Infer {
 			}
 		}
 
-		hir::Expr {
-			kind: hir::ExprKind::Error,
-			category: ExprCategory::RValue,
-			ety: ctx.prims.ty_error,
-			pos: ctx.cre.get(current_id).pos,
-		}
-		.push_ok(ctx.cre)
+		Status::Fail
 	}
 
 	pub fn lookup_static_method(

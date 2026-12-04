@@ -245,7 +245,10 @@ impl Unit {
 		let dpaths_count = u32::decode(&mut dec)? as usize;
 		let footer_offset = u64::decode(&mut dec)? as usize;
 
-		if footer_offset + 40 > buffer.len() {
+		if footer_offset
+			.checked_add(40)
+			.is_none_or(|end| end > buffer.len())
+		{
 			return Err(String::from("corrupt qwu: invalid footer offset"));
 		}
 
@@ -257,6 +260,19 @@ impl Unit {
 		let impl_offset = u64::decode(&mut fdec)? as usize;
 		let extra_offset = u64::decode(&mut fdec)? as usize;
 
+		let check_off = |off: usize, name: &str| -> Result<(), String> {
+			if off > buffer.len() {
+				Err(format!("corrupt qwu: invalid {name} offset"))
+			} else {
+				Ok(())
+			}
+		};
+		check_off(string_table_offset, "string table")?;
+		check_off(index_table_offset, "index table")?;
+		check_off(export_offset, "export")?;
+		check_off(impl_offset, "impl")?;
+		check_off(extra_offset, "extra")?;
+
 		// Decode String Table and intern all strings into target compiler
 		let mut slice = &buffer[string_table_offset..];
 		let mut str_dec = DecodeCtx::new(&mut slice);
@@ -264,34 +280,42 @@ impl Unit {
 			Vec::<String>::decode(&mut str_dec).map_err(|e| format!("string table decode error: {e}"))?;
 		let local_sids: Vec<Sid> = strings.into_iter().map(|s| sin.sid(&s)).collect();
 
-		// Decode Index Tables
+		// Decode Index Tables with bounds checks
+		let decode_offsets = |dec: &mut DecodeCtx, count: usize| -> Result<Vec<u32>, String> {
+			if count
+				.checked_mul(4)
+				.is_none_or(|bytes| bytes > buffer.len())
+			{
+				return Err(String::from(
+					"corrupt qwu: index table count exceeds buffer",
+				));
+			}
+			let mut offsets = Vec::with_capacity(count);
+			for _ in 0..count {
+				let off = u32::decode(dec)?;
+				if (off as usize) > buffer.len() {
+					return Err(String::from("corrupt qwu: lazy node offset out of bounds"));
+				}
+				offsets.push(off);
+			}
+			Ok(offsets)
+		};
+
 		let mut slice = &buffer[index_table_offset..];
 		let mut idx_dec = DecodeCtx::new(&mut slice);
-		let mut type_offsets = Vec::with_capacity(types_count);
-		for _ in 0..types_count {
-			type_offsets.push(u32::decode(&mut idx_dec)?);
-		}
-		let mut expr_offsets = Vec::with_capacity(exprs_count);
-		for _ in 0..exprs_count {
-			expr_offsets.push(u32::decode(&mut idx_dec)?);
-		}
-		let mut item_offsets = Vec::with_capacity(items_count);
-		for _ in 0..items_count {
-			item_offsets.push(u32::decode(&mut idx_dec)?);
-		}
-		let mut thin_offsets = Vec::with_capacity(thins_count);
-		for _ in 0..thins_count {
-			thin_offsets.push(u32::decode(&mut idx_dec)?);
-		}
-		let mut dpath_offsets = Vec::with_capacity(dpaths_count);
-		for _ in 0..dpaths_count {
-			dpath_offsets.push(u32::decode(&mut idx_dec)?);
-		}
+		let type_offsets = decode_offsets(&mut idx_dec, types_count)?;
+		let expr_offsets = decode_offsets(&mut idx_dec, exprs_count)?;
+		let item_offsets = decode_offsets(&mut idx_dec, items_count)?;
+		let thin_offsets = decode_offsets(&mut idx_dec, thins_count)?;
+		let dpath_offsets = decode_offsets(&mut idx_dec, dpaths_count)?;
 
 		// Decode ExtraData
 		let mut slice = &buffer[extra_offset..];
 		let mut ext_dec = DecodeCtx::new(&mut slice);
 		let extra_cnt = u32::decode(&mut ext_dec)? as usize;
+		if extra_cnt > buffer.len() {
+			return Err(String::from("corrupt qwu: extra_cnt exceeds buffer"));
+		}
 		let mut extra_ids = Vec::with_capacity(extra_cnt);
 		let mut extra_kinds = Vec::with_capacity(extra_cnt);
 		for _ in 0..extra_cnt {

@@ -39,12 +39,19 @@ pub struct TypeInterner<'a> {
 	ty_fatptr: FxHashMap<u16, TypeId>,
 	ty_fatptrint: FxHashMap<u16, TypeId>,
 
-	// Int
+	// Int (signed)
 	ty_i8: TypeId,
 	ty_i16: TypeId,
 	ty_i32: TypeId,
 	ty_i64: TypeId,
 	ty_i128: TypeId,
+
+	// Int (unsigned)
+	ty_u8: TypeId,
+	ty_u16: TypeId,
+	ty_u32: TypeId,
+	ty_u64: TypeId,
+	ty_u128: TypeId,
 
 	// Float
 	ty_f16: TypeId,
@@ -77,27 +84,54 @@ impl<'a> TypeInterner<'a> {
 
 			// Int
 			ty_i8: Type {
-				kind: TypeKind::Int(unsafe { NonZeroU32::new_unchecked(8) }, true),
+				kind: TypeKind::Int(const { NonZeroU32::new(8).unwrap() }, true),
 				layout: *layinfo.int.get(&8).unwrap(),
 			}
 			.push(cre),
 			ty_i16: Type {
-				kind: TypeKind::Int(unsafe { NonZeroU32::new_unchecked(16) }, true),
+				kind: TypeKind::Int(const { NonZeroU32::new(16).unwrap() }, true),
 				layout: *layinfo.int.get(&16).unwrap(),
 			}
 			.push(cre),
 			ty_i32: Type {
-				kind: TypeKind::Int(unsafe { NonZeroU32::new_unchecked(32) }, true),
+				kind: TypeKind::Int(const { NonZeroU32::new(32).unwrap() }, true),
 				layout: *layinfo.int.get(&32).unwrap(),
 			}
 			.push(cre),
 			ty_i64: Type {
-				kind: TypeKind::Int(unsafe { NonZeroU32::new_unchecked(64) }, true),
+				kind: TypeKind::Int(const { NonZeroU32::new(64).unwrap() }, true),
 				layout: *layinfo.int.get(&64).unwrap(),
 			}
 			.push(cre),
 			ty_i128: Type {
-				kind: TypeKind::Int(unsafe { NonZeroU32::new_unchecked(128) }, true),
+				kind: TypeKind::Int(const { NonZeroU32::new(128).unwrap() }, true),
+				layout: *layinfo.int.get(&128).unwrap(),
+			}
+			.push(cre),
+
+			// Int (unsigned)
+			ty_u8: Type {
+				kind: TypeKind::Int(const { NonZeroU32::new(8).unwrap() }, false),
+				layout: *layinfo.int.get(&8).unwrap(),
+			}
+			.push(cre),
+			ty_u16: Type {
+				kind: TypeKind::Int(const { NonZeroU32::new(16).unwrap() }, false),
+				layout: *layinfo.int.get(&16).unwrap(),
+			}
+			.push(cre),
+			ty_u32: Type {
+				kind: TypeKind::Int(const { NonZeroU32::new(32).unwrap() }, false),
+				layout: *layinfo.int.get(&32).unwrap(),
+			}
+			.push(cre),
+			ty_u64: Type {
+				kind: TypeKind::Int(const { NonZeroU32::new(64).unwrap() }, false),
+				layout: *layinfo.int.get(&64).unwrap(),
+			}
+			.push(cre),
+			ty_u128: Type {
+				kind: TypeKind::Int(const { NonZeroU32::new(128).unwrap() }, false),
 				layout: *layinfo.int.get(&128).unwrap(),
 			}
 			.push(cre),
@@ -231,6 +265,16 @@ impl<'a> TypeInterner<'a> {
 		}
 	}
 
+	pub fn ty_arch_uint(&self) -> TypeId {
+		match self.layinfo.nint.unwrap() {
+			8 => self.ty_u8,
+			16 => self.ty_u16,
+			32 => self.ty_u32,
+			64 => self.ty_u64,
+			_ => panic!(),
+		}
+	}
+
 	pub fn ty_i8(&self) -> TypeId {
 		self.ty_i8
 	}
@@ -245,6 +289,22 @@ impl<'a> TypeInterner<'a> {
 	}
 	pub fn ty_i128(&self) -> TypeId {
 		self.ty_i128
+	}
+
+	pub fn ty_u8(&self) -> TypeId {
+		self.ty_u8
+	}
+	pub fn ty_u16(&self) -> TypeId {
+		self.ty_u16
+	}
+	pub fn ty_u32(&self) -> TypeId {
+		self.ty_u32
+	}
+	pub fn ty_u64(&self) -> TypeId {
+		self.ty_u64
+	}
+	pub fn ty_u128(&self) -> TypeId {
+		self.ty_u128
 	}
 
 	// Float

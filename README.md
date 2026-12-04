@@ -1,6 +1,6 @@
 # QW Language
 
-QW is a minimalist, modern systems programming language and modular compiler infrastructure written in Rust. Part of the QAOS ecosystem, it focuses on a clean, arena-allocated architecture leveraging LLVM for efficient, low-level machine code generation and in-memory JIT execution.
+QW is a minimalist, modern systems programming language and modular compiler infrastructure written in Rust. Part of the QAOS ecosystem, it focuses on a clean, arena-allocated architecture with multi-target backends (LLVM for native machine code, SPIR-V for GPU shaders, and CIRCT/MLIR for hardware).
 
 Other languages: [tr](README.tr.md) | [Documentation Index](doc/README.md)
 
@@ -13,7 +13,7 @@ Other languages: [tr](README.tr.md) | [Documentation Index](doc/README.md)
 - **Polymorphism & Fat Pointers:** Value-layout structures with single data inheritance combined with zero-cost upcasting and dynamic interface dispatch via negative-offset Virtual Method Tables (VMT).
 - **SIMD & Scalable Vectors:** First-class support for fixed SIMD vectors (`[T * N]`) and architecture-scalable vectors (`[T *]`).
 - **High-Performance Multi-Pass Compiler:** Built on contiguous memory arenas, lightweight 32-bit node IDs, and global string interning.
-- **Integrated Tooling & JIT:** Integrated CLI tool (`qw`) supporting compilation to LLVM bitcode, fast checking, phase profiling (`--timings`, `--usages`), and in-memory JIT execution (`qw run`).
+- **Integrated Tooling & Multi-Backend:** Integrated CLI tool (`qw`) supporting native object compilation and `ld.lld` linking, SPIR-V and CIRCT codegen, fast checking (`check`), LSP (`lsp`), phase profiling (`--timings`, `--usages`), and native execution (`qw run`).
 
 ---
 
@@ -22,13 +22,13 @@ Other languages: [tr](README.tr.md) | [Documentation Index](doc/README.md)
 The compilation pipeline is divided into four distinct, decoupled passes:
 
 ```
-Source (.qw) ──> Pass 1: Parse & Scope ──> Pass 2: HIR & Types ──> Pass 3: MIR & Layout ──> Pass 4: LLVM IR & JIT
+Source (.qw) ──> Pass 1: Parse & Scope ──> Pass 2: HIR & Types ──> Pass 3: MIR & Layout ──> Pass 4: Backends (LLVM / SPIR-V / CIRCT)
 ```
 
 1. **Pass 1 (Front-end):** Fast byte-level tokenization (`qwc_lexer`), Pratt parsing (`qwc_parse`), AST arena generation (`qwc_ast`), and lexical scope/import resolution (`qwc_resolve`).
-2. **Pass 2 (Semantic Analysis):** High-level IR generation (`qwc_hir_gen`), type inference and strict signature checking, intrinsic type registration (`qwc_intrinsic`), export mapping, and QW Unit serialization (`.qwu`).
-3. **Pass 3 (Mid-Level IR & Optimization):** Control Flow Graph (CFG) construction (`qwc_mir`), memory layout calculation, VMT generation, and fat-pointer dynamic dispatch lowering.
-4. **Pass 4 (Back-end & Execution):** LLVM code generation via Inkwell (`qwc_cgen_llvm`), bitcode output (`build/out.bc`), human-readable LLVM IR (`build/out.ll`), and in-memory JIT execution.
+2. **Pass 2 (Semantic Analysis):** High-level IR generation (`qwc_hir_gen`), type checking and signature validation, intrinsic type registration (`qwc_intrinsic`), export mapping, and QW Unit serialization (`.qwu`).
+3. **Pass 3 (Mid-Level IR & Layout):** Control Flow Graph (CFG) construction (`qwc_mir`), memory layout calculation, VMT generation, and fat-pointer dynamic dispatch lowering.
+4. **Pass 4 (Back-ends & Execution):** LLVM native object generation via Inkwell (`qwc_cgen_llvm`, `build/<variant>/out.o`) with `ld.lld` linking and native execution, plus SPIR-V (`qwc_cgen_spirv`) and CIRCT (`qwc_cgen_circt`) backends.
 
 For detailed information, see [Compiler Architecture](doc/Architecture.md).
 
@@ -46,13 +46,13 @@ cargo build --release
 
 ```bash
 # Initialize a new project
-cargo run -- init my_project
+cargo run -- init --path my_project
 cd my_project
 
-# Run the project via JIT
+# Build and run natively
 cargo run -- run
 
-# Build LLVM bitcode
+# Build native artifact
 cargo run -- build
 ```
 

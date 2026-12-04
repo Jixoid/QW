@@ -129,7 +129,7 @@ impl Export {
 	}
 
 	pub fn insert(&mut self, name: String, kind: ExportKind) {
-		self.map.insert(name, kind).inspect(|_| panic!());
+		self.map.insert(name, kind);
 	}
 
 	pub fn get(&self, name: &str) -> Option<&ExportKind> {

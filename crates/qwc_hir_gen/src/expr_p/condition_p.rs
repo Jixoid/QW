@@ -56,7 +56,11 @@ pub fn low_if(
 		sum,
 		it.pos,
 		ctx.cre.get(then).ety,
-		elsb.map(|id| ctx.cre.get(id).ety),
+		Some(
+			elsb
+				.map(|id| ctx.cre.get(id).ety)
+				.unwrap_or(ctx.prims.ty_unit),
+		),
 	)?;
 
 

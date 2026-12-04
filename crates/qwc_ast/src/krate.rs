@@ -236,9 +236,9 @@ pub trait GetApi {
 	fn get_mut(krate: &mut Krate, id: Self) -> &mut Self::Node;
 }
 
-impl<T: AstKind> PushApi<T> for Type {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_type.push(obj)).unwrap())
+impl PushApi<Type> for Type {
+	fn push(krate: &mut Krate, obj: Self) -> TypeId {
+		TypeId::new(u32::try_from(krate.list_type.push(obj)).unwrap())
 	}
 }
 
@@ -252,9 +252,9 @@ impl GetApi for TypeId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for Expr {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_expr.push(obj)).unwrap())
+impl PushApi<Expr> for Expr {
+	fn push(krate: &mut Krate, obj: Self) -> ExprId {
+		ExprId::new(u32::try_from(krate.list_expr.push(obj)).unwrap())
 	}
 }
 
@@ -268,9 +268,9 @@ impl GetApi for ExprId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for Item {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_item.push(obj)).unwrap())
+impl PushApi<Item> for Item {
+	fn push(krate: &mut Krate, obj: Self) -> ItemId {
+		ItemId::new(u32::try_from(krate.list_item.push(obj)).unwrap())
 	}
 }
 
@@ -284,9 +284,9 @@ impl GetApi for ItemId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for Patt {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_patt.push(obj)).unwrap())
+impl PushApi<Patt> for Patt {
+	fn push(krate: &mut Krate, obj: Self) -> PattId {
+		PattId::new(u32::try_from(krate.list_patt.push(obj)).unwrap())
 	}
 }
 
@@ -300,9 +300,9 @@ impl GetApi for PattId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for Field {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_fiel.push(obj)).unwrap())
+impl PushApi<Field> for Field {
+	fn push(krate: &mut Krate, obj: Self) -> FieldId {
+		FieldId::new(u32::try_from(krate.list_fiel.push(obj)).unwrap())
 	}
 }
 
@@ -316,9 +316,9 @@ impl GetApi for FieldId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for Thing {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_thig.push(obj)).unwrap())
+impl PushApi<Thing> for Thing {
+	fn push(krate: &mut Krate, obj: Self) -> ThingId {
+		ThingId::new(u32::try_from(krate.list_thig.push(obj)).unwrap())
 	}
 }
 
@@ -332,9 +332,9 @@ impl GetApi for ThingId {
 	}
 }
 
-impl<T: AstKind> PushApi<T> for DefPath {
-	fn push(krate: &mut Krate, obj: Self) -> AstId<T> {
-		AstId::<T>::new(u32::try_from(krate.list_path.push(obj)).unwrap())
+impl PushApi<DefPath> for DefPath {
+	fn push(krate: &mut Krate, obj: Self) -> DefPathId {
+		DefPathId::new(u32::try_from(krate.list_path.push(obj)).unwrap())
 	}
 }
 

@@ -646,8 +646,8 @@ impl LanguageServer for Backend {
 		Ok(InitializeResult {
 			capabilities: ServerCapabilities {
 				text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
-				hover_provider: Some(HoverProviderCapability::Simple(true)),
-				definition_provider: Some(OneOf::Left(true)),
+				hover_provider: None,
+				definition_provider: None,
 				code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
 				completion_provider: Some(CompletionOptions {
 					resolve_provider: Some(false),

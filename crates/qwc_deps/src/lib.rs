@@ -91,16 +91,31 @@ pub fn find_deps(
 				let Some(wspace) = wspace else {
 					ret_err!(
 						sum,
-						Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[path.join("wspace").to_str().unwrap()]))
+						Message::error_nopos(
+							FOLDER_X_NOT_FOUND.args(&[&path.join("wspace").to_string_lossy()])
+						)
 					);
 				};
 
-				let dir = wspace.join(name);
+				let rel = Path::new(name);
+				if rel.is_absolute()
+					|| rel.components().any(|c| {
+						matches!(
+							c,
+							std::path::Component::ParentDir
+								| std::path::Component::RootDir
+								| std::path::Component::Prefix(_)
+						)
+					}) {
+					ret_err!(sum, Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[name])));
+				}
+
+				let dir = wspace.join(rel);
 				let dir = dir.exists().then_some(dir.as_path());
 				let Some(dir) = dir else {
 					ret_err!(
 						sum,
-						Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[wspace.join(name).to_str().unwrap()]))
+						Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[&wspace.join(name).to_string_lossy()]))
 					);
 				};
 
@@ -197,13 +212,13 @@ pub fn find_deps(
 
 					match select {
 						qwc_config::GitSelect::Branch(branch) => {
-							cmd = cmd.args(["switch", "--"]).arg(branch);
+							cmd = cmd.arg("switch").arg(branch);
 						}
 						qwc_config::GitSelect::Tag(tag) => {
-							cmd = cmd.args(["checkout", "--"]).arg(tag);
+							cmd = cmd.arg("checkout").arg(tag);
 						}
 						qwc_config::GitSelect::Rev(rev) => {
-							cmd = cmd.args(["checkout", "--"]).arg(rev);
+							cmd = cmd.arg("checkout").arg(rev);
 						}
 					}
 

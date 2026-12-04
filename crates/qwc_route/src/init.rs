@@ -98,7 +98,7 @@ pub fn init(info: InitInfo) -> Result<(), Error> {
 			.arg(&path)
 			.args(["init", "-q"])
 			.status()
-			.map_err(|e| Error::New | format!("Git çaıştırılamadı: {e}"))?;
+			.map_err(|e| Error::New | format!("failed to run git: {e}"))?;
 
 		if !status.success() {
 			return Err(Error::New | "git repo cannot be initialized");

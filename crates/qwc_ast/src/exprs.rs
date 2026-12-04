@@ -38,6 +38,9 @@ pub enum BinaryOp {
 	Shl,
 	Shr,
 
+	Range,
+	RangeEq,
+
 	Pipe,
 }
 

@@ -36,7 +36,10 @@ pub fn pre_ret(ctx: &mut Ctx) -> Status<ExprId> {
 		None
 	};
 
-	let val = if lex.peek(sum)?.kind() != WK::Semicolon {
+	let val = if !matches!(
+		lex.peek(sum)?.kind(),
+		WK::Semicolon | WK::BraceR | WK::Comma | WK::ParenR | WK::BracketR
+	) {
 		Some(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?)
 	} else {
 		None
@@ -69,7 +72,10 @@ pub fn pre_break(ctx: &mut Ctx) -> Status<ExprId> {
 		None
 	};
 
-	let val = if lex.peek(sum)?.kind() != WK::Semicolon {
+	let val = if !matches!(
+		lex.peek(sum)?.kind(),
+		WK::Semicolon | WK::BraceR | WK::Comma | WK::ParenR | WK::BracketR
+	) {
 		Some(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?)
 	} else {
 		None

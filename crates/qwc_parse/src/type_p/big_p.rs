@@ -64,7 +64,9 @@ impl TypeParser {
 						hideimp.push(id)
 					}
 
-					FieldKind::Type(..) => panic!("unexpected kind"),
+					FieldKind::Type(..) => {
+						ret_err!(sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(it.pos)))
+					}
 				}
 			}
 

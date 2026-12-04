@@ -249,7 +249,7 @@ impl ItemParser {
 		.push_ok(cre)
 	}
 
-	fn sub_generic(ctx: &mut Ctx, base: DefPathId, mut vis: Visibility) -> Status<ItemId> {
+	fn sub_generic(ctx: &mut Ctx, base: DefPathId, vis: Visibility) -> Status<ItemId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.get(sum)?;
 		lex.get(sum)?.expect_kind(sum, WK::Lt)?;
@@ -260,13 +260,13 @@ impl ItemParser {
 			let mut args = vec![];
 
 			loop {
-				if lex.peek(sum)?.kind() == WK::ParenR {
+				if lex.peek(sum)?.kind() == WK::Gt {
 					lex.bump(sum)?;
 					break;
 				}
 
 				let mut names = vec![];
-				let hty = loop {
+				let (hty, had_semi) = loop {
 					let name = match lex.get_k(sum)? {
 						(WK::Word, c) => c.ident(sum, sin, far)?,
 						(_, c) => ret_err!(sum, Message::error(EXPECTED_IDENTIFIER, Label::new_pos(c))),
@@ -280,13 +280,13 @@ impl ItemParser {
 						}
 						(WK::Colon, _) => {
 							lex.bump(sum)?;
-							break true;
+							break (true, false);
 						}
 						(WK::Semicolon, _) => {
 							lex.bump(sum)?;
-							break false;
+							break (false, true);
 						}
-						(WK::Gt, _) => break false,
+						(WK::Gt, _) => break (false, false),
 
 						(_, c) => c.panic_kind4(sum, WK::Colon, WK::Comma, WK::Gt, WK::Semicolon)?,
 					}
@@ -311,6 +311,10 @@ impl ItemParser {
 					};
 
 					args.push(thing.push(cre));
+				}
+
+				if had_semi {
+					continue;
 				}
 
 				match lex.get_k(sum)? {
@@ -341,11 +345,16 @@ impl ItemParser {
 				loop {
 					tys.push(TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?);
 
-					match lex.get_k(sum)? {
-						(WK::Add, _) => continue,
-						(WK::Comma, _) => break,
-
-						(_, c) => c.panic_kind2(sum, WK::Add, WK::Comma)?,
+					match lex.peek_k(sum)? {
+						(WK::Add, _) => {
+							lex.bump(sum)?;
+							continue;
+						}
+						(WK::Comma, _) => {
+							lex.bump(sum)?;
+							break;
+						}
+						_ => break,
 					}
 				}
 
@@ -367,6 +376,7 @@ impl ItemParser {
 		let ctn = {
 			let mut ctn = vec![];
 			let mut side = vec![];
+			let mut inner_vis = vis;
 
 			if lex.peek(sum)?.kind() == WK::BraceL {
 				lex.bump(sum)?;
@@ -377,12 +387,20 @@ impl ItemParser {
 						break;
 					}
 
-					let id = Self::read_item(ctx!(cre, sin, far, lex, sum, &mut side), path, &mut vis)?;
+					let id = Self::read_item(
+						ctx!(cre, sin, far, lex, sum, &mut side),
+						path,
+						&mut inner_vis,
+					)?;
 
 					ctn.push(id);
 				}
 			} else {
-				let id = Self::read_item(ctx!(cre, sin, far, lex, sum, &mut side), path, &mut vis)?;
+				let id = Self::read_item(
+					ctx!(cre, sin, far, lex, sum, &mut side),
+					path,
+					&mut inner_vis,
+				)?;
 
 				ctn.push(id);
 			}
@@ -452,7 +470,10 @@ impl ItemParser {
 					}
 					(WK::As, c) => {
 						let last_kind = all.last().map(|&id| cre.get(id).kind);
-						if matches!(last_kind, Some(ThingKind::List(..) | ThingKind::Wildcard)) {
+						if matches!(
+							last_kind,
+							Some(ThingKind::List(..) | ThingKind::Wildcard | ThingKind::Alias(..))
+						) {
 							ret_err!(sum, Message::error(UNKNOWN_USE_SEGMENT, Label::new_pos(c)));
 						}
 						let alias = lex.get(sum)?.ident(sum, sin, far)?;
@@ -633,6 +654,7 @@ impl ItemParser {
 
 			(WK::BraceL, _) => {
 				let mut ctn = vec![];
+				let mut local_side = vec![];
 				let defvis = &mut Visibility::Inherited;
 
 				loop {
@@ -641,11 +663,12 @@ impl ItemParser {
 						break;
 					}
 
-					let id = Self::read_item(ctx!(cre, sin, far, lex, sum, side), path, defvis)?;
+					let id = Self::read_item(ctx!(cre, sin, far, lex, sum, &mut local_side), path, defvis)?;
 
 					ctn.push(id);
 				}
 
+				ctn.extend(local_side);
 				Some(cre.extra(&ctn))
 			}
 

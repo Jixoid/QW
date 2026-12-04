@@ -89,7 +89,20 @@ impl<'a> ExportCollector<'a> {
 			let (name_sid, kind) = match it.kind {
 				// Modüller / İsim Alanları
 				ItemKind::NameSpace { .. } => (it.name.unwrap(), ExportKind::NameSpace(id)),
-				ItemKind::GenericNS { .. } => continue,
+				ItemKind::GenericNS { rng, .. } => {
+					for sub_id in self.cre.extra_get(rng) {
+						let sub = self.cre.get(sub_id);
+						if let ItemKind::Using { kind } = sub.kind
+							&& let Some(sub_name) = sub.name
+						{
+							current_exports.insert(
+								self.sin.str(sub_name).to_string(),
+								ExportKind::GenericType(id, kind),
+							);
+						}
+					}
+					continue;
+				}
 
 				ItemKind::Using { kind } => (
 					it.name.unwrap(),
@@ -149,7 +162,7 @@ impl<'a> ExportCollector<'a> {
 					continue;
 				}
 
-				_ => todo!("{it:#?}"),
+				_ => continue,
 			};
 
 			let name = self.sin.str(name_sid).to_string();

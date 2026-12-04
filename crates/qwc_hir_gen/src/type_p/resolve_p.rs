@@ -270,7 +270,15 @@ pub fn low_resolved_kind(
 				)
 			}
 
-			resolve::ScopeKindAst::Local(..) => panic!("value in type position"),
+			resolve::ScopeKindAst::Local(..) => {
+				ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "value"]),
+						Label::new_pos(pos)
+					)
+				)
+			}
 		},
 
 		resolve::ScopeKind::Hir(hir_kind) => match hir_kind {

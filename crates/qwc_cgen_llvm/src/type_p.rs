@@ -58,7 +58,11 @@ impl TypeLow {
 				elem_ty.array_type(u32::try_from(count).unwrap()).into()
 			}
 
-			TypeKind::Slice(..) => panic!(),
+			TypeKind::Slice(..) => {
+				let ptr_ty = ictx.ctx.ptr_type(AddressSpace::from(0)).into();
+				let len_ty = ictx.ctx.i64_type().into();
+				ictx.ctx.struct_type(&[ptr_ty, len_ty], false).into()
+			}
 
 			TypeKind::Struct(rng) => {
 				let mut types: Vec<BasicTypeEnum> = Vec::new();

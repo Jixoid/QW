@@ -106,9 +106,6 @@ fn lay_struct(cre: &Krate, rng: TypeRng, is_c: bool) -> Status<Layout> {
 			}
 		}
 
-		if !is_c {
-			var.sort_by_key(|(_, a)| std::cmp::Reverse(a.align()));
-		}
 		var
 	};
 
@@ -123,7 +120,7 @@ fn lay_struct(cre: &Krate, rng: TypeRng, is_c: bool) -> Status<Layout> {
 			}
 		}
 
-		if is_c && align > 1 {
+		if align > 1 {
 			off = off.div_ceil(align as u64) * align as u64;
 		}
 

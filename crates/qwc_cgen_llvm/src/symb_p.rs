@@ -29,7 +29,9 @@ impl SymbLow {
 				SymbolKind::Variable { ism, .. } => {
 					let ty = TypeLow::low_basic_cached(uctx, ictx, it.ety);
 					let gv = ictx.mol.add_global(ty, None, name);
-					gv.set_initializer(&ty.const_zero());
+					if !matches!(it.stat, SymbolStat::Import) {
+						gv.set_initializer(&ty.const_zero());
+					}
 					gv.set_constant(!ism);
 
 					match it.stat {

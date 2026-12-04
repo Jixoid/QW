@@ -62,7 +62,6 @@ impl ICodeGen for GenSpirV {
 
 		// Capabilities
 		b.capability(Capability::Shader);
-		b.capability(Capability::Linkage);
 		b.capability(Capability::Int64);
 		b.capability(Capability::Float64);
 

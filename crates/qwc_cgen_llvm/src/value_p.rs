@@ -11,7 +11,7 @@
 
 
 use inkwell::{
-	llvm_sys::{LLVMValue, core::LLVMConstBitCast},
+	llvm_sys::core::LLVMConstBitCast,
 	types::AsTypeRef,
 	values::{
 		AnyValue, AnyValueEnum, ArrayValue, AsValueRef, BasicValue, BasicValueEnum, FloatValue,
@@ -85,7 +85,7 @@ impl ValueLow {
 					ictx.ctx.f16_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
+				FloatValue::new(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -99,7 +99,7 @@ impl ValueLow {
 					ictx.ctx.f32_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
+				FloatValue::new(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -113,7 +113,7 @@ impl ValueLow {
 					ictx.ctx.f64_type().as_type_ref(),
 				);
 
-				std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
+				FloatValue::new(val_ref)
 			}
 			.as_basic_value_enum(),
 
@@ -131,7 +131,7 @@ impl ValueLow {
 						ictx.ctx.f128_type().as_type_ref(),
 					);
 
-					std::mem::transmute::<*mut LLVMValue, FloatValue<'ctx>>(val_ref)
+					FloatValue::new(val_ref)
 				}
 				.as_basic_value_enum()
 			}
@@ -150,6 +150,11 @@ impl ValueLow {
 						ValueLow::low_const(ictx, cons)
 					})
 					.collect_vec();
+
+				assert!(
+					rng.iter().all(|v| v.get_type() == elem_ty),
+					"Const::Array element type mismatch"
+				);
 
 				let arr_val = unsafe { ArrayValue::new_const_array(&elem_ty, &rng) };
 

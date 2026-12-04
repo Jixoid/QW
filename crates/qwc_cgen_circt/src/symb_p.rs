@@ -28,6 +28,9 @@ impl SymbLow {
 
 		match it.kind {
 			mir::SymbolKind::Function { entry, blocks: _ } => {
+				if matches!(it.stat, mir::SymbolStat::Import) {
+					return Ok(());
+				}
 				Self::low_function(ctx, name, it.ety, entry)?;
 			}
 
@@ -80,8 +83,8 @@ impl SymbLow {
 
 		match entry_block.term {
 			mir::Terminator::Return(Some(val)) => {
-				let val_str = low_val(&val)?;
 				let ret_ty_str = low_type(ctx.src, ret)?;
+				let val_str = low_val(ctx.adap, &val, &ret_ty_str)?;
 				writeln!(
 					ctx.adap.stream(),
 					"  hw.output {} : {}",

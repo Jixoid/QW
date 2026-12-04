@@ -21,6 +21,12 @@ use qwc_serial_macro::{Decode, Encode};
 pub struct Sid(NonZeroU32);
 
 
+impl Sid {
+	pub fn as_u32(self) -> u32 {
+		self.0.get()
+	}
+}
+
 impl From<NonZeroU32> for Sid {
 	fn from(value: NonZeroU32) -> Self {
 		Self(value)

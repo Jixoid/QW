@@ -80,19 +80,35 @@ impl<'a> Evaluator<'a> {
 								ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE))
 							}
 						},
-						hir::IntArithmeticOp::Div => match flg {
-							hir::IntArithmeticFlg::Overflow => lhs.wrapping_div(rhs),
-							hir::IntArithmeticFlg::Saturating => lhs.saturating_div(rhs),
-							hir::IntArithmeticFlg::Checked => {
-								ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE))
+						hir::IntArithmeticOp::Div => {
+							if rhs == 0 {
+								ret_err!(
+									sum,
+									Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(it.pos))
+								);
 							}
-						},
-						hir::IntArithmeticOp::Rem => match flg {
-							hir::IntArithmeticFlg::Overflow => lhs.wrapping_rem(rhs),
-							hir::IntArithmeticFlg::Saturating | hir::IntArithmeticFlg::Checked => {
-								ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE))
+							match flg {
+								hir::IntArithmeticFlg::Overflow => lhs.wrapping_div(rhs),
+								hir::IntArithmeticFlg::Saturating => lhs.saturating_div(rhs),
+								hir::IntArithmeticFlg::Checked => {
+									ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE))
+								}
 							}
-						},
+						}
+						hir::IntArithmeticOp::Rem => {
+							if rhs == 0 {
+								ret_err!(
+									sum,
+									Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(it.pos))
+								);
+							}
+							match flg {
+								hir::IntArithmeticFlg::Overflow => lhs.wrapping_rem(rhs),
+								hir::IntArithmeticFlg::Saturating | hir::IntArithmeticFlg::Checked => {
+									ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE))
+								}
+							}
+						}
 					};
 
 					Const::U64(a)

@@ -475,11 +475,19 @@ pub fn build_link(
 	let options = LinkOptions {
 		target: Some(link_target),
 		triple: None,
-		is_dynamic: true,
+		is_dynamic: matches!(info.reloc, RelocMode::PIC),
 		lto: false,
 		strip: matches!(info.variant, BuildVariant::Release),
-		reloc_mode: Some(cgen::RelocMode::PIC),
-		code_model: Some(cgen::CodeModel::Small),
+		reloc_mode: Some(match info.reloc {
+			RelocMode::PIC => cgen::RelocMode::PIC,
+			RelocMode::Static => cgen::RelocMode::Static,
+		}),
+		code_model: Some(match info.mcmodel {
+			CodeModel::Kernel => cgen::CodeModel::Kernel,
+			CodeModel::Small => cgen::CodeModel::Small,
+			CodeModel::Medium => cgen::CodeModel::Medium,
+			CodeModel::Large => cgen::CodeModel::Large,
+		}),
 		output: info.outfile.clone(),
 	};
 
@@ -1039,7 +1047,7 @@ fn humanize_size(size: usize) -> String {
 		let mut size = size as f64;
 
 		loop {
-			if size > 1024.0 {
+			if size > 1024.0 && i < 5 {
 				size /= 1024.0;
 				i += 1;
 			} else {
@@ -1054,7 +1062,7 @@ fn humanize_size(size: usize) -> String {
 		2 => "mb",
 		3 => "gb",
 		4 => "tb",
-		_ => todo!(),
+		_ => "pb",
 	};
 
 	format!("{:.2}{}", val, letter)

@@ -685,11 +685,20 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 										if let Some(&ExportKind::NameSpace(ns)) = exp.get(seg_name) {
 											cur = ns;
 											continue;
+										} else {
+											sum.add(Message::error(
+												NOT_FOUND_IN_SCOPE.args(&[seg_name, "module"]),
+												Label::new_pos(*id),
+											));
+											return;
 										}
 									}
 								}
-								return;
 							}
+							sum.add(Message::error(
+								CANNOT_FIND_X_IN_SCOPE.args(&[self.sin.str(first_ident.sid())]),
+								Label::new_pos(import.span),
+							));
 							return;
 						}
 					},
@@ -780,6 +789,12 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 				}
 			}
 		}
+
+		// Fallback: cyclic or otherwise unresolvable import must never fail silently
+		sum.add(Message::error(
+			CANNOT_FIND_X_IN_SCOPE.args(&["import"]),
+			Label::new_pos(import.span),
+		));
 	}
 
 	fn build_suggestion(&self, scp: &ScopeMap, scope_id: AnyId, ident: Ident) -> Option<Suggestion> {

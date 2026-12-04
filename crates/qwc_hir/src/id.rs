@@ -20,6 +20,7 @@ use crate::{Expr, Item, Krate, PushApi, Thing, Type, DefPath, krate::CID};
 
 
 // AstId
+#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct HirId<T>
 where

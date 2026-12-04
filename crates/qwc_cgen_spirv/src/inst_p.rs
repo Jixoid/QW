@@ -166,11 +166,24 @@ impl InstLow {
 				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
 				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
 				let bool_ty = b.type_bool();
+				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
 
 				use mir::IntConditionOp::*;
 				let res = match op {
-					Eq => b.i_equal(bool_ty, None, lhs_w, rhs_w),
-					Ne => b.i_not_equal(bool_ty, None, lhs_w, rhs_w),
+					Eq => {
+						if is_bool {
+							b.logical_equal(bool_ty, None, lhs_w, rhs_w)
+						} else {
+							b.i_equal(bool_ty, None, lhs_w, rhs_w)
+						}
+					}
+					Ne => {
+						if is_bool {
+							b.logical_not_equal(bool_ty, None, lhs_w, rhs_w)
+						} else {
+							b.i_not_equal(bool_ty, None, lhs_w, rhs_w)
+						}
+					}
 					Gt => match flg2 {
 						mir::IntConditionFlg2::Signed => b.s_greater_than(bool_ty, None, lhs_w, rhs_w),
 						mir::IntConditionFlg2::Unsigned => b.u_greater_than(bool_ty, None, lhs_w, rhs_w),
@@ -197,11 +210,30 @@ impl InstLow {
 				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
 				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
 				let res_ty = ty_low.low(b, cre, kind)?;
+				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
 
 				let res = match op {
-					mir::IntLogicOp::And => b.bitwise_and(res_ty, None, lhs_w, rhs_w),
-					mir::IntLogicOp::Or => b.bitwise_or(res_ty, None, lhs_w, rhs_w),
-					mir::IntLogicOp::Xor => b.bitwise_xor(res_ty, None, lhs_w, rhs_w),
+					mir::IntLogicOp::And => {
+						if is_bool {
+							b.logical_and(res_ty, None, lhs_w, rhs_w)
+						} else {
+							b.bitwise_and(res_ty, None, lhs_w, rhs_w)
+						}
+					}
+					mir::IntLogicOp::Or => {
+						if is_bool {
+							b.logical_or(res_ty, None, lhs_w, rhs_w)
+						} else {
+							b.bitwise_or(res_ty, None, lhs_w, rhs_w)
+						}
+					}
+					mir::IntLogicOp::Xor => {
+						if is_bool {
+							b.logical_not_equal(res_ty, None, lhs_w, rhs_w)
+						} else {
+							b.bitwise_xor(res_ty, None, lhs_w, rhs_w)
+						}
+					}
 				}
 				.map_err(|e| e.to_string())?;
 
@@ -228,14 +260,15 @@ impl InstLow {
 				Some(res)
 			}
 
-			Expr::IntCast {
-				kind,
-				val,
-				signed: _,
-			} => {
+			Expr::IntCast { kind, val, signed } => {
 				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = b.bitcast(res_ty, None, val_w).map_err(|e| e.to_string())?;
+				let res = if signed {
+					b.s_convert(res_ty, None, val_w)
+				} else {
+					b.u_convert(res_ty, None, val_w)
+				}
+				.map_err(|e| e.to_string())?;
 				Some(res)
 			}
 
@@ -259,7 +292,7 @@ impl InstLow {
 
 			Expr::FloatCondition {
 				op,
-				flg: _,
+				flg,
 				kind,
 				lhs,
 				rhs,
@@ -268,14 +301,20 @@ impl InstLow {
 				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
 				let bool_ty = b.type_bool();
 
-				use mir::FloatConditionOp::*;
-				let res = match op {
-					Eq => b.f_ord_equal(bool_ty, None, lhs_w, rhs_w),
-					Ne => b.f_ord_not_equal(bool_ty, None, lhs_w, rhs_w),
-					Gt => b.f_ord_greater_than(bool_ty, None, lhs_w, rhs_w),
-					GtEq => b.f_ord_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
-					Lt => b.f_ord_less_than(bool_ty, None, lhs_w, rhs_w),
-					LtEq => b.f_ord_less_than_equal(bool_ty, None, lhs_w, rhs_w),
+				use mir::{FloatConditionFlg::*, FloatConditionOp::*};
+				let res = match (flg, op) {
+					(Ordered, Eq) => b.f_ord_equal(bool_ty, None, lhs_w, rhs_w),
+					(Ordered, Ne) => b.f_ord_not_equal(bool_ty, None, lhs_w, rhs_w),
+					(Ordered, Gt) => b.f_ord_greater_than(bool_ty, None, lhs_w, rhs_w),
+					(Ordered, GtEq) => b.f_ord_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(Ordered, Lt) => b.f_ord_less_than(bool_ty, None, lhs_w, rhs_w),
+					(Ordered, LtEq) => b.f_ord_less_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, Eq) => b.f_unord_equal(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, Ne) => b.f_unord_not_equal(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, Gt) => b.f_unord_greater_than(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, GtEq) => b.f_unord_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, Lt) => b.f_unord_less_than(bool_ty, None, lhs_w, rhs_w),
+					(Unordered, LtEq) => b.f_unord_less_than_equal(bool_ty, None, lhs_w, rhs_w),
 				}
 				.map_err(|e| e.to_string())?;
 
@@ -292,7 +331,9 @@ impl InstLow {
 			Expr::FloatCast { kind, val } => {
 				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = b.bitcast(res_ty, None, val_w).map_err(|e| e.to_string())?;
+				let res = b
+					.f_convert(res_ty, None, val_w)
+					.map_err(|e| e.to_string())?;
 				Some(res)
 			}
 

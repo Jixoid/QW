@@ -174,12 +174,8 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 			)?,
 
 			"arch" => {
-				let it = match val.expect_string()?.as_str() {
-					"circt" => Arch::CIRCT,
-					"spirv" => Arch::SpirV64,
-
-					c => return Err(format!("unknown arch: {c}")),
-				};
+				let s = val.expect_string()?;
+				let it = Arch::parse_name(&s).ok_or_else(|| format!("unknown arch: {s}"))?;
 
 				check2(&mut setup.arch, it)?
 			}
@@ -212,10 +208,14 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 
 
 	let ret = Config {
-		name: setup.name.unwrap(),
+		name: setup
+			.name
+			.ok_or_else(|| "missing required field: `name`".to_string())?,
 		//desc: setup.desc.unwrap(),
-		vers: setup.vers.unwrap(),
-		arch: setup.arch.unwrap_or(Arch::RiscV64),
+		vers: setup
+			.vers
+			.ok_or_else(|| "missing required field: `vers`".to_string())?,
+		arch: setup.arch.unwrap_or_else(|| qwc_target::Triple::host().0),
 		feat: setup.feat.unwrap_or_default(),
 		deps: setup.deps.unwrap_or_default(),
 	};
@@ -252,14 +252,14 @@ impl EasyAccess for Value {
 		if let Value::Arr(ret) = self {
 			Ok(ret)
 		} else {
-			Err("expect_struct")
+			Err("expect_array")
 		}
 	}
 	fn expect_string(&self) -> Result<String, &str> {
 		if let Value::Str(ret) = self {
 			Ok(ret.clone())
 		} else {
-			Err("expect_struct")
+			Err("expect_string")
 		}
 	}
 }

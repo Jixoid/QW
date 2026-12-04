@@ -188,26 +188,48 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 					let item: &hir::Item = krate.get(item_id);
 					let rng = match item.kind {
 						hir::ItemKind::RootNS { rng } | hir::ItemKind::NameSpace { rng, .. } => rng,
-						_ => panic!("This object does not have a scope"),
+						_ => {
+							ret_err!(
+								sum,
+								Message::error(
+									NOT_FOUND_IN_SCOPE.args(&[self.sin.str(seg.sid()), self.sin.str(prev_seg.sid())]),
+									Label::new_pos(seg)
+								)
+							);
+						}
 					};
 
 					let mut found = None;
 					for id in krate.extra_get(rng) {
 						let it = krate.get(id);
 						match it.kind {
-							hir::ItemKind::NameSpace { .. } if it.name.unwrap() == seg.sid() => {
+							hir::ItemKind::NameSpace { .. } if it.name == Some(seg.sid()) => {
 								found = Some(ScopeKind::Hir(ScopeKindHir::Module(id)));
 								break;
 							}
-							hir::ItemKind::Using { kind } if it.name.unwrap() == seg.sid() => {
+							hir::ItemKind::Using { kind } if it.name == Some(seg.sid()) => {
 								found = Some(ScopeKind::Hir(ScopeKindHir::Type(kind)));
 								break;
 							}
 							hir::ItemKind::Variable { kind, .. } | hir::ItemKind::Function { kind, .. }
-								if it.name.unwrap() == seg.sid() =>
+								if it.name == Some(seg.sid()) =>
 							{
 								found = Some(ScopeKind::Hir(ScopeKindHir::Expr(id, kind)));
 								break;
+							}
+							hir::ItemKind::GenericNS { rng: grng, .. } => {
+								for gid in krate.extra_get(grng) {
+									let git = krate.get(gid);
+									if let hir::ItemKind::Using { kind } = git.kind
+										&& git.name == Some(seg.sid())
+									{
+										found = Some(ScopeKind::Hir(ScopeKindHir::GenericType(id, kind)));
+										break;
+									}
+								}
+								if found.is_some() {
+									break;
+								}
 							}
 							_ => {}
 						}
@@ -317,8 +339,12 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 				}
 			}
 
-			for (&id, &(_, s)) in &scope.map {
-				pool.push((self.sin.str(id), s));
+			let mut cur_opt = Some(self.current);
+			while let Some(cur) = cur_opt {
+				for (&id, &(_, s)) in &cur.map {
+					pool.push((self.sin.str(id), s));
+				}
+				cur_opt = cur.parent.and_then(|pid| self.scp.get(&pid));
 			}
 
 			for &cid in self.imods {

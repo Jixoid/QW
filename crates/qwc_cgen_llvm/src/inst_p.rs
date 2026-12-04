@@ -78,11 +78,24 @@ impl InstLow {
 
 			Expr::Gep { target, kind, idx } => {
 				let target_ptr = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
-				let struct_ty = TypeLow::low_basic_cached(uctx, ictx, kind).into_struct_type();
-				let field_ptr = ictx
-					.builder
-					.build_struct_gep(struct_ty, target_ptr, idx, "")
-					.unwrap();
+				let base_ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let field_ptr = match base_ty {
+					inkwell::types::BasicTypeEnum::StructType(struct_ty) => ictx
+						.builder
+						.build_struct_gep(struct_ty, target_ptr, idx, "")
+						.unwrap(),
+					inkwell::types::BasicTypeEnum::ArrayType(arr_ty) => {
+						let zero = ictx.ctx.i32_type().const_int(0, false);
+						let idx_v = ictx.ctx.i32_type().const_int(idx as u64, false);
+						unsafe {
+							ictx
+								.builder
+								.build_gep(arr_ty, target_ptr, &[zero, idx_v], "")
+								.unwrap()
+						}
+					}
+					other => panic!("Gep requires struct or array type, got {other:?}"),
+				};
 				fctx.ssa_map.insert(dest, field_ptr.into());
 			}
 

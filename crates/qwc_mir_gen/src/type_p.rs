@@ -38,14 +38,20 @@ impl TypeLow {
 		use hir::TypeKind::*;
 		let ty = match it.kind {
 			// Primitive
-			Unit => ctx.tin.ty_unit(),
+			Unit | Never => ctx.tin.ty_unit(),
 
-			Int(len, _) => Self::low_int(ctx, sum, len)?,
-			ArchInt(_) => ctx.tin.ty_arch_int(),
-			Bit(len) => Self::low_int(ctx, sum, len)?,
+			Int(len, signed) => Self::low_int(ctx, sum, len, signed)?,
+			ArchInt(signed) => {
+				if signed {
+					ctx.tin.ty_arch_int()
+				} else {
+					ctx.tin.ty_arch_uint()
+				}
+			}
+			Bit(len) => Self::low_int(ctx, sum, len, false)?,
 			Float(len) => Self::low_float(ctx, sum, len)?,
 			Bool => ctx.tin.ty_bool(),
-			Char => ctx.tin.ty_i32(),
+			Char => ctx.tin.ty_u32(),
 
 			Ref {
 				kind, addrspace, ..
@@ -93,13 +99,18 @@ impl TypeLow {
 	}
 
 
-	fn low_int(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
-		let it = match len {
-			8 => ctx.tin.ty_i8(),
-			16 => ctx.tin.ty_i16(),
-			32 => ctx.tin.ty_i32(),
-			64 => ctx.tin.ty_i64(),
-			128 => ctx.tin.ty_i128(),
+	fn low_int(ctx: &mut Ctx, _sum: &mut Summary, len: u16, signed: bool) -> Status<mir::TypeId> {
+		let it = match (len, signed) {
+			(8, true) => ctx.tin.ty_i8(),
+			(16, true) => ctx.tin.ty_i16(),
+			(32, true) => ctx.tin.ty_i32(),
+			(64, true) => ctx.tin.ty_i64(),
+			(128, true) => ctx.tin.ty_i128(),
+			(8, false) => ctx.tin.ty_u8(),
+			(16, false) => ctx.tin.ty_u16(),
+			(32, false) => ctx.tin.ty_u32(),
+			(64, false) => ctx.tin.ty_u64(),
+			(128, false) => ctx.tin.ty_u128(),
 			_ => unreachable!(),
 		};
 
@@ -126,7 +137,7 @@ impl TypeLow {
 		addrspace: Option<hir::ExprId>,
 	) -> Status<mir::TypeId> {
 		let addr = addrspace
-			.map(|id| Evaluator::new(ctx.src).eval(sum, id))
+			.map(|id| Evaluator::new(ctx.get_krate(id.cid())).eval(sum, id))
 			.transpose()?
 			.map(|cs| cs.get_u16(sum))
 			.transpose()?;
@@ -170,7 +181,7 @@ impl TypeLow {
 		addrspace: Option<hir::ExprId>,
 	) -> Status<mir::TypeId> {
 		let addr = addrspace
-			.map(|id| Evaluator::new(ctx.src).eval(sum, id))
+			.map(|id| Evaluator::new(ctx.get_krate(id.cid())).eval(sum, id))
 			.transpose()?
 			.map(|cs| cs.get_u16(sum))
 			.transpose()?;
@@ -216,7 +227,9 @@ impl TypeLow {
 	) -> Status<mir::TypeId> {
 		let elem_ty = Self::low(ctx, sum, kind)?;
 
-		let count = Evaluator::new(ctx.src).eval(sum, ext)?.get_u64(sum)?;
+		let count = Evaluator::new(ctx.get_krate(ext.cid()))
+			.eval(sum, ext)?
+			.get_u64(sum)?;
 
 		let kind = mir::TypeKind::Array(elem_ty, count);
 		mir::Type {

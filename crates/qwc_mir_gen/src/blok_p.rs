@@ -49,10 +49,15 @@ impl BlokLow {
 		match ctx.src.get(id).kind {
 			hir::ExprKind::Block { stmt, expr } => {
 				for id in ctx.src.extra_get(stmt) {
+					if fbld.is_current_terminated() {
+						break;
+					}
 					ExprLow::low(ctx, sum, &mut fbld, id)?;
 				}
 
-				if let Some(expr) = expr {
+				if !fbld.is_current_terminated()
+					&& let Some(expr) = expr
+				{
 					let ret = ExprLow::low(ctx, sum, &mut fbld, expr)?;
 					if !fbld.is_current_terminated() {
 						RawTerminator::Return(ret).terminate(&mut fbld);

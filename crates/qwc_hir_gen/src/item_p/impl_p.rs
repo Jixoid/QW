@@ -10,7 +10,7 @@
 */
 
 
-use itertools::{Itertools, izip};
+use itertools::Itertools;
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
@@ -100,13 +100,17 @@ pub fn low_impl(
 					};
 
 					ctx.cmap.self_ty.push(type_ty);
-					let kind = TypeLow::low(ctx, sum, kind)?;
+					let kind_res = TypeLow::low(ctx, sum, kind);
 					ctx.cmap.self_ty.pop();
+					let kind = kind_res?;
 
 					type_ids.push((fit.name.unwrap(), kind, fit.pos));
 				}
 
-				_ => panic!(),
+				_ => ret_err!(
+					sum,
+					Message::error(IT_CAN_NOT_BE_DEFINED_WITHIN_X, Label::new_pos(fit.pos))
+				),
 			}
 		}
 	}
@@ -388,8 +392,8 @@ fn low_impl_validate(
 	};
 
 	// Signature Matching
-	for ((exp_sid, exp_fun), (.., pos)) in izip!(&expected_methods, &implemented_methods) {
-		let (_, method_id, _) = impl_method_map.get(exp_sid).unwrap();
+	for (exp_sid, exp_fun) in &expected_methods {
+		let (_, method_id, pos) = impl_method_map.get(exp_sid).unwrap();
 
 		let hir::ItemKind::Function { kind: act_fun, .. } = ctx.get(*method_id).kind else {
 			send_err!(
@@ -400,8 +404,9 @@ fn low_impl_validate(
 		};
 
 		ctx.cmap.self_ty.push(type_ty);
-		TypeMatch::match_fun(ctx, sum, *exp_fun, act_fun, *pos, Some(&assoc_by_idx))?;
+		let res = TypeMatch::match_fun(ctx, sum, *exp_fun, act_fun, *pos, Some(&assoc_by_idx));
 		ctx.cmap.self_ty.pop();
+		res?;
 	}
 
 

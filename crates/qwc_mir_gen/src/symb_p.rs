@@ -356,7 +356,10 @@ impl SymbLow {
 			let size = struct_type.layout.size().unwrap_or(0);
 			let align = struct_type.layout.align().unwrap_or(1) as u64;
 
-			let vmt_sym_name = ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path);
+			let vmt_sym_name = format!(
+				"vmt_{}",
+				ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
+			);
 			let table = ctx.cre.extra(&method_symbs);
 
 			let arch_int_ty = ctx.tin.ty_arch_int();
@@ -402,30 +405,46 @@ impl SymbLow {
 			return Success(symb_id);
 		}
 
+		fn find_impl_in_ns(
+			src: &hir::Krate,
+			rng: hir::ItemRng,
+			struct_ty: hir::TypeId,
+			iface_ty: hir::TypeId,
+		) -> Option<(hir::ItemId, hir::ItemRng)> {
+			for id in src.extra_get(rng) {
+				let it = src.get(id);
+				match it.kind {
+					hir::ItemKind::Impl {
+						type_ty: s,
+						trait_ty: Some(i),
+						methods,
+					} if s == struct_ty && i == iface_ty => return Some((id, methods)),
+					hir::ItemKind::NameSpace { rng: sub_rng } => {
+						if let Some(found) = find_impl_in_ns(src, sub_rng, struct_ty, iface_ty) {
+							return Some(found);
+						}
+					}
+					_ => {}
+				}
+			}
+			None
+		}
+
 		let root = ctx.src.root().unwrap();
 		let hir::ItemKind::RootNS { rng } = ctx.src.get(root).kind else {
 			unreachable!()
 		};
 
-		for id in ctx.src.extra_get(rng) {
+		if let Some((id, methods)) = find_impl_in_ns(ctx.src, rng, struct_ty, iface_ty) {
 			let it = ctx.src.get(id);
-			if let hir::ItemKind::Impl {
-				type_ty: s,
-				trait_ty: Some(i),
-				methods,
-			} = it.kind
-				&& s == struct_ty
-				&& i == iface_ty
-			{
-				Self::low_impl(ctx, sum, it, s, Some(i), methods)?;
-				return Success(
-					*ctx
-						.cmap
-						.cache_vmt
-						.get(&(struct_ty, iface_ty))
-						.expect("vmt must be cached"),
-				);
-			}
+			Self::low_impl(ctx, sum, it, struct_ty, Some(iface_ty), methods)?;
+			return Success(
+				*ctx
+					.cmap
+					.cache_vmt
+					.get(&(struct_ty, iface_ty))
+					.expect("vmt must be cached"),
+			);
 		}
 
 		panic!(

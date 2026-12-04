@@ -50,7 +50,7 @@ pub fn low_binary(
 
 		Gt | Lt | GtEq | LtEq | Eq | Ne => low_binary_condition(ctx, sum, it, op, lhs, rhs)?,
 
-		And | Or | Xor => low_binary_logic(ctx, it, op, lhs, rhs)?,
+		And | Or | Xor => low_binary_logic(ctx, sum, it, op, lhs, rhs)?,
 
 		_ => todo!("{op:#?}"),
 	};
@@ -439,6 +439,7 @@ fn low_binary_condition(
 
 fn low_binary_logic(
 	ctx: &mut Ctx,
+	sum: &mut Summary,
 	it: &ast::Expr,
 	op: ast::BinaryOp,
 	lhs: hir::ExprId,
@@ -447,14 +448,30 @@ fn low_binary_logic(
 	let lhs_ex = ctx.cre.get(lhs);
 	let rhs_ex = ctx.cre.get(rhs);
 
-	let lhs_ty = ctx.get(lhs_ex.ety);
-
-	if lhs_ex.ety != rhs_ex.ety {
-		panic!()
-	}
+	let lhs_ety = lhs_ex.ety;
+	let rhs_ety = rhs_ex.ety;
+	let lhs_ty = ctx.get(lhs_ety);
 
 	if !matches!(lhs_ty.kind, hir::TypeKind::Bool) {
-		panic!()
+		let found = ctx.type_name(sum, lhs_ety);
+		ret_err!(
+			sum,
+			Message::error(
+				EXPECTED_BUT_FOUND.args(&["bool", &found]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	if lhs_ety != rhs_ety {
+		let found = ctx.type_name(sum, rhs_ety);
+		ret_err!(
+			sum,
+			Message::error(
+				MISMATCHED_TYPES.args(&["bool", &found]),
+				Label::new_pos(it.pos)
+			)
+		);
 	}
 
 	use ast::BinaryOp::*;
@@ -947,7 +964,13 @@ pub fn low_field_create(
 	let (keys, sort) = {
 		let fields = match ctx.get(kind).kind {
 			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => fields,
-			_ => panic!(),
+			_ => ret_err!(
+				sum,
+				Message::error(
+					ONLY_TYPES_CAN_BE_INITIALIZED_IN_THIS_WAY,
+					Label::new_pos(brace_span)
+				)
+			),
 		};
 		let krate = ctx.get_krate(kind.cid());
 
@@ -1079,7 +1102,10 @@ pub fn low_member(
 		err_bypass!(ctx, it.pos, current_id);
 
 		let ast::ExprKind::Nick(ident) = ctx.src.get(id).kind else {
-			panic!("expected field identifier");
+			ret_err!(
+				sum,
+				Message::error(EXPECTED_IDENTIFIER, Label::new_pos(ctx.src.get(id).pos))
+			);
 		};
 
 

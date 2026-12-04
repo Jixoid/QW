@@ -177,6 +177,24 @@ fn low_unary_ref(
 	let id = ExprLow::low(ctx, fctx, sum, id)?;
 	err_bypass!(ctx, ctx.cre.get(id).pos, id);
 
+	if ism {
+		match ctx.cre.get(id).category {
+			ExprCategory::LValueMut => {}
+			ExprCategory::LValueImm => {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+				);
+			}
+			ExprCategory::RValue => {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(it.pos))
+				);
+			}
+		}
+	}
+
 	let ty = ctx.cre.get(id).ety;
 	let ty = ctx.tin.ty_ref(ctx.cre, ty, ism, None);
 
@@ -293,8 +311,8 @@ fn low_unary_neg(
 	let val_ety = ctx.cre.get(val).ety;
 	let val_ty = ctx.get(val_ety);
 
-	// Primitive integer negation
-	if let hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..) = val_ty.kind {
+	// Primitive signed integer negation
+	if let hir::TypeKind::ArchInt(true) | hir::TypeKind::Int(_, true) = val_ty.kind {
 		return hir::Expr {
 			kind: hir::ExprKind::IntNeg(val),
 			category: ExprCategory::RValue,

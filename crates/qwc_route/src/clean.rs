@@ -68,6 +68,9 @@ pub fn clean(info: CleanInfo) -> Result<(), Error> {
 
 
 pub fn clear_directory<P: AsRef<Path>>(dir_path: P) -> std::io::Result<()> {
+	if !dir_path.as_ref().exists() {
+		return Ok(());
+	}
 	for entry in fs::read_dir(dir_path)? {
 		let entry = entry?;
 		let path = entry.path();

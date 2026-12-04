@@ -93,6 +93,72 @@ impl Arch {
 	pub fn is_classic(&self) -> bool {
 		!self.is_circt() && !self.is_spirv()
 	}
+
+	pub fn parse_name(s: &str) -> Option<Self> {
+		match s.to_ascii_lowercase().as_str() {
+			"circt" => Some(Self::CIRCT),
+			"spirv" | "spirv64" => Some(Self::SpirV64),
+			"spirv32" => Some(Self::SpirV32),
+			"x86_64" | "amd64" => Some(Self::X86_64),
+			"i686" | "x86" => Some(Self::I686),
+			"arm" => Some(Self::ARM),
+			"aarch64" | "arm64" => Some(Self::AArch64),
+			"riscv32" => Some(Self::RiscV32),
+			"riscv64" => Some(Self::RiscV64),
+			_ => None,
+		}
+	}
+
+	pub fn pointer_bits(&self) -> u32 {
+		match self {
+			Self::I686 | Self::ARM | Self::RiscV32 | Self::SpirV32 => 32,
+			Self::X86_64 | Self::AArch64 | Self::RiscV64 | Self::SpirV64 | Self::CIRCT => 64,
+		}
+	}
+}
+
+impl Triple {
+	pub fn host() -> Self {
+		let arch = if cfg!(target_arch = "x86_64") {
+			Arch::X86_64
+		} else if cfg!(target_arch = "x86") {
+			Arch::I686
+		} else if cfg!(target_arch = "aarch64") {
+			Arch::AArch64
+		} else if cfg!(target_arch = "arm") {
+			Arch::ARM
+		} else if cfg!(target_arch = "riscv64") {
+			Arch::RiscV64
+		} else if cfg!(target_arch = "riscv32") {
+			Arch::RiscV32
+		} else {
+			Arch::X86_64
+		};
+
+		let (vendor, sys, abi) = if cfg!(target_os = "macos") {
+			(Vendor::Apple, Sys::Darwin, Abi::Unknown)
+		} else if cfg!(target_os = "windows") {
+			(Vendor::Unknown, Sys::Window, Abi::GNU)
+		} else if cfg!(target_os = "android") {
+			(Vendor::Unknown, Sys::Android, Abi::Android)
+		} else {
+			(Vendor::Unknown, Sys::Linux, Abi::GNU)
+		};
+
+		Triple(arch, vendor, sys, abi)
+	}
+
+	pub fn dynamic_linker(&self) -> Option<&'static str> {
+		match (self.0, self.2) {
+			(Arch::X86_64, Sys::Linux) => Some("/lib64/ld-linux-x86-64.so.2"),
+			(Arch::AArch64, Sys::Linux) => Some("/lib/ld-linux-aarch64.so.1"),
+			(Arch::I686, Sys::Linux) => Some("/lib/ld-linux.so.2"),
+			(Arch::ARM, Sys::Linux) => Some("/lib/ld-linux-armhf.so.3"),
+			(Arch::RiscV64, Sys::Linux) => Some("/lib/ld-linux-riscv64-lp64d.so.1"),
+			(Arch::AArch64, Sys::Android) => Some("/system/bin/linker64"),
+			_ => None,
+		}
+	}
 }
 
 

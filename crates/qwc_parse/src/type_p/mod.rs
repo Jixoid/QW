@@ -79,7 +79,7 @@ impl TypeParser {
 	// Ex
 	fn post_scope(ctx: &mut Ctx, lhs: TypeId) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
-		let start = lex.get(sum)?;
+		let _ = lex.get(sum)?;
 
 		let rng = {
 			let sub = Self::pre_nick(ctx!(cre, sin, far, lex, sum, side))?;
@@ -102,7 +102,7 @@ impl TypeParser {
 
 		// Post
 		Type {
-			pos: lex.pos_extend(start),
+			pos: lex.pos_extend(cre.get(lhs).pos),
 			kind: TypeKind::Path(rng),
 		}
 		.push_ok(cre)
@@ -110,8 +110,10 @@ impl TypeParser {
 
 	fn post_specialize(ctx: &mut Ctx, lhs: TypeId) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
-		let start = lex.get(sum)?;
+		let _ = lex.get(sum)?;
+		let start = cre.get(lhs).pos;
 
+		lex.split_token(sum)?;
 		let args = if lex.peek(sum)?.kind() == WK::Gt {
 			lex.bump(sum)?;
 			AnyRng::empty()
@@ -133,6 +135,7 @@ impl TypeParser {
 
 				match lex.get_k(sum)? {
 					(WK::Comma, _) => {
+						lex.split_token(sum)?;
 						if lex.peek(sum)?.kind() == WK::Gt {
 							lex.bump(sum)?;
 							break;
@@ -434,7 +437,7 @@ impl TypeParser {
 			(WK::Comma, _) => {
 				// (X, ...)
 				let mut vals = vec![kind];
-				let mut is_tuple = false;
+				let mut is_tuple = true;
 
 				loop {
 					if lex.peek(sum)?.kind() == WK::ParenR {

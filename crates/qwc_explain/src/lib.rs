@@ -128,11 +128,12 @@ fn test_code(file: &str) {
 
 
 pub fn explain(code: String) {
-	let code = match u16::from_str_radix(&code, 16) {
+	let trimmed = code.trim().trim_start_matches(['E', 'e']);
+	let code = match u16::from_str_radix(trimmed, 16) {
 		Ok(v) => v,
 		Err(_) => {
 			eprintln!(
-				"{}{} E{} is not a valid error code",
+				"{}{} {} is not a valid error code",
 				"error".red().bold(),
 				":".bright_black(),
 				code

@@ -106,7 +106,7 @@ enum MainCommands {
 		deps: Vec<String>,
 
 		/// Optimization Level
-		#[arg(short = 'O', default_value = "O0", default_missing_value = "1", num_args = 0..=1)]
+		#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
 		opt_level: OptLevel,
 
 		/// Target build destination
@@ -164,7 +164,7 @@ enum MainCommands {
 		path: PathBuf,
 
 		/// Optimization Level
-		#[arg(short = 'O', default_value = "O0", default_missing_value = "1", num_args = 0..=1)]
+		#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
 		opt_level: OptLevel,
 
 		/// Target build destination
@@ -361,21 +361,15 @@ fn main_cmd(cmd: MainCommands) {
 				}
 			}
 
-			let arch = if let Some(arch) = arch {
-				match arch.as_str() {
-					"circt" => Arch::CIRCT,
-					"spirv" => Arch::SpirV64,
-
-					c => {
-						eprintln!("unknown arch: {c}");
-						std::process::exit(1)
-					}
-				}
+			let triple = if let Some(arch) = arch {
+				let Some(arch) = Arch::parse_name(&arch) else {
+					eprintln!("unknown arch: {arch}");
+					std::process::exit(1)
+				};
+				Triple(arch, Vendor::Unknown, Sys::Linux, Abi::Unknown)
 			} else {
-				Arch::RiscV64
+				Triple::host()
 			};
-
-			let triple = Triple(arch, Vendor::Unknown, Sys::Linux, Abi::Unknown);
 			let dialect = get_dialect(triple);
 
 			let execute = if link == LinkMode::Shared && exec {

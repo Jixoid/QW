@@ -98,6 +98,9 @@ impl SymbLow {
 
 			match sym.kind {
 				SymbolKind::Function { entry, blocks } => {
+					if matches!(sym.stat, mir::SymbolStat::Import) {
+						continue;
+					}
 					let fn_id = symbols[&sym_id];
 					let fun_ty = cre.get(sym.ety);
 					let TypeKind::Fun { args, ret } = fun_ty.kind else {

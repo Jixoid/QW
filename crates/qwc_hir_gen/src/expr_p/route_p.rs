@@ -77,13 +77,15 @@ pub fn low_break(
 			let ety = ctx.cre.get(val).ety;
 
 			if let Some(lty) = lloop.ret_ty {
-				ret_err!(
-					sum,
-					Message::error(
-						MISMATCHED_TYPES.args(&[&ctx.type_name(sum, lty), &ctx.type_name(sum, ety),]),
-						Label::new_pos(it.pos)
+				if lty != ety {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, lty), &ctx.type_name(sum, ety),]),
+							Label::new_pos(it.pos)
+						)
 					)
-				)
+				}
 			} else {
 				lloop.ret_ty = Some(ety)
 			};

@@ -141,7 +141,7 @@ impl<'a> Lexer<'a> {
 		}; // because self.peek() cached word
 
 		cache.0.kind = fk;
-		cache.0.len = unsafe { NonZero::<u16>::new_unchecked(1) };
+		cache.0.len = NonZero::<u16>::MIN;
 		cache.1 -= 1;
 
 		Status::Success(())
@@ -498,11 +498,12 @@ impl<'a> Lexer<'a> {
 						if n > 0 {
 							off += n;
 						} else if b == b'.' && !has_dot {
-							if off + 1 < size && bytes[off + 1] == b'.' {
+							if off + 1 < size && bytes[off + 1].is_ascii_digit() {
+								has_dot = true;
+								off += 1;
+							} else {
 								break;
 							}
-							has_dot = true;
-							off += 1;
 						} else {
 							break;
 						}

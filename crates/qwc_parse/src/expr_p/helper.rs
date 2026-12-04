@@ -130,6 +130,10 @@ pub fn parse_binary_op(op: WK) -> BinOp {
 		// Pipe
 		WK::Pipe => BinOp::Bin(BinaryOp::Pipe),
 
+		// Range
+		WK::Dot2 => BinOp::Bin(BinaryOp::Range),
+		WK::Dot2Eq => BinOp::Bin(BinaryOp::RangeEq),
+
 		// Special
 		WK::Eq => BinOp::Assign,
 		WK::ArrowLeft => BinOp::Exchange,

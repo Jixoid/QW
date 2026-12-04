@@ -32,6 +32,7 @@ mod route_p;
 
 
 bitflags! {
+	#[derive(Copy, Clone)]
 	pub struct ExprRestriction: u8 {
 		const NO_FIELD_INIT = 1;
 	}
@@ -116,7 +117,7 @@ impl ExprParser {
 				// Access
 				WK::Dot => postfix_p::post_member(ctx, start, lhs)?,
 
-				WK::Colon2 => postfix_p::post_scope_spec(ctx, start, lhs)?,
+				WK::Colon2 => postfix_p::post_scope_spec(ctx, start, lhs, rest)?,
 
 				// Operator
 				WK::Bang2 | WK::Question | WK::Amp | WK::Caret => operator_p::post_unary(ctx, start, lhs)?,
@@ -146,7 +147,7 @@ impl ExprParser {
 				_ => break,
 			};
 
-			let rhs = Self::read_expr_sub(ctx, r_bp)?;
+			let rhs = Self::rest_read_expr_sub(ctx, rest, r_bp)?;
 
 			let kind = match helper::parse_binary_op(op_tok.kind()) {
 				BinOp::Bin(op) => ExprKind::Binary { op, lhs, rhs },

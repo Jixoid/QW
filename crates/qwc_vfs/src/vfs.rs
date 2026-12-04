@@ -71,6 +71,9 @@ impl Vfs {
 			&& let Ok(disk_content) = fs::read(&normalized)
 		{
 			self.files[file_id.0 as usize] = VfsFile::new(file_id, normalized, disk_content, 0, false);
+		} else {
+			self.path_to_id.remove(&normalized);
+			self.files[file_id.0 as usize] = VfsFile::new(file_id, normalized, Vec::new(), 0, false);
 		}
 
 		Some(file_id)
@@ -127,5 +130,22 @@ impl Vfs {
 	pub fn clear(&mut self) {
 		self.files.clear();
 		self.path_to_id.clear();
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn test_remove_overlay_nonexistent_disk_file() {
+		let mut vfs = Vfs::new();
+		let path = PathBuf::from("/tmp/qw_nonexistent_vfs_test_file.qw");
+		let _ = vfs.set_overlay(&path, b"fun main() {}".to_vec(), 1);
+		assert!(vfs.get_by_path(&path).is_some());
+
+		assert!(vfs.remove_overlay(&path).is_some());
+		assert!(vfs.get_by_path(&path).is_none());
+		assert!(vfs.read(&path).is_err());
 	}
 }
