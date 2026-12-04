@@ -988,10 +988,30 @@ pub fun main() {
 	);
 
 	let elf = std::fs::read(&out).expect("failed to read compiled android ELF");
-	assert!(elf.len() >= 20, "ELF too short");
+	assert!(elf.len() >= 64, "ELF too short");
 	assert_eq!(&elf[0..4], b"\x7fELF", "not an ELF binary");
 	assert_eq!(elf[4], 2, "expected 64-bit ELF (ELFCLASS64)");
 	assert_eq!(elf[5], 1, "expected little-endian ELF");
 	let e_machine = u16::from_le_bytes([elf[18], elf[19]]);
 	assert_eq!(e_machine, 183, "expected EM_AARCH64 (183), got {e_machine}");
+
+	// Verify 16KB (16384) PT_LOAD alignment required for Android 15+
+	let e_phoff = u64::from_le_bytes(elf[32..40].try_into().unwrap()) as usize;
+	let e_phentsize = u16::from_le_bytes([elf[54], elf[55]]) as usize;
+	let e_phnum = u16::from_le_bytes([elf[56], elf[57]]) as usize;
+	let mut load_segments = 0;
+	for i in 0..e_phnum {
+		let off = e_phoff + i * e_phentsize;
+		let p_type = u32::from_le_bytes(elf[off..off + 4].try_into().unwrap());
+		if p_type == 1 {
+			// PT_LOAD
+			let p_align = u64::from_le_bytes(elf[off + 48..off + 56].try_into().unwrap());
+			assert_eq!(
+				p_align, 16384,
+				"expected 16KB (16384) alignment on PT_LOAD segment {i}, got {p_align}"
+			);
+			load_segments += 1;
+		}
+	}
+	assert!(load_segments > 0, "expected at least one PT_LOAD segment");
 }

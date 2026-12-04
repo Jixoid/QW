@@ -553,6 +553,10 @@ pub fn build_link(
 		);
 
 	if info.triple.is_android() {
+		owned_args.push("-z".to_string());
+		owned_args.push("max-page-size=16384".to_string());
+		owned_args.push("-z".to_string());
+		owned_args.push("common-page-size=16384".to_string());
 		if needs_libc {
 			for dir in find_android_ndk_lib_dirs(info.triple)? {
 				owned_args.push(format!("-L{}", dir.display()));
