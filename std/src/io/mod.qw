@@ -1,4 +1,14 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
 use sys::linux::io::{IO};
+
 
 pub iface Read {
   fun read(&mut self, buf: &mut [u8]) -> ?usize;
@@ -7,6 +17,7 @@ pub iface Read {
 pub iface Write {
   fun write(&mut self, buf: &[u8]) -> ?usize;
 }
+
 
 pub struct Stdin {}
 pub struct Stdout {}

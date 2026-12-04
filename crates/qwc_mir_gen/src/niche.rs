@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use qwc_comptime::{Evaluator, GetConst};
@@ -65,9 +63,9 @@ pub fn is_uninhabited(ctx: &Ctx, ty: hir::TypeId) -> bool {
 		hir::TypeKind::ItemEnum { values, .. } => values.is_empty(),
 		hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
 			let krate = ctx.get_krate(ty.cid());
-			krate.extra_get(rng).any(|fid| {
-				matches!(*krate.get(fid), hir::Thing::NamedType(_, fty) if is_uninhabited(ctx, fty))
-			})
+			krate.extra_get(rng).any(
+				|fid| matches!(*krate.get(fid), hir::Thing::NamedType(_, fty) if is_uninhabited(ctx, fty)),
+			)
 		}
 		hir::TypeKind::Tuple(rng) | hir::TypeKind::ItemTuple { fields: rng, .. } => {
 			let krate = ctx.get_krate(ty.cid());
@@ -831,13 +829,23 @@ mod tests {
 			mkind,
 			mir::TypeKind::Int(NonZeroU32::new(8).unwrap(), false)
 		);
-		assert!(matches!(enc, VariantEncoding::Niche { data_variant: 0, .. }));
+		assert!(matches!(
+			enc,
+			VariantEncoding::Niche {
+				data_variant: 0,
+				..
+			}
+		));
 
 		let (_, enc) = check(opt_opt_bool, Some(1), Some(1));
 		assert!(matches!(
 			enc,
 			VariantEncoding::Niche {
-				niche: Niche { start: 3, count: 253, .. },
+				niche: Niche {
+					start: 3,
+					count: 253,
+					..
+				},
 				..
 			}
 		));
@@ -847,7 +855,12 @@ mod tests {
 		assert!(matches!(
 			enc,
 			VariantEncoding::Niche {
-				niche: Niche { offset: 0, size: 8, start: 0, count: 1 },
+				niche: Niche {
+					offset: 0,
+					size: 8,
+					start: 0,
+					count: 1
+				},
 				..
 			}
 		));
@@ -876,7 +889,12 @@ mod tests {
 		assert!(matches!(
 			enc,
 			VariantEncoding::Niche {
-				niche: Niche { offset: 8, size: 8, start: 0, count: 1 },
+				niche: Niche {
+					offset: 8,
+					size: 8,
+					start: 0,
+					count: 1
+				},
 				..
 			}
 		));

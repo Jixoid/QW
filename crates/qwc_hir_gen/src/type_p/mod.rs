@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use itertools::{Itertools, izip};
@@ -61,7 +59,6 @@ impl TypeLow {
 	}
 
 	fn low_inner(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
-
 		let it = ctx.src.get(id);
 
 		use ast::TypeKind::*;
@@ -472,10 +469,7 @@ impl TypeMatch {
 			(hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => {
 				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 			}
-			(
-				hir::TypeKind::Result { sub: s1, err: e1 },
-				hir::TypeKind::Result { sub: s2, err: e2 },
-			) => {
+			(hir::TypeKind::Result { sub: s1, err: e1 }, hir::TypeKind::Result { sub: s2, err: e2 }) => {
 				Self::matches(ctx, sum, s1, s2, pos, assoc_types)?;
 				Self::matches(ctx, sum, e1, e2, pos, assoc_types)
 			}

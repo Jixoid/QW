@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use std::env;
@@ -31,7 +29,15 @@ fn self_test() -> Result<(), ()> {
 
 	run_step(1, "Build binaries (qw, qw-compiler, qw-lsp)", || {
 		cargo_cmd(
-			&["build", "-p", "qwc_cli", "-p", "qwc_compiler", "-p", "qwc_lsp"],
+			&[
+				"build",
+				"-p",
+				"qwc_cli",
+				"-p",
+				"qwc_compiler",
+				"-p",
+				"qwc_lsp",
+			],
 			&[],
 		)
 	})?;

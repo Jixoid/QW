@@ -74,9 +74,11 @@ Tüm teknik belgelere [`/doc`](doc/README.md) dizininden erişebilirsiniz:
 
 ## Lisans
 
-Bu proje GNU Genel Kamu Lisansı versiyon 3 (GPL3) kapsamında lisanslanmıştır.
+Bu proje yalnızca GNU Genel Kamu Lisansı sürüm 3 (GPLv3) altında lisanslanmıştır.
 
-Copyright (c) 2025-2026 Kadir Aydın.
+Telif Hakkı Kadir Aydın.
+
+> **Not:** `qw` için `rtl`, `sys` ve `std` kütüphaneleri, Mozilla Kamu Lisansı sürüm 2.0 (MPL-2.0) altında ayrı olarak lisanslanmıştır.
 
 ---
 

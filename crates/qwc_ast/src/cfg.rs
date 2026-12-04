@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use qwc_string_interner::StrInterner;
@@ -58,21 +56,23 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 	match (key, &pred.kind) {
 		("all", AttrKind::List(list)) => list.iter().all(|p| eval_pred(cre, sin, p, cfg)),
 		("any", AttrKind::List(list)) => list.iter().any(|p| eval_pred(cre, sin, p, cfg)),
-		("not", AttrKind::List(list)) => {
-			list.len() == 1 && !eval_pred(cre, sin, &list[0], cfg)
+		("not", AttrKind::List(list)) => list.len() == 1 && !eval_pred(cre, sin, &list[0], cfg),
+
+		("os" | "target_os", kind) => {
+			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.2.matches_cfg(v))
 		}
 
-		("os" | "target_os", kind) => extract_str_val(cre, sin, kind)
-			.is_some_and(|v| cfg.triple.2.matches_cfg(v)),
+		("arch" | "target_arch", kind) => {
+			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.0.matches_cfg(v))
+		}
 
-		("arch" | "target_arch", kind) => extract_str_val(cre, sin, kind)
-			.is_some_and(|v| cfg.triple.0.matches_cfg(v)),
+		("abi" | "target_abi", kind) => {
+			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.3.matches_cfg(v))
+		}
 
-		("abi" | "target_abi", kind) => extract_str_val(cre, sin, kind)
-			.is_some_and(|v| cfg.triple.3.matches_cfg(v)),
-
-		("vendor" | "target_vendor", kind) => extract_str_val(cre, sin, kind)
-			.is_some_and(|v| cfg.triple.1.matches_cfg(v)),
+		("vendor" | "target_vendor", kind) => {
+			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.1.matches_cfg(v))
+		}
 
 		("pointer_width" | "target_pointer_width", kind) => {
 			let bits = cfg.triple.0.pointer_bits();
@@ -81,8 +81,7 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 				.is_some_and(|v| v == bits)
 		}
 
-		("feature", kind) => extract_str_val(cre, sin, kind)
-			.is_some_and(|v| cfg.feats.contains(v)),
+		("feature", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.feats.contains(v)),
 
 		("unix", AttrKind::One()) => cfg.triple.2.is_unix(),
 		("windows", AttrKind::One()) => matches!(cfg.triple.2, Sys::Window),
@@ -93,12 +92,7 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 
 /// Evaluates all `![cfg(...)]` attributes attached to an AST node.
 /// Returns `true` if no `cfg` attribute is attached or if every `cfg` attribute holds.
-pub fn eval_cfg_attrs(
-	cre: &Krate,
-	sin: &StrInterner,
-	id: impl Into<AnyId>,
-	cfg: &CfgCtx,
-) -> bool {
+pub fn eval_cfg_attrs(cre: &Krate, sin: &StrInterner, id: impl Into<AnyId>, cfg: &CfgCtx) -> bool {
 	let Some(attrs) = cre.get_attached::<Vec<Attribute>>(id) else {
 		return true;
 	};
@@ -163,12 +157,7 @@ pub fn filter_cfg_fields(
 
 /// Filters a range of AST items by their `![cfg(...)]` attributes, recursing into nested modules,
 /// generics, impls, traits, and ifaces.
-pub fn filter_cfg_items(
-	cre: &mut Krate,
-	sin: &StrInterner,
-	rng: ItemRng,
-	cfg: &CfgCtx,
-) -> ItemRng {
+pub fn filter_cfg_items(cre: &mut Krate, sin: &StrInterner, rng: ItemRng, cfg: &CfgCtx) -> ItemRng {
 	let all_ids: Vec<ItemId> = cre.extra_get(rng).collect();
 	let mut kept: Vec<ItemId> = Vec::with_capacity(all_ids.len());
 

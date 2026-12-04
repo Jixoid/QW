@@ -1,13 +1,12 @@
-/*
-	This file is part of QAOS
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
 
 use std::io::{Read, Write};
 use std::sync::Arc;
@@ -41,35 +40,40 @@ impl hir::LazyLoader for UnitLoader {
 	fn load_type(&self, idx: usize) -> hir::Type {
 		let offset = self.type_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+		let mut dec =
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Type::decode(&mut dec).expect("failed to decode lazy type")
 	}
 
 	fn load_expr(&self, idx: usize) -> hir::Expr {
 		let offset = self.expr_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+		let mut dec =
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Expr::decode(&mut dec).expect("failed to decode lazy expr")
 	}
 
 	fn load_item(&self, idx: usize) -> hir::Item {
 		let offset = self.item_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+		let mut dec =
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Item::decode(&mut dec).expect("failed to decode lazy item")
 	}
 
 	fn load_thing(&self, idx: usize) -> hir::Thing {
 		let offset = self.thin_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+		let mut dec =
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Thing::decode(&mut dec).expect("failed to decode lazy thing")
 	}
 
 	fn load_dpath(&self, idx: usize) -> hir::DefPath {
 		let offset = self.dpath_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+		let mut dec =
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::DefPath::decode(&mut dec).expect("failed to decode lazy defpath")
 	}
 }
@@ -246,9 +250,7 @@ impl Unit {
 
 		let old_cid = hir::CID::decode(&mut dec)?;
 		let (cid, cid_remap) = match target_cid {
-			Some(new_cid) if new_cid != old_cid => {
-				(new_cid, Some((old_cid.as_u16(), new_cid.as_u16())))
-			}
+			Some(new_cid) if new_cid != old_cid => (new_cid, Some((old_cid.as_u16(), new_cid.as_u16()))),
 			_ => (old_cid, None),
 		};
 		dec.cid_remap = cid_remap;

@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use itertools::{Itertools, izip};
@@ -212,7 +210,8 @@ fn low_binary_condition(
 		&& matches!(
 			lhs_ty.kind,
 			hir::TypeKind::ItemEnum { .. } | hir::TypeKind::ItemFlag { .. }
-		) && matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+		)
+		&& matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
 	{
 		let op = match op {
 			ast::BinaryOp::Eq => hir::IntConditionOp::Eq,
@@ -566,8 +565,7 @@ fn low_binary_bit(
 	}
 
 	// Flags bitwise `&`, `|`, `^`
-	if matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
-		&& matches!(op, BitAnd | BitOr | BitXor)
+	if matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. }) && matches!(op, BitAnd | BitOr | BitXor)
 	{
 		let op = match op {
 			BitAnd => hir::IntLogicOp::And,
@@ -1013,8 +1011,7 @@ pub fn low_call(
 			ret_err!(
 				sum,
 				Message::error(
-					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-						.args(&["0", &supplied.to_string()]),
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&["0", &supplied.to_string()]),
 					Label::new_pos(it.pos)
 				)
 			);
@@ -1033,9 +1030,7 @@ pub fn low_call(
 
 		let kind = match method {
 			hir::BuiltinMethod::FatLen => hir::ExprKind::FatPtrLen(this),
-			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr => {
-				hir::ExprKind::FatPtrData(this)
-			}
+			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr => hir::ExprKind::FatPtrData(this),
 			hir::BuiltinMethod::StrAsBytes => hir::ExprKind::StrAsBytes(this),
 		};
 
@@ -1073,8 +1068,7 @@ pub fn low_call(
 			ret_err!(
 				sum,
 				Message::error(
-					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-						.args(&["2", &user_args.len().to_string()]),
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&["2", &user_args.len().to_string()]),
 					Label::new_pos(it.pos)
 				)
 			);
@@ -1283,10 +1277,8 @@ pub fn low_call(
 							ret_err!(
 								sum,
 								Message::error(
-									MISMATCHED_TYPES.args(&[
-										&ctx.type_name(sum, kind),
-										&ctx.type_name(sum, this_ty),
-									]),
+									MISMATCHED_TYPES
+										.args(&[&ctx.type_name(sum, kind), &ctx.type_name(sum, this_ty),]),
 									Label::new_pos(this_pos)
 								)
 							);

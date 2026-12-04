@@ -74,9 +74,11 @@ Full documentation is available in the [`/doc`](doc/README.md) directory:
 
 ## License
 
-This project is licensed under the GNU General Public License version 3 (GPL3).
+This project is licensed under the GNU General Public License version 3 only (GPLv3).
 
-Copyright (c) 2025-2026 Kadir Aydın.
+Copyright Kadir Aydın.
+
+> **Note:** The `rtl`, `sys`, and `std` libraries for `qw` are licensed separately under the Mozilla Public License version 2.0 (MPL-2.0).
 
 ---
 

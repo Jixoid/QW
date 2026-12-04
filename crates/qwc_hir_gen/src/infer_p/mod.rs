@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use qwc_diagnostic::{
@@ -187,8 +185,7 @@ impl Infer {
 			let mut tmp_sum = Summary::new();
 			for (&pty, &arg) in param_tys.iter().zip(user_args.iter()) {
 				let arg_ty = ctx.cre.get(arg).ety;
-				if TypeMatch::matches(ctx, &mut tmp_sum, pty, arg_ty, ctx.cre.get(arg).pos, None)
-					.is_fail()
+				if TypeMatch::matches(ctx, &mut tmp_sum, pty, arg_ty, ctx.cre.get(arg).pos, None).is_fail()
 				{
 					return false;
 				}
@@ -208,13 +205,19 @@ impl Infer {
 				&& impls.len() > 1
 			{
 				let owns = impls.iter().any(|&ast_impl| {
-					ctx.cmap.cache_item.get(&ast_impl).copied().flatten().is_some_and(|hir_impl| {
-						if let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(hir_impl).kind {
-							ctx.cre.extra_get(methods).any(|m| m == item)
-						} else {
-							false
-						}
-					})
+					ctx
+						.cmap
+						.cache_item
+						.get(&ast_impl)
+						.copied()
+						.flatten()
+						.is_some_and(|hir_impl| {
+							if let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(hir_impl).kind {
+								ctx.cre.extra_get(methods).any(|m| m == item)
+							} else {
+								false
+							}
+						})
 				});
 				if owns {
 					candidate_impls = Some(impls.clone());
@@ -240,7 +243,9 @@ impl Infer {
 				else {
 					continue;
 				};
-				let hir::ItemKind::Function { kind: cand_fn_ty, .. } = ctx.cre.get(cand_method).kind
+				let hir::ItemKind::Function {
+					kind: cand_fn_ty, ..
+				} = ctx.cre.get(cand_method).kind
 				else {
 					continue;
 				};

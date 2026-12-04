@@ -1,13 +1,11 @@
-/*
-	This file is part of QAOS
-
-	This file is licensed under the GNU General Public License version 3 (GPL3).
-
-	You should have received a copy of the GNU General Public License
-	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
-
-	Copyright (c) 2025-2026 by Kadir Aydın.
-*/
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
 
 
 use qwc_diagnostic::{
@@ -187,9 +185,7 @@ impl ExprLow {
 			IntNeg(val) => Some(integer_p::low_int_neg(ctx, sum, bbld, val)?),
 			IntNot(val) => Some(integer_p::low_int_not(ctx, sum, bbld, val)?),
 
-			IntLogic { op, lhs, rhs } => {
-				Some(integer_p::low_int_logic(ctx, sum, bbld, op, lhs, rhs)?)
-			}
+			IntLogic { op, lhs, rhs } => Some(integer_p::low_int_logic(ctx, sum, bbld, op, lhs, rhs)?),
 			AssignIntLogic { op, lhs, rhs } => {
 				integer_p::low_assign_int_logic(ctx, sum, bbld, op, lhs, rhs)?;
 				None
@@ -840,12 +836,7 @@ impl ExprLow {
 					&& ctx.sin.str(root_sid) == "core"
 				{
 					match ctx.sin.str(name_sid) {
-						"syscall0"
-						| "syscall1"
-						| "syscall2"
-						| "syscall3"
-						| "syscall4"
-						| "syscall5"
+						"syscall0" | "syscall1" | "syscall2" | "syscall3" | "syscall4" | "syscall5"
 						| "syscall6" => Some("syscall"),
 						_ => None,
 					}
@@ -1122,7 +1113,11 @@ fn emit_store_option_some(
 		}
 		crate::VariantEncoding::Direct { .. } => {
 			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
-				bbld.build_store(slot, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(true)));
+				bbld.build_store(
+					slot,
+					ctx.tin.ty_bool(),
+					Value::Const(mir::Const::Bool(true)),
+				);
 			} else {
 				let tag_ptr = bbld
 					.emit(mir::Expr::Gep {
@@ -1132,7 +1127,11 @@ fn emit_store_option_some(
 					})
 					.unwrap()
 					.into();
-				bbld.build_store(tag_ptr, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(true)));
+				bbld.build_store(
+					tag_ptr,
+					ctx.tin.ty_bool(),
+					Value::Const(mir::Const::Bool(true)),
+				);
 				if let Some(v) = val {
 					let val_ptr = bbld
 						.emit(mir::Expr::Gep {
@@ -1188,7 +1187,11 @@ fn emit_store_option_none(
 		}
 		crate::VariantEncoding::Direct { .. } => {
 			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
-				bbld.build_store(slot, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(false)));
+				bbld.build_store(
+					slot,
+					ctx.tin.ty_bool(),
+					Value::Const(mir::Const::Bool(false)),
+				);
 			} else {
 				let tag_ptr = bbld
 					.emit(mir::Expr::Gep {
@@ -1198,7 +1201,11 @@ fn emit_store_option_none(
 					})
 					.unwrap()
 					.into();
-				bbld.build_store(tag_ptr, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(false)));
+				bbld.build_store(
+					tag_ptr,
+					ctx.tin.ty_bool(),
+					Value::Const(mir::Const::Bool(false)),
+				);
 			}
 		}
 	}
