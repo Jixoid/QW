@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+pub enum SysCall: usize {
+  NR_openat     = 56,
+  NR_close      = 57,
+  NR_read       = 63,
+  NR_write      = 64,
+  NR_exit       = 93,
+  NR_exit_group = 94,
+  NR_munmap     = 215,
+  NR_mmap       = 222,
+}

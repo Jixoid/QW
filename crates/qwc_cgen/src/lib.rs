@@ -59,6 +59,7 @@ pub struct GenOptions {
 
 pub struct LinkOptions {
 	pub triple: Option<String>,
+	pub dynamic_linker: Option<String>,
 
 	pub lto: bool,
 	pub strip: bool,

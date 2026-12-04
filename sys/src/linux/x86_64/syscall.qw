@@ -8,11 +8,13 @@
 
 
 pub enum SysCall: usize {
-  NR_read   = 0,
-  NR_write  = 1,
-  NR_open   = 2,
-  NR_close  = 3,
-  NR_mmap   = 9,
-  NR_munmap = 11,
-  NR_exit   = 60,
+  NR_read       = 0,
+  NR_write      = 1,
+  NR_open       = 2,
+  NR_close      = 3,
+  NR_mmap       = 9,
+  NR_munmap     = 11,
+  NR_exit       = 60,
+  NR_exit_group = 231,
+  NR_openat     = 257,
 }

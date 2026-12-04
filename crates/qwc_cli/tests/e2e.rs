@@ -936,3 +936,62 @@ pub fun main() {
 	);
 	assert_eq!(code, 47);
 }
+
+#[test]
+fn e2e_android_aarch64_cross_compile() {
+	let env = QwTestEnv::new("android_aarch64");
+	let src = env.dir.join("main.qw");
+	let out = env.dir.join("android_out");
+	std::fs::write(
+		&src,
+		r#"
+![cfg(all(os = "android", arch = "aarch64"))]
+fun exit_nr() -> usize {
+	93 as usize
+}
+
+![cfg(os = "windows")]
+pub mod missing_win_mod;
+
+![entry]
+pub fun main() {
+	core::syscall1(exit_nr(), 0 as usize);
+}
+"#,
+	)
+	.unwrap();
+
+	let output = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			src.to_str().unwrap(),
+			"--outdir",
+			env.dir.to_str().unwrap(),
+			"--out",
+			out.to_str().unwrap(),
+			"--target",
+			"aarch64-linux-android",
+			"--start-routine",
+			"qrt",
+			"--reloc",
+			"static",
+		])
+		.output()
+		.expect("failed to run qw compile");
+
+	assert!(
+		output.status.success(),
+		"android aarch64 cross-compile failed:\nstdout:\n{}\nstderr:\n{}",
+		String::from_utf8_lossy(&output.stdout),
+		String::from_utf8_lossy(&output.stderr)
+	);
+
+	let elf = std::fs::read(&out).expect("failed to read compiled android ELF");
+	assert!(elf.len() >= 20, "ELF too short");
+	assert_eq!(&elf[0..4], b"\x7fELF", "not an ELF binary");
+	assert_eq!(elf[4], 2, "expected 64-bit ELF (ELFCLASS64)");
+	assert_eq!(elf[5], 1, "expected little-endian ELF");
+	let e_machine = u16::from_le_bytes([elf[18], elf[19]]);
+	assert_eq!(e_machine, 183, "expected EM_AARCH64 (183), got {e_machine}");
+}

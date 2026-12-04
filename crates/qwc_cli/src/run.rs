@@ -34,6 +34,7 @@ pub fn run(info: RunInfo) -> Result<(), Error> {
 		dolink: true,
 		variant: BuildVariant::Debug,
 		start_routine: BuildStartRoutine::CQRT,
+		target: None,
 		rtl: None,
 		reloc: RelocMode::PIC,
 		mcmodel: CodeModel::Small,

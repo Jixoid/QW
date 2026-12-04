@@ -16,7 +16,14 @@ pub struct IO {}
 // function
 impl IO: BaseIO {
   pub fun open(path: ^u8, flag: OpenFlags) -> ?FD {
-    let fd = core::syscall3(SysCall::NR_open as usize, unsafe { path as usize }, flag as usize, 0 as usize);
+    let at_fdcwd: isize = -100 as isize;
+    let fd = core::syscall4(
+      SysCall::NR_openat as usize,
+      at_fdcwd as usize,
+      unsafe { path as usize },
+      flag as usize,
+      0 as usize,
+    );
 
     if fd >= 0 as isize { fd as i32 }
   }

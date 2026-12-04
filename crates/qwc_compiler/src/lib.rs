@@ -55,6 +55,10 @@ pub struct CompilerCli {
 	#[arg(long)]
 	pub arch: Option<String>,
 
+	/// Target triple (e.g. aarch64-linux-android, x86_64-linux-gnu)
+	#[arg(long)]
+	pub target: Option<String>,
+
 	/// RTL Source
 	#[arg(long)]
 	pub rtl: Option<String>,
@@ -130,7 +134,12 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		}
 	}
 
-	let triple = if let Some(arch) = cli.arch {
+	let triple = if let Some(target_str) = cli.target {
+		let Some(t) = Triple::parse(&target_str) else {
+			return Err(Error::New | format!("unknown target triple: {target_str}"));
+		};
+		t
+	} else if let Some(arch) = cli.arch {
 		let Some(arch) = Arch::parse_name(&arch) else {
 			return Err(Error::New | format!("unknown arch: {arch}"));
 		};

@@ -56,11 +56,6 @@ impl ICodeGen for GenLLVM {
 		outdir: &Path,
 		options: &GenOptions,
 	) -> Result<GenOutput, String> {
-		let ctx = Context::create();
-		let mol = Self::compile_to_module(&ctx, "main", cre, sin);
-
-		mol.verify().map_err(|err| err.to_string())?;
-
 		// Out
 		Target::initialize_all(&InitializationConfig::default());
 		let triple = options
@@ -68,6 +63,11 @@ impl ICodeGen for GenLLVM {
 			.clone()
 			.map(|str| TargetTriple::create(&str))
 			.unwrap_or_else(TargetMachine::get_default_triple);
+
+		let ctx = Context::create();
+		let mol = Self::compile_to_module(&ctx, "main", cre, sin, Some(&triple));
+
+		mol.verify().map_err(|err| err.to_string())?;
 
 		let binary = Target::from_triple(&triple)
 			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
@@ -126,9 +126,11 @@ impl ILinkObj for GenLLVM {
 				}
 
 				if options.is_dynamic {
-					cmd
-						.arg("-dynamic-linker")
-						.arg("/lib64/ld-linux-x86-64.so.2");
+					let dyn_linker = options
+						.dynamic_linker
+						.as_deref()
+						.unwrap_or("/lib64/ld-linux-x86-64.so.2");
+					cmd.arg("-dynamic-linker").arg(dyn_linker);
 				}
 			}
 		}
@@ -253,8 +255,12 @@ impl GenLLVM {
 		module_name: &str,
 		cre: &Krate,
 		sin: &StrInterner,
+		triple: Option<&TargetTriple>,
 	) -> Module<'ctx> {
 		let mol = ctx.create_module(module_name);
+		if let Some(t) = triple {
+			mol.set_triple(t);
+		}
 		let builder = ctx.create_builder();
 
 		let ictx = CtxI {
@@ -280,7 +286,7 @@ impl GenLLVM {
 
 	pub fn generate_to_string(cre: &Krate, sin: &StrInterner) -> Result<String, String> {
 		let ctx = Context::create();
-		let mol = Self::compile_to_module(&ctx, "main", cre, sin);
+		let mol = Self::compile_to_module(&ctx, "main", cre, sin, None);
 
 		mol.verify().map_err(|e| e.to_string())?;
 		Ok(mol.print_to_string().to_string())
@@ -288,7 +294,7 @@ impl GenLLVM {
 
 	pub fn generate_to_file(cre: &Krate, sin: &StrInterner, path: &Path) -> Result<(), String> {
 		let ctx = Context::create();
-		let mol = Self::compile_to_module(&ctx, "main", cre, sin);
+		let mol = Self::compile_to_module(&ctx, "main", cre, sin, None);
 
 		mol.verify().map_err(|e| e.to_string())?;
 		mol.print_to_file(path).map_err(|e| e.to_string())?;

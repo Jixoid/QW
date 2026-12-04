@@ -9,7 +9,7 @@
 
 pub mod base;
 
-![cfg(os = "linux")]
+![cfg(any(os = "linux", os = "android"))]
 pub mod linux;
-![cfg(os = "linux")]
+![cfg(any(os = "linux", os = "android"))]
 pub use linux::IO as io;

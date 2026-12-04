@@ -79,9 +79,13 @@ fn self_test() -> Result<(), ()> {
 		cargo_cmd(&["test", "--workspace", "--all-features"], &[])
 	})?;
 
-	run_step(6, "Cargo Deny (licenses & bans)", check_deny)?;
+	run_step(6, "Cargo Deny (licenses & bans)", || {
+		cargo_cmd(&["deny", "check", "--hide-inclusion-graph"], &[])
+	})?;
 
-	run_step(7, "Cargo Audit (security advisories)", check_audit)?;
+	run_step(7, "Cargo Audit (security advisories)", || {
+		cargo_cmd(&["audit"], &[])
+	})?;
 
 	let elapsed = total_start.elapsed().as_secs_f64();
 	println!(
@@ -140,33 +144,4 @@ fn cargo_cmd(args: &[&str], envs: &[(&str, String)]) -> Result<(), ()> {
 	}
 
 	Ok(())
-}
-
-fn has_cargo_subcommand(name: &str) -> bool {
-	Command::new(format!("cargo-{name}"))
-		.arg("--version")
-		.output()
-		.is_ok_and(|o| o.status.success())
-}
-
-fn check_deny() -> Result<(), ()> {
-	if !has_cargo_subcommand("deny") {
-		println!(
-			"{:>12} `cargo-deny` not found in PATH",
-			"Skipped".yellow().bold()
-		);
-		return Ok(());
-	}
-	cargo_cmd(&["deny", "check", "--hide-inclusion-graph"], &[])
-}
-
-fn check_audit() -> Result<(), ()> {
-	if !has_cargo_subcommand("audit") {
-		println!(
-			"{:>12} `cargo-audit` not found in PATH",
-			"Skipped".yellow().bold()
-		);
-		return Ok(());
-	}
-	cargo_cmd(&["audit"], &[])
 }

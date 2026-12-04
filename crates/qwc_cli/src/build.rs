@@ -22,6 +22,7 @@ pub struct BuildInfo<'a> {
 	pub opt_level: OptLevel,
 	pub variant: BuildVariant,
 	pub start_routine: BuildStartRoutine,
+	pub target: Option<String>,
 	pub rtl: Option<String>,
 	pub reloc: RelocMode,
 	pub mcmodel: CodeModel,
@@ -46,7 +47,10 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 		.path
 		.canonicalize()
 		.unwrap_or_else(|_| info.path.to_path_buf());
-	let outdir: PathBuf = canonical_root.join("build").join(variant_dir);
+	let outdir: PathBuf = match &info.target {
+		Some(t) => canonical_root.join("build").join(t).join(variant_dir),
+		None => canonical_root.join("build").join(variant_dir),
+	};
 
 	let mut far = Files::default();
 
@@ -74,11 +78,14 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 
 			build(sub_info)?;
 
-			let dep_outdir = path
+			let dep_base = path
 				.canonicalize()
 				.unwrap_or_else(|_| path.clone())
-				.join("build")
-				.join(variant_dir);
+				.join("build");
+			let dep_outdir = match &info.target {
+				Some(t) => dep_base.join(t).join(variant_dir),
+				None => dep_base.join(variant_dir),
+			};
 
 			dep_args.push(format!("{name}={}", dep_outdir.display()));
 		}
@@ -91,8 +98,15 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 		outdir.to_string_lossy().into_owned(),
 		"--krate-name".into(),
 		conf.name.clone(),
-		"--arch".into(),
-		arch_arg(conf.arch).into(),
+	];
+	if let Some(target) = &info.target {
+		args.push("--target".into());
+		args.push(target.clone());
+	} else {
+		args.push("--arch".into());
+		args.push(arch_arg(conf.arch).into());
+	}
+	args.extend([
 		"-O".into(),
 		match info.opt_level {
 			OptLevel::O0 => "O0",
@@ -129,7 +143,7 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 			CodeModel::Kernel => "kernel",
 		}
 		.into(),
-	];
+	]);
 
 	if let Some(rtl) = &info.rtl {
 		args.push("--rtl".into());

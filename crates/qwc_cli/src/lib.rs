@@ -109,6 +109,10 @@ enum MainCommands {
 		#[arg(long, default_value = "cqrt")]
 		start_routine: BuildStartRoutine,
 
+		/// Target triple (e.g. aarch64-linux-android, x86_64-linux-gnu)
+		#[arg(long)]
+		target: Option<String>,
+
 		/// RTL Source
 		#[arg(long)]
 		rtl: Option<String>,
@@ -235,6 +239,7 @@ fn main_cmd(cmd: MainCommands) {
 			opt_level,
 			variant,
 			start_routine,
+			target,
 			rtl,
 			reloc,
 			mcmodel,
@@ -248,6 +253,7 @@ fn main_cmd(cmd: MainCommands) {
 				opt_level,
 				variant,
 				start_routine,
+				target,
 				rtl,
 				reloc,
 				mcmodel,
@@ -287,6 +293,7 @@ fn main_cmd(cmd: MainCommands) {
 				opt_level: OptLevel::O0,
 				variant: BuildVariant::Debug,
 				start_routine: BuildStartRoutine::CQRT,
+				target: None,
 				rtl: None,
 				reloc: RelocMode::PIC,
 				mcmodel: CodeModel::Small,

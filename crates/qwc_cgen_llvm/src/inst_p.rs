@@ -599,20 +599,39 @@ fn emit_llvm_syscall<'ctx>(
 		vec![ret_ty.into(); call_args.len()];
 	let fn_ty = ret_ty.fn_type(&param_tys, false);
 
-	let constraints = match call_args.len() - 1 {
-		0 => "={rax},{rax},~{rcx},~{r11},~{memory}",
-		1 => "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}",
-		2 => "={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}",
-		3 => "={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}",
-		4 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},~{rcx},~{r11},~{memory}",
-		5 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},~{rcx},~{r11},~{memory}",
-		6 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}",
-		n => panic!("unsupported syscall arity: {n}"),
+	let triple = ictx.mol.get_triple();
+	let triple_str = triple.as_str().to_string_lossy();
+	let is_aarch64 = triple_str.starts_with("aarch64") || triple_str.starts_with("arm64");
+
+	let (asm_str, constraints) = if is_aarch64 {
+		let c = match call_args.len() - 1 {
+			0 => "={x0},{x8},~{memory}",
+			1 => "={x0},{x8},{x0},~{memory}",
+			2 => "={x0},{x8},{x0},{x1},~{memory}",
+			3 => "={x0},{x8},{x0},{x1},{x2},~{memory}",
+			4 => "={x0},{x8},{x0},{x1},{x2},{x3},~{memory}",
+			5 => "={x0},{x8},{x0},{x1},{x2},{x3},{x4},~{memory}",
+			6 => "={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}",
+			n => panic!("unsupported syscall arity: {n}"),
+		};
+		("svc #0", c)
+	} else {
+		let c = match call_args.len() - 1 {
+			0 => "={rax},{rax},~{rcx},~{r11},~{memory}",
+			1 => "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}",
+			2 => "={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}",
+			3 => "={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}",
+			4 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},~{rcx},~{r11},~{memory}",
+			5 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},~{rcx},~{r11},~{memory}",
+			6 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}",
+			n => panic!("unsupported syscall arity: {n}"),
+		};
+		("syscall", c)
 	};
 
 	let asm_ptr = ictx.ctx.create_inline_asm(
 		fn_ty,
-		"syscall".to_string(),
+		asm_str.to_string(),
 		constraints.to_string(),
 		true,
 		false,

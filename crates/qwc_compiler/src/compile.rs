@@ -338,7 +338,7 @@ pub fn build_cgen(
 	let now = Instant::now();
 
 	let options = GenOptions {
-		triple: None,
+		triple: Some(info.triple.llvm_triple()),
 		emit_ir,
 		opt_level: match info.opt_level {
 			OptLevel::O0 => cgen::Optimization::None,
@@ -467,46 +467,115 @@ pub fn build_link(
 		}
 	}
 
-	let mut deps = vec![];
-	let mut args = vec![];
+	fn find_android_ndk_lib_dirs(triple: Triple) -> Result<Vec<PathBuf>, Error> {
+		let ndk_triple = triple.ndk_triple().ok_or_else(|| {
+			Error::New | format!("unsupported Android architecture: {}", triple.0.as_cfg_str())
+		})?;
 
-	args.push("-L/usr/lib");
+		let ndk_root = env::var("ANDROID_NDK_HOME")
+			.ok()
+			.filter(|s| !s.is_empty())
+			.or_else(|| env::var("ANDROID_NDK_ROOT").ok().filter(|s| !s.is_empty()))
+			.map(PathBuf::from)
+			.or_else(|| {
+				let sdk = env::var("ANDROID_HOME")
+					.ok()
+					.filter(|s| !s.is_empty())
+					.or_else(|| env::var("ANDROID_SDK_ROOT").ok().filter(|s| !s.is_empty()))?;
+				let ndk_dir = Path::new(&sdk).join("ndk");
+				let mut versions: Vec<PathBuf> = fs::read_dir(&ndk_dir)
+					.ok()?
+					.filter_map(|e| e.ok().map(|e| e.path()))
+					.filter(|p| p.is_dir())
+					.collect();
+				versions.sort();
+				versions.pop()
+			})
+			.ok_or_else(|| {
+				Error::New
+					| "Android NDK not found: set ANDROID_NDK_HOME (or ANDROID_HOME), or link with `--start-routine qrt --reloc static`"
+			})?;
+
+		let prebuilt_base = ndk_root.join("toolchains/llvm/prebuilt");
+		let prebuilt = if prebuilt_base.join("linux-x86_64").is_dir() {
+			prebuilt_base.join("linux-x86_64")
+		} else {
+			fs::read_dir(&prebuilt_base)
+				.ok()
+				.and_then(|mut it| {
+					it.find_map(|e| {
+						let p = e.ok()?.path();
+						p.is_dir().then_some(p)
+					})
+				})
+				.ok_or_else(|| {
+					Error::New
+						| format!(
+							"Android NDK prebuilt toolchain not found in {}",
+							prebuilt_base.display()
+						)
+				})?
+		};
+
+		let triple_lib_dir = prebuilt.join("sysroot/usr/lib").join(ndk_triple);
+		if !triple_lib_dir.is_dir() {
+			return Err(
+				Error::New
+					| format!(
+						"Android NDK sysroot lib dir not found: {}",
+						triple_lib_dir.display()
+					),
+			);
+		}
+
+		let api = env::var("ANDROID_API")
+			.ok()
+			.filter(|s| !s.is_empty())
+			.unwrap_or_else(|| "30".to_string());
+		let api_lib_dir = triple_lib_dir.join(&api);
+
+		let mut dirs = Vec::new();
+		if api_lib_dir.is_dir() {
+			dirs.push(api_lib_dir);
+		}
+		dirs.push(triple_lib_dir);
+		Ok(dirs)
+	}
+
+	let mut deps = vec![];
+	let mut owned_args: Vec<String> = vec![];
+
+	let needs_libc = info.link == LinkMode::Exec
+		&& bld_kind == BuildKind::Exec
+		&& matches!(
+			info.start_routine,
+			BuildStartRoutine::CQRT | BuildStartRoutine::CRT
+		);
+
+	if info.triple.is_android() {
+		if needs_libc {
+			for dir in find_android_ndk_lib_dirs(info.triple)? {
+				owned_args.push(format!("-L{}", dir.display()));
+			}
+		}
+	} else {
+		owned_args.push("-L/usr/lib".to_string());
+	}
 
 	let src = if info.link == LinkMode::Exec && bld_kind == BuildKind::Exec {
 		let rt = match info.start_routine {
 			BuildStartRoutine::CQRT => {
-				args.push("-lc");
+				owned_args.push("-lc".to_string());
 				"cqrt"
 			}
 			BuildStartRoutine::CRT => {
-				args.push("-lc");
+				owned_args.push("-lc".to_string());
 				"crt"
 			}
 			BuildStartRoutine::QRT => "qrt",
 		};
 
-		let rtl_triple = {
-			let arch = match info.triple.0 {
-				Arch::X86_64 => "x86_64",
-				Arch::I686 => "i686",
-				Arch::ARM => "arm",
-				Arch::AArch64 => "aarch64",
-				Arch::RiscV32 => "riscv32",
-				Arch::RiscV64 => "riscv64",
-				_ => "unknown",
-			};
-			let sys = match info.triple.2 {
-				qwc_target::Sys::Linux => "linux",
-				qwc_target::Sys::Window => "windows",
-				_ => "unknown",
-			};
-			let abi = match info.triple.3 {
-				qwc_target::Abi::GNU => "gnu",
-				qwc_target::Abi::Android => "android",
-				_ => "gnu",
-			};
-			format!("{arch}-{sys}-{abi}")
-		};
+		let rtl_triple = info.triple.rtl_triple();
 
 		Some(format!("{}/obj/{}.o", get_rtl(&info.rtl, &rtl_triple)?, rt))
 	} else {
@@ -514,8 +583,10 @@ pub fn build_link(
 	};
 
 	if let Some(str) = &src {
-		args.push(str);
+		owned_args.push(str.clone());
 	}
+
+	let args: Vec<&str> = owned_args.iter().map(|s| s.as_str()).collect();
 
 	for dep in &info.deps {
 		deps.push(dep.path.clone());
@@ -530,7 +601,8 @@ pub fn build_link(
 
 	let options = LinkOptions {
 		target: Some(link_target),
-		triple: None,
+		triple: Some(info.triple.llvm_triple()),
+		dynamic_linker: info.triple.dynamic_linker().map(String::from),
 		is_dynamic: matches!(info.reloc, RelocMode::PIC),
 		lto: false,
 		strip: matches!(info.variant, BuildVariant::Release),

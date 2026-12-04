@@ -230,9 +230,95 @@ impl Triple {
 			(Arch::I686, Sys::Linux) => Some("/lib/ld-linux.so.2"),
 			(Arch::ARM, Sys::Linux) => Some("/lib/ld-linux-armhf.so.3"),
 			(Arch::RiscV64, Sys::Linux) => Some("/lib/ld-linux-riscv64-lp64d.so.1"),
-			(Arch::AArch64, Sys::Android) => Some("/system/bin/linker64"),
+			(Arch::AArch64 | Arch::X86_64, Sys::Android) => Some("/system/bin/linker64"),
+			(Arch::ARM | Arch::I686, Sys::Android) => Some("/system/bin/linker"),
 			_ => None,
 		}
+	}
+
+	pub fn parse(s: &str) -> Option<Self> {
+		let lower = s.to_ascii_lowercase();
+		let parts: Vec<&str> = lower.split('-').collect();
+
+		let arch = Arch::parse_name(parts.first()?)?;
+		if parts.len() == 1 {
+			let host = Self::host();
+			return Some(Triple(arch, host.1, host.2, host.3));
+		}
+
+		let has_android = parts.iter().any(|&p| p == "android" || p == "androideabi");
+		let has_windows = parts.contains(&"windows");
+		let has_darwin = parts.contains(&"macos");
+		let has_ios = parts.contains(&"ios");
+		let has_apple = parts.contains(&"apple");
+		let has_gnu = parts.contains(&"gnu");
+		let has_linux = parts.contains(&"linux");
+
+		let vendor = if has_apple || has_darwin || has_ios {
+			Vendor::Apple
+		} else {
+			Vendor::Unknown
+		};
+
+		let (sys, abi) = if has_android {
+			(Sys::Android, Abi::Android)
+		} else if has_windows {
+			(Sys::Window, Abi::GNU)
+		} else if has_darwin {
+			(Sys::Darwin, Abi::Unknown)
+		} else if has_ios {
+			(Sys::IOS, Abi::Unknown)
+		} else if has_linux || has_gnu {
+			(Sys::Linux, Abi::GNU)
+		} else {
+			return None;
+		};
+
+		Some(Triple(arch, vendor, sys, abi))
+	}
+
+	pub fn llvm_triple(&self) -> String {
+		let arch = self.0.as_cfg_str();
+		let vendor = match self.1 {
+			Vendor::Apple => "apple",
+			Vendor::Unknown => "unknown",
+		};
+		match (self.2, self.3) {
+			(Sys::Android, _) | (_, Abi::Android) => format!("{arch}-{vendor}-linux-android"),
+			(Sys::Linux, Abi::GNU) => format!("{arch}-{vendor}-linux-gnu"),
+			(Sys::Linux, Abi::Unknown) => format!("{arch}-{vendor}-linux-gnu"),
+			(Sys::Window, _) => format!("{arch}-pc-windows-gnu"),
+			(Sys::Darwin, _) => format!("{arch}-{vendor}-darwin"),
+			(Sys::IOS, _) => format!("{arch}-{vendor}-ios"),
+			(Sys::Vulkan, _) => format!("{arch}-{vendor}-vulkan"),
+			(Sys::OpenCL, _) => format!("{arch}-{vendor}-opencl"),
+		}
+	}
+
+	pub fn rtl_triple(&self) -> String {
+		let arch = self.0.as_cfg_str();
+		match (self.2, self.3) {
+			(Sys::Android, _) | (_, Abi::Android) => format!("{arch}-linux-android"),
+			(Sys::Linux, _) => format!("{arch}-linux-gnu"),
+			(Sys::Window, _) => format!("{arch}-windows-gnu"),
+			(Sys::Darwin, _) => format!("{arch}-apple-darwin"),
+			(Sys::IOS, _) => format!("{arch}-apple-ios"),
+			_ => format!("{arch}-unknown-unknown"),
+		}
+	}
+
+	pub fn ndk_triple(&self) -> Option<&'static str> {
+		match self.0 {
+			Arch::AArch64 => Some("aarch64-linux-android"),
+			Arch::ARM => Some("arm-linux-androideabi"),
+			Arch::X86_64 => Some("x86_64-linux-android"),
+			Arch::I686 => Some("i686-linux-android"),
+			_ => None,
+		}
+	}
+
+	pub fn is_android(&self) -> bool {
+		matches!(self.2, Sys::Android) || matches!(self.3, Abi::Android)
 	}
 }
 
