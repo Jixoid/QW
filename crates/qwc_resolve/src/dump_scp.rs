@@ -121,7 +121,7 @@ fn dump(dmp: &Dump, lscp: &Scope, indent: usize, f: &mut fmt::Formatter) -> fmt:
 					)?;
 				}
 
-				ScopeKindHir::Expr(..) => {
+				ScopeKindHir::Expr(..) | ScopeKindHir::GenericExpr(..) => {
 					write_indent(f, indent)?;
 					writeln!(
 						f,

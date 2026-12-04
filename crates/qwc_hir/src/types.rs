@@ -117,6 +117,10 @@ pub enum TypeKind {
 
 	// Variant
 	Option(TypeId),
+	Result {
+		sub: TypeId,
+		err: TypeId,
+	},
 
 	// Callable
 	Fun {

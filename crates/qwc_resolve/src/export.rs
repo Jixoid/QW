@@ -104,6 +104,7 @@ pub enum ExportKind {
 	GenericType(ItemId, TypeId),
 
 	Expr(ItemId, TypeId),
+	GenericExpr(ItemId, ItemId, TypeId),
 
 	NameSpace(ItemId),
 }

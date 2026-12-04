@@ -363,6 +363,10 @@ impl DumpHandler for Type {
 				write!(f, "{}", "()".bright_black())?;
 			}
 
+			TypeKind::Never => {
+				write!(f, "{}", "!".bright_black())?;
+			}
+
 			TypeKind::Range(sub) => {
 				write!(f, "{}", "..".bright_black())?;
 				sub.dump(cre, sin, far, f, indent)?;
@@ -374,17 +378,12 @@ impl DumpHandler for Type {
 				sub.dump(cre, sin, far, f, indent)?;
 			}
 
-			TypeKind::Fail(sub) => {
-				write!(f, "{}", "!".bright_black())?;
-				sub.dump(cre, sin, far, f, indent)?;
-			}
-
 			TypeKind::Result { sub, err } => {
-				write!(f, "{}", "(".bright_black())?;
+				write!(f, "{}", "<".bright_black())?;
 				sub.dump(cre, sin, far, f, indent)?;
 				write!(f, " {} ", "!".bright_black())?;
 				err.dump(cre, sin, far, f, indent)?;
-				write!(f, "{}", ")".bright_black())?;
+				write!(f, "{}", ">".bright_black())?;
 			}
 
 			TypeKind::Variant { fields, path: _ } => {
@@ -681,6 +680,7 @@ impl DumpHandler for Expr {
 		match self.kind {
 			ExprKind::SelfB() => write!(f, "{}", "Self".white())?,
 			ExprKind::SelfS() => write!(f, "{}", "self".white())?,
+			ExprKind::TypeExpr(ty) => ty.dump(cre, sin, far, f, indent)?,
 
 			ExprKind::Nick(name) => {
 				write!(f, "{}", name.str(far).white())?;

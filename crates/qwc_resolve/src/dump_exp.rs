@@ -110,7 +110,7 @@ fn dump(dmp: &Dump, exp: &Export, indent: usize, f: &mut fmt::Formatter) -> fmt:
 				)?;
 			}
 
-			ExportKind::Expr(_id, ty_id) => {
+			ExportKind::Expr(_id, ty_id) | ExportKind::GenericExpr(_, _id, ty_id) => {
 				write_indent(f, indent)?;
 				write!(f, "{} {}{} ", kw("expr"), name(name_str), punct(":"))?;
 				let dummy = Deps::default();

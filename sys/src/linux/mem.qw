@@ -1,0 +1,30 @@
+use crate::base::mem::{ProtFlags, MapFlags, Mem as BaseMem};
+use crate::linux::SysCall;
+
+pub struct Mem {}
+
+impl Mem: BaseMem {
+  pub fun map(size: usize, perm: ProtFlags, map_flags: MapFlags) -> ^mut u8 {
+    let neg_one: isize = -1 as isize;
+    let res = core::syscall6(
+      SysCall::NR_mmap as usize,
+      0 as usize,
+      size,
+      perm as usize,
+      map_flags as usize,
+      neg_one as usize,
+      0 as usize,
+    );
+
+    if res < 0 as isize && res >= (-4095 as isize) {
+      ret unsafe { (0 as usize) as ^mut u8 };
+    }
+
+    unsafe { (res as usize) as ^mut u8 }
+  }
+
+  pub fun unmap(ptr: ^mut u8, size: usize) -> bool {
+    let res = core::syscall2(SysCall::NR_munmap as usize, unsafe { ptr as usize }, size);
+    res == 0 as isize
+  }
+}

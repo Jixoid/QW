@@ -239,18 +239,29 @@ pub trait Encoder {
 pub struct DecodeCtx<'a> {
 	pub file: &'a mut dyn Read,
 	pub map: Option<&'a dyn MapDecoder>,
+	pub cid_remap: Option<(u16, u16)>,
 }
 
 impl<'a> DecodeCtx<'a> {
 	pub fn new(file: &'a mut dyn Read) -> Self {
-		Self { file, map: None }
+		Self {
+			file,
+			map: None,
+			cid_remap: None,
+		}
 	}
 
 	pub fn new_with_map(file: &'a mut dyn Read, map: &'a dyn MapDecoder) -> Self {
 		Self {
 			file,
 			map: Some(map),
+			cid_remap: None,
 		}
+	}
+
+	pub fn with_cid_remap(mut self, remap: Option<(u16, u16)>) -> Self {
+		self.cid_remap = remap;
+		self
 	}
 
 	pub fn map_decode<T: 'static>(&mut self, id: u32) -> Result<T, DecodeErr> {

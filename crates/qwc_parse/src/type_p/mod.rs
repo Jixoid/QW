@@ -32,7 +32,8 @@ impl TypeParser {
 
 		let mut lhs = match lex.peek(sum)?.kind() {
 			WK::Question => Self::pre_option(ctx!(cre, sin, far, lex, sum, side))?,
-			WK::Bang => Self::pre_fail(ctx!(cre, sin, far, lex, sum, side))?,
+			WK::Bang => Self::pre_never(ctx!(cre, sin, far, lex, sum, side))?,
+			WK::Lt => Self::pre_result(ctx!(cre, sin, far, lex, sum, side))?,
 			WK::Dot2 => Self::pre_range(ctx!(cre, sin, far, lex, sum, side))?,
 
 			WK::Amp => Self::pre_ref(ctx!(cre, sin, far, lex, sum, side))?,
@@ -73,6 +74,9 @@ impl TypeParser {
 	}
 	pub fn read_task(ctx: &mut Ctx) -> Status<TypeId> {
 		Self::pre_task(ctx, false)
+	}
+	pub fn read_slice_type(ctx: &mut Ctx) -> Status<TypeId> {
+		Self::pre_slice_array_vector(ctx)
 	}
 
 
@@ -202,17 +206,58 @@ impl TypeParser {
 		.push_ok(cre)
 	}
 
-	fn pre_fail(ctx: &mut Ctx) -> Status<TypeId> {
+	fn pre_never(ctx: &mut Ctx) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.get(sum)?;
-
-		let sub = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
-
 
 		// Post
 		Type {
 			pos: lex.pos_extend(start),
-			kind: TypeKind::Fail(sub),
+			kind: TypeKind::Never,
+		}
+		.push_ok(cre)
+	}
+
+	fn pre_result(ctx: &mut Ctx) -> Status<TypeId> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		let start = lex.get(sum)?;
+
+		let (sub, err) = if lex.peek(sum)?.kind() == WK::Bang2 {
+			// `<!! E>` == `<! ! E>`
+			let bang2 = lex.get(sum)?;
+			let sub = cre.push(Type {
+				pos: lex.pos_extend(bang2),
+				kind: TypeKind::Never,
+			});
+			let err = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+			(sub, err)
+		} else {
+			let sub = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+			match lex.get_k(sum)? {
+				(WK::Bang2, bang2) => {
+					// `<T !!>` == `<T ! !>`
+					let err = cre.push(Type {
+						pos: lex.pos_extend(bang2),
+						kind: TypeKind::Never,
+					});
+					(sub, err)
+				}
+				(WK::Bang, _) => {
+					// `<T ! E>`
+					let err = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+					(sub, err)
+				}
+				(_, c) => c.panic_kind2(sum, WK::Bang, WK::Bang2)?,
+			}
+		};
+
+		lex.split_token(sum)?;
+		lex.get(sum)?.expect_kind(sum, WK::Gt)?;
+
+		// Post
+		Type {
+			pos: lex.pos_extend(start),
+			kind: TypeKind::Result { sub, err },
 		}
 		.push_ok(cre)
 	}
@@ -434,8 +479,7 @@ impl TypeParser {
 		match lex.get_k(sum)? {
 			(WK::ParenR, _) => Success(kind), // (X)
 
-			(WK::Comma, _) => {
-				// (X, ...)
+			(WK::Comma, _) => { // (X, ...)
 				let mut vals = vec![kind];
 				let mut is_tuple = true;
 

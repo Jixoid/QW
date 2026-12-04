@@ -1,0 +1,17 @@
+pub struct Layout {
+  size: usize;
+  align: usize;
+}
+
+pub iface Allocator {
+  fun alloc(&mut self, layout: Layout) -> ^mut u8;
+  fun dealloc(&mut self, ptr: ^mut u8, layout: Layout);
+}
+
+pub fun align_up(addr: usize, align: usize) -> usize {
+  if align <= (1 as usize) {
+    ret addr;
+  }
+  let mask = align - (1 as usize);
+  (addr + mask) & (!mask)
+}

@@ -189,6 +189,17 @@ pub enum Expr {
 		callee: Value,
 		args: ValueRng,
 	},
+	CallIndirect {
+		callee: Value,
+		fn_ty: TypeId,
+		args: ValueRng,
+	},
+
+	Syscall {
+		nr: Value,
+		args: ValueRng,
+		ret: TypeId,
+	},
 
 	Gep {
 		target: Value,
@@ -234,6 +245,10 @@ pub enum Expr {
 		val: Value,
 		signed: bool,
 	},
+	IntToPtr {
+		kind: TypeId,
+		val: Value,
+	},
 
 	FloatArithmetic {
 		op: FloatArithmeticOp,
@@ -278,6 +293,8 @@ impl Expr {
 			Expr::HeapStore { .. } => false,
 
 			Expr::Call { .. } => true,
+			Expr::CallIndirect { .. } => true,
+			Expr::Syscall { .. } => true,
 
 			Expr::Gep { .. } => true,
 			Expr::Select { .. } => true,
@@ -287,6 +304,7 @@ impl Expr {
 			Expr::IntLogic { .. } => true,
 			Expr::IntUnary { .. } => true,
 			Expr::IntCast { .. } => true,
+			Expr::IntToPtr { .. } => true,
 
 			Expr::FloatArithmetic { .. } => true,
 			Expr::FloatCondition { .. } => true,

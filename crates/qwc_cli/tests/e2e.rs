@@ -579,3 +579,312 @@ pub fun main() {}
 		"E0004",
 	);
 }
+
+#[test]
+fn e2e_flags_not_masks_undefined_bits() {
+	let env = QwTestEnv::new("flags_not_mask");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+flags Perm: u8 {
+	Read,
+	Write,
+	Exec,
+}
+
+![entry]
+pub fun main() {
+	let inv: Perm = !Perm::Read;
+	// Defined bits are 1 | 2 | 4 = 7; !Read must be Write | Exec = 6 (not 254)
+	if inv == (Perm::Write | Perm::Exec) {
+		exit(inv as i32);
+	}
+	exit(99);
+}
+"#,
+	);
+	assert_eq!(code, 6);
+}
+
+#[test]
+fn e2e_result_and_never_type_syntax() {
+	let env = QwTestEnv::new("result_never_syntax");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+enum MyErr: u8 {
+	Io,
+	Parse,
+	Timeout,
+}
+
+using ResNormal = <i32 ! MyErr>;
+using ResOkOnly = <i32 !!>;
+using ResErrOnly = <!! MyErr>;
+using ResExplicitNeverOk = <i32 ! !>;
+using ResExplicitNeverErr = <! ! MyErr>;
+using ResNested = <<bool ! MyErr> ! i32>;
+using OptRef = ?&i32;
+
+![entry]
+pub fun main() {
+	exit(0);
+}
+"#,
+	);
+	assert_eq!(code, 0);
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn e2e_core_syscall_direct_linux_x86_64() {
+	let env = QwTestEnv::new("core_syscall");
+	let code = env.compile_and_run(
+		r#"
+enum SysCall: usize {
+	NR_getpid = 39,
+	NR_exit   = 60,
+}
+
+![entry]
+pub fun main() {
+	let pid = core::syscall0(SysCall::NR_getpid as usize);
+	if pid > 0 as isize {
+		core::syscall1(SysCall::NR_exit as usize, 42 as usize);
+	}
+	core::syscall1(SysCall::NR_exit as usize, 1 as usize);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_sys_crate_builds_cleanly() {
+	let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.parent()
+		.unwrap()
+		.parent()
+		.unwrap();
+	let sys_dir = workspace_root.join("sys");
+
+	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+		.arg("build")
+		.current_dir(&sys_dir)
+		.output()
+		.expect("failed to execute qw build in sys/");
+
+	assert!(
+		out.status.success(),
+		"qw build in sys/ failed.\nstdout:\n{}\nstderr:\n{}",
+		String::from_utf8_lossy(&out.stdout),
+		String::from_utf8_lossy(&out.stderr)
+	);
+}
+
+#[test]
+fn e2e_std_crate_builds_cleanly() {
+	let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.parent()
+		.unwrap()
+		.parent()
+		.unwrap();
+	let std_dir = workspace_root.join("std");
+	let sys_dir = workspace_root.join("sys");
+
+	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+		.arg("build")
+		.env("QW_SYS", &sys_dir)
+		.current_dir(&std_dir)
+		.output()
+		.expect("failed to execute qw build in std/");
+
+	assert!(
+		out.status.success(),
+		"qw build in std/ failed.\nstdout:\n{}\nstderr:\n{}",
+		String::from_utf8_lossy(&out.stdout),
+		String::from_utf8_lossy(&out.stderr)
+	);
+}
+
+#[test]
+fn e2e_core_size_of_and_align_of() {
+	let env = QwTestEnv::new("size_align_of");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+enum SmallErr: u8 {
+	A,
+	B,
+	C,
+}
+
+![entry]
+pub fun main() {
+	let s_i32 = core::size_of::<i32>();
+	let s_opt_bool = core::size_of::<?bool>();
+	let s_opt_ref = core::size_of::<?&i32>();
+	let s_res_never = core::size_of::<<i32 !!>>();
+	let s_res_niche = core::size_of::<<bool ! SmallErr>>();
+	let a_i64 = core::align_of::<i64>();
+
+	// 4 + 1 + 8 + 4 + 1 + 8 = 26
+	let total = s_i32 + s_opt_bool + s_opt_ref + s_res_never + s_res_niche + a_i64;
+	exit(total as i32);
+}
+"#,
+	);
+	assert_eq!(code, 26);
+}
+
+#[test]
+fn e2e_method_auto_ref_and_mut_check() {
+	let env = QwTestEnv::new("method_auto_ref");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Counter {
+	val: i32;
+}
+
+impl Counter {
+	pub fun get(&self) -> i32 {
+		self.^.val
+	}
+
+	pub fun inc(&mut self, by: i32) {
+		self.^.val += by;
+	}
+}
+
+![entry]
+pub fun main() {
+	var c = Counter { val: 10 };
+	c.inc(5);
+	let v1 = c.get();
+	let imm = Counter { val: 7 };
+	let v2 = imm.get();
+	exit(v1 + v2);
+}
+"#,
+	);
+	assert_eq!(code, 22);
+
+	// Calling `&mut self` on an immutable `let` binding must fail
+	env.check_err(
+		r#"
+struct Counter {
+	val: i32;
+}
+impl Counter {
+	pub fun inc(&mut self) {
+		self.^.val += 1;
+	}
+}
+![entry]
+pub fun main() {
+	let imm = Counter { val: 0 };
+	imm.inc();
+}
+"#,
+		"immutable",
+	);
+}
+
+#[test]
+fn e2e_slice_and_str_builtin_methods() {
+	let env = QwTestEnv::new("slice_methods");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let s = "hello";
+	let b = s.as_bytes();
+	let first = unsafe { b.ptr().^ };
+	// 'h' = 104, len(b) == len(s)
+	if b.len() == s.len() && first == 104_u8 {
+		exit(0);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 0);
+
+	// `.ptr()` requires an unsafe block
+	env.check_err(
+		r#"
+![entry]
+pub fun main() {
+	let s = "hi";
+	let p = s.ptr();
+}
+"#,
+		"unsafe",
+	);
+}
+
+#[test]
+fn e2e_core_convert_from_and_slice_from_raw() {
+	let env = QwTestEnv::new("convert_from_raw");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Meter {
+	val: i32;
+}
+
+impl Meter: core::convert::From<i32> {
+	pub fun from(value: i32) -> Self {
+		Meter { val: value }
+	}
+}
+
+impl Meter: core::convert::From<u8> {
+	pub fun from(value: u8) -> Self {
+		Meter { val: value as i32 }
+	}
+}
+
+![entry]
+pub fun main() {
+	let m1 = Meter::from(10_i32);
+	let m2 = Meter::from(25_u8);
+	let s = "abc";
+	let slice = unsafe { &[u8]::from_raw(s.ptr(), s.len()) };
+	let b0 = unsafe { slice.ptr().^ };
+	if slice.len() == s.len() && b0 == 97_u8 {
+		exit(m1.val + m2.val);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 35);
+
+	// `&[T]::from_raw` requires an unsafe block
+	env.check_err(
+		r#"
+![entry]
+pub fun main() {
+	let s = "hi";
+	let p = unsafe { s.ptr() };
+	let b = &[u8]::from_raw(p, s.len());
+}
+"#,
+		"unsafe",
+	);
+}

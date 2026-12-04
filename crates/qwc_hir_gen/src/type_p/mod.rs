@@ -44,6 +44,24 @@ impl TypeLow {
 			return Status::Success(id);
 		}
 
+		if !ctx.cmap.lowering_types.insert(id) {
+			let pos = ctx.src.get(id).pos;
+			ret_err!(
+				sum,
+				Message::error(
+					INVALID_VALUE.args(&["cyclic type definition"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+
+		let res = Self::low_inner(ctx, sum, id);
+		ctx.cmap.lowering_types.remove(&id);
+		res
+	}
+
+	fn low_inner(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
+
 		let it = ctx.src.get(id);
 
 		use ast::TypeKind::*;
@@ -54,6 +72,7 @@ impl TypeLow {
 
 			// Basic
 			Unit => ctx.prims.ty_unit,
+			Never => ctx.prims.ty_never,
 
 			// Reference
 			Ref {
@@ -93,6 +112,7 @@ impl TypeLow {
 
 			// Variant
 			Option(kind) => variant_p::low_option(ctx, sum, kind)?,
+			Result { sub, err } => variant_p::low_result(ctx, sum, sub, err)?,
 
 			// Context
 			SelfT => match ctx.cmap.self_ty.last() {
@@ -451,6 +471,13 @@ impl TypeMatch {
 			(hir::TypeKind::Option(..), hir::TypeKind::Unit) => Status::Success(()),
 			(hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => {
 				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+			}
+			(
+				hir::TypeKind::Result { sub: s1, err: e1 },
+				hir::TypeKind::Result { sub: s2, err: e2 },
+			) => {
+				Self::matches(ctx, sum, s1, s2, pos, assoc_types)?;
+				Self::matches(ctx, sum, e1, e2, pos, assoc_types)
 			}
 
 			(

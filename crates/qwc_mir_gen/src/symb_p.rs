@@ -447,6 +447,81 @@ impl SymbLow {
 			);
 		}
 
+		// Search dependency crates for cross-crate iface impl
+		let mut candidate_cids = vec![struct_ty.cid()];
+		if iface_ty.cid() != struct_ty.cid() {
+			candidate_cids.push(iface_ty.cid());
+		}
+		for cid in candidate_cids {
+			if cid == ctx.src.cid() {
+				continue;
+			}
+			let dep_krate = ctx.get_krate(cid);
+			let found = dep_krate.impl_items().into_iter().find_map(|impl_id| {
+				if let hir::ItemKind::Impl {
+					type_ty: s,
+					trait_ty: Some(i),
+					methods,
+				} = dep_krate.get(impl_id).kind
+					&& s == struct_ty
+					&& i == iface_ty
+				{
+					Some((impl_id, methods))
+				} else {
+					None
+				}
+			});
+
+			if let Some((impl_id, methods)) = found {
+				let method_ids: Vec<hir::ItemId> = ctx.get_krate(cid).extra_get(methods).collect();
+				let mut method_symbs = Vec::with_capacity(method_ids.len());
+				for mid in method_ids {
+					if let Some(sym_id) = Self::low(ctx, sum, mid)? {
+						method_symbs.push(sym_id);
+					}
+				}
+
+				let struct_mir_ty = TypeLow::low(ctx, sum, struct_ty)?;
+				let struct_type = ctx.cre.get(struct_mir_ty);
+				let size = struct_type.layout.size().unwrap_or(0);
+				let align = struct_type.layout.align().unwrap_or(1) as u64;
+
+				let impl_path = ctx.get(impl_id).path;
+				let vmt_sym_name = format!(
+					"vmt_{}",
+					ManglerQW::generate(ctx.get_krate(cid), ctx.deps, ctx.sin, impl_path)
+				);
+				let table = ctx.cre.extra(&method_symbs);
+
+				let arch_int_ty = ctx.tin.ty_arch_int();
+				let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+
+				let mut vmt_fields = vec![arch_int_ty, arch_int_ty, ptr_ty];
+				for _ in 0..method_symbs.len() {
+					vmt_fields.push(ptr_ty);
+				}
+
+				let rng = ctx.cre.extra(&vmt_fields);
+				let struct_kind = mir::TypeKind::Struct(rng);
+				let ety = mir::Type {
+					kind: struct_kind,
+					layout: Layouter::layout(sum, &struct_kind, ctx.tin.layinfo, ctx.cre)?,
+				}
+				.push(ctx.cre);
+
+				let vmt_id = mir::Symbol {
+					name: ctx.cre.sym(&vmt_sym_name),
+					kind: mir::SymbolKind::Vmt { size, align, table },
+					stat: mir::SymbolStat::Private,
+					ety,
+					shader: None,
+				}
+				.push(ctx.cre);
+				ctx.cmap.cache_vmt.insert((struct_ty, iface_ty), vmt_id);
+				return Success(vmt_id);
+			}
+		}
+
 		panic!(
 			"VMT not found for struct {:?} and iface {:?}",
 			struct_ty, iface_ty

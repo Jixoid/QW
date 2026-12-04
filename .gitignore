@@ -1,10 +1,5 @@
-# Helpers
-/.vscode
-/.obsidian
 /target
-/AGENTS.md
 
 # Node / VS Code Extension
 node_modules/
 *.vsix
-

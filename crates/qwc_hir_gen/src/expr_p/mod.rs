@@ -68,6 +68,16 @@ impl ExprLow {
 			Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
 			SelfS() => resolve_p::low_self(ctx, sum, it)?,
 			SelfB() => resolve_p::low_self_big(ctx, sum, it)?,
+			TypeExpr(ty_id) => {
+				let kind = crate::TypeLow::low(ctx, sum, ty_id)?;
+				let ety = ctx.tin.ty_meta(ctx.cre, kind);
+				ctx.cre.push(hir::Expr {
+					kind: hir::ExprKind::TypeOf { kind },
+					category: hir::ExprCategory::RValue,
+					pos: it.pos,
+					ety,
+				})
+			}
 
 			// Const
 			Unit => const_p::low_unit(ctx, it)?,

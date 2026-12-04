@@ -1,5 +1,8 @@
 pub mod io;
 pub use io::IO;
 
+pub mod mem;
+pub use mem::Mem;
+
 pub mod x86_64;
 pub use x86_64::SysCall;

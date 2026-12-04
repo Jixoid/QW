@@ -56,6 +56,7 @@ pub struct CacheMap {
 	pub(crate) cache_type: FxHashMap<hir::TypeId, mir::TypeId>,
 	pub(crate) cache_item: FxHashMap<hir::ItemId, Option<mir::SymbId>>,
 	pub(crate) cache_vmt: FxHashMap<(hir::TypeId, hir::TypeId), mir::SymbId>,
+	pub(crate) cache_variant: FxHashMap<hir::TypeId, crate::niche::VariantEncoding>,
 }
 
 
@@ -77,6 +78,7 @@ impl<'ast, 'hir, 'a> MGen {
 			cache_type: FxHashMap::default(),
 			cache_item: FxHashMap::default(),
 			cache_vmt: FxHashMap::default(),
+			cache_variant: FxHashMap::default(),
 		};
 
 		let root = src.root().unwrap();

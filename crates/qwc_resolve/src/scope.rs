@@ -71,6 +71,7 @@ pub enum ScopeKindHir {
 	GenericType(hir::ItemId, hir::TypeId),
 
 	Expr(hir::ItemId, hir::TypeId),
+	GenericExpr(hir::ItemId, hir::ItemId, hir::TypeId),
 
 	Module(hir::ItemId),
 }

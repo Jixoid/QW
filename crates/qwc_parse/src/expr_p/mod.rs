@@ -103,6 +103,32 @@ impl ExprParser {
 			// Operator
 			WK::Sub | WK::Add | WK::Bang => operator_p::pre_unary(ctx)?,
 
+			// Type-as-expression (e.g. `&[T]::from_raw(...)`, `&mut [T]::from_raw(...)`)
+			WK::Amp => {
+				let start = ctx.lex.get(ctx.sum)?;
+				let ism = if ctx.lex.peek(ctx.sum)?.kind() == WK::Mut {
+					ctx.lex.bump(ctx.sum)?;
+					true
+				} else {
+					false
+				};
+				let inner = crate::TypeParser::read_slice_type(ctx)?;
+				let ty = qwc_ast::Type {
+					pos: ctx.lex.pos_extend(start),
+					kind: qwc_ast::TypeKind::Ref {
+						kind: inner,
+						ism,
+						addrspace: None,
+					},
+				}
+				.push(ctx.cre);
+				Expr {
+					pos: ctx.lex.pos_extend(start),
+					kind: ExprKind::TypeExpr(ty),
+				}
+				.push(ctx.cre)
+			}
+
 			_ => ret_err!(
 				ctx.sum,
 				Message::error(EXPECTED_IDENTIFIER, Label::new_pos(ctx.lex.get(ctx.sum)?))

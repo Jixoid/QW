@@ -99,6 +99,13 @@ impl<'a> ExportCollector<'a> {
 								self.sin.str(sub_name).to_string(),
 								ExportKind::GenericType(id, kind),
 							);
+						} else if let ItemKind::Function { kind, .. } = sub.kind
+							&& let Some(sub_name) = sub.name
+						{
+							current_exports.insert(
+								self.sin.str(sub_name).to_string(),
+								ExportKind::GenericExpr(id, sub_id, kind),
+							);
 						}
 					}
 					continue;

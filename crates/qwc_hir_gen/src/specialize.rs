@@ -351,6 +351,13 @@ impl<'a> Specialization<'a> {
 				ctx.tin.ty_option(ctx.cre, ctx.ideps, kind)
 			}
 
+			hir::TypeKind::Result { sub, err } => {
+				let sub = self.sub_spec_type(ctx, sum, sub);
+				let err = self.sub_spec_type(ctx, sum, err);
+
+				ctx.tin.ty_result(ctx.cre, ctx.ideps, sub, err)
+			}
+
 			hir::TypeKind::Slice(kind) => {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 
@@ -516,6 +523,22 @@ impl<'a> Specialization<'a> {
 
 			hir::ExprKind::GlobalRef(item) => hir::Expr {
 				kind: hir::ExprKind::GlobalRef(self.sub_spec_item(ctx, sum, item)),
+				category: hir::ExprCategory::RValue,
+				ety: self.sub_spec_type(ctx, sum, it.ety),
+				pos: it.pos,
+			}
+			.push(ctx.cre),
+
+			hir::ExprKind::SizeOf(ty) => hir::Expr {
+				kind: hir::ExprKind::SizeOf(self.sub_spec_type(ctx, sum, ty)),
+				category: hir::ExprCategory::RValue,
+				ety: self.sub_spec_type(ctx, sum, it.ety),
+				pos: it.pos,
+			}
+			.push(ctx.cre),
+
+			hir::ExprKind::AlignOf(ty) => hir::Expr {
+				kind: hir::ExprKind::AlignOf(self.sub_spec_type(ctx, sum, ty)),
 				category: hir::ExprCategory::RValue,
 				ety: self.sub_spec_type(ctx, sum, it.ety),
 				pos: it.pos,

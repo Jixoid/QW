@@ -38,7 +38,7 @@ impl Infer {
 		let this_ty = ctx.cre.get(this).ety;
 
 		let method_name = if let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind {
-			ctx.cre.get(item).name
+			ctx.get(item).name
 		} else {
 			None
 		};
@@ -145,6 +145,132 @@ impl Infer {
 		}
 	}
 
+	pub fn resolve_static_method(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		callee: hir::ExprId,
+		user_args: &[hir::ExprId],
+		pos: impl Into<Span>,
+	) -> Status<hir::ExprId> {
+		let pos_span = pos.into();
+		let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind else {
+			return Status::Success(callee);
+		};
+		let Some(method_name) = ctx.get(item).name else {
+			return Status::Success(callee);
+		};
+
+		let check_fn_matches = |ctx: &mut Ctx, fn_ty: hir::TypeId| -> bool {
+			let hir::TypeKind::Fun {
+				self_kind: None,
+				args,
+				..
+			} = ctx.get(fn_ty).kind
+			else {
+				return false;
+			};
+			let param_tys: Vec<hir::TypeId> = {
+				let krate = ctx.get_krate(fn_ty.cid());
+				krate
+					.extra_get(args)
+					.map(|pid| {
+						let hir::Thing::NamedType(_, pty) = *krate.get(pid) else {
+							unreachable!()
+						};
+						pty
+					})
+					.collect()
+			};
+			if param_tys.len() != user_args.len() {
+				return false;
+			}
+			let mut tmp_sum = Summary::new();
+			for (&pty, &arg) in param_tys.iter().zip(user_args.iter()) {
+				let arg_ty = ctx.cre.get(arg).ety;
+				if TypeMatch::matches(ctx, &mut tmp_sum, pty, arg_ty, ctx.cre.get(arg).pos, None)
+					.is_fail()
+				{
+					return false;
+				}
+			}
+			true
+		};
+
+		// Fast path: already matches
+		if check_fn_matches(ctx, ctx.cre.get(callee).ety) {
+			return Status::Success(callee);
+		}
+
+		// Find owning type in local type_impls whose lowered impl produced `item`
+		let mut candidate_impls: Option<Vec<ast::ItemId>> = None;
+		for type_methods in ctx.type_impls.values() {
+			if let Some(impls) = type_methods.methods.get(&method_name)
+				&& impls.len() > 1
+			{
+				let owns = impls.iter().any(|&ast_impl| {
+					ctx.cmap.cache_item.get(&ast_impl).copied().flatten().is_some_and(|hir_impl| {
+						if let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(hir_impl).kind {
+							ctx.cre.extra_get(methods).any(|m| m == item)
+						} else {
+							false
+						}
+					})
+				});
+				if owns {
+					candidate_impls = Some(impls.clone());
+					break;
+				}
+			}
+		}
+
+		let Some(cand_impl_items) = candidate_impls else {
+			return Status::Success(callee);
+		};
+
+		let mut matched = Vec::new();
+		for impl_ast in cand_impl_items {
+			if let Success(Some(impl_hir)) = ItemLow::low(ctx, sum, impl_ast) {
+				let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(impl_hir).kind else {
+					continue;
+				};
+				let Some(cand_method) = ctx
+					.cre
+					.extra_get(methods)
+					.find(|&m| ctx.cre.get(m).name == Some(method_name))
+				else {
+					continue;
+				};
+				let hir::ItemKind::Function { kind: cand_fn_ty, .. } = ctx.cre.get(cand_method).kind
+				else {
+					continue;
+				};
+				if check_fn_matches(ctx, cand_fn_ty) {
+					matched.push((cand_method, cand_fn_ty));
+				}
+			}
+		}
+
+		if matched.len() == 1 {
+			let (m, fn_ty) = matched[0];
+			Status::Success(
+				hir::Expr {
+					kind: hir::ExprKind::GlobalRef(m),
+					category: ExprCategory::RValue,
+					pos: pos_span,
+					ety: fn_ty,
+				}
+				.push(ctx.cre),
+			)
+		} else if matched.len() > 1 {
+			ret_err!(
+				sum,
+				Message::error(AMBIGUOUS_METHOD_CALL, Label::new_pos(pos_span))
+			)
+		} else {
+			Status::Success(callee)
+		}
+	}
+
 	pub fn lookup_method(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -152,7 +278,14 @@ impl Infer {
 		sid: Sid,
 	) -> Status<hir::ExprId> {
 		let this_ty = ctx.cre.get(current_id).ety;
-		if let Some(methods) = ctx.type_impls.get(&this_ty)
+		let this_unwrapped = match ctx.get(this_ty).kind {
+			hir::TypeKind::Ref { kind, .. } => kind,
+			_ => this_ty,
+		};
+		if let Some(methods) = ctx
+			.type_impls
+			.get(&this_ty)
+			.or_else(|| ctx.type_impls.get(&this_unwrapped))
 			&& let Some(items) = methods.methods.get(&sid)
 		{
 			for &item in items {
@@ -193,6 +326,108 @@ impl Infer {
 			}
 		}
 
+		let this_unwrapped = match ctx.get(this_ty).kind {
+			hir::TypeKind::Ref { kind, .. } => kind,
+			_ => this_ty,
+		};
+
+		// Built-in methods on `&[T]` / `&mut [T]` and `&str`
+		if let hir::TypeKind::Ref {
+			kind: inner, ism, ..
+		} = ctx.get(this_ty).kind
+		{
+			let name = ctx.sin.str(sid);
+			match ctx.get(inner).kind {
+				hir::TypeKind::Slice(elem_ty) => {
+					let builtin = match name {
+						"len" => Some((hir::BuiltinMethod::FatLen, ctx.prims.ty_usize)),
+						"ptr" => Some((
+							hir::BuiltinMethod::FatPtr,
+							ctx.tin.ty_ptr(ctx.cre, elem_ty, false, None),
+						)),
+						"mut_ptr" if ism => Some((
+							hir::BuiltinMethod::FatMutPtr,
+							ctx.tin.ty_ptr(ctx.cre, elem_ty, true, None),
+						)),
+						_ => None,
+					};
+					if let Some((method, ret_ty)) = builtin {
+						return hir::Expr {
+							kind: hir::ExprKind::BoundBuiltinMethod {
+								this: current_id,
+								method,
+								ret_ty,
+							},
+							category: ExprCategory::RValue,
+							ety: ctx.prims.ty_unit,
+							pos: ctx.cre.get(current_id).pos,
+						}
+						.push_ok(ctx.cre);
+					}
+				}
+				hir::TypeKind::Str => {
+					let builtin = match name {
+						"len" => Some((hir::BuiltinMethod::FatLen, ctx.prims.ty_usize)),
+						"ptr" => Some((
+							hir::BuiltinMethod::FatPtr,
+							ctx.tin.ty_ptr(ctx.cre, ctx.prims.ty_u8, false, None),
+						)),
+						"as_bytes" => {
+							let slice_u8 = ctx.tin.ty_slice(ctx.cre, ctx.prims.ty_u8);
+							let ref_bytes = ctx.tin.ty_ref(ctx.cre, slice_u8, false, None);
+							Some((hir::BuiltinMethod::StrAsBytes, ref_bytes))
+						}
+						_ => None,
+					};
+					if let Some((method, ret_ty)) = builtin {
+						return hir::Expr {
+							kind: hir::ExprKind::BoundBuiltinMethod {
+								this: current_id,
+								method,
+								ret_ty,
+							},
+							category: ExprCategory::RValue,
+							ety: ctx.prims.ty_unit,
+							pos: ctx.cre.get(current_id).pos,
+						}
+						.push_ok(ctx.cre);
+					}
+				}
+				_ => {}
+			}
+		}
+
+		// Dynamic dispatch on `&Iface` / `&mut Iface`
+		if let hir::TypeKind::Ref { kind: iface_ty, .. } = ctx.get(this_ty).kind
+			&& let hir::TypeKind::ItemIface { methods, .. } = ctx.get(iface_ty).kind
+		{
+			let found = {
+				let krate = ctx.get_krate(iface_ty.cid());
+				krate.extra_get(methods).enumerate().find_map(|(idx, mid)| {
+					if let hir::Thing::NamedType(name, fn_ty) = *krate.get(mid)
+						&& name == sid
+					{
+						return Some((idx as u32, fn_ty));
+					}
+					None
+				})
+			};
+			if let Some((method_idx, fn_ty)) = found {
+				return hir::Expr {
+					kind: hir::ExprKind::BoundIfaceMethod {
+						this: current_id,
+						iface_ty,
+						method_idx,
+						fn_ty,
+					},
+					category: ExprCategory::RValue,
+					ety: ctx.prims.ty_unit,
+					pos: ctx.cre.get(current_id).pos,
+				}
+				.push_ok(ctx.cre);
+			}
+		}
+
 		for &cid in ctx.imods {
 			let dep_krate = ctx.ideps.get(cid);
 			for impl_id in dep_krate.impl_items() {
@@ -202,7 +437,7 @@ impl Infer {
 				else {
 					continue;
 				};
-				if type_ty != this_ty {
+				if type_ty != this_ty && type_ty != this_unwrapped {
 					continue;
 				}
 				let Some(method) = ctx
@@ -250,6 +485,26 @@ impl Infer {
 			hir::TypeKind::GenericRaw { kind, .. } => kind,
 			_ => target_ty,
 		};
+
+		// Built-in static method: `&[T]::from_raw(ptr, len)` / `&mut [T]::from_raw(ptr, len)`
+		if let hir::TypeKind::Ref {
+			kind: inner, ism, ..
+		} = ctx.get(target_unraw_ty).kind
+			&& let hir::TypeKind::Slice(elem_ty) = ctx.get(inner).kind
+			&& ctx.sin.str(sid) == "from_raw"
+		{
+			return hir::Expr {
+				kind: hir::ExprKind::BoundBuiltinStatic {
+					ret_ty: target_unraw_ty,
+					elem_ty,
+					ism,
+				},
+				category: ExprCategory::RValue,
+				pos,
+				ety: ctx.prims.ty_unit,
+			}
+			.push_ok(ctx.cre);
+		}
 		let found_const = {
 			let krate = ctx.get_krate(target_unraw_ty.cid());
 			if let hir::TypeKind::ItemEnum { values, .. } | hir::TypeKind::ItemFlag { values, .. } =

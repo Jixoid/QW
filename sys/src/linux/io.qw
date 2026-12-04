@@ -1,35 +1,34 @@
-use crate::base::io::*;
+use crate::base::io::{FD, OpenFlags, IO as BaseIO};
+use crate::linux::SysCall;
 
-pub trait IO {}
-
-priv impl i32 /* fd */: FD {}
+pub struct IO {}
 
 
 // function
-impl IO: sys::io::IO {
-  pub fun open(path: &str, flag: OpenFlags) -> ?FD {
-    let fd = core::syscall(unsafe {SysCall::NR_open as usize}, unsafe {path as usize}, unsafe {flag as usize}, 0) as isize;
+impl IO: BaseIO {
+  pub fun open(path: ^u8, flag: OpenFlags) -> ?FD {
+    let fd = core::syscall3(SysCall::NR_open as usize, unsafe { path as usize }, flag as usize, 0 as usize);
 
-    if fd >= 0 { fd as i32 }
+    if fd >= 0 as isize { fd as i32 }
   }
 
 
   pub fun read(fd: FD, buf: ^mut u8, count: usize) -> ?usize {
-    let fd = core::syscall(unsafe {SysCall::NR_read}, unsafe {buf as usize}, count) as isize;
+    let res = core::syscall3(SysCall::NR_read as usize, fd as usize, unsafe { buf as usize }, count);
 
-    if fd >= 0 { fd as usize }
+    if res >= 0 as isize { res as usize }
   }
 
   pub fun write(fd: FD, buf: ^u8, count: usize) -> ?usize {
-    let fd = core::syscall(unsafe {SysCall::NR_write}, unsafe {buf as usize}, count) as isize;
+    let res = core::syscall3(SysCall::NR_write as usize, fd as usize, unsafe { buf as usize }, count);
 
-    if fd >= 0 { fd as usize }
+    if res >= 0 as isize { res as usize }
   }
 
 
-  pub fun close(fd: FD) -> ?() {
-    let fd = core::syscall(unsafe {SysCall::NR_close}, unsafe {fd as usize}) as isize;
+  pub fun close(fd: FD) -> bool {
+    let res = core::syscall1(SysCall::NR_close as usize, fd as usize);
 
-    if fd >= 0 {()}
+    res >= 0 as isize
   }
 }

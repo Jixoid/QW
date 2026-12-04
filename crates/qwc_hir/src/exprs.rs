@@ -122,6 +122,14 @@ pub enum BoolLogicOp {
 }
 
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Encode, Decode)]
+pub enum BuiltinMethod {
+	FatLen,
+	FatPtr,
+	FatMutPtr,
+	StrAsBytes,
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub enum ExprKind {
 	GenericExpr {
@@ -161,6 +169,8 @@ pub enum ExprKind {
 	TypeOf {
 		kind: TypeId,
 	},
+	SizeOf(TypeId),
+	AlignOf(TypeId),
 
 	// Assign
 	Assign {
@@ -195,6 +205,36 @@ pub enum ExprKind {
 	BoundSelfMethod {
 		callee: ExprId,
 		this: ExprId,
+	},
+	BoundIfaceMethod {
+		this: ExprId,
+		iface_ty: TypeId,
+		method_idx: u32,
+		fn_ty: TypeId,
+	},
+	IfaceCall {
+		this: ExprId,
+		iface_ty: TypeId,
+		method_idx: u32,
+		fn_ty: TypeId,
+		args: ExprRng,
+	},
+	BoundBuiltinMethod {
+		this: ExprId,
+		method: BuiltinMethod,
+		ret_ty: TypeId,
+	},
+	FatPtrLen(ExprId),
+	FatPtrData(ExprId),
+	StrAsBytes(ExprId),
+	BoundBuiltinStatic {
+		ret_ty: TypeId,
+		elem_ty: TypeId,
+		ism: bool,
+	},
+	SliceFromRaw {
+		ptr: ExprId,
+		len: ExprId,
 	},
 
 	// Field

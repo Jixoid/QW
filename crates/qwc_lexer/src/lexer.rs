@@ -132,6 +132,7 @@ impl<'a> Lexer<'a> {
 			WK::Caret2 => WK::Caret,
 			WK::Amp2 => WK::Amp,
 			WK::Gt2 => WK::Gt,
+			WK::Lt2 => WK::Lt,
 
 			_ => return Success(()),
 		};

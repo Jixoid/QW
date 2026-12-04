@@ -1,0 +1,31 @@
+use sys::linux::io::{IO};
+
+pub iface Read {
+  fun read(&mut self, buf: &mut [u8]) -> ?usize;
+}
+
+pub iface Write {
+  fun write(&mut self, buf: &[u8]) -> ?usize;
+}
+
+pub struct Stdin {}
+pub struct Stdout {}
+pub struct Stderr {}
+
+impl Stdin: Read {
+  pub fun read(&mut self, buf: &mut [u8]) -> ?usize {
+    IO::read(0, unsafe { buf.mut_ptr() }, buf.len())
+  }
+}
+
+impl Stdout: Write {
+  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+    IO::write(1, unsafe { buf.ptr() }, buf.len())
+  }
+}
+
+impl Stderr: Write {
+  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+    IO::write(2, unsafe { buf.ptr() }, buf.len())
+  }
+}

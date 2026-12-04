@@ -396,6 +396,14 @@ impl DumpHandler for Type {
 				kind.dump(ctx, f, indent)?;
 			}
 
+			Result { sub, err } => {
+				write!(f, "{}", ty("<"))?;
+				sub.dump(ctx, f, indent)?;
+				write!(f, " {} ", ty("!"))?;
+				err.dump(ctx, f, indent)?;
+				write!(f, "{}", ty(">"))?;
+			}
+
 			Meta(kind) => {
 				write!(f, "{}", punct("#"))?;
 				kind.dump(ctx, f, indent)?;
@@ -658,6 +666,16 @@ impl DumpHandler for Expr {
 			ExprKind::TypeOf { kind } => {
 				ctx.get(kind).dump(ctx, f, indent)?;
 			}
+			ExprKind::SizeOf(kind) => {
+				write!(f, "size_of::<")?;
+				ctx.get(kind).dump(ctx, f, indent)?;
+				write!(f, ">()")?;
+			}
+			ExprKind::AlignOf(kind) => {
+				write!(f, "align_of::<")?;
+				ctx.get(kind).dump(ctx, f, indent)?;
+				write!(f, ">()")?;
+			}
 
 			// Call
 			ExprKind::Call { callee, args } => {
@@ -679,6 +697,57 @@ impl DumpHandler for Expr {
 				write!(f, "{}{}{} ", punct("("), tmpval("@self"), punct(":"))?;
 				this.dump(ctx, f, indent)?;
 				write!(f, "{}", punct(")"))?;
+			}
+
+			ExprKind::BoundIfaceMethod {
+				this, method_idx, ..
+			} => {
+				this.dump(ctx, f, indent)?;
+				write!(f, ".vmt[{method_idx}]")?;
+			}
+
+			ExprKind::IfaceCall {
+				this,
+				method_idx,
+				args,
+				..
+			} => {
+				this.dump(ctx, f, indent)?;
+				write!(f, ".vmt[{method_idx}](")?;
+				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, ", ")?;
+					}
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
+
+			ExprKind::BoundBuiltinMethod { this, method, .. } => {
+				this.dump(ctx, f, indent)?;
+				write!(f, ".{method:?}")?;
+			}
+			ExprKind::FatPtrLen(expr) => {
+				expr.dump(ctx, f, indent)?;
+				write!(f, ".len()")?;
+			}
+			ExprKind::FatPtrData(expr) => {
+				expr.dump(ctx, f, indent)?;
+				write!(f, ".ptr()")?;
+			}
+			ExprKind::StrAsBytes(expr) => {
+				expr.dump(ctx, f, indent)?;
+				write!(f, ".as_bytes()")?;
+			}
+			ExprKind::BoundBuiltinStatic { .. } => {
+				write!(f, "&[T]::from_raw")?;
+			}
+			ExprKind::SliceFromRaw { ptr, len } => {
+				write!(f, "&[T]::from_raw(")?;
+				ptr.dump(ctx, f, indent)?;
+				write!(f, ", ")?;
+				len.dump(ctx, f, indent)?;
+				write!(f, ")")?;
 			}
 
 			// Field

@@ -107,7 +107,14 @@ pub fn low_trait(
 				}
 
 				ast::FieldKind::Type(kind) => {
-					let kind = kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
+					let lscp = ctx
+						.lscp
+						.parent
+						.and_then(|p| ctx.scp.get(&p))
+						.unwrap_or(ctx.lscp);
+					let kind = kind
+						.map(|id| TypeLow::low(crate::ctx!(lscp -> ctx), sum, id))
+						.transpose()?;
 
 					// Post
 					let id = match kind {

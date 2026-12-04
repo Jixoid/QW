@@ -11,7 +11,7 @@
 
 
 use std::{num::NonZero, slice};
-use qwc_serial_macro::{Decode, Encode};
+use qwc_serial_macro::Encode;
 
 use qwc_arena::Arena;
 
@@ -22,8 +22,27 @@ use crate::{
 };
 
 
-#[derive(Debug, Copy, Clone, Encode, Decode, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, Encode, PartialEq, Eq, Hash)]
 pub struct CID(pub(crate) NonZero<u16>);
+
+impl CID {
+	pub const fn as_u16(self) -> u16 {
+		self.0.get()
+	}
+}
+
+impl qwc_serial::Decoder for CID {
+	fn decode(ctx: &mut qwc_serial::DecodeCtx) -> Result<Self, qwc_serial::DecodeErr> {
+		let mut raw = u16::decode(ctx)?;
+		if let Some((old, new)) = ctx.cid_remap
+			&& raw == old
+		{
+			raw = new;
+		}
+		let nz = NonZero::<u16>::new(raw).ok_or(qwc_serial::DecodeErr::ImpossibleData)?;
+		Ok(CID(nz))
+	}
+}
 
 
 #[derive(Default, Clone)]

@@ -52,10 +52,10 @@ pub enum TypeKind {
 
 	// Basic
 	Unit,
+	Never,
 	Range(TypeId),
 
 	// Variant
-	Fail(TypeId),
 	Option(TypeId),
 	Result {
 		sub: TypeId,

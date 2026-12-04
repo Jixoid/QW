@@ -584,7 +584,10 @@ impl Backend {
 							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::GenericType(..)) => {
 								CompletionItemKind::STRUCT
 							}
-							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::Expr(_, _)) => {
+							qwc_resolve::ScopeKind::Hir(
+								qwc_resolve::ScopeKindHir::Expr(_, _)
+								| qwc_resolve::ScopeKindHir::GenericExpr(..),
+							) => {
 								CompletionItemKind::FUNCTION
 							}
 							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::Module(_)) => {
@@ -610,7 +613,8 @@ impl Backend {
 					let item_kind = match kind {
 						qwc_resolve::ExportKind::Type(_) => CompletionItemKind::STRUCT,
 						qwc_resolve::ExportKind::GenericType(..) => CompletionItemKind::STRUCT,
-						qwc_resolve::ExportKind::Expr(_, _) => CompletionItemKind::FUNCTION,
+						qwc_resolve::ExportKind::Expr(_, _)
+						| qwc_resolve::ExportKind::GenericExpr(..) => CompletionItemKind::FUNCTION,
 						qwc_resolve::ExportKind::NameSpace(_) => CompletionItemKind::MODULE,
 					};
 					items.push(CompletionItem {

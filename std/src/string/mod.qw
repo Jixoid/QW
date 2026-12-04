@@ -1,0 +1,165 @@
+use crate::alloc::layout::{Layout, Allocator};
+use crate::io::{Write};
+
+
+pub struct String {
+  ptr: ^mut u8;
+  len: usize;
+  cap: usize;
+  alloc: &mut Allocator;
+}
+
+impl String {
+  pub fun new(alloc: &mut Allocator) -> Self {
+    Self {
+      ptr: unsafe { (0 as usize) as ^mut u8 },
+      len: 0 as usize,
+      cap: 0 as usize,
+      alloc: alloc,
+    }
+  }
+
+  pub fun with_capacity(alloc: &mut Allocator, cap: usize) -> String {
+    if cap == (0 as usize) {
+      ret String::new(alloc);
+    }
+    let ptr = alloc.alloc(Layout { size: cap, align: 1 as usize });
+    let actual_cap = if unsafe { ptr as usize } == (0 as usize) {
+      0 as usize
+    } else {
+      cap
+    };
+    String {
+      ptr: ptr,
+      len: 0 as usize,
+      cap: actual_cap,
+      alloc: alloc,
+    }
+  }
+
+  pub fun len(&self) -> usize {
+    self.^.len
+  }
+
+  pub fun cap(&self) -> usize {
+    self.^.cap
+  }
+
+  pub fun is_empty(&self) -> bool {
+    self.^.len == (0 as usize)
+  }
+
+  pub fun as_ptr(&self) -> ^u8 {
+    unsafe { self.^.ptr as ^u8 }
+  }
+
+  pub fun as_bytes(&self) -> &[u8] {
+    unsafe { &[u8]::from_raw(self.^.ptr as ^u8, self.^.len) }
+  }
+
+  pub fun clear(&mut self) {
+    self.^.len = 0 as usize;
+  }
+
+  pub fun reserve(&mut self, additional: usize) {
+    let needed = self.^.len + additional;
+    if needed <= self.^.cap {
+      ret;
+    }
+
+    var new_cap = if self.^.cap == (0 as usize) {
+      16 as usize
+    } else {
+      self.^.cap * (2 as usize)
+    };
+    while new_cap < needed {
+      new_cap = new_cap * (2 as usize);
+    }
+
+    let new_ptr = self.^.alloc.alloc(Layout { size: new_cap, align: 1 as usize });
+    let new_addr = unsafe { new_ptr as usize };
+    if new_addr == (0 as usize) {
+      ret;
+    }
+
+    let old_ptr = self.^.ptr;
+    let old_addr = unsafe { old_ptr as usize };
+    let old_cap = self.^.cap;
+
+    if old_addr != (0 as usize) && self.^.len > (0 as usize) {
+      var i: usize = 0 as usize;
+      while i < self.^.len {
+        unsafe {
+          let src_p = (old_addr + i) as ^u8;
+          let dst_p = (new_addr + i) as ^mut u8;
+          dst_p.^ = src_p.^;
+        }
+        i += (1 as usize);
+      }
+    }
+
+    if old_addr != (0 as usize) && old_cap > (0 as usize) {
+      self.^.alloc.dealloc(old_ptr, Layout { size: old_cap, align: 1 as usize });
+    }
+
+    self.^.ptr = new_ptr;
+    self.^.cap = new_cap;
+  }
+
+  pub fun push_byte(&mut self, b: u8) {
+    self.reserve(1 as usize);
+    let base = unsafe { self.^.ptr as usize };
+    if base == (0 as usize) || self.^.len >= self.^.cap {
+      ret;
+    }
+    unsafe {
+      let dst = (base + self.^.len) as ^mut u8;
+      dst.^ = b;
+    }
+    self.^.len += (1 as usize);
+  }
+
+  pub fun push_bytes(&mut self, src: ^u8, count: usize) {
+    if count == (0 as usize) {
+      ret;
+    }
+    self.reserve(count);
+    let base = unsafe { self.^.ptr as usize };
+    let src_addr = unsafe { src as usize };
+    if base == (0 as usize) || src_addr == (0 as usize) || (self.^.len + count) > self.^.cap {
+      ret;
+    }
+    var i: usize = 0 as usize;
+    while i < count {
+      unsafe {
+        let s = (src_addr + i) as ^u8;
+        let d = (base + self.^.len + i) as ^mut u8;
+        d.^ = s.^;
+      }
+      i += (1 as usize);
+    }
+    self.^.len += count;
+  }
+
+  pub fun push_str(&mut self, s: &str) {
+    self.push_bytes(unsafe { s.ptr() }, s.len());
+  }
+
+  pub fun destroy(&mut self) {
+    let addr = unsafe { self.^.ptr as usize };
+    if addr != (0 as usize) && self.^.cap > (0 as usize) {
+      self.^.alloc.dealloc(self.^.ptr, Layout { size: self.^.cap, align: 1 as usize });
+    }
+    self.^.ptr = unsafe { (0 as usize) as ^mut u8 };
+    self.^.len = 0 as usize;
+    self.^.cap = 0 as usize;
+  }
+}
+
+impl String: Write {
+  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+    let n = buf.len();
+    self.push_bytes(unsafe { buf.ptr() }, n);
+    if true { n }
+  }
+}

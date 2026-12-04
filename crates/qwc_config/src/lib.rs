@@ -66,12 +66,47 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 		deps: None,
 	};
 
-	let dep_read = |val: &Value| -> Result<Deps, String> {
+	let dep_read = |dep_name: &str, val: &Value| -> Result<Deps, String> {
+		if let Value::Str(s) = val {
+			if s == "default" {
+				if dep_name != "sys" && dep_name != "std" {
+					return Err(format!(
+						"only `sys` and `std` support `\"default\"` dependency resolution (got `{dep_name}`)"
+					));
+				}
+				return Ok(Deps {
+					feat: None,
+					from: RepoFrom::Default,
+				});
+			}
+			return Err(format!(
+				"unexpected string `{s}` for dependency `{dep_name}` (expected `\"default\"` or struct)"
+			));
+		}
+
 		let mut feat = None;
 		let mut from = None;
 
 		for (name, val) in val.expect_struct()? {
 			match name.as_str() {
+				"default" => {
+					if val.expect_bool()? {
+						if dep_name != "sys" && dep_name != "std" {
+							return Err(format!(
+								"only `sys` and `std` support `default` dependency resolution (got `{dep_name}`)"
+							));
+						}
+						check2(&mut from, RepoFrom::Default)?;
+					}
+				}
+
+				"path" => check2(
+					&mut from,
+					RepoFrom::Path {
+						path: val.expect_string()?,
+					},
+				)?,
+
 				"wspace" => check2(
 					&mut from,
 					RepoFrom::WSpace {
@@ -194,7 +229,7 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 				let mut map = FxHashMap::default();
 
 				for (name, val) in val.expect_struct()? {
-					let deps = dep_read(val)?;
+					let deps = dep_read(name, val)?;
 
 					map.insert(name.clone(), deps);
 				}
@@ -238,6 +273,7 @@ trait EasyAccess {
 	fn expect_struct(&self) -> Result<&HashMap<String, Value>, &str>;
 	fn expect_array(&self) -> Result<&Vec<Value>, &str>;
 	fn expect_string(&self) -> Result<String, &str>;
+	fn expect_bool(&self) -> Result<bool, &str>;
 }
 
 impl EasyAccess for Value {
@@ -260,6 +296,13 @@ impl EasyAccess for Value {
 			Ok(ret.clone())
 		} else {
 			Err("expect_string")
+		}
+	}
+	fn expect_bool(&self) -> Result<bool, &str> {
+		if let Value::Bool(ret) = self {
+			Ok(*ret)
+		} else {
+			Err("expect_bool")
 		}
 	}
 }

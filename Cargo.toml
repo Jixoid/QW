@@ -12,23 +12,6 @@ members = [
   "crates/*"
 ]
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-panic = "abort"
-strip = true
-overflow-checks = false
-
-[profile.profiling]
-inherits = "release"
-debug = true
-strip = false
-
-[profile.dev]
-opt-level = 0
-debug = 1
-
 [dependencies]
 qwc_arena = { path = "crates/qwc_arena" }
 qwc_ast = { path = "crates/qwc_ast" }

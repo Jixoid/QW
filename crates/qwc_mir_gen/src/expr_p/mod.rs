@@ -47,6 +47,16 @@ impl ExprLow {
 		let it = match it.kind {
 			// Const
 			Const(val) => Some(Self::low_const(ctx, sum, bbld, val)?),
+			SizeOf(ty) => {
+				let mty = TypeLow::low(ctx, sum, ty)?;
+				let sz = ctx.cre.get(mty).layout.aligned_size().unwrap_or(0);
+				Some(arch_uint_const(ctx, sz))
+			}
+			AlignOf(ty) => {
+				let mty = TypeLow::low(ctx, sum, ty)?;
+				let al = ctx.cre.get(mty).layout.align().unwrap_or(1) as u64;
+				Some(arch_uint_const(ctx, al))
+			}
 
 			// MemRef
 			GlobalRef(item) => Some(Self::low_global_ref(ctx, sum, item)?),
@@ -93,6 +103,72 @@ impl ExprLow {
 
 			// Call
 			Call { callee, args } => Some(Self::low_call(ctx, sum, bbld, callee, args)?),
+			IfaceCall {
+				this,
+				iface_ty,
+				method_idx,
+				fn_ty,
+				args,
+			} => Some(Self::low_iface_call(
+				ctx, sum, bbld, this, iface_ty, method_idx, fn_ty, args,
+			)?),
+
+			FatPtrLen(expr) => {
+				let fat_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
+				let fatptr = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
+				let arch_uint = ctx.tin.ty_arch_uint();
+				let slot = bbld.build_alloca(fatptr);
+				bbld.build_store(slot, fatptr, fat_val);
+				let f1 = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: fatptr,
+						idx: 1,
+					})
+					.unwrap();
+				Some(bbld.build_load(f1.into(), arch_uint))
+			}
+			FatPtrData(expr) => {
+				let fat_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
+				let fatptr = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
+				let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+				let slot = bbld.build_alloca(fatptr);
+				bbld.build_store(slot, fatptr, fat_val);
+				let f0 = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: fatptr,
+						idx: 0,
+					})
+					.unwrap();
+				Some(bbld.build_load(f0.into(), ptr_ty))
+			}
+			StrAsBytes(expr) => ExprLow::low(ctx, sum, bbld, expr)?,
+			SliceFromRaw { ptr, len } => {
+				let ptr_val = ExprLow::low(ctx, sum, bbld, ptr)?.unwrap();
+				let len_val = ExprLow::low(ctx, sum, bbld, len)?.unwrap();
+				let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
+				let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+				let arch_uint = ctx.tin.ty_arch_uint();
+				let slot = bbld.build_alloca(fatptr);
+				let f0 = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: fatptr,
+						idx: 0,
+					})
+					.unwrap();
+				bbld.build_store(f0.into(), ptr_ty, ptr_val);
+				let f1 = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: fatptr,
+						idx: 1,
+					})
+					.unwrap();
+				bbld.build_store(f1.into(), arch_uint, len_val);
+				Some(bbld.build_load(slot, fatptr))
+			}
 
 			// Field
 			Field { target, idx } => Some(Self::low_field(ctx, sum, bbld, it, target, idx)?),
@@ -166,7 +242,42 @@ impl ExprLow {
 			CastToTrait { expr, target_trait } => {
 				cast_p::low_cast_to_trait(ctx, sum, bbld, expr, target_trait)?
 			}
-			CastToPtr { expr } => ExprLow::low(ctx, sum, bbld, expr)?,
+			CastToPtr { expr } => {
+				let val = ExprLow::low(ctx, sum, bbld, expr)?;
+				let src_ety = ctx.src.get(expr).ety;
+				if let hir::TypeKind::Ref { kind: inner, .. } = ctx.get(src_ety).kind
+					&& matches!(ctx.get(inner).kind, hir::TypeKind::Str)
+					&& let Some(fat_val) = val
+				{
+					let fatptr = TypeLow::low(ctx, sum, src_ety)?;
+					let ptr = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+					let slot = bbld.build_alloca(fatptr);
+					bbld.build_store(slot, fatptr, fat_val);
+					let f0 = bbld
+						.emit(mir::Expr::Gep {
+							target: slot,
+							kind: fatptr,
+							idx: 0,
+						})
+						.unwrap();
+					Some(bbld.build_load(f0.into(), ptr))
+				} else if matches!(
+					ctx.get(src_ety).kind,
+					hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+				) && let Some(int_val) = val
+				{
+					let ptr_ty = TypeLow::low(ctx, sum, it.ety)?;
+					let res = bbld
+						.emit(mir::Expr::IntToPtr {
+							kind: ptr_ty,
+							val: int_val,
+						})
+						.unwrap();
+					Some(res.into())
+				} else {
+					val
+				}
+			}
 
 			c => todo!("{c:#?}"),
 		};
@@ -340,10 +451,17 @@ impl ExprLow {
 		bbld: &mut FunBuilder,
 		expr: hir::ExprId,
 	) -> Status<Value> {
-		let target = Self::low_lval(ctx, sum, bbld, expr)?;
-
-		// Post
-		Success(target)
+		let expr_obj = ctx.src.get(expr);
+		if expr_obj.category.is_lvalue() {
+			let target = Self::low_lval(ctx, sum, bbld, expr)?;
+			Success(target)
+		} else {
+			let val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
+			let ty = TypeLow::low(ctx, sum, expr_obj.ety)?;
+			let slot = bbld.build_alloca(ty);
+			bbld.build_store(slot, ty, val);
+			Success(slot)
+		}
 	}
 
 	fn low_deref(
@@ -602,11 +720,22 @@ impl ExprLow {
 
 		let result_slot = (!is_unit_or_never).then(|| bbld.build_alloca(if_ty));
 
+		// Detect implicit Option construction (`if cond { val }` without `else`)
+		let opt_info = if elsb.is_none()
+			&& let hir::TypeKind::Option(inner_hir) = ctx.get(it.ety).kind
+			&& let Some(&enc) = ctx.cmap.cache_variant.get(&it.ety)
+		{
+			let inner_mir = TypeLow::low(ctx, sum, inner_hir)?;
+			Some((inner_mir, enc))
+		} else {
+			None
+		};
+
 		let cond_val = ExprLow::low(ctx, sum, bbld, cond)?.expect("condition must produce a value");
 
 		let then_bb = bbld.create_block();
 		let merge_bb = bbld.create_block();
-		let else_bb = if elsb.is_some() {
+		let else_bb = if elsb.is_some() || (opt_info.is_some() && result_slot.is_some()) {
 			bbld.create_block()
 		} else {
 			merge_bb
@@ -623,14 +752,18 @@ impl ExprLow {
 		let then_val = ExprLow::low(ctx, sum, bbld, then)?;
 		let mut merge_reachable = false;
 		if !bbld.is_current_terminated() {
-			if let (Some(slot), Some(val)) = (result_slot, then_val) {
-				bbld.build_store(slot, if_ty, val);
+			if let Some(slot) = result_slot {
+				if let Some((inner_mir, enc)) = opt_info {
+					emit_store_option_some(ctx, bbld, slot, if_ty, inner_mir, enc, then_val);
+				} else if let Some(val) = then_val {
+					bbld.build_store(slot, if_ty, val);
+				}
 			}
 			bbld.terminate(RawTerminator::Jump(merge_bb));
 			merge_reachable = true;
 		}
 
-		// Lower else if present
+		// Lower else if present, or emit Option::None for implicit-option `if`
 		if let Some(elsb_id) = elsb {
 			bbld.switch_to(else_bb);
 			let else_val = ExprLow::low(ctx, sum, bbld, elsb_id)?;
@@ -641,6 +774,11 @@ impl ExprLow {
 				bbld.terminate(RawTerminator::Jump(merge_bb));
 				merge_reachable = true;
 			}
+		} else if let (Some(slot), Some((inner_mir, enc))) = (result_slot, opt_info) {
+			bbld.switch_to(else_bb);
+			emit_store_option_none(ctx, bbld, slot, if_ty, inner_mir, enc);
+			bbld.terminate(RawTerminator::Jump(merge_bb));
+			merge_reachable = true;
 		} else {
 			merge_reachable = true;
 		}
@@ -669,6 +807,77 @@ impl ExprLow {
 		callee: hir::ExprId,
 		args: hir::ExprRng,
 	) -> Status<Value> {
+		// Inline `core::size_of::<T>()` and `core::align_of::<T>()` directly as constants
+		if let hir::ExprKind::GlobalRef(item_id) = ctx.src.get(callee).kind
+			&& let hir::ItemKind::Function {
+				expr: Some(body_id),
+				..
+			} = ctx.get(item_id).kind
+		{
+			match ctx.get(body_id).kind {
+				hir::ExprKind::SizeOf(ty) => {
+					let mty = TypeLow::low(ctx, sum, ty)?;
+					let sz = ctx.cre.get(mty).layout.aligned_size().unwrap_or(0);
+					return Success(arch_uint_const(ctx, sz));
+				}
+				hir::ExprKind::AlignOf(ty) => {
+					let mty = TypeLow::low(ctx, sum, ty)?;
+					let al = ctx.cre.get(mty).layout.align().unwrap_or(1) as u64;
+					return Success(arch_uint_const(ctx, al));
+				}
+				_ => {}
+			}
+		}
+
+		// Intercept `core::str_len` and `core::syscall0` .. `core::syscall6` intrinsics
+		if let hir::ExprKind::GlobalRef(item_id) = ctx.src.get(callee).kind {
+			let core_intrinsic: Option<&'static str> = {
+				let krate = ctx.get_krate(item_id.cid());
+				let item = krate.get(item_id);
+				if let Some(name_sid) = item.name
+					&& let hir::DefPath::Path { base, .. } = *krate.get(item.path)
+					&& let hir::DefPath::Root(root_sid) = *krate.get(base)
+					&& ctx.sin.str(root_sid) == "core"
+				{
+					match ctx.sin.str(name_sid) {
+						"syscall0"
+						| "syscall1"
+						| "syscall2"
+						| "syscall3"
+						| "syscall4"
+						| "syscall5"
+						| "syscall6" => Some("syscall"),
+						_ => None,
+					}
+				} else {
+					None
+				}
+			};
+
+			if core_intrinsic == Some("syscall") {
+				let mut arg_vals = Vec::new();
+				for id in ctx.src.extra_get(args) {
+					let it = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
+					arg_vals.push(it);
+				}
+				let nr = arg_vals[0];
+				let mut rest = Vec::with_capacity(arg_vals.len().saturating_sub(1));
+				for v in arg_vals.into_iter().skip(1) {
+					rest.push(v.push(ctx.cre));
+				}
+				let args_rng = ctx.cre.extra(&rest);
+				let ret = ctx.tin.ty_arch_int();
+				let this = mir::Expr::Syscall {
+					nr,
+					args: args_rng,
+					ret,
+				}
+				.emit(bbld)
+				.unwrap();
+				return Success(this.into());
+			}
+		}
+
 		let callee = ExprLow::low(ctx, sum, bbld, callee)?.unwrap();
 
 		let args = {
@@ -687,6 +896,109 @@ impl ExprLow {
 		let this = mir::Expr::Call { callee, args }.emit(bbld).unwrap();
 
 		Success(this.into())
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn low_iface_call(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		this_expr: hir::ExprId,
+		iface_ty: hir::TypeId,
+		method_idx: u32,
+		fn_ty: hir::TypeId,
+		args: hir::ExprRng,
+	) -> Status<Value> {
+		let fat_val = ExprLow::low(ctx, sum, bbld, this_expr)?.unwrap();
+		let fatptr_ty = TypeLow::low(ctx, sum, ctx.src.get(this_expr).ety)?;
+		let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+
+		// Extract data_ptr (field 0) and vmt_ptr (field 1) from fat pointer
+		let slot = bbld.build_alloca(fatptr_ty);
+		bbld.build_store(slot, fatptr_ty, fat_val);
+		let f0 = bbld
+			.emit(mir::Expr::Gep {
+				target: slot,
+				kind: fatptr_ty,
+				idx: 0,
+			})
+			.unwrap();
+		let data_ptr = bbld.build_load(f0.into(), ptr_ty);
+		let f1 = bbld
+			.emit(mir::Expr::Gep {
+				target: slot,
+				kind: fatptr_ty,
+				idx: 1,
+			})
+			.unwrap();
+		let vmt_ptr = bbld.build_load(f1.into(), ptr_ty);
+
+		// Load function pointer from VMT[3 + method_idx]
+		let vmt_ty = TypeLow::low(ctx, sum, iface_ty)?;
+		let fn_slot = bbld
+			.emit(mir::Expr::Gep {
+				target: vmt_ptr,
+				kind: vmt_ty,
+				idx: 3 + method_idx,
+			})
+			.unwrap();
+		let fn_ptr = bbld.build_load(fn_slot.into(), ptr_ty);
+
+		// Build MIR function signature: (ptr, ...user_param_tys) -> ret_ty
+		let hir::TypeKind::Fun {
+			args: param_rng,
+			ret: ret_hir,
+			..
+		} = ctx.get(fn_ty).kind
+		else {
+			unreachable!()
+		};
+		let param_hirs: Vec<hir::TypeId> = {
+			let krate = ctx.get_krate(fn_ty.cid());
+			krate
+				.extra_get(param_rng)
+				.map(|pid| {
+					let hir::Thing::NamedType(_, pty) = *krate.get(pid) else {
+						unreachable!()
+					};
+					pty
+				})
+				.collect()
+		};
+		let mut mir_param_tys = Vec::with_capacity(1 + param_hirs.len());
+		mir_param_tys.push(ptr_ty);
+		for pty in param_hirs {
+			mir_param_tys.push(TypeLow::low(ctx, sum, pty)?);
+		}
+		let mir_ret_ty = TypeLow::low(ctx, sum, ret_hir)?;
+		let mir_args_rng = ctx.cre.extra(&mir_param_tys);
+		let mir_fn_ty = mir::Type {
+			kind: mir::TypeKind::Fun {
+				args: mir_args_rng,
+				ret: mir_ret_ty,
+			},
+			layout: mir::Layout::new_sst(8, 8),
+		}
+		.push(ctx.cre);
+
+		// Evaluate arguments: [data_ptr, ...user_args]
+		let mut call_args = Vec::new();
+		call_args.push(data_ptr.push(ctx.cre));
+		for id in ctx.src.extra_get(args) {
+			let v = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
+			call_args.push(v.push(ctx.cre));
+		}
+		let call_args_rng = ctx.cre.extra(&call_args);
+
+		let res = mir::Expr::CallIndirect {
+			callee: fn_ptr,
+			fn_ty: mir_fn_ty,
+			args: call_args_rng,
+		}
+		.emit(bbld)
+		.unwrap();
+
+		Success(res.into())
 	}
 
 
@@ -766,5 +1078,128 @@ impl ExprLow {
 			.unwrap();
 		let val = bbld.build_load(field_ptr.into(), field_ty);
 		Success(val)
+	}
+}
+
+fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
+	let c = match ctx.tin.layinfo.nint.unwrap_or(64) {
+		8 => mir::Const::I8(val as u8),
+		16 => mir::Const::I16(val as u16),
+		32 => mir::Const::I32(val as u32),
+		64 => mir::Const::I64(val),
+		_ => mir::Const::I128(val as u128),
+	};
+	Value::Const(c)
+}
+
+fn emit_store_option_some(
+	ctx: &mut Ctx,
+	bbld: &mut FunBuilder,
+	slot: Value,
+	opt_mir_ty: mir::TypeId,
+	inner_mir_ty: mir::TypeId,
+	enc: crate::VariantEncoding,
+	val: Option<Value>,
+) {
+	match enc {
+		crate::VariantEncoding::Uninhabited | crate::VariantEncoding::Single { .. } => {}
+		crate::VariantEncoding::Niche { .. } => {
+			if let Some(mut v) = val {
+				if matches!(ctx.cre.get(inner_mir_ty).kind, mir::TypeKind::Bool)
+					&& !matches!(ctx.cre.get(opt_mir_ty).kind, mir::TypeKind::Bool)
+				{
+					v = bbld
+						.emit(mir::Expr::IntCast {
+							kind: opt_mir_ty,
+							val: v,
+							signed: false,
+						})
+						.unwrap()
+						.into();
+				}
+				bbld.build_store(slot, opt_mir_ty, v);
+			}
+		}
+		crate::VariantEncoding::Direct { .. } => {
+			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
+				bbld.build_store(slot, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(true)));
+			} else {
+				let tag_ptr = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: opt_mir_ty,
+						idx: 0,
+					})
+					.unwrap()
+					.into();
+				bbld.build_store(tag_ptr, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(true)));
+				if let Some(v) = val {
+					let val_ptr = bbld
+						.emit(mir::Expr::Gep {
+							target: slot,
+							kind: opt_mir_ty,
+							idx: 1,
+						})
+						.unwrap()
+						.into();
+					bbld.build_store(val_ptr, inner_mir_ty, v);
+				}
+			}
+		}
+	}
+}
+
+fn emit_store_option_none(
+	ctx: &mut Ctx,
+	bbld: &mut FunBuilder,
+	slot: Value,
+	opt_mir_ty: mir::TypeId,
+	inner_mir_ty: mir::TypeId,
+	enc: crate::VariantEncoding,
+) {
+	match enc {
+		crate::VariantEncoding::Uninhabited | crate::VariantEncoding::Single { .. } => {}
+		crate::VariantEncoding::Niche { niche, .. } => {
+			let niche_ptr = if niche.offset == 0 {
+				slot
+			} else {
+				let byte_arr = mir::Type {
+					kind: mir::TypeKind::Array(ctx.tin.ty_u8(), niche.offset + 1),
+					layout: mir::Layout::new_sst(niche.offset + 1, 1),
+				}
+				.push(ctx.cre);
+				bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: byte_arr,
+						idx: niche.offset as u32,
+					})
+					.unwrap()
+					.into()
+			};
+			let (niche_ty, niche_const) = match niche.size {
+				1 => (ctx.tin.ty_u8(), mir::Const::I8(niche.start as u8)),
+				2 => (ctx.tin.ty_u16(), mir::Const::I16(niche.start as u16)),
+				4 => (ctx.tin.ty_u32(), mir::Const::I32(niche.start as u32)),
+				8 => (ctx.tin.ty_u64(), mir::Const::I64(niche.start as u64)),
+				_ => (ctx.tin.ty_u128(), mir::Const::I128(niche.start)),
+			};
+			bbld.build_store(niche_ptr, niche_ty, Value::Const(niche_const));
+		}
+		crate::VariantEncoding::Direct { .. } => {
+			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
+				bbld.build_store(slot, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(false)));
+			} else {
+				let tag_ptr = bbld
+					.emit(mir::Expr::Gep {
+						target: slot,
+						kind: opt_mir_ty,
+						idx: 0,
+					})
+					.unwrap()
+					.into();
+				bbld.build_store(tag_ptr, ctx.tin.ty_bool(), Value::Const(mir::Const::Bool(false)));
+			}
+		}
 	}
 }

@@ -36,6 +36,10 @@ pub enum GitSelect {
 }
 
 pub enum RepoFrom {
+	Default,
+	Path {
+		path: String,
+	},
 	WSpace {
 		name: String,
 	},

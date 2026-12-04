@@ -17,6 +17,7 @@ mod builder;
 mod expr_p;
 mod layout;
 mod mgen;
+mod niche;
 mod symb_p;
 mod ty_interner;
 mod type_p;
@@ -27,3 +28,4 @@ use builder::*;
 use layout::Layouter;
 
 pub use mgen::{MGen, CacheMap};
+pub use niche::{Niche, VariantEncoding};

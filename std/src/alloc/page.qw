@@ -1,0 +1,26 @@
+use sys::base::mem::{ProtFlags, MapFlags};
+use sys::linux::mem::{Mem};
+use crate::alloc::layout::{Layout, Allocator};
+
+pub struct PageAllocator {}
+
+impl PageAllocator: Allocator {
+  pub fun alloc(&mut self, layout: Layout) -> ^mut u8 {
+    if layout.size == (0 as usize) {
+      ret unsafe { (0 as usize) as ^mut u8 };
+    }
+    Mem::map(
+      layout.size,
+      ProtFlags::Read | ProtFlags::Write,
+      MapFlags::Private | MapFlags::Anonymous,
+    )
+  }
+
+  pub fun dealloc(&mut self, ptr: ^mut u8, layout: Layout) {
+    let addr = unsafe { ptr as usize };
+    if addr == (0 as usize) || layout.size == (0 as usize) {
+      ret;
+    }
+    Mem::unmap(ptr, layout.size);
+  }
+}

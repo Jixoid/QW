@@ -226,6 +226,12 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 										found = Some(ScopeKind::Hir(ScopeKindHir::GenericType(id, kind)));
 										break;
 									}
+									if let hir::ItemKind::Function { kind, .. } = git.kind
+										&& git.name == Some(seg.sid())
+									{
+										found = Some(ScopeKind::Hir(ScopeKindHir::GenericExpr(id, gid, kind)));
+										break;
+									}
 								}
 								if found.is_some() {
 									break;

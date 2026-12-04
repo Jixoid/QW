@@ -62,6 +62,18 @@ impl InstLow {
 				Some(loaded)
 			}
 
+			Expr::Syscall { .. } => {
+				return Err("syscall is not supported on SPIR-V targets".to_string());
+			}
+
+			Expr::IntToPtr { .. } => {
+				return Err("int-to-ptr cast is not supported on SPIR-V targets".to_string());
+			}
+
+			Expr::CallIndirect { .. } => {
+				return Err("indirect call is not supported on SPIR-V targets".to_string());
+			}
+
 			Expr::Call { callee, args } => {
 				let callee_id = ValueLow::low(b, cre, ty_low, symbols, fctx, &callee, None)?;
 				let mut arg_words = Vec::new();

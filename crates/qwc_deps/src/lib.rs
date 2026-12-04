@@ -87,6 +87,71 @@ pub fn find_deps(
 
 	for (entry_name, dep) in deps {
 		match &dep.from {
+			qwc_config::RepoFrom::Default => {
+				let env_key = match entry_name.as_str() {
+					"sys" => "QW_SYS",
+					"std" => "QW_STD",
+					other => {
+						ret_err!(
+							sum,
+							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[other]))
+						);
+					}
+				};
+
+				let dir = if let Ok(env_val) = std::env::var(env_key)
+					&& !env_val.is_empty()
+				{
+					let p = PathBuf::from(&env_val);
+					if !p.is_dir() {
+						ret_err!(
+							sum,
+							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[&env_val]))
+						);
+					}
+					p
+				} else {
+					let sys_path = Path::new("/usr/lib/qwc").join(entry_name);
+					if sys_path.is_dir() {
+						sys_path
+					} else if let Ok(exe) = std::env::current_exe()
+						&& let Ok(real) = fs::canonicalize(exe)
+						&& let Some(dev_dir) = real
+							.parent()
+							.and_then(|p| p.parent())
+							.and_then(|p| p.parent())
+							.map(|p| p.join(entry_name))
+						&& dev_dir.is_dir()
+					{
+						dev_dir
+					} else {
+						ret_err!(
+							sum,
+							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[env_key]))
+						);
+					}
+				};
+
+				list.push((entry_name.clone(), dir));
+			}
+
+			qwc_config::RepoFrom::Path { path: dep_path } => {
+				let rel = Path::new(dep_path);
+				let dir = if rel.is_absolute() {
+					rel.to_path_buf()
+				} else {
+					path.join(rel)
+				};
+				if !dir.is_dir() {
+					ret_err!(
+						sum,
+						Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[&dir.to_string_lossy()]))
+					);
+				}
+
+				list.push((entry_name.clone(), dir));
+			}
+
 			qwc_config::RepoFrom::WSpace { name } => {
 				let Some(wspace) = wspace else {
 					ret_err!(

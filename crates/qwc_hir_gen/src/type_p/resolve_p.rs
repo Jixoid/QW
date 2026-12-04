@@ -185,7 +185,13 @@ pub fn low_resolved_kind(
 			resolve::ScopeKindAst::AssocType(idx, field) => {
 				let field_obj = ctx.src.get(field);
 				match field_obj.kind {
-					ast::FieldKind::Type(Some(ty)) => TypeLow::low(ctx!(lscp -> ctx), sum, ty)?,
+					ast::FieldKind::Type(Some(ty)) => {
+						let lscp = lscp
+							.parent
+							.and_then(|p| ctx.scp.get(&p))
+							.unwrap_or(lscp);
+						TypeLow::low(ctx!(lscp -> ctx), sum, ty)?
+					}
 
 					ast::FieldKind::Type(None) => {
 						let trait_ty = *ctx
@@ -291,7 +297,9 @@ pub fn low_resolved_kind(
 			}
 			.push(ctx.cre),
 
-			resolve::ScopeKindHir::Expr(..) | resolve::ScopeKindHir::Module(..) => {
+			resolve::ScopeKindHir::Expr(..)
+			| resolve::ScopeKindHir::GenericExpr(..)
+			| resolve::ScopeKindHir::Module(..) => {
 				ret_err!(
 					sum,
 					Message::error(

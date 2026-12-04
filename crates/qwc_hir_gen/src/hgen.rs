@@ -101,6 +101,7 @@ pub struct CacheMap {
 
 	pub(crate) self_ty: Vec<hir::TypeId>,
 	pub(crate) current_trait: Vec<hir::TypeId>,
+	pub(crate) lowering_types: FxHashSet<ast::TypeId>,
 
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
@@ -198,6 +199,13 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 			hir::TypeKind::Meta(kind) => format!("#{}", self.type_name(sum, kind)),
 			hir::TypeKind::Option(sub) => format!("?{}", self.type_name(sum, sub)),
+			hir::TypeKind::Result { sub, err } => {
+				format!(
+					"<{} ! {}>",
+					self.type_name(sum, sub),
+					self.type_name(sum, err)
+				)
+			}
 
 			hir::TypeKind::ArchInt(true) => "isize".to_string(),
 			hir::TypeKind::ArchInt(false) => "usize".to_string(),
@@ -444,6 +452,7 @@ impl<'ast, 'imod> HGen {
 			cache_generic_expr: FxHashMap::default(),
 			self_ty: vec![],
 			current_trait: vec![],
+			lowering_types: FxHashSet::default(),
 			unsafe_level: 0,
 			relaxed_level: 0,
 		};

@@ -256,6 +256,9 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 					ExportKind::Type(ty) => ScopeKindHir::Type(ty),
 					ExportKind::GenericType(item, ty) => ScopeKindHir::GenericType(item, ty),
 					ExportKind::Expr(item, ty) => ScopeKindHir::Expr(item, ty),
+					ExportKind::GenericExpr(gen_item, item, ty) => {
+						ScopeKindHir::GenericExpr(gen_item, item, ty)
+					}
 					ExportKind::NameSpace(item) => ScopeKindHir::Module(item),
 				};
 				return ResolveResult::Specific {
@@ -285,6 +288,9 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 					ExportKind::Type(ty) => ScopeKindHir::Type(ty),
 					ExportKind::GenericType(item, ty) => ScopeKindHir::GenericType(item, ty),
 					ExportKind::Expr(item, ty) => ScopeKindHir::Expr(item, ty),
+					ExportKind::GenericExpr(gen_item, item, ty) => {
+						ScopeKindHir::GenericExpr(gen_item, item, ty)
+					}
 					ExportKind::NameSpace(item) => ScopeKindHir::Module(item),
 				};
 				let name_sid = self.sin.sid(name_str);

@@ -999,7 +999,213 @@ pub fn low_call(
 ) -> Status<hir::ExprId> {
 	let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
 
-	let this = if let hir::ExprKind::BoundSelfMethod {
+	// Built-in methods on `&[T]` / `&mut [T]` and `&str`
+	if let hir::ExprKind::BoundBuiltinMethod {
+		this,
+		method,
+		ret_ty,
+	} = ctx.cre.get(callee).kind
+	{
+		err_bypass!(ctx, it.pos, this);
+
+		let supplied = args.count();
+		if supplied != 0 {
+			ret_err!(
+				sum,
+				Message::error(
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+						.args(&["0", &supplied.to_string()]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+
+		if matches!(
+			method,
+			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr
+		) && ctx.cmap.unsafe_level == 0
+		{
+			ret_err!(
+				sum,
+				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
+			);
+		}
+
+		let kind = match method {
+			hir::BuiltinMethod::FatLen => hir::ExprKind::FatPtrLen(this),
+			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr => {
+				hir::ExprKind::FatPtrData(this)
+			}
+			hir::BuiltinMethod::StrAsBytes => hir::ExprKind::StrAsBytes(this),
+		};
+
+		return hir::Expr {
+			kind,
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ret_ty,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	// Built-in static method: `unsafe { &[T]::from_raw(ptr, len) }`
+	if let hir::ExprKind::BoundBuiltinStatic {
+		ret_ty,
+		elem_ty,
+		ism,
+	} = ctx.cre.get(callee).kind
+	{
+		if ctx.cmap.unsafe_level == 0 {
+			ret_err!(
+				sum,
+				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
+			);
+		}
+
+		let mut user_args = Vec::with_capacity(args.count() as usize);
+		for id in ctx.src.extra_get(args) {
+			let id = ExprLow::low(ctx, fctx, sum, id)?;
+			err_bypass!(ctx, it.pos, id);
+			user_args.push(id);
+		}
+
+		if user_args.len() != 2 {
+			ret_err!(
+				sum,
+				Message::error(
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+						.args(&["2", &user_args.len().to_string()]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+
+		let expected_ptr_ty = ctx.tin.ty_ptr(ctx.cre, elem_ty, ism, None);
+		let ptr_arg = user_args[0];
+		let len_arg = user_args[1];
+		TypeMatch::matches(
+			ctx,
+			sum,
+			expected_ptr_ty,
+			ctx.cre.get(ptr_arg).ety,
+			ctx.cre.get(ptr_arg).pos,
+			None,
+		)?;
+		TypeMatch::matches(
+			ctx,
+			sum,
+			ctx.prims.ty_usize,
+			ctx.cre.get(len_arg).ety,
+			ctx.cre.get(len_arg).pos,
+			None,
+		)?;
+
+		return hir::Expr {
+			kind: hir::ExprKind::SliceFromRaw {
+				ptr: ptr_arg,
+				len: len_arg,
+			},
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ret_ty,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	// Dynamic dispatch on `&Iface` / `&mut Iface`
+	if let hir::ExprKind::BoundIfaceMethod {
+		this,
+		iface_ty,
+		method_idx,
+		fn_ty,
+	} = ctx.cre.get(callee).kind
+	{
+		err_bypass!(ctx, it.pos, this);
+
+		let mut user_args = Vec::with_capacity(args.count() as usize);
+		for id in ctx.src.extra_get(args) {
+			let id = ExprLow::low(ctx, fctx, sum, id)?;
+			err_bypass!(ctx, it.pos, id);
+			user_args.push(id);
+		}
+
+		let hir::TypeKind::Fun {
+			self_kind,
+			args: param_rng,
+			ret: ret_ty,
+		} = ctx.get(fn_ty).kind
+		else {
+			unreachable!()
+		};
+
+		// Check `&mut self` mutability requirement
+		if let Some(sk) = self_kind
+			&& let hir::TypeKind::Ref { ism: need_mut, .. } = ctx.get(sk).kind
+			&& let hir::TypeKind::Ref { ism: have_mut, .. } = ctx.get(ctx.cre.get(this).ety).kind
+			&& need_mut
+			&& !have_mut
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					MISMATCHED_TYPES.args(&[
+						&format!("&mut {}", ctx.type_name(sum, iface_ty)),
+						&ctx.type_name(sum, ctx.cre.get(this).ety),
+					]),
+					Label::new_pos(ctx.cre.get(this).pos)
+				)
+			);
+		}
+
+		let expected_params: Vec<hir::TypeId> = {
+			let krate = ctx.get_krate(fn_ty.cid());
+			krate
+				.extra_get(param_rng)
+				.map(|pid| {
+					let hir::Thing::NamedType(_, pty) = *krate.get(pid) else {
+						unreachable!()
+					};
+					pty
+				})
+				.collect()
+		};
+
+		if user_args.len() != expected_params.len() {
+			ret_err!(
+				sum,
+				Message::error(
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&[
+						&expected_params.len().to_string(),
+						&user_args.len().to_string(),
+					]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+
+		for (&arg_id, &param_ty) in user_args.iter().zip(expected_params.iter()) {
+			let arg_ty = ctx.cre.get(arg_id).ety;
+			let arg_pos = ctx.cre.get(arg_id).pos;
+			TypeMatch::matches(ctx, sum, param_ty, arg_ty, arg_pos, None)?;
+		}
+
+		let args_rng = ctx.cre.extra(&user_args);
+		return hir::Expr {
+			kind: hir::ExprKind::IfaceCall {
+				this,
+				iface_ty,
+				method_idx,
+				fn_ty,
+				args: args_rng,
+			},
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ret_ty,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	let mut this = if let hir::ExprKind::BoundSelfMethod {
 		callee: my_callee,
 		this,
 	} = ctx.cre.get(callee).kind
@@ -1026,6 +1232,8 @@ pub fn low_call(
 	// Target Function Selection via Infer
 	if let Some(this) = this {
 		callee = Infer::resolve_method(ctx, sum, this, callee, &user_args, it.pos)?;
+	} else {
+		callee = Infer::resolve_static_method(ctx, sum, callee, &user_args, it.pos)?;
 	}
 
 	let callee_ety = ctx.cre.get(callee).ety;
@@ -1055,10 +1263,57 @@ pub fn low_call(
 		(None, None) => false,
 
 		// Member Called
-		(Some(kind), Some(this)) => {
-			let this_ty = ctx.cre.get(this).ety;
+		(Some(kind), Some(mut this_expr)) => {
+			let this_ty = ctx.cre.get(this_expr).ety;
+			let this_pos = ctx.cre.get(this_expr).pos;
 
-			TypeMatch::matches(ctx, sum, kind, this_ty, ctx.cre.get(this).pos, None)?;
+			if let hir::TypeKind::Ref {
+				kind: expected_inner,
+				ism: need_mut,
+				..
+			} = ctx.get(kind).kind
+			{
+				match ctx.get(this_ty).kind {
+					hir::TypeKind::Ref {
+						kind: have_inner,
+						ism: have_mut,
+						..
+					} => {
+						if need_mut && !have_mut {
+							ret_err!(
+								sum,
+								Message::error(
+									MISMATCHED_TYPES.args(&[
+										&ctx.type_name(sum, kind),
+										&ctx.type_name(sum, this_ty),
+									]),
+									Label::new_pos(this_pos)
+								)
+							);
+						}
+						TypeMatch::matches(ctx, sum, expected_inner, have_inner, this_pos, None)?;
+					}
+					_ => {
+						TypeMatch::matches(ctx, sum, expected_inner, this_ty, this_pos, None)?;
+						if need_mut && ctx.cre.get(this_expr).category != ExprCategory::LValueMut {
+							ret_err!(
+								sum,
+								Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(this_pos))
+							);
+						}
+						this_expr = hir::Expr {
+							kind: hir::ExprKind::Ref(this_expr, need_mut),
+							category: ExprCategory::RValue,
+							pos: this_pos,
+							ety: kind,
+						}
+						.push(ctx.cre);
+					}
+				}
+			} else {
+				TypeMatch::matches(ctx, sum, kind, this_ty, this_pos, None)?;
+			}
+			this = Some(this_expr);
 			false
 		}
 

@@ -1087,6 +1087,382 @@ pub fn new_core(
 	};
 	root.push(ops);
 
+	// Direct syscall intrinsics: core::syscall0 .. core::syscall6
+	if !target.is_circt() {
+		let arg_names = [
+			sin.sid("nr"),
+			sin.sid("a1"),
+			sin.sid("a2"),
+			sin.sid("a3"),
+			sin.sid("a4"),
+			sin.sid("a5"),
+			sin.sid("a6"),
+		];
+		let fn_names = [
+			"syscall0", "syscall1", "syscall2", "syscall3", "syscall4", "syscall5", "syscall6",
+		];
+
+		for (arity, &fname) in fn_names.iter().enumerate() {
+			let name_sid = sin.sid(fname);
+			let path_sc = cre.push(DefPath::Path {
+				base: path_root,
+				name: name_sid,
+			});
+
+			let mut params = Vec::with_capacity(arity + 1);
+			for &aname in arg_names.iter().take(arity + 1) {
+				params.push(cre.push(Thing::NamedType(aname, prim_ty.ty_usize)));
+			}
+			let args_rng = cre.extra(&params);
+
+			let ty_fn = cre.push(Type {
+				kind: TypeKind::Fun {
+					self_kind: None,
+					args: args_rng,
+					ret: prim_ty.ty_isize,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let item_sc = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Import),
+				name: Some(name_sid),
+				kind: ItemKind::Function {
+					kind: ty_fn,
+					expr: None,
+				},
+				path: path_sc,
+				attr: ItemAttr::empty(),
+			});
+
+			root.push(item_sc);
+		}
+	}
+
+	// Layout intrinsics: core::size_of<T>() -> usize, core::align_of<T>() -> usize
+	{
+		let sid_t = sin.sid("T");
+		for (fname, is_size) in [("size_of", true), ("align_of", false)] {
+			let name_sid = sin.sid(fname);
+			let path_fn = cre.push(DefPath::Path {
+				base: path_root,
+				name: name_sid,
+			});
+
+			let thing_t = cre.push(Thing::Name(sid_t));
+			let generic_args = cre.extra(&[thing_t]);
+			let empty_items: &[qwc_hir::ItemId] = &[];
+			let empty_rng = cre.extra(empty_items);
+
+			let generic_item = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: empty_rng,
+					args: generic_args,
+				},
+				path: path_fn,
+				attr: ItemAttr::empty(),
+			});
+
+			let ty_t = cre.push(Type {
+				kind: TypeKind::GenericType {
+					generic: generic_item,
+					idx: 0,
+				},
+				layout: Layout::STATIC,
+				attr: TypeAttr::empty(),
+			});
+
+			let empty_params: &[qwc_hir::ThingId] = &[];
+			let fn_args = cre.extra(empty_params);
+			let ty_fn = cre.push(Type {
+				kind: TypeKind::Fun {
+					self_kind: None,
+					args: fn_args,
+					ret: prim_ty.ty_usize,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let body_expr = cre.push(qwc_hir::Expr {
+				kind: if is_size {
+					qwc_hir::ExprKind::SizeOf(ty_t)
+				} else {
+					qwc_hir::ExprKind::AlignOf(ty_t)
+				},
+				category: qwc_hir::ExprCategory::RValue,
+				ety: prim_ty.ty_usize,
+				pos: qwc_hir::Span::BUILTIN,
+			});
+
+			let fn_item = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: Some(name_sid),
+				kind: ItemKind::Function {
+					kind: ty_fn,
+					expr: Some(body_expr),
+				},
+				path: path_fn,
+				attr: ItemAttr::empty(),
+			});
+
+			let fn_rng = cre.extra(&[fn_item]);
+			*cre.get_mut(generic_item) = Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: fn_rng,
+					args: generic_args,
+				},
+				path: path_fn,
+				attr: ItemAttr::empty(),
+			};
+
+			root.push(generic_item);
+		}
+	}
+
+	// core::convert (From, TryFrom)
+	let convert_mod = {
+		let path_convert = cre.push(DefPath::Path {
+			base: path_root,
+			name: sin.sid("convert"),
+		});
+		let mut cits = Vec::new();
+
+		// generic <T> pub trait From { fun from(value: T) -> Self; }
+		{
+			let sid_from_trait = sin.sid("From");
+			let sid_from_fn = sin.sid("from");
+			let sid_t = sin.sid("T");
+			let sid_value = sin.sid("value");
+
+			let path_from = cre.push(DefPath::Path {
+				base: path_convert,
+				name: sid_from_trait,
+			});
+
+			let thing_t = cre.push(Thing::Name(sid_t));
+			let generic_args = cre.extra(&[thing_t]);
+			let empty_items: &[qwc_hir::ItemId] = &[];
+			let empty_rng = cre.extra(empty_items);
+
+			let generic_item = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: empty_rng,
+					args: generic_args,
+				},
+				path: path_from,
+				attr: ItemAttr::empty(),
+			});
+
+			let ty_t = cre.push(Type {
+				kind: TypeKind::GenericType {
+					generic: generic_item,
+					idx: 0,
+				},
+				layout: Layout::STATIC,
+				attr: TypeAttr::empty(),
+			});
+
+			let param_val = cre.push(Thing::NamedType(sid_value, ty_t));
+			let fn_args = cre.extra(&[param_val]);
+			let ty_fn = cre.push(Type {
+				kind: TypeKind::Fun {
+					self_kind: None,
+					args: fn_args,
+					ret: ty_generic_self_type,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let thing_method = cre.push(Thing::NamedType(sid_from_fn, ty_fn));
+			let methods_rng = cre.extra(&[thing_method]);
+
+			let trait_ty = cre.push(Type {
+				kind: TypeKind::ItemTrait {
+					methods: methods_rng,
+					types: Rng::empty(cid),
+					reqs: Rng::empty(cid),
+					path: path_from,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let ty_generic_raw = cre.push(Type {
+				kind: TypeKind::GenericRaw {
+					generic: generic_item,
+					kind: trait_ty,
+				},
+				layout: Layout::META,
+				attr: TypeAttr::empty(),
+			});
+
+			let item_trait = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: Some(sid_from_trait),
+				kind: ItemKind::Using {
+					kind: ty_generic_raw,
+				},
+				path: path_from,
+				attr: ItemAttr::empty(),
+			});
+
+			let item_rng = cre.extra(&[item_trait]);
+			*cre.get_mut(generic_item) = Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: item_rng,
+					args: generic_args,
+				},
+				path: path_from,
+				attr: ItemAttr::empty(),
+			};
+
+			cits.push(item_trait);
+		}
+
+		// generic <T> pub trait TryFrom { type Error; fun try_from(value: T) -> <Self ! Error>; }
+		{
+			let sid_try_from_trait = sin.sid("TryFrom");
+			let sid_try_from_fn = sin.sid("try_from");
+			let sid_t = sin.sid("T");
+			let sid_error = sin.sid("Error");
+			let sid_value = sin.sid("value");
+
+			let path_try_from = cre.push(DefPath::Path {
+				base: path_convert,
+				name: sid_try_from_trait,
+			});
+
+			let thing_t = cre.push(Thing::Name(sid_t));
+			let generic_args = cre.extra(&[thing_t]);
+			let empty_items: &[qwc_hir::ItemId] = &[];
+			let empty_rng = cre.extra(empty_items);
+
+			let generic_item = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: empty_rng,
+					args: generic_args,
+				},
+				path: path_try_from,
+				attr: ItemAttr::empty(),
+			});
+
+			let trait_ty = cre.push(Type {
+				kind: TypeKind::Error,
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let ty_t = cre.push(Type {
+				kind: TypeKind::GenericType {
+					generic: generic_item,
+					idx: 0,
+				},
+				layout: Layout::STATIC,
+				attr: TypeAttr::empty(),
+			});
+
+			let ty_err = cre.push(Type {
+				kind: TypeKind::AssociatedType { trait_ty, idx: 0 },
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let ty_res = cre.push(Type {
+				kind: TypeKind::Result {
+					sub: ty_generic_self_type,
+					err: ty_err,
+				},
+				layout: Layout::STATIC,
+				attr: TypeAttr::empty(),
+			});
+
+			let param_val = cre.push(Thing::NamedType(sid_value, ty_t));
+			let fn_args = cre.extra(&[param_val]);
+			let ty_fn = cre.push(Type {
+				kind: TypeKind::Fun {
+					self_kind: None,
+					args: fn_args,
+					ret: ty_res,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			});
+
+			let thing_method = cre.push(Thing::NamedType(sid_try_from_fn, ty_fn));
+			let methods_rng = cre.extra(&[thing_method]);
+
+			let thing_err = cre.push(Thing::Name(sid_error));
+			let types_rng = cre.extra(&[thing_err]);
+
+			*cre.get_mut(trait_ty) = Type {
+				kind: TypeKind::ItemTrait {
+					methods: methods_rng,
+					types: types_rng,
+					reqs: Rng::empty(cid),
+					path: path_try_from,
+				},
+				layout: Layout::DSAT,
+				attr: TypeAttr::empty(),
+			};
+
+			let ty_generic_raw = cre.push(Type {
+				kind: TypeKind::GenericRaw {
+					generic: generic_item,
+					kind: trait_ty,
+				},
+				layout: Layout::META,
+				attr: TypeAttr::empty(),
+			});
+
+			let item_trait = cre.push(Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: Some(sid_try_from_trait),
+				kind: ItemKind::Using {
+					kind: ty_generic_raw,
+				},
+				path: path_try_from,
+				attr: ItemAttr::empty(),
+			});
+
+			let item_rng = cre.extra(&[item_trait]);
+			*cre.get_mut(generic_item) = Item {
+				vis: ItemVis::Public(SymVis::Internal),
+				name: None,
+				kind: ItemKind::GenericNS {
+					rng: item_rng,
+					args: generic_args,
+				},
+				path: path_try_from,
+				attr: ItemAttr::empty(),
+			};
+
+			cits.push(item_trait);
+		}
+
+		let cits_rng = cre.extra(&cits);
+		cre.push(Item {
+			vis: ItemVis::Public(SymVis::Internal),
+			name: Some(sin.sid("convert")),
+			kind: ItemKind::NameSpace { rng: cits_rng },
+			path: path_convert,
+			attr: ItemAttr::empty(),
+		})
+	};
+	root.push(convert_mod);
+
 
 	// root
 	let root = {

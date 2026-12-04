@@ -71,7 +71,8 @@ impl TypeLow {
 
 			ItemEnum { repr, .. } | ItemFlag { repr, .. } => Self::low(ctx, sum, repr)?,
 
-			Option(inner) => Self::low(ctx, sum, inner)?,
+			Option(inner) => crate::niche::low_option_type(ctx, sum, id, inner)?,
+			Result { sub, err } => crate::niche::low_result_type(ctx, sum, id, sub, err)?,
 
 			// Sequential
 			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
@@ -304,8 +305,24 @@ impl TypeLow {
 		.push_ok(ctx.cre)
 	}
 
-	fn low_iface(_ctx: &mut Ctx, _sum: &mut Summary, _rng: hir::ThingRng) -> Status<mir::TypeId> {
-		todo!()
+	fn low_iface(ctx: &mut Ctx, sum: &mut Summary, rng: hir::ThingRng) -> Status<mir::TypeId> {
+		let arch_int_ty = ctx.tin.ty_arch_int();
+		let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+		let count = rng.count() as usize;
+		let mut fields = Vec::with_capacity(3 + count);
+		fields.push(arch_int_ty);
+		fields.push(arch_int_ty);
+		fields.push(ptr_ty);
+		for _ in 0..count {
+			fields.push(ptr_ty);
+		}
+		let mir_rng = ctx.cre.extra(&fields);
+		let layout = Layouter::layout_struct(sum, mir_rng, ctx.tin.layinfo, ctx.cre, false)?;
+		mir::Type {
+			kind: mir::TypeKind::Struct(mir_rng),
+			layout,
+		}
+		.push_ok(ctx.cre)
 	}
 
 	fn low_trait_from(ctx: &mut Ctx, sum: &mut Summary, hidden: hir::TypeId) -> Status<mir::TypeId> {

@@ -420,16 +420,47 @@ pub fn build_link(
 		eprintln!("{}", "Linking".green().bold());
 	}
 
-	fn get_rtl(rtl: &Option<String>) -> Result<&str, Error> {
+	fn get_rtl(rtl: &Option<String>, triple: &str) -> Result<String, Error> {
+		let resolve_base = |base: &Path| -> String {
+			let short = triple.replace("-unknown-", "-");
+			let cand = base.join(&short);
+			if cand.exists() {
+				return cand.to_string_lossy().into_owned();
+			}
+			let cand_full = base.join(triple);
+			if cand_full.exists() {
+				return cand_full.to_string_lossy().into_owned();
+			}
+			base.to_string_lossy().into_owned()
+		};
+
 		match rtl {
-			Some(s) => Ok(s),
+			Some(s) => Ok(resolve_base(Path::new(s))),
 			None => {
-				let path = Path::new("/usr/lib/qwc/rtl");
-				if path.exists() {
-					Ok(path.to_str().unwrap())
-				} else {
-					Err(Error::New | "rtl sources not found")
+				if let Ok(env_rtl) = std::env::var("QW_RTL")
+					&& !env_rtl.is_empty()
+				{
+					let p = Path::new(&env_rtl);
+					if p.exists() {
+						return Ok(resolve_base(p));
+					}
 				}
+				let sys_path = Path::new("/usr/lib/qwc/rtl");
+				if sys_path.exists() {
+					return Ok(resolve_base(sys_path));
+				}
+				if let Ok(exe) = std::env::current_exe()
+					&& let Ok(real) = fs::canonicalize(exe)
+					&& let Some(dev_rtl) = real
+						.parent()
+						.and_then(|p| p.parent())
+						.and_then(|p| p.parent())
+						.map(|p| p.join("rtl"))
+					&& dev_rtl.exists()
+				{
+					return Ok(resolve_base(&dev_rtl));
+				}
+				Err(Error::New | "rtl sources not found")
 			}
 		}
 	}
@@ -452,7 +483,34 @@ pub fn build_link(
 			BuildStartRoutine::QRT => "qrt",
 		};
 
-		Some(format!("{}/obj/{}.o", get_rtl(&info.rtl)?, rt))
+		let rtl_triple = {
+			let arch = match info.triple.0 {
+				Arch::X86_64 => "x86_64",
+				Arch::I686 => "i686",
+				Arch::ARM => "arm",
+				Arch::AArch64 => "aarch64",
+				Arch::RiscV32 => "riscv32",
+				Arch::RiscV64 => "riscv64",
+				_ => "unknown",
+			};
+			let sys = match info.triple.2 {
+				qwc_target::Sys::Linux => "linux",
+				qwc_target::Sys::Window => "windows",
+				_ => "unknown",
+			};
+			let abi = match info.triple.3 {
+				qwc_target::Abi::GNU => "gnu",
+				qwc_target::Abi::Android => "android",
+				_ => "gnu",
+			};
+			format!("{arch}-{sys}-{abi}")
+		};
+
+		Some(format!(
+			"{}/obj/{}.o",
+			get_rtl(&info.rtl, &rtl_triple)?,
+			rt
+		))
 	} else {
 		None
 	};
@@ -642,15 +700,17 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 					e
 				)
 		})?;
-		let (dep_hir, dep_exp) = Unit::deserialize(&mut file, &mut sin).map_err(|e| {
-			Error::New
-				| format!(
-					"cannot deserialize dependency '{}' at {:?}: {}",
-					dep.name,
-					dep.path.join("out.qwu"),
-					e
-				)
-		})?;
+		let target_cid = deps.get_next_id();
+		let (dep_hir, dep_exp) = Unit::deserialize_with_cid(&mut file, &mut sin, Some(target_cid))
+			.map_err(|e| {
+				Error::New
+					| format!(
+						"cannot deserialize dependency '{}' at {:?}: {}",
+						dep.name,
+						dep.path.join("out.qwu"),
+						e
+					)
+			})?;
 		let dep_cid = deps.add(dep_hir);
 		imod_cids.push(dep_cid);
 		dep_exps.push(dep_exp);

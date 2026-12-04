@@ -85,6 +85,7 @@ pub enum ExprKind {
 	// Intrinsic
 	SelfB(),
 	SelfS(),
+	TypeExpr(TypeId),
 
 	// Data
 	Tuple(ExprRng),

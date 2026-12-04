@@ -144,6 +144,36 @@ pub fn low_path(
 		);
 	}
 
+	// First element is TypeExpr(ty) -> e.g. `&[u8]::from_raw(...)`
+	if let ast::ExprKind::TypeExpr(ty_id) = ctx.src.get(ids[0]).kind {
+		let target_ty = crate::TypeLow::low(ctx, sum, ty_id)?;
+
+		if ids.len() < 2 {
+			let this = hir::Expr {
+				kind: hir::ExprKind::TypeOf { kind: target_ty },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.tin.ty_meta(ctx.cre, target_ty),
+			};
+			return Success(ctx.cre.push(this));
+		}
+
+		let ast::ExprKind::Nick(method_ident) = ctx.src.get(ids[1]).kind else {
+			ret_err!(
+				sum,
+				Message::error(EXPECTED_IDENTIFIER, Label::new_pos(it.pos))
+			);
+		};
+
+		return crate::infer_p::Infer::lookup_static_method(
+			ctx,
+			sum,
+			target_ty,
+			method_ident.sid(),
+			it.pos,
+		);
+	}
+
 	// Extract identifiers
 	let mut segment = vec![];
 	for &id in &ids {
@@ -379,6 +409,27 @@ pub fn low_resolved(
 					category: ExprCategory::RValue,
 					pos: it.pos,
 					ety: kind,
+				}
+				.push(ctx.cre)
+			}
+
+			resolve::ScopeKindHir::GenericExpr(generic, id, ty) => {
+				let inner = hir::Expr {
+					kind: hir::ExprKind::GlobalRef(id),
+					category: ExprCategory::RValue,
+					pos: it.pos,
+					ety: ty,
+				}
+				.push(ctx.cre);
+
+				hir::Expr {
+					kind: hir::ExprKind::GenericRaw {
+						generic,
+						kind: inner,
+					},
+					category: ExprCategory::RValue,
+					pos: it.pos,
+					ety: ctx.prims.ty_error,
 				}
 				.push(ctx.cre)
 			}

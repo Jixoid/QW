@@ -232,12 +232,68 @@ fn low_unary_not(
 		.push_ok(ctx.cre);
 	}
 
-	// Primitive integer / flags bitwise not (`!int`, `!flags`)
-	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::ItemFlag { .. } =
-		val_ty.kind
-	{
+	// Primitive integer bitwise not (`!int`)
+	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) = val_ty.kind {
 		return hir::Expr {
 			kind: hir::ExprKind::IntNot(val),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: val_ety,
+		}
+		.push_ok(ctx.cre);
+	}
+
+	// Primitive flags bitwise not (`!flags`): invert and zero out undefined bits
+	if let hir::TypeKind::ItemFlag { repr, values, .. } = val_ty.kind {
+		let mask: u128 = {
+			let krate = ctx.get_krate(val_ety.cid());
+			let mut acc = 0u128;
+			for field_id in krate.extra_get(values) {
+				if let hir::Thing::NamedConst(_, cons) = *krate.get(field_id) {
+					let bits = match cons {
+						hir::Const::U8(v) => v as u128,
+						hir::Const::U16(v) => v as u128,
+						hir::Const::U32(v) => v as u128,
+						hir::Const::U64(v) => v as u128,
+						hir::Const::U128(v) => v,
+						_ => 0,
+					};
+					acc |= bits;
+				}
+			}
+			acc
+		};
+		let mask_const = match ctx.get(repr).kind {
+			hir::TypeKind::Int(8, false) => hir::Const::U8(mask as u8),
+			hir::TypeKind::Int(16, false) => hir::Const::U16(mask as u16),
+			hir::TypeKind::Int(32, false) => hir::Const::U32(mask as u32),
+			hir::TypeKind::Int(64, false) => hir::Const::U64(mask as u64),
+			hir::TypeKind::Int(128, false) => hir::Const::U128(mask),
+			_ => hir::Const::U32(mask as u32),
+		};
+
+		let not_expr = hir::Expr {
+			kind: hir::ExprKind::IntNot(val),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: val_ety,
+		}
+		.push(ctx.cre);
+
+		let mask_expr = hir::Expr {
+			kind: hir::ExprKind::Const(mask_const),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: val_ety,
+		}
+		.push(ctx.cre);
+
+		return hir::Expr {
+			kind: hir::ExprKind::IntLogic {
+				op: hir::IntLogicOp::And,
+				lhs: not_expr,
+				rhs: mask_expr,
+			},
 			category: ExprCategory::RValue,
 			pos: it.pos,
 			ety: val_ety,

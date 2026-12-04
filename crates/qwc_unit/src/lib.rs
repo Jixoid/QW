@@ -29,6 +29,7 @@ const VERSION: u32 = 1;
 struct UnitLoader {
 	raw: Arc<[u8]>,
 	local_sids: Vec<Sid>,
+	cid_remap: Option<(u16, u16)>,
 	type_offsets: Vec<u32>,
 	expr_offsets: Vec<u32>,
 	item_offsets: Vec<u32>,
@@ -40,35 +41,35 @@ impl hir::LazyLoader for UnitLoader {
 	fn load_type(&self, idx: usize) -> hir::Type {
 		let offset = self.type_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids);
+		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Type::decode(&mut dec).expect("failed to decode lazy type")
 	}
 
 	fn load_expr(&self, idx: usize) -> hir::Expr {
 		let offset = self.expr_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids);
+		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Expr::decode(&mut dec).expect("failed to decode lazy expr")
 	}
 
 	fn load_item(&self, idx: usize) -> hir::Item {
 		let offset = self.item_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids);
+		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Item::decode(&mut dec).expect("failed to decode lazy item")
 	}
 
 	fn load_thing(&self, idx: usize) -> hir::Thing {
 		let offset = self.thin_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids);
+		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::Thing::decode(&mut dec).expect("failed to decode lazy thing")
 	}
 
 	fn load_dpath(&self, idx: usize) -> hir::DefPath {
 		let offset = self.dpath_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
-		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids);
+		let mut dec = DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
 		hir::DefPath::decode(&mut dec).expect("failed to decode lazy defpath")
 	}
 }
@@ -218,6 +219,14 @@ impl Unit {
 		r: &mut dyn Read,
 		sin: &mut StrInterner,
 	) -> Result<(hir::Krate, ExportMap), String> {
+		Self::deserialize_with_cid(r, sin, None)
+	}
+
+	pub fn deserialize_with_cid(
+		r: &mut dyn Read,
+		sin: &mut StrInterner,
+		target_cid: Option<hir::CID>,
+	) -> Result<(hir::Krate, ExportMap), String> {
 		let mut buffer = Vec::new();
 		r.read_to_end(&mut buffer)
 			.map_err(|e| format!("io read error: {e}"))?;
@@ -235,7 +244,14 @@ impl Unit {
 			return Err(format!("unsupported qwu version: {version}"));
 		}
 
-		let cid = hir::CID::decode(&mut dec)?;
+		let old_cid = hir::CID::decode(&mut dec)?;
+		let (cid, cid_remap) = match target_cid {
+			Some(new_cid) if new_cid != old_cid => {
+				(new_cid, Some((old_cid.as_u16(), new_cid.as_u16())))
+			}
+			_ => (old_cid, None),
+		};
+		dec.cid_remap = cid_remap;
 		let root = Option::<hir::ItemId>::decode(&mut dec)?;
 
 		let types_count = u32::decode(&mut dec)? as usize;
@@ -311,7 +327,7 @@ impl Unit {
 
 		// Decode ExtraData
 		let mut slice = &buffer[extra_offset..];
-		let mut ext_dec = DecodeCtx::new(&mut slice);
+		let mut ext_dec = DecodeCtx::new(&mut slice).with_cid_remap(cid_remap);
 		let extra_cnt = u32::decode(&mut ext_dec)? as usize;
 		if extra_cnt > buffer.len() {
 			return Err(String::from("corrupt qwu: extra_cnt exceeds buffer"));
@@ -325,7 +341,7 @@ impl Unit {
 
 		// Decode Impl Table
 		let mut slice = &buffer[impl_offset..];
-		let mut imp_dec = DecodeCtx::new(&mut slice);
+		let mut imp_dec = DecodeCtx::new(&mut slice).with_cid_remap(cid_remap);
 		let impl_items = Vec::<hir::ItemId>::decode(&mut imp_dec)?;
 
 		// Wrap raw buffer and create Lazy Krate
@@ -333,6 +349,7 @@ impl Unit {
 		let loader = Arc::new(UnitLoader {
 			raw: raw.clone(),
 			local_sids: local_sids.clone(),
+			cid_remap,
 			type_offsets,
 			expr_offsets,
 			item_offsets,
@@ -358,7 +375,7 @@ impl Unit {
 
 		// Decode ExportMap
 		let mut slice = &raw[export_offset..];
-		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids);
+		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids).with_cid_remap(cid_remap);
 		let exp =
 			ExportMap::decode(&mut exp_dec).map_err(|e| format!("export map decode error: {e}"))?;
 

@@ -1,0 +1,67 @@
+use sys::base::mem::{ProtFlags, MapFlags};
+use sys::linux::mem::{Mem};
+use crate::alloc::layout::{Layout, Allocator, align_up};
+
+pub struct BumpAllocator {
+  base: ^mut u8;
+  cap: usize;
+  offset: usize;
+}
+
+impl BumpAllocator {
+  pub fun new(capacity: usize) -> BumpAllocator {
+    let base = Mem::map(
+      capacity,
+      ProtFlags::Read | ProtFlags::Write,
+      MapFlags::Private | MapFlags::Anonymous,
+    );
+    let cap = if unsafe { base as usize } == (0 as usize) {
+      0 as usize
+    } else {
+      capacity
+    };
+    BumpAllocator {
+      base: base,
+      cap: cap,
+      offset: 0 as usize,
+    }
+  }
+
+  pub fun reset(&mut self) {
+    self.^.offset = 0 as usize;
+  }
+
+  pub fun used(&self) -> usize {
+    self.^.offset
+  }
+
+  pub fun destroy(&mut self) {
+    let addr = unsafe { self.^.base as usize };
+    if addr != (0 as usize) && self.^.cap > (0 as usize) {
+      Mem::unmap(self.^.base, self.^.cap);
+    }
+    self.^.base = unsafe { (0 as usize) as ^mut u8 };
+    self.^.cap = 0 as usize;
+    self.^.offset = 0 as usize;
+  }
+}
+
+impl BumpAllocator: Allocator {
+  pub fun alloc(&mut self, layout: Layout) -> ^mut u8 {
+    let base_addr = unsafe { self.^.base as usize };
+    if base_addr == (0 as usize) || layout.size == (0 as usize) {
+      ret unsafe { (0 as usize) as ^mut u8 };
+    }
+    let aligned = align_up(self.^.offset, layout.align);
+    let end = aligned + layout.size;
+    if end > self.^.cap {
+      ret unsafe { (0 as usize) as ^mut u8 };
+    }
+    self.^.offset = end;
+    unsafe { (base_addr + aligned) as ^mut u8 }
+  }
+
+  pub fun dealloc(&mut self, ptr: ^mut u8, layout: Layout) {
+    // Bump allocator frees all allocations together on `reset()` or `destroy()`.
+  }
+}

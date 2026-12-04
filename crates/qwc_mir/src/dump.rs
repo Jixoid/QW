@@ -361,6 +361,32 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			Expr::CallIndirect { callee, args, .. } => {
+				write!(f, "{} ", kw("call_indirect"))?;
+				callee.dump(cre, sin, f, indent)?;
+
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
+			Expr::Syscall { nr, args, .. } => {
+				write!(f, "{} ", kw("syscall"))?;
+				nr.dump(cre, sin, f, indent)?;
+
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
 			Expr::Gep { target, kind, idx } => {
 				write!(f, "{} ", kw("gep"))?;
 				kind.dump(cre, sin, f, indent)?;
@@ -488,6 +514,13 @@ impl DumpHandler for Expr {
 
 			Expr::IntCast { kind, val, signed } => {
 				write!(f, "{} ", kw(if signed { "cast.i" } else { "cast.u" }))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::IntToPtr { kind, val } => {
+				write!(f, "{} ", kw("inttoptr"))?;
 				kind.dump(cre, sin, f, indent)?;
 				write!(f, " ")?;
 				val.dump(cre, sin, f, indent)?;

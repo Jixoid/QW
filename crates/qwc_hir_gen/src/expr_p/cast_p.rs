@@ -73,6 +73,23 @@ pub fn low_cast(
 		.push_ok(ctx.cre);
 	}
 
+	// Raw pointer -> integer cast (requires unsafe)
+	if matches!(ctx.get(expr_ty).kind, hir::TypeKind::Ptr { .. }) && is_int(target) {
+		if ctx.cmap.unsafe_level == 0 {
+			ret_err!(
+				sum,
+				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
+			);
+		}
+		return hir::Expr {
+			kind: hir::ExprKind::IntCast(expr),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: target,
+		}
+		.push_ok(ctx.cre);
+	}
+
 	// Inter float cast
 	if is_float(expr_ty) && is_float(target) {
 		return hir::Expr {
@@ -171,25 +188,44 @@ fn cast_to_iface_ref(
 	})?;
 
 
-	// Search
-	ctx
+	// Search local impls, then dependency crate impls
+	let found_local = ctx
 		.type_impls
 		.get(&expr_unwrap)
 		.and_then(|tyfuns| tyfuns.traits.get(&target_unwrap))
-		.status()
-		.map_err(|| {
-			send_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"iface",
-						&ctx.type_name(sum, target),
-						&ctx.type_name(sum, expr_ty)
-					]),
-					Label::new_pos(it.pos),
+		.is_some();
+
+	let found_dep = if found_local {
+		true
+	} else {
+		ctx.imods.iter().any(|&cid| {
+			let dep_krate = ctx.ideps.get(cid);
+			dep_krate.impl_items().into_iter().any(|impl_id| {
+				matches!(
+					ctx.get(impl_id).kind,
+					hir::ItemKind::Impl {
+						type_ty,
+						trait_ty: Some(t),
+						..
+					} if type_ty == expr_unwrap && t == target_unwrap
 				)
+			})
+		})
+	};
+
+	if !found_dep {
+		ret_err!(
+			sum,
+			Message::error(
+				X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+					"iface",
+					&ctx.type_name(sum, target),
+					&ctx.type_name(sum, expr_ty)
+				]),
+				Label::new_pos(it.pos),
 			)
-		})?;
+		);
+	}
 
 
 	// Post
@@ -283,6 +319,26 @@ fn cast_to_ptr(
 ) -> Status<hir::ExprId> {
 	let expr_ty = ctx.cre.get(expr).ety;
 
+	// Integer -> raw pointer or raw pointer -> raw pointer (requires unsafe)
+	if matches!(
+		ctx.get(expr_ty).kind,
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::Ptr { .. }
+	) {
+		if ctx.cmap.unsafe_level == 0 {
+			ret_err!(
+				sum,
+				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
+			);
+		}
+		return hir::Expr {
+			kind: hir::ExprKind::CastToPtr { expr },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: target,
+		}
+		.push_ok(ctx.cre);
+	}
+
 	// Choose
 	let expr_unwrap = match ctx.get(expr_ty).kind {
 		hir::TypeKind::Ref { kind: expr_ty, .. } => Some(expr_ty),
@@ -299,7 +355,12 @@ fn cast_to_ptr(
 		)
 	})?;
 
-	TypeMatch::matches(ctx, sum, target_unwrap, expr_unwrap, it.pos, None)?;
+	let is_str_to_u8 = matches!(ctx.get(expr_unwrap).kind, hir::TypeKind::Str)
+		&& matches!(ctx.get(target_unwrap).kind, hir::TypeKind::Int(8, false));
+
+	if !is_str_to_u8 {
+		TypeMatch::matches(ctx, sum, target_unwrap, expr_unwrap, it.pos, None)?;
+	}
 
 
 	if ctx.cmap.unsafe_level == 0 {

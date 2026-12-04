@@ -114,6 +114,7 @@ pub fn post_scope(
 		loop {
 			if lex.peek(sum)?.kind() == WK::Colon2 {
 				lex.bump(sum)?;
+				lex.split_token(sum)?;
 
 				if lex.peek(sum)?.kind() == WK::Lt {
 					let rng = cre.extra(&ctn);

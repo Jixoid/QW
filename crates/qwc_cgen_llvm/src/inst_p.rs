@@ -76,6 +76,35 @@ impl InstLow {
 				fctx.ssa_map.insert(dest, val);
 			}
 
+			Expr::Syscall { nr, args, ret } => {
+				let val = emit_llvm_syscall(uctx, ictx, fctx, nr, args, ret);
+				fctx.ssa_map.insert(dest, val);
+			}
+
+			Expr::CallIndirect {
+				callee,
+				fn_ty,
+				args,
+			} => {
+				let fn_ptr = ValueLow::low(uctx, ictx, fctx, &callee).into_pointer_value();
+				let llvm_fn_ty = TypeLow::low(ictx, ictx.cre.get(fn_ty)).into_function_type();
+				let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = Vec::new();
+				for id in ictx.cre.extra_get(args) {
+					let it = ictx.cre.get(id);
+					call_args.push(ValueLow::low(uctx, ictx, fctx, it).into());
+				}
+				let call_res = ictx
+					.builder
+					.build_indirect_call(llvm_fn_ty, fn_ptr, &call_args, "")
+					.unwrap();
+				call_res.set_call_convention(0);
+				let val = match call_res.try_as_basic_value() {
+					inkwell::values::ValueKind::Basic(v) => v,
+					inkwell::values::ValueKind::Instruction(_) => ictx.ctx.const_struct(&[], false).into(),
+				};
+				fctx.ssa_map.insert(dest, val);
+			}
+
 			Expr::Gep { target, kind, idx } => {
 				let target_ptr = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
 				let base_ty = TypeLow::low_basic_cached(uctx, ictx, kind);
@@ -302,13 +331,26 @@ impl InstLow {
 			}
 
 			Expr::IntCast { kind, val, signed } => {
-				let val = ValueLow::low(uctx, ictx, fctx, &val).into_int_value();
+				let raw = ValueLow::low(uctx, ictx, fctx, &val);
 				let dest_ty = TypeLow::low_basic_cached(uctx, ictx, kind).into_int_type();
-				let casted = ictx
-					.builder
-					.build_int_cast_sign_flag(val, dest_ty, signed, "")
-					.unwrap();
+				let casted = match raw {
+					inkwell::values::BasicValueEnum::PointerValue(ptr) => {
+						ictx.builder.build_ptr_to_int(ptr, dest_ty, "").unwrap()
+					}
+					inkwell::values::BasicValueEnum::IntValue(iv) => ictx
+						.builder
+						.build_int_cast_sign_flag(iv, dest_ty, signed, "")
+						.unwrap(),
+					_ => panic!("IntCast expects int or pointer value"),
+				};
 				fctx.ssa_map.insert(dest, casted.into());
+			}
+
+			Expr::IntToPtr { kind, val } => {
+				let iv = ValueLow::low(uctx, ictx, fctx, &val).into_int_value();
+				let dest_ty = TypeLow::low_basic_cached(uctx, ictx, kind).into_pointer_type();
+				let ptr = ictx.builder.build_int_to_ptr(iv, dest_ty, "").unwrap();
+				fctx.ssa_map.insert(dest, ptr.into());
 			}
 
 			Expr::FloatArithmetic {
@@ -494,6 +536,29 @@ impl InstLow {
 				call_res.set_call_convention(0);
 			}
 
+			Expr::Syscall { nr, args, ret } => {
+				let _ = emit_llvm_syscall(uctx, ictx, fctx, nr, args, ret);
+			}
+
+			Expr::CallIndirect {
+				callee,
+				fn_ty,
+				args,
+			} => {
+				let fn_ptr = ValueLow::low(uctx, ictx, fctx, &callee).into_pointer_value();
+				let llvm_fn_ty = TypeLow::low(ictx, ictx.cre.get(fn_ty)).into_function_type();
+				let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = Vec::new();
+				for id in ictx.cre.extra_get(args) {
+					let it = ictx.cre.get(id);
+					call_args.push(ValueLow::low(uctx, ictx, fctx, it).into());
+				}
+				let call_res = ictx
+					.builder
+					.build_indirect_call(llvm_fn_ty, fn_ptr, &call_args, "")
+					.unwrap();
+				call_res.set_call_convention(0);
+			}
+
 			// Field
 			Expr::Gep { .. } | Expr::Select { .. } => panic!(),
 
@@ -502,7 +567,8 @@ impl InstLow {
 			| Expr::IntCondition { .. }
 			| Expr::IntLogic { .. }
 			| Expr::IntUnary { .. }
-			| Expr::IntCast { .. } => panic!(),
+			| Expr::IntCast { .. }
+			| Expr::IntToPtr { .. } => panic!(),
 
 			Expr::FloatArithmetic { .. }
 			| Expr::FloatCondition { .. }
@@ -511,5 +577,57 @@ impl InstLow {
 
 			Expr::IntToFloatCast { .. } | Expr::FloatToIntCast { .. } => panic!(),
 		}
+	}
+}
+
+fn emit_llvm_syscall<'ctx>(
+	uctx: &mut CtxM<'ctx>,
+	ictx: &CtxI<'ctx, '_>,
+	fctx: &mut FunCtx<'ctx>,
+	nr: mir::Value,
+	args: mir::ValueRng,
+	ret: mir::TypeId,
+) -> inkwell::values::BasicValueEnum<'ctx> {
+	let ret_ty = TypeLow::low_basic_cached(uctx, ictx, ret).into_int_type();
+
+	let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = Vec::new();
+	call_args.push(ValueLow::low(uctx, ictx, fctx, &nr).into());
+	for id in ictx.cre.extra_get(args) {
+		let v = ictx.cre.get(id);
+		call_args.push(ValueLow::low(uctx, ictx, fctx, v).into());
+	}
+
+	let param_tys: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+		vec![ret_ty.into(); call_args.len()];
+	let fn_ty = ret_ty.fn_type(&param_tys, false);
+
+	let constraints = match call_args.len() - 1 {
+		0 => "={rax},{rax},~{rcx},~{r11},~{memory}",
+		1 => "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}",
+		2 => "={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}",
+		3 => "={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}",
+		4 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},~{rcx},~{r11},~{memory}",
+		5 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},~{rcx},~{r11},~{memory}",
+		6 => "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}",
+		n => panic!("unsupported syscall arity: {n}"),
+	};
+
+	let asm_ptr = ictx.ctx.create_inline_asm(
+		fn_ty,
+		"syscall".to_string(),
+		constraints.to_string(),
+		true,
+		false,
+		None,
+		false,
+	);
+
+	let call_res = ictx
+		.builder
+		.build_indirect_call(fn_ty, asm_ptr, &call_args, "")
+		.unwrap();
+	match call_res.try_as_basic_value() {
+		inkwell::values::ValueKind::Basic(v) => v,
+		inkwell::values::ValueKind::Instruction(_) => ret_ty.const_zero().into(),
 	}
 }
