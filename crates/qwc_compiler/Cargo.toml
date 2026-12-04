@@ -1,12 +1,12 @@
 [package]
-name = "qwc_route"
+name = "qwc_compiler"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
-[features]
-default = []
-lsp = ["dep:qwc_lsp", "qwc_diagnostic/lsp"]
+[[bin]]
+name = "qw-compiler"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
@@ -17,15 +17,12 @@ qwc_hir = { path = "../qwc_hir" }
 qwc_mir = { path = "../qwc_mir" }
 qwc_ds = { path = "../qwc_ds" }
 qwc_unit = { path = "../qwc_unit" }
-qwc_deps = { path = "../qwc_deps" }
-qwc_config = { path = "../qwc_config" }
 qwc_arena = { path = "../qwc_arena" }
 qwc_intrinsic = { path = "../qwc_intrinsic" }
 qwc_target = { path = "../qwc_target" }
 qwc_diagnostic = { path = "../qwc_diagnostic" }
 qwc_string_interner = { path = "../qwc_string_interner" }
 qwc_parse = { path = "../qwc_parse" }
-qwc_explain = { path = "../qwc_explain" }
 qwc_resolve = { path = "../qwc_resolve" }
 qwc_mangling = { path = "../qwc_mangling" }
 qwc_hir_gen = { path = "../qwc_hir_gen" }
@@ -34,4 +31,3 @@ qwc_cgen = { path = "../qwc_cgen" }
 qwc_cgen_llvm = { path = "../qwc_cgen_llvm" }
 qwc_cgen_spirv = { path = "../qwc_cgen_spirv" }
 qwc_cgen_circt = { path = "../qwc_cgen_circt" }
-qwc_lsp = { path = "../qwc_lsp", optional = true }

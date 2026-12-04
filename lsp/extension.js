@@ -364,11 +364,11 @@ function activate(context) {
 
 function createLanguageClient() {
   const config = vscode.workspace.getConfiguration('qw');
-  const serverCommand = config.get('lsp.serverPath') || 'qw.debug';
+  const serverCommand = config.get('lsp.serverPath') || 'qw-lsp';
 
   const serverOptions = {
     command: serverCommand,
-    args: ['lsp'],
+    args: [],
     options: {
       shell: false
     }

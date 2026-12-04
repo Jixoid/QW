@@ -1,0 +1,236 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::path::PathBuf;
+
+use clap::{Parser, ValueEnum};
+use owo_colors::OwoColorize;
+use qwc_target::{Abi, Arch, Sys, Triple, Vendor, get_dialect};
+
+pub mod compile;
+pub mod error;
+
+pub use error::Error;
+
+
+#[derive(Parser, Debug)]
+#[command(name = "qw-compiler", version, about = "QW standalone compiler")]
+pub struct CompilerCli {
+	/// Directory or file to compile
+	#[arg(long, default_value = ".")]
+	pub path: PathBuf,
+
+	/// Output directory
+	#[arg(long)]
+	pub outdir: Option<PathBuf>,
+
+	/// Output file path
+	#[arg(short = 'o', long = "out")]
+	pub out: Option<PathBuf>,
+
+	/// External dependencies (format: NAME=PATH_TO_DIR)
+	#[arg(long = "dep", value_name = "NAME=PATH")]
+	pub deps: Vec<String>,
+
+	/// Optimization Level
+	#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
+	pub opt_level: OptLevel,
+
+	/// Target build destination
+	#[arg(long, default_value = "debug")]
+	pub variant: BuildVariant,
+
+	/// Select start routine (only executable)
+	#[arg(long, default_value = "cqrt")]
+	pub start_routine: BuildStartRoutine,
+
+	/// Target machine arch
+	#[arg(long)]
+	pub arch: Option<String>,
+
+	/// RTL Source
+	#[arg(long)]
+	pub rtl: Option<String>,
+
+	/// PIC or Static
+	#[arg(long, default_value = "pic")]
+	pub reloc: RelocMode,
+
+	/// Code Model
+	#[arg(long, default_value = "small")]
+	pub mcmodel: CodeModel,
+
+	/// Link output type (executable or shared library)
+	#[arg(long, value_enum, default_value = "exec")]
+	pub link: LinkMode,
+
+	/// Execute after build
+	#[arg(long, short = 'e')]
+	pub exec: bool,
+
+	/// Only check syntax and semantics without generating code
+	#[arg(long)]
+	pub check_only: bool,
+
+	/// Skip the link step
+	#[arg(long)]
+	pub no_link: bool,
+
+	/// Override crate name
+	#[arg(long)]
+	pub krate_name: Option<String>,
+
+	/// Display execution times for each compiler phase
+	#[arg(long)]
+	pub timings: bool,
+
+	/// Display memory storage for each compiler phase
+	#[arg(long)]
+	pub usages: bool,
+
+	/// Use verbose output
+	#[arg(short, long, action = clap::ArgAction::Count)]
+	pub verbose: u8,
+
+	#[arg(long, value_delimiter = ',', value_enum)]
+	pub dump: Vec<DumpStage>,
+}
+
+
+pub fn run(cli: CompilerCli) -> Result<(), Error> {
+	let variant_dir = match cli.variant {
+		BuildVariant::Debug => "debug",
+		BuildVariant::Release => "release",
+		BuildVariant::RelWithDebInfo => "relwithdebinfo",
+	};
+
+	let outdir = cli.outdir.unwrap_or_else(|| {
+		let base = if cli.path.is_file() {
+			cli.path.parent().unwrap_or(&cli.path).to_path_buf()
+		} else {
+			cli.path.clone()
+		};
+		base.join("build").join(variant_dir)
+	});
+
+	let mut dep_artifacts = Vec::new();
+	for dep_str in cli.deps {
+		if let Some((name, path)) = dep_str.split_once('=') {
+			dep_artifacts.push(compile::DepArtifact {
+				name: name.to_string(),
+				path: PathBuf::from(path),
+			});
+		}
+	}
+
+	let triple = if let Some(arch) = cli.arch {
+		let Some(arch) = Arch::parse_name(&arch) else {
+			return Err(Error::New | format!("unknown arch: {arch}"));
+		};
+		Triple(arch, Vendor::Unknown, Sys::Linux, Abi::Unknown)
+	} else {
+		Triple::host()
+	};
+	let dialect = get_dialect(triple);
+
+	let execute = if cli.link == LinkMode::Shared && cli.exec {
+		eprintln!(
+			"{}{} cannot execute a shared library; --exec is ignored",
+			"warning".yellow().bold(),
+			":".bright_black()
+		);
+		false
+	} else {
+		cli.exec
+	};
+
+	let info = compile::CompileInfo {
+		path: &cli.path,
+		outdir,
+		outfile: cli.out,
+		dialect,
+		triple,
+		opt_level: cli.opt_level,
+		variant: cli.variant,
+		start_routine: cli.start_routine,
+		rtl: cli.rtl,
+		reloc: cli.reloc,
+		mcmodel: cli.mcmodel,
+		link: cli.link,
+		verbose: cli.verbose,
+		timings: cli.timings,
+		usages: cli.usages,
+		dump: cli.dump,
+		check_only: cli.check_only,
+		execute,
+		deps: dep_artifacts,
+		krate_name: cli.krate_name,
+		dolink: !cli.no_link,
+	};
+
+	compile::compile(info)
+}
+
+
+#[derive(ValueEnum, Debug, Clone, PartialEq)]
+#[value(rename_all = "uppercase")]
+pub enum OptLevel {
+	O0,
+	O1,
+	O2,
+	O3,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum BuildVariant {
+	Debug,
+	Release,
+	RelWithDebInfo,
+}
+
+#[allow(clippy::upper_case_acronyms)]
+#[derive(ValueEnum, Clone, Debug)]
+pub enum BuildStartRoutine {
+	CRT,
+	QRT,
+	CQRT,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum RelocMode {
+	PIC,
+	Static,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkMode {
+	Exec,
+	Shared,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum CodeModel {
+	Small,
+	Medium,
+	Large,
+	Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ValueEnum)]
+pub enum DumpStage {
+	Ast,
+	Scope,
+	Hir,
+	Export,
+	Mir,
+	Lir,
+}

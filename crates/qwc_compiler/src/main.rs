@@ -10,11 +10,16 @@
 */
 
 
+use clap::Parser;
+use qwc_compiler::{CompilerCli, run};
 use qwc_diagnostic::ICE;
-use qwc_route::route;
 
 
 fn main() {
 	ICE::register();
-	route();
+	let cli = CompilerCli::parse();
+	if let Err(e) = run(cli) {
+		eprintln!("{e}");
+		std::process::exit(1);
+	}
 }

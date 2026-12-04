@@ -1,0 +1,373 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+mod build;
+mod clean;
+mod error;
+pub mod exec;
+mod init;
+mod run;
+//mod deps;
+//mod pkg;
+
+use error::Error;
+
+
+pub fn route() {
+	main_cmd(Cli::parse_from(std::env::args()).command);
+}
+
+
+#[derive(Parser)]
+#[command(name = "qw", version, about = "QW package manager & CLI")]
+struct Cli {
+	#[command(subcommand)]
+	pub command: MainCommands,
+}
+
+#[derive(Subcommand)]
+enum MainCommands {
+	/// Create a new qw package
+	Init {
+		/// Directory to initialize
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+
+		/// Set the package name
+		#[arg(short, long)]
+		name: Option<String>,
+
+		/// Set the package description
+		#[arg(short, long)]
+		desc: Option<String>,
+
+		/// Do not initialize a new git repository
+		#[arg(long)]
+		no_git: bool,
+
+		/// Force init overwrite
+		#[arg(short, long)]
+		force: bool,
+	},
+
+	/// Compile and run the package
+	Run {
+		/// Directory to run
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+
+		/// Display execution times for each compiler phase
+		#[arg(long)]
+		timings: bool,
+
+		/// Display memory storage for each compiler phase
+		#[arg(long)]
+		usages: bool,
+
+		/// Use verbose output
+		#[arg(short, long, action = clap::ArgAction::Count)]
+		verbose: u8,
+
+		#[arg(long, value_delimiter = ',', value_enum)]
+		dump: Vec<DumpStage>,
+	},
+
+	/// Compile a single crate directly (forwards all remaining arguments to qw-compiler)
+	#[command(disable_help_flag = true)]
+	Compile {
+		/// Arguments forwarded directly to qw-compiler
+		#[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
+
+	/// Compile the package
+	Build {
+		/// Directory to build
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+
+		/// Optimization Level
+		#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
+		opt_level: OptLevel,
+
+		/// Target build destination
+		#[arg(long, default_value = "debug")]
+		variant: BuildVariant,
+
+		/// Select start routine (only executable)
+		#[arg(long, default_value = "cqrt")]
+		start_routine: BuildStartRoutine,
+
+		/// RTL Source
+		#[arg(long)]
+		rtl: Option<String>,
+
+		/// PIC or Static
+		#[arg(long, default_value = "pic")]
+		reloc: RelocMode,
+
+		/// Code Model
+		#[arg(long, default_value = "small")]
+		mcmodel: CodeModel,
+
+		/// Display execution times for each compiler phase
+		#[arg(long)]
+		timings: bool,
+
+		/// Display memory storage for each compiler phase
+		#[arg(long)]
+		usages: bool,
+
+		/// Use verbose output
+		#[arg(short, long, action = clap::ArgAction::Count)]
+		verbose: u8,
+
+		#[arg(long, value_delimiter = ',', value_enum)]
+		dump: Vec<DumpStage>,
+	},
+
+	/// Clean build artifacts
+	Clean {
+		/// Directory to clean
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+	},
+
+	/// Check the package for errors
+	Check {
+		/// Directory to check
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+
+		/// Display execution times for each compiler phase
+		#[arg(long)]
+		timings: bool,
+
+		/// Display memory storage for each compiler phase
+		#[arg(long)]
+		usages: bool,
+
+		/// Use verbose output
+		#[arg(short, long, action = clap::ArgAction::Count)]
+		verbose: u8,
+
+		#[arg(long, value_delimiter = ',', value_enum)]
+		dump: Vec<DumpStage>,
+	},
+
+	/// Explain an error code
+	Explain {
+		/// Error code (e.g. E000c or 000c)
+		code: String,
+	},
+
+	/// Start the QW language server (forwards all remaining arguments to qw-lsp)
+	#[command(disable_help_flag = true)]
+	Lsp {
+		/// Arguments forwarded directly to qw-lsp
+		#[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
+}
+
+
+fn main_cmd(cmd: MainCommands) {
+	match cmd {
+		MainCommands::Init {
+			path,
+			name,
+			desc,
+			no_git,
+			force,
+		} => {
+			let info = init::InitInfo {
+				path: path.to_string_lossy().into_owned(),
+				name: name.unwrap_or_default(),
+				desc: desc.unwrap_or_default(),
+				no_git,
+				force,
+			};
+
+			if let Err(e) = init::init(info) {
+				eprintln!("{e}");
+				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Run {
+			path,
+			timings,
+			usages,
+			verbose,
+			dump,
+		} => {
+			let info = run::RunInfo {
+				path: &path,
+				verbose,
+				timings,
+				usages,
+				dump,
+			};
+
+			if let Err(e) = run::run(info) {
+				eprintln!("{e}");
+				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Compile { args } => {
+			exec::launch_external("qw-compiler", exec::compiler_candidates(), &args);
+		}
+
+		MainCommands::Build {
+			path,
+			opt_level,
+			variant,
+			start_routine,
+			rtl,
+			reloc,
+			mcmodel,
+			verbose,
+			timings,
+			usages,
+			dump,
+		} => {
+			let info = build::BuildInfo {
+				path: &path,
+				opt_level,
+				variant,
+				start_routine,
+				rtl,
+				reloc,
+				mcmodel,
+				verbose,
+				timings,
+				usages,
+				dump,
+				check_only: false,
+				execute: false,
+				dolink: true,
+			};
+
+			if let Err(e) = build::build(info) {
+				eprintln!("{e}");
+				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Clean { path } => {
+			let info = clean::CleanInfo { path: &path };
+
+			if let Err(e) = clean::clean(info) {
+				eprintln!("{e}");
+				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Check {
+			path,
+			verbose,
+			timings,
+			usages,
+			dump,
+		} => {
+			let info = build::BuildInfo {
+				path: &path,
+				opt_level: OptLevel::O0,
+				variant: BuildVariant::Debug,
+				start_routine: BuildStartRoutine::CQRT,
+				rtl: None,
+				reloc: RelocMode::PIC,
+				mcmodel: CodeModel::Small,
+				verbose,
+				timings,
+				usages,
+				dump,
+				check_only: true,
+				execute: false,
+				dolink: false,
+			};
+
+			if let Err(e) = build::build(info) {
+				eprintln!("{e}");
+				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Explain { code } => {
+			qwc_explain::explain(code);
+		}
+
+		MainCommands::Lsp { args } => {
+			exec::launch_external("qw-lsp", exec::lsp_candidates(), &args);
+		}
+	}
+}
+
+
+#[derive(ValueEnum, Debug, Clone, PartialEq)]
+#[value(rename_all = "uppercase")]
+pub enum OptLevel {
+	O0,
+	O1,
+	O2,
+	O3,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+enum BuildVariant {
+	Debug,
+	Release,
+	RelWithDebInfo,
+}
+
+#[allow(clippy::upper_case_acronyms)]
+#[derive(ValueEnum, Clone, Debug)]
+enum BuildStartRoutine {
+	CRT,
+	QRT,
+	CQRT,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum RelocMode {
+	PIC,
+	Static,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkMode {
+	Exec,
+	Shared,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum CodeModel {
+	Small,
+	Medium,
+	Large,
+	Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ValueEnum)]
+enum DumpStage {
+	Ast,
+	Scope,
+	Hir,
+	Export,
+	Mir,
+	Lir,
+}

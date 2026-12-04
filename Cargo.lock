@@ -3,14 +3,6 @@
 version = 4
 
 [[package]]
-name = "QW"
-version = "0.1.0"
-dependencies = [
- "qwc_diagnostic",
- "qwc_route",
-]
-
-[[package]]
 name = "addr2line"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -260,9 +252,9 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -666,9 +658,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "potential_utf"
@@ -695,6 +687,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "qw"
+version = "0.1.0"
+dependencies = [
+ "qwc_arena",
+ "qwc_ast",
+ "qwc_cgen",
+ "qwc_cgen_circt",
+ "qwc_cgen_llvm",
+ "qwc_cgen_spirv",
+ "qwc_comptime",
+ "qwc_config",
+ "qwc_deps",
+ "qwc_diagnostic",
+ "qwc_ds",
+ "qwc_dump",
+ "qwc_explain",
+ "qwc_hir",
+ "qwc_hir_gen",
+ "qwc_intrinsic",
+ "qwc_lexer",
+ "qwc_mangling",
+ "qwc_mir",
+ "qwc_mir_gen",
+ "qwc_parse",
+ "qwc_resolve",
+ "qwc_serial",
+ "qwc_string_interner",
+ "qwc_target",
+ "qwc_unit",
+ "qwc_vfs",
 ]
 
 [[package]]
@@ -759,6 +784,49 @@ dependencies = [
  "rspirv",
  "rustc-hash 2.1.3",
  "rustc_apfloat",
+]
+
+[[package]]
+name = "qwc_cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "owo-colors",
+ "qwc_arena",
+ "qwc_config",
+ "qwc_deps",
+ "qwc_diagnostic",
+ "qwc_ds",
+ "qwc_explain",
+ "qwc_target",
+]
+
+[[package]]
+name = "qwc_compiler"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "owo-colors",
+ "qwc_arena",
+ "qwc_ast",
+ "qwc_cgen",
+ "qwc_cgen_circt",
+ "qwc_cgen_llvm",
+ "qwc_cgen_spirv",
+ "qwc_diagnostic",
+ "qwc_ds",
+ "qwc_hir",
+ "qwc_hir_gen",
+ "qwc_intrinsic",
+ "qwc_mangling",
+ "qwc_mir",
+ "qwc_mir_gen",
+ "qwc_parse",
+ "qwc_resolve",
+ "qwc_string_interner",
+ "qwc_target",
+ "qwc_unit",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]
@@ -979,35 +1047,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "qwc_route"
+name = "qwc_self_test"
 version = "0.1.0"
 dependencies = [
- "clap",
  "owo-colors",
- "qwc_arena",
- "qwc_ast",
- "qwc_cgen",
- "qwc_cgen_circt",
- "qwc_cgen_llvm",
- "qwc_cgen_spirv",
- "qwc_config",
- "qwc_deps",
- "qwc_diagnostic",
- "qwc_ds",
- "qwc_explain",
- "qwc_hir",
- "qwc_hir_gen",
- "qwc_intrinsic",
- "qwc_lsp",
- "qwc_mangling",
- "qwc_mir",
- "qwc_mir_gen",
- "qwc_parse",
- "qwc_resolve",
- "qwc_string_interner",
- "qwc_target",
- "qwc_unit",
- "rustc-hash 2.1.3",
 ]
 
 [[package]]
@@ -1428,9 +1471,9 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

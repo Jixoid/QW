@@ -1,0 +1,2 @@
+[alias]
+self-test = "run --package qwc_self_test --"

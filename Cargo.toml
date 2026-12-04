@@ -1,5 +1,5 @@
 [package]
-name = "QW"
+name = "qw"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
@@ -11,10 +11,6 @@ license = "GPL-3.0-only"
 members = [
   "crates/*"
 ]
-
-[features]
-default = ["lsp"]
-lsp = ["qwc_route/lsp"]
 
 [profile.release]
 opt-level = 3
@@ -34,5 +30,30 @@ opt-level = 0
 debug = 1
 
 [dependencies]
-qwc_route = { path = "crates/qwc_route" }
+qwc_arena = { path = "crates/qwc_arena" }
+qwc_ast = { path = "crates/qwc_ast" }
+qwc_cgen = { path = "crates/qwc_cgen" }
+qwc_cgen_circt = { path = "crates/qwc_cgen_circt" }
+qwc_cgen_llvm = { path = "crates/qwc_cgen_llvm" }
+qwc_cgen_spirv = { path = "crates/qwc_cgen_spirv" }
+qwc_comptime = { path = "crates/qwc_comptime" }
+qwc_config = { path = "crates/qwc_config" }
+qwc_deps = { path = "crates/qwc_deps" }
 qwc_diagnostic = { path = "crates/qwc_diagnostic" }
+qwc_ds = { path = "crates/qwc_ds" }
+qwc_dump = { path = "crates/qwc_dump" }
+qwc_explain = { path = "crates/qwc_explain" }
+qwc_hir = { path = "crates/qwc_hir" }
+qwc_hir_gen = { path = "crates/qwc_hir_gen" }
+qwc_intrinsic = { path = "crates/qwc_intrinsic" }
+qwc_lexer = { path = "crates/qwc_lexer" }
+qwc_mangling = { path = "crates/qwc_mangling" }
+qwc_mir = { path = "crates/qwc_mir" }
+qwc_mir_gen = { path = "crates/qwc_mir_gen" }
+qwc_parse = { path = "crates/qwc_parse" }
+qwc_resolve = { path = "crates/qwc_resolve" }
+qwc_serial = { path = "crates/qwc_serial" }
+qwc_string_interner = { path = "crates/qwc_string_interner" }
+qwc_target = { path = "crates/qwc_target" }
+qwc_unit = { path = "crates/qwc_unit" }
+qwc_vfs = { path = "crates/qwc_vfs" }

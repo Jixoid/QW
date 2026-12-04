@@ -41,11 +41,15 @@ impl QwTestEnv {
 	}
 
 	fn qw_bin() -> &'static str {
-		env!("CARGO_BIN_EXE_QW")
+		env!("CARGO_BIN_EXE_qw")
 	}
 
 	fn rtl_dir() -> PathBuf {
 		Path::new(env!("CARGO_MANIFEST_DIR"))
+			.parent()
+			.unwrap()
+			.parent()
+			.unwrap()
 			.join("rtl")
 			.join("x86_64-linux-gnu")
 	}
