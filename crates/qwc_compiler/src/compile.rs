@@ -80,6 +80,7 @@ pub fn read_file(
 	cre: &mut ast::Krate,
 	sin: &mut StrInterner,
 	far: &mut Files,
+	cfg: &ast::CfgCtx,
 ) -> Result<(ast::Item, Summary), Error> {
 	let fi = {
 		let fid = far.add(fpath);
@@ -87,6 +88,7 @@ pub fn read_file(
 	};
 
 	let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
+	let rng = ast::filter_cfg_items(cre, sin, rng, cfg);
 
 	let submods_to_load = {
 		let mut submods_to_load = vec![];
@@ -125,7 +127,7 @@ pub fn read_file(
 
 	for (id, path) in submods_to_load {
 		let mod_path = cre.get(id).path;
-		let _ = read_file(&path, mod_path, cre, sin, far).map(|(it, ssum)| {
+		let _ = read_file(&path, mod_path, cre, sin, far, cfg).map(|(it, ssum)| {
 			let ast::ItemKind::Krate(rng) = it.kind else {
 				unreachable!()
 			};
@@ -153,6 +155,7 @@ pub fn build_ast_krate(
 	fpath: &Path,
 	far: &mut Files,
 	krate_name: &str,
+	cfg: &ast::CfgCtx,
 ) -> Result<(ast::Krate, StrInterner, BuildKind, Duration), Error> {
 	let mut cre = ast::Krate::default();
 	let mut sin = StrInterner::default();
@@ -194,7 +197,7 @@ pub fn build_ast_krate(
 
 	let now = Instant::now();
 	let (root, sum) = {
-		let (root, sum) = read_file(&entry_file, root_path, &mut cre, &mut sin, far)?;
+		let (root, sum) = read_file(&entry_file, root_path, &mut cre, &mut sin, far, cfg)?;
 
 		let id = cre.push(root);
 
@@ -662,8 +665,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 1 (parse)".red().bold())
 	}
+	let cfg = ast::CfgCtx::new(info.triple);
 	let (ast_cre, mut sin, bld_kind, time_pass1_parse) =
-		build_ast_krate(info.path, &mut far, &crate_name)?;
+		build_ast_krate(info.path, &mut far, &crate_name, &cfg)?;
 	if info.dump.contains(&DumpStage::Ast) {
 		eprintln!(
 			"{}",

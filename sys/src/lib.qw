@@ -1,4 +1,6 @@
 pub mod base;
 
+![cfg(os = "linux")]
 pub mod linux;
+![cfg(os = "linux")]
 pub use linux::IO as io;

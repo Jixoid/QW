@@ -11,6 +11,7 @@
 
 
 mod attrs;
+mod cfg;
 mod defpath;
 mod dump;
 mod exprs;
@@ -29,5 +30,6 @@ pub use id::{
 	ExprRng, ItemRng, FieldRng, ThingRng, PattRng, DefPathId, DefPathRng,
 };
 pub use {ident::Ident, attrs::Attribute, attrs::AttrKind, dump::Dump};
+pub use cfg::{CfgCtx, eval_cfg_attrs, filter_cfg_fields, filter_cfg_items};
 pub use {items::*, fields::*, types::*, exprs::*, patts::*, things::*};
 pub use defpath::DefPath;

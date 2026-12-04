@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, ValueEnum};
 use owo_colors::OwoColorize;
-use qwc_target::{Abi, Arch, Sys, Triple, Vendor, get_dialect};
+use qwc_target::{Arch, Triple, get_dialect};
 
 pub mod compile;
 pub mod error;
@@ -136,7 +136,8 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		let Some(arch) = Arch::parse_name(&arch) else {
 			return Err(Error::New | format!("unknown arch: {arch}"));
 		};
-		Triple(arch, Vendor::Unknown, Sys::Linux, Abi::Unknown)
+		let host = Triple::host();
+		Triple(arch, host.1, host.2, host.3)
 	} else {
 		Triple::host()
 	};

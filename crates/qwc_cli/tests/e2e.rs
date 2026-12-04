@@ -888,3 +888,52 @@ pub fun main() {
 		"unsafe",
 	);
 }
+
+#[test]
+fn e2e_cfg_conditional_compilation() {
+	let env = QwTestEnv::new("cfg_cond");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![cfg(os = "windows")]
+pub mod nonexistent_windows_mod;
+
+![cfg(os = "windows")]
+fun target_val() -> i32 {
+	99
+}
+
+![cfg(all(os = "linux", arch = "x86_64"))]
+fun target_val() -> i32 {
+	30
+}
+
+![cfg(any(os = "windows", not(os = "windows")))]
+fun bonus_val() -> i32 {
+	12
+}
+
+struct Helper {}
+
+impl Helper {
+	![cfg(os = "windows")]
+	pub fun extra() -> i32 {
+		100
+	}
+
+	![cfg(not(os = "windows"))]
+	pub fun extra() -> i32 {
+		5
+	}
+}
+
+![entry]
+pub fun main() {
+	exit(target_val() + bonus_val() + Helper::extra());
+}
+"#,
+	);
+	assert_eq!(code, 47);
+}

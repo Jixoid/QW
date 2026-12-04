@@ -115,6 +115,83 @@ impl Arch {
 			Self::X86_64 | Self::AArch64 | Self::RiscV64 | Self::SpirV64 | Self::CIRCT => 64,
 		}
 	}
+
+	pub fn as_cfg_str(&self) -> &'static str {
+		match self {
+			Self::CIRCT => "circt",
+			Self::X86_64 => "x86_64",
+			Self::I686 => "i686",
+			Self::ARM => "arm",
+			Self::AArch64 => "aarch64",
+			Self::RiscV32 => "riscv32",
+			Self::RiscV64 => "riscv64",
+			Self::SpirV32 => "spirv32",
+			Self::SpirV64 => "spirv64",
+		}
+	}
+
+	pub fn matches_cfg(&self, s: &str) -> bool {
+		match self {
+			Self::CIRCT => s.eq_ignore_ascii_case("circt"),
+			Self::X86_64 => s.eq_ignore_ascii_case("x86_64") || s.eq_ignore_ascii_case("amd64"),
+			Self::I686 => s.eq_ignore_ascii_case("i686") || s.eq_ignore_ascii_case("x86"),
+			Self::ARM => s.eq_ignore_ascii_case("arm"),
+			Self::AArch64 => s.eq_ignore_ascii_case("aarch64") || s.eq_ignore_ascii_case("arm64"),
+			Self::RiscV32 => s.eq_ignore_ascii_case("riscv32"),
+			Self::RiscV64 => s.eq_ignore_ascii_case("riscv64"),
+			Self::SpirV32 => s.eq_ignore_ascii_case("spirv32") || s.eq_ignore_ascii_case("spirv"),
+			Self::SpirV64 => s.eq_ignore_ascii_case("spirv64") || s.eq_ignore_ascii_case("spirv"),
+		}
+	}
+}
+
+impl Vendor {
+	pub fn matches_cfg(&self, s: &str) -> bool {
+		match self {
+			Self::Unknown => s.eq_ignore_ascii_case("unknown"),
+			Self::Apple => s.eq_ignore_ascii_case("apple"),
+		}
+	}
+}
+
+impl Sys {
+	pub fn as_cfg_str(&self) -> &'static str {
+		match self {
+			Self::Vulkan => "vulkan",
+			Self::OpenCL => "opencl",
+			Self::Linux => "linux",
+			Self::Window => "windows",
+			Self::Android => "android",
+			Self::Darwin => "macos",
+			Self::IOS => "ios",
+		}
+	}
+
+	pub fn matches_cfg(&self, s: &str) -> bool {
+		match self {
+			Self::Vulkan => s.eq_ignore_ascii_case("vulkan"),
+			Self::OpenCL => s.eq_ignore_ascii_case("opencl"),
+			Self::Linux => s.eq_ignore_ascii_case("linux"),
+			Self::Window => s.eq_ignore_ascii_case("windows"),
+			Self::Android => s.eq_ignore_ascii_case("android"),
+			Self::Darwin => s.eq_ignore_ascii_case("macos"),
+			Self::IOS => s.eq_ignore_ascii_case("ios"),
+		}
+	}
+
+	pub fn is_unix(&self) -> bool {
+		matches!(self, Self::Linux | Self::Android | Self::Darwin | Self::IOS)
+	}
+}
+
+impl Abi {
+	pub fn matches_cfg(&self, s: &str) -> bool {
+		match self {
+			Self::Unknown => s.eq_ignore_ascii_case("unknown"),
+			Self::GNU => s.eq_ignore_ascii_case("gnu"),
+			Self::Android => s.eq_ignore_ascii_case("android"),
+		}
+	}
 }
 
 impl Triple {

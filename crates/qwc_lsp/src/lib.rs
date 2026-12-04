@@ -173,6 +173,7 @@ impl Backend {
 		sin: &mut StrInterner,
 		far: &mut Files,
 		vfs: &Vfs,
+		cfg: &ast::CfgCtx,
 	) -> (ast::Item, Summary) {
 		let fid = match vfs.get_by_path(fpath) {
 			Some(vfile) => far.add_buffer(fpath, vfile.content().to_vec()),
@@ -196,6 +197,7 @@ impl Backend {
 
 		let fi = far.get(fid);
 		let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
+		let rng = ast::filter_cfg_items(cre, sin, rng, cfg);
 
 		let mut submods_to_load = Vec::new();
 		for id in cre.extra_get(rng) {
@@ -228,7 +230,7 @@ impl Backend {
 
 		for (id, sub_path) in submods_to_load {
 			let mod_path = cre.get(id).path;
-			let (it, ssum) = Self::load_module_file(&sub_path, mod_path, cre, sin, far, vfs);
+			let (it, ssum) = Self::load_module_file(&sub_path, mod_path, cre, sin, far, vfs, cfg);
 			let sub_rng = if let ast::ItemKind::Krate(rng) = it.kind {
 				rng
 			} else {
@@ -308,6 +310,7 @@ impl Backend {
 						if vfs.exists(&dep_entry) {
 							let mut dep_cre = ast::Krate::default();
 							let dep_root_path = dep_cre.push(ast::DefPath::Root(sin.sid(&dep_name)));
+							let dep_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
 							let (dep_root_item, dep_ssum) = Self::load_module_file(
 								&dep_entry,
 								dep_root_path,
@@ -315,6 +318,7 @@ impl Backend {
 								&mut sin,
 								&mut far,
 								&vfs,
+								&dep_cfg,
 							);
 							let dep_clean = dep_ssum.sumerr() == 0;
 							summary += dep_ssum;
@@ -374,6 +378,7 @@ impl Backend {
 					.to_string()
 			});
 		let main_root_path = main_cre.push(ast::DefPath::Root(sin.sid(&main_krate_name)));
+		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
 		let (main_root_item, main_ssum) = Self::load_module_file(
 			&main_entry,
 			main_root_path,
@@ -381,6 +386,7 @@ impl Backend {
 			&mut sin,
 			&mut far,
 			&vfs,
+			&main_cfg,
 		);
 		summary += main_ssum;
 		let main_root_id = main_cre.push(main_root_item);

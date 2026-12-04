@@ -739,6 +739,7 @@ dependencies = [
  "qwc_dump",
  "qwc_lexer",
  "qwc_string_interner",
+ "qwc_target",
  "rustc-hash 2.1.3",
  "thin-vec",
 ]

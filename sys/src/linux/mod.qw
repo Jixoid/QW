@@ -4,5 +4,7 @@ pub use io::IO;
 pub mod mem;
 pub use mem::Mem;
 
+![cfg(all(os = "linux", arch = "x86_64"))]
 pub mod x86_64;
+![cfg(all(os = "linux", arch = "x86_64"))]
 pub use x86_64::SysCall;
