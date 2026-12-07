@@ -143,7 +143,31 @@ pub fn low_float_neg(
 	bbld: &mut FunBuilder,
 	val: hir::ExprId,
 ) -> Status<Value> {
-	low_float_unary(ctx, sum, bbld, mir::FloatUnaryOp::Neg, val)
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	if let Value::Const(c) = val {
+		let folded = match c {
+			mir::Const::F16(v) => Some(mir::Const::F16(-v)),
+			mir::Const::F32(v) => Some(mir::Const::F32(-v)),
+			mir::Const::F64(v) => Some(mir::Const::F64(-v)),
+			mir::Const::F128(v) => Some(mir::Const::F128(-v)),
+			_ => None,
+		};
+		if let Some(fc) = folded {
+			return Success(fc.into());
+		}
+	}
+
+	let this = mir::Expr::FloatUnary {
+		op: mir::FloatUnaryOp::Neg,
+		kind,
+		val,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(this.into())
 }
 
 pub fn low_float_minmax(

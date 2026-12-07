@@ -170,7 +170,21 @@ impl ItemLow {
 		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
 		let expr = ExprLow::low(ctx, &fctx, sum, expr)?;
 
-		let (hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..)) = ctx.cre.get(expr).kind else {
+		fn is_const_global_expr(cre: &hir::Krate, id: hir::ExprId) -> bool {
+			match cre.get(id).kind {
+				hir::ExprKind::Const(hir::Const::Array(_, rng)) => {
+					cre.extra_get(rng).all(|e| is_const_global_expr(cre, e))
+				}
+				hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..) => true,
+				hir::ExprKind::CombinatedInit { fields, .. } => {
+					cre.extra_get(fields).all(|e| is_const_global_expr(cre, e))
+				}
+				hir::ExprKind::IntNeg(v) | hir::ExprKind::FloatNeg(v) => is_const_global_expr(cre, v),
+				_ => false,
+			}
+		}
+
+		if !is_const_global_expr(ctx.cre, expr) {
 			ret_err!(
 				sum,
 				Message::error(
@@ -178,7 +192,7 @@ impl ItemLow {
 					Label::new_pos(it.pos)
 				)
 			)
-		};
+		}
 
 		let expr_ty = ctx.cre.get(expr).ety;
 

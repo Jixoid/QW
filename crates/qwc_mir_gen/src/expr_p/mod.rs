@@ -1141,8 +1141,41 @@ impl ExprLow {
 		fields: hir::ExprRng,
 	) -> Status<Value> {
 		let kind = TypeLow::low(ctx, sum, kind)?;
+
+		let mut vals = Vec::new();
+		let mut field_tys = Vec::new();
+		let mut all_const = true;
+
+		for field_id in ctx.src.extra_get(fields) {
+			let field_val = ExprLow::low(ctx, sum, bbld, field_id)?.unwrap();
+			let field_ty = TypeLow::low(ctx, sum, ctx.src.get(field_id).ety)?;
+			if !matches!(field_val, Value::Const(..)) {
+				all_const = false;
+			}
+			vals.push(field_val);
+			field_tys.push(field_ty);
+		}
+
+		if all_const {
+			let ids: Vec<mir::ValueId> = vals
+				.into_iter()
+				.map(|v| v.push(ctx.cre) as mir::ValueId)
+				.collect();
+			let rng = ctx.cre.extra(&ids);
+			return Success(mir::Const::Struct { kind, rng }.into());
+		}
+
 		let slot = bbld.build_alloca(kind);
-		Self::low_combinated_init_into(ctx, sum, bbld, slot, kind, fields)?;
+		for (idx, (field_val, field_ty)) in vals.into_iter().zip(field_tys).enumerate() {
+			let field_ptr = bbld
+				.emit(mir::Expr::Gep {
+					target: slot,
+					kind,
+					idx: idx as u32,
+				})
+				.unwrap();
+			bbld.build_store(field_ptr.into(), field_ty, field_val);
+		}
 
 		let val = bbld.build_load(slot, kind);
 

@@ -129,6 +129,9 @@ impl ValueLow {
 				Const::Array { .. } => {
 					Err("SPIR-V: array constant lowering not yet implemented".to_string())
 				}
+				Const::Struct { .. } => {
+					Err("SPIR-V: struct constant lowering not yet implemented".to_string())
+				}
 				Const::Str(_) => {
 					Err("SPIR-V: string literal constant lowering not yet implemented".to_string())
 				}

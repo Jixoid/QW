@@ -67,6 +67,7 @@ pub enum Const {
 	F128(ieee::Quad),
 
 	Array { kind: TypeId, rng: ValueRng },
+	Struct { kind: TypeId, rng: ValueRng },
 
 	Str(Sid),
 }

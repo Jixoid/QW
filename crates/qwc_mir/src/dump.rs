@@ -742,6 +742,21 @@ impl DumpHandler for Const {
 				write!(f, "{}", punct("]"))?;
 			}
 
+			Const::Struct { kind, rng } => {
+				write!(f, "{}", punct("{"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, "{}", punct("}{"))?;
+				let mut first = true;
+				for id in cre.extra_get(rng) {
+					if !first {
+						write!(f, "{} ", punct(","))?;
+					}
+					first = false;
+					id.dump(cre, sin, f, indent)?;
+				}
+				write!(f, "{}", punct("}"))?;
+			}
+
 			Const::Str(s) => write!(f, "\"{}\"", sin.str(s))?,
 		}
 

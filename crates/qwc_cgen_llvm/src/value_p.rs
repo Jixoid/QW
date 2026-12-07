@@ -158,6 +158,22 @@ impl ValueLow {
 
 				arr_val.as_basic_value_enum()
 			}
+
+			Const::Struct { kind: _, rng } => {
+				let vals = ictx
+					.cre
+					.extra_get(rng)
+					.map(|id| {
+						let Value::Const(cons) = ictx.cre.get(id) else {
+							unreachable!()
+						};
+
+						ValueLow::low_const(ictx, cons)
+					})
+					.collect_vec();
+
+				ictx.ctx.const_struct(&vals, false).as_basic_value_enum()
+			}
 		}
 	}
 

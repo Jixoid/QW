@@ -175,6 +175,20 @@ pub fn low_int_neg(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
+	if let Value::Const(c) = val {
+		let folded = match c {
+			mir::Const::I8(v) => Some(mir::Const::I8((v as i8).wrapping_neg() as u8)),
+			mir::Const::I16(v) => Some(mir::Const::I16((v as i16).wrapping_neg() as u16)),
+			mir::Const::I32(v) => Some(mir::Const::I32((v as i32).wrapping_neg() as u32)),
+			mir::Const::I64(v) => Some(mir::Const::I64((v as i64).wrapping_neg() as u64)),
+			mir::Const::I128(v) => Some(mir::Const::I128((v as i128).wrapping_neg() as u128)),
+			_ => None,
+		};
+		if let Some(fc) = folded {
+			return Success(fc.into());
+		}
+	}
+
 	let this = mir::Expr::IntUnary {
 		op: mir::IntUnaryOp::Neg,
 		kind,

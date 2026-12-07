@@ -1496,3 +1496,40 @@ pub fun main() {
 	);
 	assert_eq!(code, 44);
 }
+
+#[test]
+fn e2e_global_struct_and_struct_array_init() {
+	let env = QwTestEnv::new("global_struct_arr");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Vec3 {
+	x: f32;
+	y: f32;
+	z: f32;
+}
+
+var g_bul_prev: [Vec3; 4] = [Vec3 { x: 0.0, y: -1.0, z: 2.5 }; 4];
+var g_single: Vec3 = Vec3 { x: -3.0, y: 4.0, z: 0.0 };
+
+![entry]
+pub fun main() {
+	g_bul_prev[2].x = 9.0;
+
+	if g_bul_prev[0].x == 0.0
+		&& g_bul_prev[0].y == -1.0
+		&& g_bul_prev[0].z == 2.5
+		&& g_bul_prev[2].x == 9.0
+		&& g_single.x == -3.0
+		&& g_single.y == 4.0
+	{
+		exit(52);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 52);
+}
