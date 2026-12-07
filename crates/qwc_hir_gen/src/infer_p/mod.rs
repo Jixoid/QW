@@ -797,7 +797,24 @@ impl Infer {
 						_ => rhs_ty,
 					};
 
-					if param_ty != rhs_ty && param_unref_ty != rhs_unref_ty {
+					let matched = param_ty == rhs_ty
+						|| param_unref_ty == rhs_unref_ty
+						|| matches!(
+							TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos_span, None),
+							Success(())
+						)
+						|| matches!(
+							TypeMatch::matches(
+								ctx,
+								&mut Summary::new(),
+								param_unref_ty,
+								rhs_unref_ty,
+								pos_span,
+								None
+							),
+							Success(())
+						);
+					if !matched {
 						continue;
 					}
 
@@ -874,7 +891,24 @@ impl Infer {
 					_ => rhs_ty,
 				};
 
-				if param_ty != rhs_ty && param_unref_ty != rhs_unref_ty {
+				let matched = param_ty == rhs_ty
+					|| param_unref_ty == rhs_unref_ty
+					|| matches!(
+						TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos_span, None),
+						Success(())
+					)
+					|| matches!(
+						TypeMatch::matches(
+							ctx,
+							&mut Summary::new(),
+							param_unref_ty,
+							rhs_unref_ty,
+							pos_span,
+							None
+						),
+						Success(())
+					);
+				if !matched {
 					continue;
 				}
 

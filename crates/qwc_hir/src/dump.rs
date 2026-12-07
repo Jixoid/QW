@@ -756,6 +756,13 @@ impl DumpHandler for Expr {
 				write!(f, "{}{}", punct("."), idx)?;
 			}
 
+			ExprKind::Index { target, index } => {
+				target.dump(ctx, f, indent)?;
+				write!(f, "{}", punct("["))?;
+				index.dump(ctx, f, indent)?;
+				write!(f, "{}", punct("]"))?;
+			}
+
 			ExprKind::CombinatedInit { kind, fields } => {
 				ctx.get(kind).dump(ctx, f, indent)?;
 				let items = ctx.extra_get(fields);

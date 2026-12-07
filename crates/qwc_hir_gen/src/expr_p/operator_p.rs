@@ -756,7 +756,12 @@ pub fn low_assign(
 		);
 	}
 
-	let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
+	let lhs_hir = if let ast::ExprKind::Index { callee, args } = ctx.src.get(lhs).kind {
+		let idx_ast = ctx.src.get(lhs);
+		low_index(ctx, fctx, sum, idx_ast, callee, args, true)?
+	} else {
+		ExprLow::low(ctx, fctx, sum, lhs)?
+	};
 	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
@@ -807,7 +812,12 @@ pub fn low_assign_op(
 		);
 	}
 
-	let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
+	let lhs_hir = if let ast::ExprKind::Index { callee, args } = ctx.src.get(lhs).kind {
+		let idx_ast = ctx.src.get(lhs);
+		low_index(ctx, fctx, sum, idx_ast, callee, args, true)?
+	} else {
+		ExprLow::low(ctx, fctx, sum, lhs)?
+	};
 	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
@@ -1024,6 +1034,221 @@ fn low_assign_arithmetic(
 
 
 // Call & Index
+pub fn low_index(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	callee: ast::ExprId,
+	args: ast::ExprRng,
+	want_mut: bool,
+) -> Status<hir::ExprId> {
+	let target = ExprLow::low(ctx, fctx, sum, callee)?;
+	err_bypass!(ctx, it.pos, target);
+
+	let mut arg_ids = Vec::with_capacity(args.count() as usize);
+	for id in ctx.src.extra_get(args) {
+		let lowered = ExprLow::low(ctx, fctx, sum, id)?;
+		err_bypass!(ctx, it.pos, lowered);
+		arg_ids.push(lowered);
+	}
+
+	if arg_ids.is_empty() {
+		ret_err!(
+			sum,
+			Message::error(
+				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&["1", "0"]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	let target_ety = ctx.resolve_infer(ctx.cre.get(target).ety);
+	let target_cat = ctx.cre.get(target).category;
+
+	// Built-in Index<usize> / IndexMut<usize> fast-path for `[T; N]`, `&[T; N]`, `&mut [T; N]`, `&[T]`, `&mut [T]`
+	if arg_ids.len() == 1 {
+		let builtin = match ctx.get(target_ety).kind {
+			hir::TypeKind::Array(elem_ty, _) => Some((elem_ty, target_cat)),
+			hir::TypeKind::Ref { kind: inner, ism, .. } => match ctx.get(inner).kind {
+				hir::TypeKind::Array(elem_ty, _) | hir::TypeKind::Slice(elem_ty) => Some((
+					elem_ty,
+					if ism {
+						ExprCategory::LValueMut
+					} else {
+						ExprCategory::LValueImm
+					},
+				)),
+				_ => None,
+			},
+			_ => None,
+		};
+
+		if let Some((elem_ty, cat)) = builtin {
+			let idx_expr = arg_ids[0];
+			TypeMatch::matches(
+				ctx,
+				sum,
+				ctx.prims.ty_usize,
+				ctx.cre.get(idx_expr).ety,
+				ctx.cre.get(idx_expr).pos,
+				None,
+			)?;
+
+			return hir::Expr {
+				kind: hir::ExprKind::Index {
+					target,
+					index: idx_expr,
+				},
+				category: cat,
+				pos: it.pos,
+				ety: elem_ty,
+			}
+			.push_ok(ctx.cre);
+		}
+	}
+
+	// User-defined `core::ops::Index<Idx>` / `core::ops::IndexMut<Idx>`
+	let idx_expr = if arg_ids.len() == 1 {
+		arg_ids[0]
+	} else {
+		let arg_tys: Vec<hir::TypeId> = arg_ids.iter().map(|&id| ctx.cre.get(id).ety).collect();
+		let tuple_ty = hir::Type {
+			kind: hir::TypeKind::Tuple(ctx.cre.extra(&arg_tys)),
+			attr: hir::TypeAttr::empty(),
+			layout: hir::Layout::STATIC,
+		}
+		.push(ctx.cre);
+		hir::Expr {
+			kind: hir::ExprKind::CombinatedInit {
+				kind: tuple_ty,
+				fields: ctx.cre.extra(&arg_ids),
+			},
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: tuple_ty,
+		}
+		.push(ctx.cre)
+	};
+
+	let (lookup_target, self_arg) = match ctx.get(target_ety).kind {
+		hir::TypeKind::Ref {
+			kind: inner, ism, ..
+		} => {
+			if want_mut && !ism {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+				);
+			}
+			let deref_target = hir::Expr {
+				kind: hir::ExprKind::Deref(target),
+				category: if ism {
+					ExprCategory::LValueMut
+				} else {
+					ExprCategory::LValueImm
+				},
+				pos: ctx.cre.get(target).pos,
+				ety: inner,
+			}
+			.push(ctx.cre);
+			(deref_target, target)
+		}
+		_ => {
+			if want_mut {
+				match target_cat {
+					ExprCategory::LValueMut => {}
+					ExprCategory::LValueImm => {
+						ret_err!(
+							sum,
+							Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+						);
+					}
+					ExprCategory::RValue => {
+						ret_err!(
+							sum,
+							Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(it.pos))
+						);
+					}
+				}
+			}
+			let self_ref_ty = ctx.tin.ty_ref(ctx.cre, target_ety, want_mut, None);
+			let self_ref = hir::Expr {
+				kind: hir::ExprKind::Ref(target, want_mut),
+				category: ExprCategory::RValue,
+				pos: ctx.cre.get(target).pos,
+				ety: self_ref_ty,
+			}
+			.push(ctx.cre);
+			(target, self_ref)
+		}
+	};
+
+	let prim_op = ctx.ideps.prim_op().unwrap();
+	let (op_trt, op_sid) = if want_mut {
+		(prim_op.op_index_mut, ctx.sin.sid_index_mut())
+	} else {
+		(prim_op.op_index, ctx.sin.sid_index())
+	};
+
+	let (op_fun, op_ret) =
+		Infer::lookup_method_with_trait(ctx, sum, op_trt, lookup_target, idx_expr, op_sid, it.pos)
+			.map_err(|| {
+				send_err!(
+					sum,
+					Message::error(
+						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+							"trait",
+							&format!(
+								"{}<{}>",
+								ctx.type_name(sum, op_trt),
+								ctx.type_name(sum, ctx.cre.get(idx_expr).ety)
+							),
+							&ctx.type_name(sum, ctx.cre.get(lookup_target).ety),
+						]),
+						Label::new_pos(it.pos)
+					)
+				)
+			})?;
+
+	let call_args = ctx.cre.extra(&[self_arg, idx_expr]);
+	let call_expr = hir::Expr {
+		kind: hir::ExprKind::Call {
+			callee: op_fun,
+			args: call_args,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: op_ret,
+	}
+	.push(ctx.cre);
+
+	// Unwrap `&Output` / `&mut Output` returned by `index` / `index_mut`
+	let (out_ty, out_cat) = match ctx.get(op_ret).kind {
+		hir::TypeKind::Ref { kind, ism, .. } => (
+			kind,
+			if ism {
+				ExprCategory::LValueMut
+			} else {
+				ExprCategory::LValueImm
+			},
+		),
+		_ => (op_ret, ExprCategory::RValue),
+	};
+
+	if matches!(ctx.get(op_ret).kind, hir::TypeKind::Ref { .. }) {
+		hir::Expr {
+			kind: hir::ExprKind::Deref(call_expr),
+			category: out_cat,
+			pos: it.pos,
+			ety: out_ty,
+		}
+		.push_ok(ctx.cre)
+	} else {
+		Success(call_expr)
+	}
+}
+
 pub fn low_call(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,

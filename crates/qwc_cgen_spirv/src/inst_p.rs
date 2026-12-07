@@ -119,6 +119,16 @@ impl InstLow {
 				Some(res)
 			}
 
+			Expr::GepDyn { target, kind, idx } => {
+				let base_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &target, None)?;
+				let idx_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &idx, None)?;
+				let elem_ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function)?;
+				let res = b
+					.access_chain(elem_ptr_ty, None, base_w, vec![idx_w])
+					.map_err(|e| e.to_string())?;
+				Some(res)
+			}
+
 			Expr::Select {
 				cond,
 				then_val,

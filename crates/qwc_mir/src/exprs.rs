@@ -208,6 +208,11 @@ pub enum Expr {
 		kind: TypeId,
 		idx: u32,
 	},
+	GepDyn {
+		target: Value,
+		kind: TypeId,
+		idx: Value,
+	},
 
 	Select {
 		cond: Value,
@@ -298,7 +303,7 @@ impl Expr {
 			Expr::CallIndirect { .. } => true,
 			Expr::Syscall { .. } => true,
 
-			Expr::Gep { .. } => true,
+			Expr::Gep { .. } | Expr::GepDyn { .. } => true,
 			Expr::Select { .. } => true,
 
 			Expr::IntArithmetic { .. } => true,

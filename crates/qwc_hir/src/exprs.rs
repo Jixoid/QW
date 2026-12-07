@@ -251,6 +251,10 @@ pub enum ExprKind {
 		target: ExprId,
 		idx: u32,
 	},
+	Index {
+		target: ExprId,
+		index: ExprId,
+	},
 	CombinatedInit {
 		kind: TypeId,
 		fields: ExprRng,

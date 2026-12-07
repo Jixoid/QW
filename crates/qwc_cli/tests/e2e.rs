@@ -1347,3 +1347,152 @@ pub fun main() {
 		"cannot convert to int",
 	);
 }
+
+#[test]
+fn e2e_array_and_slice_indexing() {
+	let env = QwTestEnv::new("arr_slice_index");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+var g_buls: [u64; 4] = [0; 4];
+
+fun write_out(p: &mut u64, v: u64) {
+	p.^ = v;
+}
+
+![entry]
+pub fun main() {
+	var slot: usize = 2;
+	g_buls[slot] = 10;
+	g_buls[slot] += 5;
+
+	var hits: [u64; 16] = [0; 16];
+	write_out(hits[0].&mut, 12);
+	hits[3] = 8;
+
+	let bytes = "hello".as_bytes();
+	let h = bytes[0];
+	let o = bytes[4];
+
+	if g_buls[2] == 15 && hits[0] == 12 && hits[3] == 8 && h == 104 && o == 111 {
+		exit((g_buls[2] + hits[0] + hits[3]) as i32);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 35);
+}
+
+#[test]
+fn e2e_custom_index_and_index_mut_traits() {
+	let env = QwTestEnv::new("custom_index");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Pair {
+	a: i32;
+	b: i32;
+}
+
+impl Pair: core::ops::Index<usize> {
+	type Output = i32;
+	pub fun index(&self, idx: usize) -> &i32 {
+		if idx == 0 {
+			ret self.^.a.&;
+		}
+		self.^.b.&
+	}
+}
+
+impl Pair: core::ops::IndexMut<usize> {
+	type Output = i32;
+	pub fun index_mut(&mut self, idx: usize) -> &mut i32 {
+		if idx == 0 {
+			ret self.^.a.&mut;
+		}
+		self.^.b.&mut
+	}
+}
+
+struct Grid2x2 {
+	data: [i32; 4];
+}
+
+impl Grid2x2: core::ops::Index<(usize, usize)> {
+	type Output = i32;
+	pub fun index(&self, idx: (usize, usize)) -> &i32 {
+		let base = unsafe { ((idx.& as ^(usize, usize)) as usize) as ^usize };
+		let r = unsafe { base.^ };
+		let c = unsafe { ((base as usize + core::size_of::<usize>()) as ^usize).^ };
+		let flat: usize = r * 2 + c;
+		self.^.data[flat].&
+	}
+}
+
+![entry]
+pub fun main() {
+	var p = Pair { a: 10, b: 20 };
+	p[0] = 15;
+	p[1] += 5;
+	let r: &mut i32 = p[0].&mut;
+	r.^ += 2;
+
+	let g = Grid2x2 { data: [1, 2, 3, 9] };
+	let cell = g[1, 1];
+
+	exit(p[0] + p[1] + cell);
+}
+"#,
+	);
+	assert_eq!(code, 51);
+}
+
+#[test]
+fn e2e_array_with_runtime_and_struct_elements() {
+	let env = QwTestEnv::new("arr_runtime_elems");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Vec2 {
+	x: f32;
+	y: f32;
+}
+
+![entry]
+pub fun main() {
+	let spread: [f32; 4] = [0.0, 0.5, -0.5, -1.5];
+	let dirs: [Vec2; 2] = [
+		Vec2 { x: 1.0, y: 0.0 },
+		Vec2 { x: -2.0, y: 3.5 },
+	];
+
+	let a: i32 = 10;
+	let dyn_arr: [i32; 3] = [a, a + 5, -a];
+	let negs: [i32; 3] = [-4; 3];
+
+	if spread[2] == -0.5
+		&& spread[3] == -1.5
+		&& dirs[0].x == 1.0
+		&& dirs[1].x == -2.0
+		&& dirs[1].y == 3.5
+		&& dyn_arr[0] == 10
+		&& dyn_arr[1] == 15
+		&& dyn_arr[2] == -10
+		&& negs[0] == -4
+		&& negs[2] == -4
+	{
+		exit(44);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 44);
+}

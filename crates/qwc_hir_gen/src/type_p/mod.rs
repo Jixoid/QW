@@ -619,6 +619,24 @@ impl TypeMatch {
 				}
 			}
 
+			(hir::TypeKind::Tuple(r1), hir::TypeKind::Tuple(r2)) => {
+				let v1: Vec<hir::TypeId> = ctx.extra_get(r1).collect();
+				let v2: Vec<hir::TypeId> = ctx.extra_get(r2).collect();
+				if v1.len() != v2.len() {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+				for (t1, t2) in v1.into_iter().zip(v2) {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)?;
+				}
+				Status::Success(())
+			}
+
 			_ => ret_err!(
 				sum,
 				Message::error(

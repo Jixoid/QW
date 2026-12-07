@@ -229,6 +229,8 @@ pub struct PrimOps {
 	pub op_neg: TypeId,
 	pub op_not: TypeId,
 	pub op_deref: TypeId,
+	pub op_index: TypeId,
+	pub op_index_mut: TypeId,
 
 	pub op_partial_eq: TypeId,
 	pub op_eq: TypeId,

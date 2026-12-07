@@ -178,6 +178,11 @@ impl ExprLow {
 
 			// Field
 			Field { target, idx } => Some(Self::low_field(ctx, sum, bbld, it, target, idx)?),
+			Index { .. } => {
+				let elem_ptr = Self::low_lval(ctx, sum, bbld, id)?;
+				let elem_ty = TypeLow::low(ctx, sum, it.ety)?;
+				Some(bbld.build_load(elem_ptr, elem_ty))
+			}
 			CombinatedInit { kind, fields } => {
 				Some(Self::low_combinated_init(ctx, sum, bbld, kind, fields)?)
 			}
@@ -432,22 +437,49 @@ impl ExprLow {
 		kind: hir::TypeId,
 		rng: hir::ExprRng,
 	) -> Status<Value> {
-		let kind = TypeLow::low(ctx, sum, kind)?;
+		let elem_ty = TypeLow::low(ctx, sum, kind)?;
 
-		let rng = {
-			let mut vec = vec![];
+		let mut vals = Vec::new();
+		let mut all_const = true;
 
-			for id in ctx.src.extra_get(rng) {
-				let it = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
-				vec.push(it.push(ctx.cre) as mir::ValueId);
+		for id in ctx.src.extra_get(rng) {
+			let it = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
+			if !matches!(it, Value::Const(..)) {
+				all_const = false;
 			}
+			vals.push(it);
+		}
 
-			ctx.cre.extra(&vec)
-		};
+		if all_const {
+			let ids: Vec<mir::ValueId> = vals
+				.into_iter()
+				.map(|v| v.push(ctx.cre) as mir::ValueId)
+				.collect();
+			let rng = ctx.cre.extra(&ids);
+			return Success(mir::Const::Array { kind: elem_ty, rng }.into());
+		}
 
-		let id = mir::Const::Array { kind, rng }.into();
+		// Runtime / non-const array literal: construct via stack slot + GEP stores
+		let arr_kind = mir::TypeKind::Array(elem_ty, vals.len() as u64);
+		let arr_ty = mir::Type {
+			kind: arr_kind,
+			layout: crate::layout::Layouter::layout(sum, &arr_kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push(ctx.cre);
 
-		Success(id)
+		let slot = bbld.build_alloca(arr_ty);
+		for (i, val) in vals.into_iter().enumerate() {
+			let elem_ptr = bbld
+				.emit(mir::Expr::Gep {
+					target: slot,
+					kind: arr_ty,
+					idx: i as u32,
+				})
+				.unwrap();
+			bbld.build_store(elem_ptr.into(), elem_ty, val);
+		}
+
+		Success(bbld.build_load(slot, arr_ty))
 	}
 
 
@@ -704,6 +736,45 @@ impl ExprLow {
 					})
 					.unwrap();
 				Success(field_ptr.into())
+			}
+
+			Index { target, index } => {
+				let target_hir_ty = ctx.src.get(target).ety;
+				let elem_ty = TypeLow::low(ctx, sum, it.ety)?;
+				let idx_val = ExprLow::low(ctx, sum, bbld, index)?.unwrap();
+
+				let base_ptr = match ctx.get(target_hir_ty).kind {
+					hir::TypeKind::Array(..) => Self::low_lval(ctx, sum, bbld, target)?,
+					hir::TypeKind::Ref { kind: inner, .. } => match ctx.get(inner).kind {
+						hir::TypeKind::Array(..) => ExprLow::low(ctx, sum, bbld, target)?.unwrap(),
+						hir::TypeKind::Slice(..) => {
+							let fat_val = ExprLow::low(ctx, sum, bbld, target)?.unwrap();
+							let fatptr = TypeLow::low(ctx, sum, target_hir_ty)?;
+							let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+							let slot = bbld.build_alloca(fatptr);
+							bbld.build_store(slot, fatptr, fat_val);
+							let f0 = bbld
+								.emit(mir::Expr::Gep {
+									target: slot,
+									kind: fatptr,
+									idx: 0,
+								})
+								.unwrap();
+							bbld.build_load(f0.into(), ptr_ty)
+						}
+						_ => unreachable!(),
+					},
+					_ => unreachable!(),
+				};
+
+				let elem_ptr = bbld
+					.emit(mir::Expr::GepDyn {
+						target: base_ptr,
+						kind: elem_ty,
+						idx: idx_val,
+					})
+					.unwrap();
+				Success(elem_ptr.into())
 			}
 
 			Deref(inner) => {

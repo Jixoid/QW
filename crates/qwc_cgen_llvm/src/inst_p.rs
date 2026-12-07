@@ -126,6 +126,19 @@ impl InstLow {
 				fctx.ssa_map.insert(dest, field_ptr.into());
 			}
 
+			Expr::GepDyn { target, kind, idx } => {
+				let target_ptr = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
+				let idx_val = ValueLow::low(uctx, ictx, fctx, &idx).into_int_value();
+				let elem_ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let elem_ptr = unsafe {
+					ictx
+						.builder
+						.build_gep(elem_ty, target_ptr, &[idx_val], "")
+						.unwrap()
+				};
+				fctx.ssa_map.insert(dest, elem_ptr.into());
+			}
+
 			Expr::Select {
 				cond,
 				then_val,
@@ -582,7 +595,7 @@ impl InstLow {
 			}
 
 			// Field
-			Expr::Gep { .. } | Expr::Select { .. } => panic!(),
+			Expr::Gep { .. } | Expr::GepDyn { .. } | Expr::Select { .. } => panic!(),
 
 			// Binary
 			Expr::IntArithmetic { .. }

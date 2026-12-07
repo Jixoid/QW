@@ -1051,6 +1051,142 @@ pub fn new_core(
 		let op_partial_ord = def_partial_ord!(its, op_partial_eq, ty_opt_ordering);
 		let op_ord = def_ord!(its, op_partial_ord, op_eq, ty_ordering);
 
+		macro_rules! def_index_op {
+			($its:expr, $trait_name:literal, $method_name:literal, $ism:expr, $self_ty:expr) => {{
+				let sid_trait = sin.sid($trait_name);
+				let sid_method = sin.sid($method_name);
+				let sid_idx_param = sin.sid("Idx");
+				let sid_arg_idx = sin.sid("idx");
+				let sid_output = sin.sid("Output");
+
+				let path_trait = cre.push(DefPath::Path {
+					base: path_ops,
+					name: sid_trait,
+				});
+
+				let param_idx = cre.push(Thing::NamedType(sid_idx_param, ty_type));
+				let generic_args = cre.extra(&[param_idx]);
+
+				let empty_items: &[qwc_hir::ItemId] = &[];
+				let empty_rng = cre.extra(empty_items);
+				let generic_item = cre.push(Item {
+					vis: ItemVis::Public(SymVis::Internal),
+					name: None,
+					kind: ItemKind::GenericNS {
+						rng: empty_rng,
+						args: generic_args,
+					},
+					path: path_trait,
+					attr: ItemAttr::empty(),
+				});
+
+				let trait_ty = cre.push(Type {
+					kind: TypeKind::Error,
+					layout: Layout::DSAT,
+					attr: TypeAttr::empty(),
+				});
+
+				let ty_idx = cre.push(Type {
+					kind: TypeKind::GenericType {
+						generic: generic_item,
+						idx: 0,
+					},
+					layout: Layout::STATIC,
+					attr: TypeAttr::empty(),
+				});
+
+				let ty_output = cre.push(Type {
+					kind: TypeKind::AssociatedType { trait_ty, idx: 0 },
+					layout: Layout::DSAT,
+					attr: TypeAttr::empty(),
+				});
+
+				let ty_ret_ref = cre.push(Type {
+					kind: TypeKind::Ref {
+						kind: ty_output,
+						ism: $ism,
+						addrspace: None,
+					},
+					layout: Layout::STATIC,
+					attr: TypeAttr::empty(),
+				});
+
+				let thing_idx = cre.push(Thing::NamedType(sid_arg_idx, ty_idx));
+				let fn_args = cre.extra(&[thing_idx]);
+
+				let ty_fn = cre.push(Type {
+					kind: TypeKind::Fun {
+						self_kind: Some($self_ty),
+						args: fn_args,
+						ret: ty_ret_ref,
+					},
+					layout: Layout::DSAT,
+					attr: TypeAttr::empty(),
+				});
+
+				let thing_method = cre.push(Thing::NamedType(sid_method, ty_fn));
+				let methods = cre.extra(&[thing_method]);
+
+				let thing_output = cre.push(Thing::Name(sid_output));
+				let types = cre.extra(&[thing_output]);
+
+				*cre.get_mut(trait_ty) = Type {
+					kind: TypeKind::ItemTrait {
+						methods,
+						types,
+						reqs: Rng::empty(cid),
+						path: path_trait,
+					},
+					layout: Layout::DSAT,
+					attr: TypeAttr::empty(),
+				};
+
+				let ty_generic_raw = cre.push(Type {
+					kind: TypeKind::GenericRaw {
+						generic: generic_item,
+						kind: trait_ty,
+					},
+					layout: Layout::META,
+					attr: TypeAttr::empty(),
+				});
+
+				let item_trait = cre.push(Item {
+					vis: ItemVis::Public(SymVis::Internal),
+					name: Some(sid_trait),
+					kind: ItemKind::Using {
+						kind: ty_generic_raw,
+					},
+					path: path_trait,
+					attr: ItemAttr::empty(),
+				});
+
+				let item_trait_rng = cre.extra(&[item_trait]);
+				*cre.get_mut(generic_item) = Item {
+					vis: ItemVis::Public(SymVis::Internal),
+					name: None,
+					kind: ItemKind::GenericNS {
+						rng: item_trait_rng,
+						args: generic_args,
+					},
+					path: path_trait,
+					attr: ItemAttr::empty(),
+				};
+
+				$its.push(item_trait);
+
+				trait_ty
+			}};
+		}
+
+		let op_index = def_index_op!(its, "Index", "index", false, ty_generic_ref_self_type);
+		let op_index_mut = def_index_op!(
+			its,
+			"IndexMut",
+			"index_mut",
+			true,
+			ty_generic_ref_mut_self_type
+		);
+
 		let prim_op = PrimOps {
 			op_add,
 			op_sub,
@@ -1065,6 +1201,8 @@ pub fn new_core(
 			op_neg,
 			op_not,
 			op_deref,
+			op_index,
+			op_index_mut,
 			op_partial_eq,
 			op_eq,
 			op_partial_ord,

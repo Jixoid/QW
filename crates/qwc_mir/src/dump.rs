@@ -393,6 +393,15 @@ impl DumpHandler for Expr {
 				write!(f, ", {}", idx)?;
 			}
 
+			Expr::GepDyn { target, kind, idx } => {
+				write!(f, "{} ", kw("gep.dyn"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				target.dump(cre, sin, f, indent)?;
+				write!(f, ", ")?;
+				idx.dump(cre, sin, f, indent)?;
+			}
+
 			Expr::Select {
 				cond,
 				then_val,

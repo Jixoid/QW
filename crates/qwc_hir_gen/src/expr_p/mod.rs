@@ -124,6 +124,9 @@ impl ExprLow {
 			} => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
+			Index { callee, args } => {
+				operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?
+			}
 
 			FieldCreate {
 				lhs,
