@@ -1277,3 +1277,73 @@ pub fun main() {
 	);
 	assert_eq!(code, 33);
 }
+
+#[test]
+fn e2e_kademe_a_literal_type_inference() {
+	let env = QwTestEnv::new("kademe_a_infer");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+var g_buls: [u64; 4] = [0; 4];
+
+fun takes_u8(v: u8) -> u8 {
+	v + 5
+}
+
+fun takes_f64(v: f64) -> f64 {
+	v + 1.5
+}
+
+![entry]
+pub fun main() {
+	// Backward & chained integer inference
+	let x = 0;
+	let y: u64 = x + 10;
+
+	let a = 1;
+	let b = a + 2;
+	let r_u8 = takes_u8(b);
+
+	// Unsuffixed hex inferred as u32 (fits u32, would overflow i32)
+	let mask: u32 = 0xFFFFFFFF;
+
+	// Backward float inference to f64
+	let f = 2.5;
+	let r_f64 = takes_f64(f);
+
+	// Default unconstrained literals (i32 / f32)
+	let def_i = 12;
+	let def_f = 3.5;
+
+	let g_ptr = unsafe { ((g_buls.& as ^[u64; 4]) as usize) as ^u64 };
+	let g0 = unsafe { g_ptr.^ };
+
+	if g0 == 0
+		&& y == 10
+		&& r_u8 == 8
+		&& mask == 4294967295
+		&& r_f64 == 4.0
+		&& def_i == 12
+		&& def_f == 3.5
+	{
+		exit(61);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 61);
+
+	// Overflow detected during zonking when inferred type is too small
+	env.check_err(
+		r#"
+![entry]
+pub fun main() {
+	let bad: u8 = 300;
+}
+"#,
+		"cannot convert to int",
+	);
+}

@@ -103,6 +103,7 @@ pub struct CacheMap {
 
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
+	pub(crate) lit_infer: RefCell<crate::infer_lit::LitInferTable>,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
@@ -111,6 +112,18 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			self.cre
 		} else {
 			self.ideps.get(cid)
+		}
+	}
+
+	pub fn resolve_infer(&self, ty: hir::TypeId) -> hir::TypeId {
+		match self.get(ty).kind {
+			hir::TypeKind::InferInt(v) | hir::TypeKind::InferFloat(v) => self
+				.cmap
+				.lit_infer
+				.borrow_mut()
+				.resolve(v)
+				.unwrap_or(ty),
+			_ => ty,
 		}
 	}
 
@@ -194,6 +207,20 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::Int(bits, false) => format!("u{}", bits),
 
 			hir::TypeKind::Float(bits) => format!("f{}", bits),
+			hir::TypeKind::InferInt(v) => {
+				if let Some(t) = self.cmap.lit_infer.borrow_mut().resolve(v) {
+					self.type_name(sum, t)
+				} else {
+					"{integer}".to_string()
+				}
+			}
+			hir::TypeKind::InferFloat(v) => {
+				if let Some(t) = self.cmap.lit_infer.borrow_mut().resolve(v) {
+					self.type_name(sum, t)
+				} else {
+					"{float}".to_string()
+				}
+			}
 
 			hir::TypeKind::Meta(kind) => format!("#{}", self.type_name(sum, kind)),
 			hir::TypeKind::Option(sub) => format!("?{}", self.type_name(sum, sub)),
@@ -453,6 +480,7 @@ impl<'ast, 'imod> HGen {
 			lowering_types: FxHashSet::default(),
 			unsafe_level: 0,
 			relaxed_level: 0,
+			lit_infer: RefCell::new(crate::infer_lit::LitInferTable::default()),
 		};
 		let mut loc = LocalScopeManager::default();
 
@@ -520,6 +548,15 @@ impl<'ast, 'imod> HGen {
 		) {
 			cre.set_root(root);
 		}
+
+		crate::infer_lit::zonk_krate(
+			&mut cre,
+			ideps,
+			far,
+			&prims,
+			&mut cmap.lit_infer.borrow_mut(),
+			&mut sum,
+		);
 
 		ideps.add(cre);
 

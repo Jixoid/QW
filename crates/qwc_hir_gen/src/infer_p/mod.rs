@@ -405,8 +405,9 @@ impl Infer {
 		// Built-in math methods on float and integer primitives
 		{
 			let name = ctx.sin.str(sid);
-			let math_builtin = match ctx.get(this_unwrapped).kind {
-				hir::TypeKind::Float(_) => match name {
+			let resolved_unwrapped = ctx.resolve_infer(this_unwrapped);
+			let math_builtin = match ctx.get(resolved_unwrapped).kind {
+				hir::TypeKind::Float(_) | hir::TypeKind::InferFloat(_) => match name {
 					"abs" => Some(hir::BuiltinMethod::FloatAbs),
 					"sqrt" => Some(hir::BuiltinMethod::FloatSqrt),
 					"min" => Some(hir::BuiltinMethod::FloatMin),
@@ -416,6 +417,13 @@ impl Infer {
 				},
 				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => match name {
 					"abs" if signed => Some(hir::BuiltinMethod::IntAbs),
+					"min" => Some(hir::BuiltinMethod::IntMin),
+					"max" => Some(hir::BuiltinMethod::IntMax),
+					"clamp" => Some(hir::BuiltinMethod::IntClamp),
+					_ => None,
+				},
+				hir::TypeKind::InferInt(_) => match name {
+					"abs" => Some(hir::BuiltinMethod::IntAbs),
 					"min" => Some(hir::BuiltinMethod::IntMin),
 					"max" => Some(hir::BuiltinMethod::IntMax),
 					"clamp" => Some(hir::BuiltinMethod::IntClamp),

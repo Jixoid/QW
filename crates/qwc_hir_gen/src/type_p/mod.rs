@@ -415,6 +415,9 @@ impl TypeMatch {
 		pos: Span,
 		assoc_types: Option<&FxHashMap<u32, hir::TypeId>>,
 	) -> Status<()> {
+		let ty1 = ctx.resolve_infer(ty1);
+		let ty2 = ctx.resolve_infer(ty2);
+
 		if ty1 == ty2 {
 			return Status::Success(());
 		}
@@ -464,6 +467,49 @@ impl TypeMatch {
 		match (ty1_ty, ty2_ty) {
 			(hir::TypeKind::Error, _) | (_, hir::TypeKind::Error) => Status::Success(()),
 			(_, hir::TypeKind::Never) => Status::Success(()),
+
+			(hir::TypeKind::InferInt(v1), hir::TypeKind::InferInt(v2)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_vars(v1, v2);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err((t1, t2)) => Self::matches(ctx, sum, t1, t2, pos, assoc_types),
+				}
+			}
+			(hir::TypeKind::InferInt(v), hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_concrete(v, ty2);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err(existing) => Self::matches(ctx, sum, existing, ty2, pos, assoc_types),
+				}
+			}
+			(hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..), hir::TypeKind::InferInt(v)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_concrete(v, ty1);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err(existing) => Self::matches(ctx, sum, ty1, existing, pos, assoc_types),
+				}
+			}
+			(hir::TypeKind::InferFloat(v1), hir::TypeKind::InferFloat(v2)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_vars(v1, v2);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err((t1, t2)) => Self::matches(ctx, sum, t1, t2, pos, assoc_types),
+				}
+			}
+			(hir::TypeKind::InferFloat(v), hir::TypeKind::Float(..)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_concrete(v, ty2);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err(existing) => Self::matches(ctx, sum, existing, ty2, pos, assoc_types),
+				}
+			}
+			(hir::TypeKind::Float(..), hir::TypeKind::InferFloat(v)) => {
+				let res = ctx.cmap.lit_infer.borrow_mut().unify_concrete(v, ty1);
+				match res {
+					Ok(()) => Status::Success(()),
+					Err(existing) => Self::matches(ctx, sum, ty1, existing, pos, assoc_types),
+				}
+			}
 
 			(hir::TypeKind::Option(..), hir::TypeKind::Unit) => Status::Success(()),
 			(hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => {

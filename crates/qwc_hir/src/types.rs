@@ -41,6 +41,8 @@ pub enum TypeKind {
 	Int(u16, bool),
 	ArchInt(bool),
 	Float(u16),
+	InferInt(u32),
+	InferFloat(u32),
 	Bool,
 	Char,
 

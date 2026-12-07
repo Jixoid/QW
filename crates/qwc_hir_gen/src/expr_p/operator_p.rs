@@ -60,6 +60,37 @@ pub fn low_binary(
 	Success(ex)
 }
 
+fn try_unify_numeric(
+	ctx: &Ctx,
+	lhs_ety: hir::TypeId,
+	rhs_ety: hir::TypeId,
+	pos: Span,
+) -> Option<hir::TypeId> {
+	let t1 = ctx.resolve_infer(lhs_ety);
+	let t2 = ctx.resolve_infer(rhs_ety);
+	let k1 = ctx.get(t1).kind;
+	let k2 = ctx.get(t2).kind;
+
+	let is_int = |k| {
+		matches!(
+			k,
+			hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..)
+		)
+	};
+	let is_flt = |k| matches!(k, hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..));
+
+	if (is_int(k1) && is_int(k2)) || (is_flt(k1) && is_flt(k2)) {
+		let mut tmp = Summary::new();
+		if matches!(
+			TypeMatch::matches(ctx, &mut tmp, t1, t2, pos, None),
+			Status::Success(())
+		) {
+			return Some(ctx.resolve_infer(t1));
+		}
+	}
+	None
+}
+
 fn low_binary_arithmetic(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
@@ -68,15 +99,14 @@ fn low_binary_arithmetic(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<hir::ExprId> {
-	let lhs_ex = ctx.cre.get(lhs);
-	let rhs_ex = ctx.cre.get(rhs);
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
 
-	let lhs_ty = ctx.get(lhs_ex.ety);
-
-	if lhs_ex.ety == rhs_ex.ety {
+	if let Some(res_ety) = try_unify_numeric(ctx, lhs_ety, rhs_ety, it.pos) {
+		let res_kind = ctx.get(res_ety).kind;
 		if matches!(
-			lhs_ty.kind,
-			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+			res_kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..) | hir::TypeKind::InferInt(..)
 		) {
 			use ast::BinaryOp::*;
 			let op = match op {
@@ -93,12 +123,12 @@ fn low_binary_arithmetic(
 				kind: hir::ExprKind::IntArithmetic { op, flg, lhs, rhs },
 				category: ExprCategory::RValue,
 				pos: it.pos,
-				ety: lhs_ex.ety,
+				ety: res_ety,
 			}
 			.push_ok(ctx.cre);
 		}
 
-		if matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
+		if matches!(res_kind, hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..)) {
 			use ast::BinaryOp::*;
 			let op = match op {
 				Add => hir::FloatArithmeticOp::Add,
@@ -113,7 +143,7 @@ fn low_binary_arithmetic(
 				kind: hir::ExprKind::FloatArithmetic { op, lhs, rhs },
 				category: ExprCategory::RValue,
 				pos: it.pos,
-				ety: lhs_ex.ety,
+				ety: res_ety,
 			}
 			.push_ok(ctx.cre);
 		}
@@ -177,34 +207,59 @@ fn low_binary_condition(
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
 
-	let lhs_ty = ctx.get(lhs_ety);
-
-	if lhs_ety == rhs_ety
-		&& matches!(
-			lhs_ty.kind,
-			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+	if let Some(res_ety) = try_unify_numeric(ctx, lhs_ety, rhs_ety, it.pos) {
+		let res_kind = ctx.get(res_ety).kind;
+		if matches!(
+			res_kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..) | hir::TypeKind::InferInt(..)
 		) {
-		use ast::BinaryOp::*;
+			use ast::BinaryOp::*;
 
-		let op = match op {
-			Gt => hir::IntConditionOp::Gt,
-			Lt => hir::IntConditionOp::Lt,
-			GtEq => hir::IntConditionOp::GtEq,
-			LtEq => hir::IntConditionOp::LtEq,
-			Eq => hir::IntConditionOp::Eq,
-			Ne => hir::IntConditionOp::Ne,
-			_ => panic!(),
-		};
+			let op = match op {
+				Gt => hir::IntConditionOp::Gt,
+				Lt => hir::IntConditionOp::Lt,
+				GtEq => hir::IntConditionOp::GtEq,
+				LtEq => hir::IntConditionOp::LtEq,
+				Eq => hir::IntConditionOp::Eq,
+				Ne => hir::IntConditionOp::Ne,
+				_ => panic!(),
+			};
 
-		let this = hir::Expr {
-			kind: hir::ExprKind::IntCondition { op, lhs, rhs },
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: ctx.prims.ty_bool,
-		};
+			let this = hir::Expr {
+				kind: hir::ExprKind::IntCondition { op, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.prims.ty_bool,
+			};
 
-		return Success(ctx.cre.push(this));
+			return Success(ctx.cre.push(this));
+		}
+
+		if matches!(res_kind, hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..)) {
+			use ast::BinaryOp::*;
+
+			let op = match op {
+				Gt => hir::FloatConditionOp::Gt,
+				Lt => hir::FloatConditionOp::Lt,
+				GtEq => hir::FloatConditionOp::GtEq,
+				LtEq => hir::FloatConditionOp::LtEq,
+				Eq => hir::FloatConditionOp::Eq,
+				Ne => hir::FloatConditionOp::Ne,
+				_ => panic!(),
+			};
+
+			let this = hir::Expr {
+				kind: hir::ExprKind::FloatCondition { op, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.prims.ty_bool,
+			};
+
+			return Success(ctx.cre.push(this));
+		}
 	}
+
+	let lhs_ty = ctx.get(lhs_ety);
 
 	if lhs_ety == rhs_ety
 		&& matches!(
@@ -521,26 +576,17 @@ fn low_binary_bit(
 ) -> Status<hir::ExprId> {
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
-	let lhs_ty = ctx.get(lhs_ety);
 
-	if lhs_ety != rhs_ety {
-		let l_name = ctx.type_name(sum, lhs_ety);
-		let r_name = ctx.type_name(sum, rhs_ety);
-		ret_err!(
-			sum,
-			Message::error(
-				MISMATCHED_TYPES.args(&[&l_name, &r_name]),
-				Label::new_pos(it.pos)
-			)
-		);
-	}
+	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
+	let res_ety = ctx.resolve_infer(lhs_ety);
+	let lhs_ty = ctx.get(res_ety);
 
 	use ast::BinaryOp::*;
 
 	// Primitive integer bitwise & shift
 	if matches!(
 		lhs_ty.kind,
-		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..)
 	) || (matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
 		&& matches!(
 			op,
@@ -559,7 +605,7 @@ fn low_binary_bit(
 			kind: hir::ExprKind::IntLogic { op, lhs, rhs },
 			category: ExprCategory::RValue,
 			pos: it.pos,
-			ety: lhs_ety,
+			ety: res_ety,
 		}
 		.push_ok(ctx.cre);
 	}
@@ -793,23 +839,14 @@ fn low_assign_bit(
 ) -> Status<hir::ExprId> {
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
-	let lhs_ty = ctx.get(lhs_ety);
 
-	if lhs_ety != rhs_ety {
-		let l_name = ctx.type_name(sum, lhs_ety);
-		let r_name = ctx.type_name(sum, rhs_ety);
-		ret_err!(
-			sum,
-			Message::error(
-				MISMATCHED_TYPES.args(&[&l_name, &r_name]),
-				Label::new_pos(it.pos)
-			)
-		);
-	}
+	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
+	let res_ety = ctx.resolve_infer(lhs_ety);
+	let lhs_ty = ctx.get(res_ety);
 
 	if matches!(
 		lhs_ty.kind,
-		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..)
 	) || (matches!(lhs_ty.kind, hir::TypeKind::ItemFlag { .. })
 		&& matches!(
 			op,
@@ -855,51 +892,51 @@ fn low_assign_arithmetic(
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
 
-	let lhs_ty = ctx.get(lhs_ety);
-
-	if lhs_ety == rhs_ety
-		&& matches!(
-			lhs_ty.kind,
-			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..)
+	if let Some(res_ety) = try_unify_numeric(ctx, lhs_ety, rhs_ety, it.pos) {
+		let res_kind = ctx.get(res_ety).kind;
+		if matches!(
+			res_kind,
+			hir::TypeKind::ArchInt(..) | hir::TypeKind::Int(..) | hir::TypeKind::InferInt(..)
 		) {
-		use ast::BinaryOp::*;
-		let op = match op {
-			Add => hir::IntArithmeticOp::Add,
-			Sub => hir::IntArithmeticOp::Sub,
-			Mul => hir::IntArithmeticOp::Mul,
-			Div => hir::IntArithmeticOp::Div,
-			Rem => hir::IntArithmeticOp::Rem,
-			_ => unreachable!(),
-		};
-		let flg = hir::IntArithmeticFlg::Overflow;
+			use ast::BinaryOp::*;
+			let op = match op {
+				Add => hir::IntArithmeticOp::Add,
+				Sub => hir::IntArithmeticOp::Sub,
+				Mul => hir::IntArithmeticOp::Mul,
+				Div => hir::IntArithmeticOp::Div,
+				Rem => hir::IntArithmeticOp::Rem,
+				_ => unreachable!(),
+			};
+			let flg = hir::IntArithmeticFlg::Overflow;
 
-		return hir::Expr {
-			kind: hir::ExprKind::AssignIntArithmetic { op, flg, lhs, rhs },
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: ctx.prims.ty_unit,
+			return hir::Expr {
+				kind: hir::ExprKind::AssignIntArithmetic { op, flg, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.prims.ty_unit,
+			}
+			.push_ok(ctx.cre);
 		}
-		.push_ok(ctx.cre);
-	}
 
-	if lhs_ety == rhs_ety && matches!(lhs_ty.kind, hir::TypeKind::Float(..)) {
-		use ast::BinaryOp::*;
-		let op = match op {
-			Add => hir::FloatArithmeticOp::Add,
-			Sub => hir::FloatArithmeticOp::Sub,
-			Mul => hir::FloatArithmeticOp::Mul,
-			Div => hir::FloatArithmeticOp::Div,
-			Rem => hir::FloatArithmeticOp::Rem,
-			_ => unreachable!(),
-		};
+		if matches!(res_kind, hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..)) {
+			use ast::BinaryOp::*;
+			let op = match op {
+				Add => hir::FloatArithmeticOp::Add,
+				Sub => hir::FloatArithmeticOp::Sub,
+				Mul => hir::FloatArithmeticOp::Mul,
+				Div => hir::FloatArithmeticOp::Div,
+				Rem => hir::FloatArithmeticOp::Rem,
+				_ => unreachable!(),
+			};
 
-		return hir::Expr {
-			kind: hir::ExprKind::AssignFloatArithmetic { op, lhs, rhs },
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: ctx.prims.ty_unit,
+			return hir::Expr {
+				kind: hir::ExprKind::AssignFloatArithmetic { op, lhs, rhs },
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.prims.ty_unit,
+			}
+			.push_ok(ctx.cre);
 		}
-		.push_ok(ctx.cre);
 	}
 
 	use ast::BinaryOp::*;

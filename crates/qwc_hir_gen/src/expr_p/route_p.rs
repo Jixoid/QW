@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::{
-	Label, Message, Status, StatusApi, StatusApi2, Summary, msg::*, ret_err, send_err,
+	Label, Message, Status, StatusApi, StatusApi2, Summary, msg::*, send_err,
 };
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
@@ -75,15 +75,8 @@ pub fn low_break(
 			let ety = ctx.cre.get(val).ety;
 
 			if let Some(lty) = lloop.ret_ty {
-				if lty != ety {
-					ret_err!(
-						sum,
-						Message::error(
-							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, lty), &ctx.type_name(sum, ety),]),
-							Label::new_pos(it.pos)
-						)
-					)
-				}
+				TypeMatch::matches(ctx, sum, lty, ety, it.pos, None)?;
+				lloop.ret_ty = Some(ctx.resolve_infer(lty));
 			} else {
 				lloop.ret_ty = Some(ety)
 			};

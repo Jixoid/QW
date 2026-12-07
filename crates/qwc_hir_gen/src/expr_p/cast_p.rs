@@ -44,20 +44,26 @@ pub fn low_cast(
 	// Quick
 	let is_int = |ty: hir::TypeId| -> bool {
 		matches!(
-			ctx.get(ty).kind,
-			hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..)
 		)
 	};
 	let is_int_like = |ty: hir::TypeId| -> bool {
 		matches!(
-			ctx.get(ty).kind,
+			ctx.get(ctx.resolve_infer(ty)).kind,
 			hir::TypeKind::Int(..)
 				| hir::TypeKind::ArchInt(..)
+				| hir::TypeKind::InferInt(..)
 				| hir::TypeKind::ItemEnum { .. }
 				| hir::TypeKind::ItemFlag { .. }
 		)
 	};
-	let is_float = |ty: hir::TypeId| -> bool { matches!(ctx.get(ty).kind, hir::TypeKind::Float(..)) };
+	let is_float = |ty: hir::TypeId| -> bool {
+		matches!(
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..)
+		)
+	};
 
 
 	// Inter integer / enum / flags cast

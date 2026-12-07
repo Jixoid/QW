@@ -352,6 +352,8 @@ impl DumpHandler for Type {
 			Int(len, sig) => write!(f, "{}{len}", if sig { "i" } else { "u" })?,
 			ArchInt(sig) => write!(f, "{}", ty(if sig { "isize" } else { "usize" }))?,
 			Float(len) => write!(f, "{}{}", ty("f"), ty(len))?,
+			InferInt(v) => write!(f, "{{integer#{v}}}")?,
+			InferFloat(v) => write!(f, "{{float#{v}}}")?,
 			Bool => write!(f, "{}", ty("bool"))?,
 			Char => write!(f, "{}", ty("char"))?,
 			Str => write!(f, "{}", ty("str"))?,

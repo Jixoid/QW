@@ -91,47 +91,96 @@ pub fn low_number(
 		F128,
 	}
 
-	let (fp, str) = if let Some((begin, suffix)) = extract_suffix(str) {
-		let fp = match suffix {
-			"u8" => FP::U8,
-			"u16" => FP::U16,
-			"u32" => FP::U32,
-			"u64" => FP::U64,
-			"u128" => FP::U128,
+	let Some((begin, suffix)) = extract_suffix(str) else {
+		// Unsuffixed integer literal -> Kademe A `{integer}` inference variable
+		let clean = str.replace('_', "");
+		let (radix, digits) = if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X"))
+		{
+			(16, d)
+		} else if let Some(d) = clean.strip_prefix("0b").or_else(|| clean.strip_prefix("0B")) {
+			(2, d)
+		} else if let Some(d) = clean.strip_prefix("0o").or_else(|| clean.strip_prefix("0O")) {
+			(8, d)
+		} else {
+			(10, clean.as_str())
+		};
 
-			"i8" => FP::I8,
-			"i16" => FP::I16,
-			"i32" => FP::I32,
-			"i64" => FP::I64,
-			"i128" => FP::I128,
-
-			"f16" => FP::F16,
-			"f32" => FP::F32,
-			"f64" => FP::F64,
-			"f128" => FP::F128,
-
-			_ => ret_err!(
+		let raw_val = match u128::from_str_radix(digits, radix) {
+			Ok(v) => v,
+			Err(_) => ret_err!(
 				sum,
-				Message::error(
-					INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "int"]),
-					Label::new_pos(span)
-				)
+				Message::error(CANNOT_CONVERT_TO_INT, Label::new_pos(span))
 			),
 		};
 
-		if matches!(fp, FP::F16 | FP::F32 | FP::F64 | FP::F128)
-			&& ctx.dialect.contains(qwc_target::DialectOption::DENY_FLOAT)
-		{
-			ret_err!(
-				sum,
-				Message::error(FLOATS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(span))
-			);
+		let var_id = ctx.cmap.lit_infer.borrow_mut().new_int();
+		let ety = hir::Type {
+			kind: hir::TypeKind::InferInt(var_id),
+			attr: TypeAttr::empty(),
+			layout: Layout::STATIC,
 		}
+		.push(ctx.cre);
 
-		(fp, begin)
-	} else {
-		(FP::I32, str)
+		// Store exact numeric value in initial Const so comptime Evaluator works before zonking
+		let init_const = if raw_val <= u64::MAX as u128 {
+			Const::U64(raw_val as u64)
+		} else {
+			Const::U128(raw_val)
+		};
+
+		let expr_id = ctx.cre.push(hir::Expr {
+			kind: hir::ExprKind::Const(init_const),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety,
+		});
+
+		ctx.cmap
+			.lit_infer
+			.borrow_mut()
+			.int_lits
+			.push(crate::infer_lit::PendingIntLit { expr_id, span });
+
+		return Status::Success(expr_id);
 	};
+
+	let fp = match suffix {
+		"u8" => FP::U8,
+		"u16" => FP::U16,
+		"u32" => FP::U32,
+		"u64" => FP::U64,
+		"u128" => FP::U128,
+
+		"i8" => FP::I8,
+		"i16" => FP::I16,
+		"i32" => FP::I32,
+		"i64" => FP::I64,
+		"i128" => FP::I128,
+
+		"f16" => FP::F16,
+		"f32" => FP::F32,
+		"f64" => FP::F64,
+		"f128" => FP::F128,
+
+		_ => ret_err!(
+			sum,
+			Message::error(
+				INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "int"]),
+				Label::new_pos(span)
+			)
+		),
+	};
+
+	if matches!(fp, FP::F16 | FP::F32 | FP::F64 | FP::F128)
+		&& ctx.dialect.contains(qwc_target::DialectOption::DENY_FLOAT)
+	{
+		ret_err!(
+			sum,
+			Message::error(FLOATS_NOT_ALLOWED_IN_DIALECT, Label::new_pos(span))
+		);
+	}
+
+	let str = begin;
 
 	let clean = str.replace('_', "");
 	let (radix, digits) = if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X"))
@@ -222,26 +271,57 @@ pub fn low_float(
 		F128,
 	}
 
-	let (fp, str) = if let Some((begin, suffix)) = extract_suffix(str) {
-		let fp = match suffix {
-			"f16" => FP::F16,
-			"f32" => FP::F32,
-			"f64" => FP::F64,
-			"f128" => FP::F128,
-
-			_ => ret_err!(
+	let Some((begin, suffix)) = extract_suffix(str) else {
+		// Unsuffixed float literal -> Kademe A `{float}` inference variable
+		let clean = str.replace('_', "");
+		let init_val = match ieee::Double::from_str(&clean) {
+			Ok(v) => v,
+			Err(_) => ret_err!(
 				sum,
-				Message::error(
-					INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "float"]),
-					Label::new_pos(span)
-				)
+				Message::error(CANNOT_CONVERT_TO_FLOAT, Label::new_pos(span))
 			),
 		};
 
-		(fp, begin)
-	} else {
-		(FP::F32, str)
+		let var_id = ctx.cmap.lit_infer.borrow_mut().new_float();
+		let ety = hir::Type {
+			kind: hir::TypeKind::InferFloat(var_id),
+			attr: TypeAttr::empty(),
+			layout: Layout::STATIC,
+		}
+		.push(ctx.cre);
+
+		let expr_id = ctx.cre.push(hir::Expr {
+			kind: hir::ExprKind::Const(Const::F64(init_val)),
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety,
+		});
+
+		ctx.cmap
+			.lit_infer
+			.borrow_mut()
+			.float_lits
+			.push(crate::infer_lit::PendingFloatLit { expr_id, span });
+
+		return Status::Success(expr_id);
 	};
+
+	let fp = match suffix {
+		"f16" => FP::F16,
+		"f32" => FP::F32,
+		"f64" => FP::F64,
+		"f128" => FP::F128,
+
+		_ => ret_err!(
+			sum,
+			Message::error(
+				INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "float"]),
+				Label::new_pos(span)
+			)
+		),
+	};
+
+	let str = begin;
 
 	let str: &str = &str.replace('_', "");
 

@@ -10,6 +10,7 @@
 
 mod expr_p;
 mod hgen;
+mod infer_lit;
 mod infer_p;
 mod item_p;
 mod specialize;

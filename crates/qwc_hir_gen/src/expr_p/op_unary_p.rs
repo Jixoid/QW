@@ -231,7 +231,9 @@ fn low_unary_not(
 	}
 
 	// Primitive integer bitwise not (`!int`)
-	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) = val_ty.kind {
+	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..) =
+		val_ty.kind
+	{
 		return hir::Expr {
 			kind: hir::ExprKind::IntNot(val),
 			category: ExprCategory::RValue,
@@ -379,7 +381,9 @@ fn low_unary_neg(
 	let val_ty = ctx.get(val_ety);
 
 	// Primitive signed integer negation
-	if let hir::TypeKind::ArchInt(true) | hir::TypeKind::Int(_, true) = val_ty.kind {
+	if let hir::TypeKind::ArchInt(true) | hir::TypeKind::Int(_, true) | hir::TypeKind::InferInt(..) =
+		val_ty.kind
+	{
 		return hir::Expr {
 			kind: hir::ExprKind::IntNeg(val),
 			category: ExprCategory::RValue,
@@ -390,7 +394,7 @@ fn low_unary_neg(
 	}
 
 	// Primitive float negation
-	if let hir::TypeKind::Float(..) = val_ty.kind {
+	if let hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..) = val_ty.kind {
 		return hir::Expr {
 			kind: hir::ExprKind::FloatNeg(val),
 			category: ExprCategory::RValue,

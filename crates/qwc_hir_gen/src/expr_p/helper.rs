@@ -12,7 +12,7 @@ use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_ast as ast;
 use qwc_hir::{self as hir, ExprCategory};
 
-use crate::hgen::Ctx;
+use crate::{TypeMatch, hgen::Ctx};
 
 
 pub fn find_duo_res_ty(
@@ -24,11 +24,13 @@ pub fn find_duo_res_ty(
 ) -> Status<hir::TypeId> {
 	let ty_unit = ctx.prims.ty_unit;
 	let ty_never = ctx.prims.ty_never;
+	let blok = ctx.resolve_infer(blok);
 
 	let it = match elsb {
 		None => blok,
 
 		Some(elsb) => {
+			let elsb = ctx.resolve_infer(elsb);
 			match () {
 				// Durum 1: Blok '!' döndürüyor (örn. hep panic atıyor). Else'in tipini al.
 				_ if blok == ty_never => elsb,
@@ -36,7 +38,7 @@ pub fn find_duo_res_ty(
 				// Durum 2: Else '!' döndürüyor. Bloğun tipini al.
 				_ if elsb == ty_never => blok,
 
-				// Durum 3: İkisi de aynı tip.
+				// Durum 3: İkisi de aynı tip (veya literal çıkarımı ile birleşebiliyor).
 				_ if blok == elsb => blok,
 
 				// Durum 4: Blok hiçbir şey döndürmüyor, Else T döndürüyor -> ?T
@@ -45,7 +47,16 @@ pub fn find_duo_res_ty(
 				// Durum 5: Blok T döndürüyor, Else hiçbir şey döndürmüyor -> ?T
 				_ if elsb == ty_unit => ctx.tin.ty_option(ctx.cre, ctx.ideps, blok),
 
-				// Durum 6: Birbiriyle alakasız iki tip (örn: i32 ve String)
+				// Durum 6: Literal inference unification (örn. `if c { 17 } else { 99 }` veya `if c { x_u64 } else { 0 }`)
+				_ if matches!(
+					TypeMatch::matches(ctx, &mut Summary::new(), blok, elsb, pos, None),
+					Status::Success(())
+				) =>
+				{
+					ctx.resolve_infer(blok)
+				}
+
+				// Durum 7: Birbiriyle alakasız iki tip (örn: i32 ve String)
 				_ => ret_err!(
 					sum,
 					Message::error(LOOP_BRANCHES_HAVE_INCOMPATIBLE_TYPE, Label::new_pos(pos))

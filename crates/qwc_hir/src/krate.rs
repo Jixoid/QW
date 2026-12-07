@@ -197,6 +197,18 @@ impl Krate {
 	pub fn get_mut<T: HirKind + GetApi<T>>(&mut self, id: HirId<T>) -> &mut T {
 		T::get_mut(self, id)
 	}
+	pub fn len<T: HirKind + IterApi<T>>(&self) -> usize {
+		T::len(self)
+	}
+	pub fn is_empty<T: HirKind + IterApi<T>>(&self) -> bool {
+		T::len(self) == 0
+	}
+	pub fn id_at<T: HirKind + IterApi<T>>(&self, idx: usize) -> HirId<T> {
+		T::id_at(self, idx)
+	}
+	pub fn ids<T: HirKind + IterApi<T>>(&self) -> impl Iterator<Item = HirId<T>> + '_ {
+		(0..T::len(self)).map(|idx| T::id_at(self, idx))
+	}
 
 	// Extra
 	pub fn extra<T: HirKind>(&mut self, vec: &[HirId<T>]) -> Rng<T> {
@@ -575,6 +587,73 @@ impl GetApi<DefPath> for DefPath {
 			KrateData::Eager(eager) => &mut eager.list_dpath[id.idx() as usize],
 			KrateData::Lazy(_) => panic!("cannot get_mut on lazy krate"),
 		}
+	}
+}
+
+
+// iter api
+pub trait IterApi<T: HirKind> {
+	fn len(cre: &Krate) -> usize;
+	fn id_at(cre: &Krate, idx: usize) -> HirId<T>;
+}
+
+impl IterApi<Type> for Type {
+	fn len(cre: &Krate) -> usize {
+		match &cre.data {
+			KrateData::Eager(eager) => eager.list_type.len(),
+			KrateData::Lazy(lazy) => lazy.types.len(),
+		}
+	}
+	fn id_at(cre: &Krate, idx: usize) -> TypeId {
+		TypeId::new(cre.cid, u32::try_from(idx).unwrap())
+	}
+}
+
+impl IterApi<Expr> for Expr {
+	fn len(cre: &Krate) -> usize {
+		match &cre.data {
+			KrateData::Eager(eager) => eager.list_expr.len(),
+			KrateData::Lazy(lazy) => lazy.exprs.len(),
+		}
+	}
+	fn id_at(cre: &Krate, idx: usize) -> ExprId {
+		ExprId::new(cre.cid, u32::try_from(idx).unwrap())
+	}
+}
+
+impl IterApi<Item> for Item {
+	fn len(cre: &Krate) -> usize {
+		match &cre.data {
+			KrateData::Eager(eager) => eager.list_item.len(),
+			KrateData::Lazy(lazy) => lazy.items.len(),
+		}
+	}
+	fn id_at(cre: &Krate, idx: usize) -> ItemId {
+		ItemId::new(cre.cid, u32::try_from(idx).unwrap())
+	}
+}
+
+impl IterApi<Thing> for Thing {
+	fn len(cre: &Krate) -> usize {
+		match &cre.data {
+			KrateData::Eager(eager) => eager.list_thin.len(),
+			KrateData::Lazy(lazy) => lazy.thins.len(),
+		}
+	}
+	fn id_at(cre: &Krate, idx: usize) -> ThingId {
+		ThingId::new(cre.cid, u32::try_from(idx).unwrap())
+	}
+}
+
+impl IterApi<DefPath> for DefPath {
+	fn len(cre: &Krate) -> usize {
+		match &cre.data {
+			KrateData::Eager(eager) => eager.list_dpath.len(),
+			KrateData::Lazy(lazy) => lazy.dpaths.len(),
+		}
+	}
+	fn id_at(cre: &Krate, idx: usize) -> DefPathId {
+		DefPathId::new(cre.cid, u32::try_from(idx).unwrap())
 	}
 }
 
