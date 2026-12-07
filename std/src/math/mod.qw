@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+pub let PI: f32 = 3.141592653589793_f32;
+pub let TAU: f32 = 6.283185307179586_f32;
+pub let FRAC_PI_2: f32 = 1.5707963267948966_f32;
+pub let FRAC_PI_4: f32 = 0.7853981633974483_f32;
+
+pub let PI_F64: f64 = 3.14159265358979323846_f64;
+pub let TAU_F64: f64 = 6.28318530717958647693_f64;
+pub let FRAC_PI_2_F64: f64 = 1.57079632679489661923_f64;
+
+
+impl f32 {
+	pub fun floor(self) -> f32 {
+		if self.abs() >= 8388608.0_f32 {
+			ret self;
+		}
+		let i: f32 = (self as i32) as f32;
+		if self < i {
+			ret i - 1.0_f32;
+		}
+		i
+	}
+
+	pub fun ceil(self) -> f32 {
+		if self.abs() >= 8388608.0_f32 {
+			ret self;
+		}
+		let i: f32 = (self as i32) as f32;
+		if self > i {
+			ret i + 1.0_f32;
+		}
+		i
+	}
+
+	pub fun sin(self) -> f32 {
+		let k: f32 = ((self + PI) / TAU).floor();
+		var r: f32 = self - k * TAU;
+
+		if r > FRAC_PI_2 {
+			r = PI - r;
+		}
+		if r < -FRAC_PI_2 {
+			r = -PI - r;
+		}
+
+		let r2: f32 = r * r;
+		var acc: f32 = -1.0_f32 / 39916800.0_f32;
+		acc = acc * r2 + (1.0_f32 / 362880.0_f32);
+		acc = acc * r2 - (1.0_f32 / 5040.0_f32);
+		acc = acc * r2 + (1.0_f32 / 120.0_f32);
+		acc = acc * r2 - (1.0_f32 / 6.0_f32);
+		r + r * r2 * acc
+	}
+
+	pub fun cos(self) -> f32 {
+		(self + FRAC_PI_2).sin()
+	}
+
+	pub fun to_radians(self) -> f32 {
+		self * (PI / 180.0_f32)
+	}
+
+	pub fun to_degrees(self) -> f32 {
+		self * (180.0_f32 / PI)
+	}
+}
+
+impl f64 {
+	pub fun floor(self) -> f64 {
+		if self.abs() >= 4503599627370496.0_f64 {
+			ret self;
+		}
+		let i: f64 = (self as i64) as f64;
+		if self < i {
+			ret i - 1.0_f64;
+		}
+		i
+	}
+
+	pub fun ceil(self) -> f64 {
+		if self.abs() >= 4503599627370496.0_f64 {
+			ret self;
+		}
+		let i: f64 = (self as i64) as f64;
+		if self > i {
+			ret i + 1.0_f64;
+		}
+		i
+	}
+
+	pub fun sin(self) -> f64 {
+		let k: f64 = ((self + PI_F64) / TAU_F64).floor();
+		var r: f64 = self - k * TAU_F64;
+
+		if r > FRAC_PI_2_F64 {
+			r = PI_F64 - r;
+		}
+		if r < -FRAC_PI_2_F64 {
+			r = -PI_F64 - r;
+		}
+
+		let r2: f64 = r * r;
+		var acc: f64 = 1.0_f64 / 6227020800.0_f64;
+		acc = acc * r2 - (1.0_f64 / 39916800.0_f64);
+		acc = acc * r2 + (1.0_f64 / 362880.0_f64);
+		acc = acc * r2 - (1.0_f64 / 5040.0_f64);
+		acc = acc * r2 + (1.0_f64 / 120.0_f64);
+		acc = acc * r2 - (1.0_f64 / 6.0_f64);
+		r + r * r2 * acc
+	}
+
+	pub fun cos(self) -> f64 {
+		(self + FRAC_PI_2_F64).sin()
+	}
+}
+
+
+pub fun floor(x: f32) -> f32 { x.floor() }
+pub fun ceil(x: f32) -> f32 { x.ceil() }
+pub fun sin(x: f32) -> f32 { x.sin() }
+pub fun cos(x: f32) -> f32 { x.cos() }
+
+pub fun floor_f64(x: f64) -> f64 { x.floor() }
+pub fun ceil_f64(x: f64) -> f64 { x.ceil() }
+pub fun sin_f64(x: f64) -> f64 { x.sin() }
+pub fun cos_f64(x: f64) -> f64 { x.cos() }
+
+pub fun lerp(a: f32, b: f32, t: f32) -> f32 {
+	a + (b - a) * t
+}
+
+pub fun lerp_f64(a: f64, b: f64, t: f64) -> f64 {
+	a + (b - a) * t
+}
+
+pub fun smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+	let t: f32 = ((x - edge0) / (edge1 - edge0)).clamp(0.0_f32, 1.0_f32);
+	t * t * (3.0_f32 - 2.0_f32 * t)
+}
+
+pub fun to_radians(deg: f32) -> f32 { deg.to_radians() }
+pub fun to_degrees(rad: f32) -> f32 { rad.to_degrees() }

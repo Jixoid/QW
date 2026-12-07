@@ -266,3 +266,102 @@ pub fn low_assign_int_logic(
 	bbld.build_store(target, kind, res.into());
 	Success(())
 }
+
+pub fn low_int_abs(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	val: hir::ExprId,
+) -> Status<Value> {
+	let hir_ty = (ctx.src.get(val) as &hir::Expr).ety;
+	let kind = TypeLow::low(ctx, sum, hir_ty)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	let zero = match ctx.cre.get(kind).kind {
+		mir::TypeKind::Int(bits, _) => match bits.get() {
+			8 => Value::Const(mir::Const::I8(0)),
+			16 => Value::Const(mir::Const::I16(0)),
+			32 => Value::Const(mir::Const::I32(0)),
+			64 => Value::Const(mir::Const::I64(0)),
+			128 => Value::Const(mir::Const::I128(0)),
+			_ => Value::Const(mir::Const::I32(0)),
+		},
+		_ => Value::Const(mir::Const::I32(0)),
+	};
+
+	let is_neg = mir::Expr::IntCondition {
+		op: mir::IntConditionOp::Lt,
+		flg2: mir::IntConditionFlg2::Signed,
+		kind,
+		lhs: val,
+		rhs: zero,
+	}
+	.emit(bbld)
+	.unwrap()
+	.into();
+
+	let neg = mir::Expr::IntUnary {
+		op: mir::IntUnaryOp::Neg,
+		kind,
+		val,
+	}
+	.emit(bbld)
+	.unwrap()
+	.into();
+
+	let res = mir::Expr::Select {
+		cond: is_neg,
+		then_val: neg,
+		else_val: val,
+		kind,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(res.into())
+}
+
+pub fn low_int_minmax(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	is_min: bool,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<Value> {
+	let hir_ty = (ctx.src.get(lhs) as &hir::Expr).ety;
+	let kind = TypeLow::low(ctx, sum, hir_ty)?;
+	let lhs_val = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
+	let rhs_val = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+
+	let flg2 = match ctx.cre.get(kind).kind {
+		mir::TypeKind::Int(_, true) => mir::IntConditionFlg2::Signed,
+		_ => mir::IntConditionFlg2::Unsigned,
+	};
+
+	let cond = mir::Expr::IntCondition {
+		op: if is_min {
+			mir::IntConditionOp::Lt
+		} else {
+			mir::IntConditionOp::Gt
+		},
+		flg2,
+		kind,
+		lhs: lhs_val,
+		rhs: rhs_val,
+	}
+	.emit(bbld)
+	.unwrap()
+	.into();
+
+	let res = mir::Expr::Select {
+		cond,
+		then_val: lhs_val,
+		else_val: rhs_val,
+		kind,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(res.into())
+}

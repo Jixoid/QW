@@ -997,7 +997,7 @@ pub fn low_call(
 ) -> Status<hir::ExprId> {
 	let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
 
-	// Built-in methods on `&[T]` / `&mut [T]` and `&str`
+	// Built-in methods on `&[T]` / `&mut [T]`, `&str`, and numeric primitives
 	if let hir::ExprKind::BoundBuiltinMethod {
 		this,
 		method,
@@ -1006,12 +1006,36 @@ pub fn low_call(
 	{
 		err_bypass!(ctx, it.pos, this);
 
-		let supplied = args.count();
-		if supplied != 0 {
+		let expected_argc: usize = match method {
+			hir::BuiltinMethod::FatLen
+			| hir::BuiltinMethod::FatPtr
+			| hir::BuiltinMethod::FatMutPtr
+			| hir::BuiltinMethod::StrAsBytes
+			| hir::BuiltinMethod::FloatAbs
+			| hir::BuiltinMethod::FloatSqrt
+			| hir::BuiltinMethod::IntAbs => 0,
+
+			hir::BuiltinMethod::FloatMin
+			| hir::BuiltinMethod::FloatMax
+			| hir::BuiltinMethod::IntMin
+			| hir::BuiltinMethod::IntMax => 1,
+
+			hir::BuiltinMethod::FloatClamp | hir::BuiltinMethod::IntClamp => 2,
+		};
+
+		let mut user_args = Vec::with_capacity(args.count() as usize);
+		for id in ctx.src.extra_get(args) {
+			let id = ExprLow::low(ctx, fctx, sum, id)?;
+			err_bypass!(ctx, it.pos, id);
+			user_args.push(id);
+		}
+
+		if user_args.len() != expected_argc {
 			ret_err!(
 				sum,
 				Message::error(
-					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&["0", &supplied.to_string()]),
+					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+						.args(&[&expected_argc.to_string(), &user_args.len().to_string()]),
 					Label::new_pos(it.pos)
 				)
 			);
@@ -1028,10 +1052,48 @@ pub fn low_call(
 			);
 		}
 
+		for &arg in &user_args {
+			TypeMatch::matches(
+				ctx,
+				sum,
+				ret_ty,
+				ctx.cre.get(arg).ety,
+				ctx.cre.get(arg).pos,
+				None,
+			)?;
+		}
+
 		let kind = match method {
 			hir::BuiltinMethod::FatLen => hir::ExprKind::FatPtrLen(this),
 			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr => hir::ExprKind::FatPtrData(this),
 			hir::BuiltinMethod::StrAsBytes => hir::ExprKind::StrAsBytes(this),
+			hir::BuiltinMethod::FloatAbs => hir::ExprKind::FloatAbs(this),
+			hir::BuiltinMethod::FloatSqrt => hir::ExprKind::FloatSqrt(this),
+			hir::BuiltinMethod::FloatMin => hir::ExprKind::FloatMin(this, user_args[0]),
+			hir::BuiltinMethod::FloatMax => hir::ExprKind::FloatMax(this, user_args[0]),
+			hir::BuiltinMethod::FloatClamp => {
+				let clamped_lo = hir::Expr {
+					kind: hir::ExprKind::FloatMax(this, user_args[0]),
+					category: ExprCategory::RValue,
+					pos: it.pos,
+					ety: ret_ty,
+				}
+				.push(ctx.cre);
+				hir::ExprKind::FloatMin(clamped_lo, user_args[1])
+			}
+			hir::BuiltinMethod::IntAbs => hir::ExprKind::IntAbs(this),
+			hir::BuiltinMethod::IntMin => hir::ExprKind::IntMin(this, user_args[0]),
+			hir::BuiltinMethod::IntMax => hir::ExprKind::IntMax(this, user_args[0]),
+			hir::BuiltinMethod::IntClamp => {
+				let clamped_lo = hir::Expr {
+					kind: hir::ExprKind::IntMax(this, user_args[0]),
+					category: ExprCategory::RValue,
+					pos: it.pos,
+					ety: ret_ty,
+				}
+				.push(ctx.cre);
+				hir::ExprKind::IntMin(clamped_lo, user_args[1])
+			}
 		};
 
 		return hir::Expr {

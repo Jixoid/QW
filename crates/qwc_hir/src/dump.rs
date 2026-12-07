@@ -960,6 +960,30 @@ impl DumpHandler for Expr {
 				val.dump(ctx, f, indent)?;
 			}
 
+			ExprKind::FloatAbs(val) | ExprKind::IntAbs(val) => {
+				val.dump(ctx, f, indent)?;
+				write!(f, ".abs()")?;
+			}
+
+			ExprKind::FloatSqrt(val) => {
+				val.dump(ctx, f, indent)?;
+				write!(f, ".sqrt()")?;
+			}
+
+			ExprKind::FloatMin(lhs, rhs) | ExprKind::IntMin(lhs, rhs) => {
+				lhs.dump(ctx, f, indent)?;
+				write!(f, ".min(")?;
+				rhs.dump(ctx, f, indent)?;
+				write!(f, ")")?;
+			}
+
+			ExprKind::FloatMax(lhs, rhs) | ExprKind::IntMax(lhs, rhs) => {
+				lhs.dump(ctx, f, indent)?;
+				write!(f, ".max(")?;
+				rhs.dump(ctx, f, indent)?;
+				write!(f, ")")?;
+			}
+
 			// Logic
 			ExprKind::BoolCondition { op: cop, lhs, rhs } => {
 				write!(f, "{}", punct("("))?;

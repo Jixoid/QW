@@ -402,6 +402,55 @@ impl Infer {
 			}
 		}
 
+		// Built-in math methods on float and integer primitives
+		{
+			let name = ctx.sin.str(sid);
+			let math_builtin = match ctx.get(this_unwrapped).kind {
+				hir::TypeKind::Float(_) => match name {
+					"abs" => Some(hir::BuiltinMethod::FloatAbs),
+					"sqrt" => Some(hir::BuiltinMethod::FloatSqrt),
+					"min" => Some(hir::BuiltinMethod::FloatMin),
+					"max" => Some(hir::BuiltinMethod::FloatMax),
+					"clamp" => Some(hir::BuiltinMethod::FloatClamp),
+					_ => None,
+				},
+				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => match name {
+					"abs" if signed => Some(hir::BuiltinMethod::IntAbs),
+					"min" => Some(hir::BuiltinMethod::IntMin),
+					"max" => Some(hir::BuiltinMethod::IntMax),
+					"clamp" => Some(hir::BuiltinMethod::IntClamp),
+					_ => None,
+				},
+				_ => None,
+			};
+
+			if let Some(method) = math_builtin {
+				let this_expr = if matches!(ctx.get(this_ty).kind, hir::TypeKind::Ref { .. }) {
+					hir::Expr {
+						kind: hir::ExprKind::Deref(current_id),
+						category: ExprCategory::RValue,
+						ety: this_unwrapped,
+						pos: ctx.cre.get(current_id).pos,
+					}
+					.push(ctx.cre)
+				} else {
+					current_id
+				};
+
+				return hir::Expr {
+					kind: hir::ExprKind::BoundBuiltinMethod {
+						this: this_expr,
+						method,
+						ret_ty: this_unwrapped,
+					},
+					category: ExprCategory::RValue,
+					ety: ctx.prims.ty_unit,
+					pos: ctx.cre.get(current_id).pos,
+				}
+				.push_ok(ctx.cre);
+			}
+		}
+
 		// Dynamic dispatch on `&Iface` / `&mut Iface`
 		if let hir::TypeKind::Ref { kind: iface_ty, .. } = ctx.get(this_ty).kind
 			&& let hir::TypeKind::ItemIface { methods, .. } = ctx.get(iface_ty).kind
@@ -442,7 +491,18 @@ impl Infer {
 				else {
 					continue;
 				};
-				if type_ty != this_ty && type_ty != this_unwrapped {
+				let same_ty = type_ty == this_ty
+					|| type_ty == this_unwrapped
+					|| (matches!(
+						ctx.get(type_ty).kind,
+						hir::TypeKind::Float(_)
+							| hir::TypeKind::Int(..)
+							| hir::TypeKind::ArchInt(_)
+							| hir::TypeKind::Bool
+							| hir::TypeKind::Char
+							| hir::TypeKind::Str
+					) && ctx.get(type_ty).kind == ctx.get(this_unwrapped).kind);
+				if !same_ty {
 					continue;
 				}
 				let Some(method) = ctx

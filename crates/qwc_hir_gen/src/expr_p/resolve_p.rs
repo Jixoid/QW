@@ -396,17 +396,13 @@ pub fn low_resolved(
 
 		resolve::ScopeKind::Hir(hir_kind) => match hir_kind {
 			resolve::ScopeKindHir::Expr(id, ty) => {
-				let kind = if let hir::TypeKind::Fun { .. } = ctx.get(ty).kind {
-					ty
-				} else {
-					ctx.tin.ty_ref(ctx.cre, ty, false, None)
-				};
+				let ism = ctx.get(id).assignable().unwrap_or(false);
 
 				hir::Expr {
 					kind: hir::ExprKind::GlobalRef(id),
-					category: ExprCategory::RValue,
+					category: ExprCategory::lvalue(ism),
 					pos: it.pos,
-					ety: kind,
+					ety: ty,
 				}
 				.push(ctx.cre)
 			}

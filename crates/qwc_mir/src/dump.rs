@@ -533,6 +533,8 @@ impl DumpHandler for Expr {
 					Mul => "mul",
 					Div => "div",
 					Rem => "rem",
+					Min => "min",
+					Max => "max",
 				};
 				write!(f, "{}{} ", kw(op), kw(".f"))?;
 				kind.dump(cre, sin, f, indent)?;
@@ -579,6 +581,8 @@ impl DumpHandler for Expr {
 
 				let op = match op {
 					Neg => "neg",
+					Abs => "abs",
+					Sqrt => "sqrt",
 				};
 				write!(f, "{}{} ", kw(op), kw(".f"))?;
 				kind.dump(cre, sin, f, indent)?;

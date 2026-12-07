@@ -140,6 +140,8 @@ mod float_s {
 		Mul,
 		Div,
 		Rem,
+		Min,
+		Max,
 	}
 
 
@@ -163,6 +165,8 @@ mod float_s {
 	#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 	pub enum FloatUnaryOp {
 		Neg,
+		Abs,
+		Sqrt,
 	}
 }
 pub use float_s::*;

@@ -13,17 +13,17 @@ use qwc_diagnostic::{Span, Status};
 use qwc_lexer::WK;
 
 use super::helper;
-use crate::{ExprParser, ctx, meta_p::WordCheck, parse::Ctx};
+use crate::{ExprParser, ctx, expr_p::ExprRestriction, meta_p::WordCheck, parse::Ctx};
 
 
 // Unary
-pub fn pre_unary(ctx: &mut Ctx) -> Status<ExprId> {
+pub fn pre_unary(ctx: &mut Ctx, rest: ExprRestriction) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
 
 	let op = helper::parse_unary_op(lex, sum, start.kind())?;
 
-	let val = ExprParser::read_expr_sub(ctx!(cre, sin, far, lex, sum, side), 85)?;
+	let val = ExprParser::rest_read_expr_sub(ctx!(cre, sin, far, lex, sum, side), rest, 85)?;
 
 
 	// Post

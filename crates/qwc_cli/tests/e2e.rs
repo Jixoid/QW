@@ -708,6 +708,78 @@ fn e2e_std_crate_builds_cleanly() {
 		String::from_utf8_lossy(&out.stdout),
 		String::from_utf8_lossy(&out.stderr)
 	);
+
+	// Also verify std::math runtime accuracy using the built std crate
+	let env = QwTestEnv::new("std_math_rt");
+	let src = env.write_src(
+		"src/main.qw",
+		r#"
+use std::math::{PI, FRAC_PI_2, PI_F64, FRAC_PI_2_F64, sin, cos, floor, ceil, lerp, smoothstep};
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let s0 = sin(0.0_f32).abs();
+	let s1 = (FRAC_PI_2.sin() - 1.0_f32).abs();
+	let s2 = PI.sin().abs();
+	let c0 = ((0.0_f32).cos() - 1.0_f32).abs();
+	let c1 = (cos(PI) + 1.0_f32).abs();
+	let d_sin = (FRAC_PI_2_F64.sin() - 1.0_f64).abs();
+	let d_cos = (PI_F64.cos() + 1.0_f64).abs();
+	let fl = (-2.3_f32).floor();
+	let ce = (2.1_f32).ceil();
+	let d_fl = (-2.3_f64).floor();
+	let d_ce = (2.1_f64).ceil();
+	let lr = lerp(10.0_f32, 20.0_f32, 0.25_f32);
+	let sm = smoothstep(0.0_f32, 1.0_f32, 0.5_f32);
+
+	if s0 < 0.0001_f32
+		&& s1 < 0.0001_f32
+		&& s2 < 0.0001_f32
+		&& c0 < 0.0001_f32
+		&& c1 < 0.0001_f32
+		&& d_sin < 0.0000001_f64
+		&& d_cos < 0.0000001_f64
+		&& fl == -3.0_f32
+		&& ce == 3.0_f32
+		&& d_fl == -3.0_f64
+		&& d_ce == 3.0_f64
+		&& lr == 12.5_f32
+		&& sm == 0.5_f32
+	{
+		exit(55);
+	}
+	exit(1);
+}
+"#,
+	);
+	let out_bin = env.dir.join("std_math_bin");
+	let compile = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			src.to_str().unwrap(),
+			"--outdir",
+			env.dir.to_str().unwrap(),
+			"--out",
+			out_bin.to_str().unwrap(),
+			"--dep",
+			&format!("sys={}", sys_dir.join("build/debug").display()),
+			"--dep",
+			&format!("std={}", std_dir.join("build/debug").display()),
+		])
+		.output()
+		.expect("failed to compile std::math test");
+	assert!(
+		compile.status.success(),
+		"std::math test compile failed:\nstdout:\n{}\nstderr:\n{}",
+		String::from_utf8_lossy(&compile.stdout),
+		String::from_utf8_lossy(&compile.stderr)
+	);
+	let run = Command::new(&out_bin).status().expect("failed to run std::math bin");
+	assert_eq!(run.code(), Some(55));
 }
 
 #[test]
@@ -1014,4 +1086,161 @@ pub fun main() {
 		}
 	}
 	assert!(load_segments > 0, "expected at least one PT_LOAD segment");
+}
+
+#[test]
+fn e2e_if_while_unary_not_condition() {
+	let env = QwTestEnv::new("if_while_not");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var consumed: bool = false;
+	var sum: i32 = 0;
+
+	if !consumed {
+		var ei: i32 = 10;
+		sum += ei;
+	}
+
+	var ci: i32 = 0;
+	while ci < 4 && !consumed {
+		let step: i32 = 5;
+		sum += step;
+		ci += 1;
+		if ci == 3 {
+			consumed = true;
+		}
+	}
+
+	exit(sum);
+}
+"#,
+	);
+	assert_eq!(code, 25);
+}
+
+#[test]
+fn e2e_hex_bin_oct_int_literals() {
+	let env = QwTestEnv::new("radix_lits");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let max_u32: u32 = 0xFFFFFFFF_u32;
+	let sep_hex: u32 = 0x0000_0010_u32;
+	let bin_val: u8 = 0b0001_0100_u8;
+	let oct_val: u32 = 0o12_u32;
+
+	if max_u32 == 4294967295_u32 && sep_hex == 16_u32 && bin_val == 20_u8 && oct_val == 10_u32 {
+		exit(46);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 46);
+}
+
+#[test]
+fn e2e_global_var_direct_read_write() {
+	let env = QwTestEnv::new("global_var_rw");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+var g_hp: i32 = 10;
+var g_bonus: f32 = 2.5;
+
+![entry]
+pub fun main() {
+	let init_hp: i32 = g_hp;
+	g_hp = init_hp + 15;
+	g_hp += 12;
+	g_bonus += 1.5;
+
+	let via_ref: i32 = g_hp.&.^;
+	if g_hp == 37 && via_ref == 37 && g_bonus == 4.0 {
+		exit(g_hp);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 37);
+}
+
+#[test]
+fn e2e_parser_block_error_recovery() {
+	let env = QwTestEnv::new("block_recovery");
+	let out = env.check(
+		r#"
+![entry]
+pub fun main() {
+	let broken = ;
+	var a: i32 = 1;
+	if a == 1 {
+		a = 2;
+	}
+}
+"#,
+	);
+	assert!(!out.status.success(), "expected parse error");
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(
+		!stderr.contains("unknown keyword"),
+		"parser lost sync and emitted cascading `unknown keyword` errors:\n{stderr}"
+	);
+}
+
+#[test]
+fn e2e_primitive_math_methods() {
+	let env = QwTestEnv::new("prim_math");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let f_abs = (-9.0_f32).abs();
+	let f_sqrt = (25.0_f32).sqrt();
+	let f_min = (3.5_f32).min(1.5_f32);
+	let f_max = (3.5_f32).max(7.5_f32);
+	let f_clamp = (120.0_f32).clamp(0.0_f32, 100.0_f32);
+
+	let d_sqrt = (16.0_f64).sqrt();
+	let d_abs = (-4.0_f64).abs();
+
+	let i_abs = (-12_i32).abs();
+	let i_min = (10_i32).min(4_i32);
+	let i_max = (10_i32).max(20_i32);
+	let i_clamp = (-5_i32).clamp(0_i32, 10_i32);
+
+	if f_abs == 9.0_f32
+		&& f_sqrt == 5.0_f32
+		&& f_min == 1.5_f32
+		&& f_max == 7.5_f32
+		&& f_clamp == 100.0_f32
+		&& d_sqrt == 4.0_f64
+		&& d_abs == 4.0_f64
+		&& i_abs == 12
+		&& i_min == 4
+		&& i_max == 20
+		&& i_clamp == 0
+	{
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
 }

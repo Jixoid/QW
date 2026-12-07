@@ -303,6 +303,20 @@ impl InstLow {
 					Mul => b.f_mul(res_ty, None, lhs_w, rhs_w),
 					Div => b.f_div(res_ty, None, lhs_w, rhs_w),
 					Rem => b.f_rem(res_ty, None, lhs_w, rhs_w),
+					Min => {
+						let bool_ty = b.type_bool();
+						let cond = b
+							.f_ord_less_than(bool_ty, None, lhs_w, rhs_w)
+							.map_err(|e| e.to_string())?;
+						b.select(res_ty, None, cond, lhs_w, rhs_w)
+					}
+					Max => {
+						let bool_ty = b.type_bool();
+						let cond = b
+							.f_ord_greater_than(bool_ty, None, lhs_w, rhs_w)
+							.map_err(|e| e.to_string())?;
+						b.select(res_ty, None, cond, lhs_w, rhs_w)
+					}
 				}
 				.map_err(|e| e.to_string())?;
 

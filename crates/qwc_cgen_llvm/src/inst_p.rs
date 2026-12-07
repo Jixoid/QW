@@ -381,6 +381,22 @@ impl InstLow {
 						dest,
 						ictx.builder.build_float_rem(lhs, rhs, "").unwrap().into(),
 					),
+					mir::FloatArithmeticOp::Min => {
+						let cond = ictx
+							.builder
+							.build_float_compare(inkwell::FloatPredicate::OLT, lhs, rhs, "")
+							.unwrap();
+						let sel = ictx.builder.build_select(cond, lhs, rhs, "").unwrap();
+						fctx.ssa_map.insert(dest, sel)
+					}
+					mir::FloatArithmeticOp::Max => {
+						let cond = ictx
+							.builder
+							.build_float_compare(inkwell::FloatPredicate::OGT, lhs, rhs, "")
+							.unwrap();
+						let sel = ictx.builder.build_select(cond, lhs, rhs, "").unwrap();
+						fctx.ssa_map.insert(dest, sel)
+					}
 				};
 			}
 
@@ -443,6 +459,14 @@ impl InstLow {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_float_neg(val, "").unwrap().into());
+					}
+					mir::FloatUnaryOp::Abs => {
+						let res = call_llvm_float_intrinsic(ictx, "llvm.fabs", val);
+						fctx.ssa_map.insert(dest, res);
+					}
+					mir::FloatUnaryOp::Sqrt => {
+						let res = call_llvm_float_intrinsic(ictx, "llvm.sqrt", val);
+						fctx.ssa_map.insert(dest, res);
 					}
 				};
 			}
@@ -646,5 +670,22 @@ fn emit_llvm_syscall<'ctx>(
 	match call_res.try_as_basic_value() {
 		inkwell::values::ValueKind::Basic(v) => v,
 		inkwell::values::ValueKind::Instruction(_) => ret_ty.const_zero().into(),
+	}
+}
+
+fn call_llvm_float_intrinsic<'ctx>(
+	ictx: &CtxI<'ctx, '_>,
+	name: &str,
+	val: inkwell::values::FloatValue<'ctx>,
+) -> inkwell::values::BasicValueEnum<'ctx> {
+	let intrinsic = inkwell::intrinsics::Intrinsic::find(name)
+		.unwrap_or_else(|| panic!("LLVM intrinsic not found: {name}"));
+	let fn_val = intrinsic
+		.get_declaration(ictx.mol, &[val.get_type().into()])
+		.unwrap_or_else(|| panic!("cannot declare LLVM intrinsic: {name}"));
+	let call_res = ictx.builder.build_call(fn_val, &[val.into()], "").unwrap();
+	match call_res.try_as_basic_value() {
+		inkwell::values::ValueKind::Basic(v) => v,
+		inkwell::values::ValueKind::Instruction(_) => val.into(),
 	}
 }

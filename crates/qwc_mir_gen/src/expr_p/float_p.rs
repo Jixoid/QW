@@ -120,22 +120,47 @@ pub fn low_float_condition(
 }
 
 
+pub fn low_float_unary(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: mir::FloatUnaryOp,
+	val: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	let this = mir::Expr::FloatUnary { op, kind, val }
+		.emit(bbld)
+		.unwrap();
+
+	Success(this.into())
+}
+
 pub fn low_float_neg(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	bbld: &mut FunBuilder,
 	val: hir::ExprId,
 ) -> Status<Value> {
-	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
-	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+	low_float_unary(ctx, sum, bbld, mir::FloatUnaryOp::Neg, val)
+}
 
-	let this = mir::Expr::FloatUnary {
-		op: mir::FloatUnaryOp::Neg,
-		kind,
-		val,
-	}
-	.emit(bbld)
-	.unwrap();
+pub fn low_float_minmax(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	op: mir::FloatArithmeticOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
+	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
+
+	let this = mir::Expr::FloatArithmetic { op, kind, lhs, rhs }
+		.emit(bbld)
+		.unwrap();
 
 	Success(this.into())
 }

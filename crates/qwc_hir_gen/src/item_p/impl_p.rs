@@ -33,19 +33,30 @@ pub fn low_impl(
 	trait_ty: Option<ast::TypeId>,
 	ctn: ast::FieldRng,
 ) -> Status<hir::ItemId> {
+	let ast_type_ty = type_ty;
 	let type_ty = TypeLow::low(ctx, sum, type_ty)?;
 	let trait_pos = trait_ty.map(|id| ctx.src.get(id).pos);
 	let trait_ty = trait_ty.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
 
+	let resolved_type_path = ctx.type_path(type_ty).unwrap_or_else(|| {
+		if let ast::TypeKind::Nick(ident) = ctx.src.get(ast_type_ty).kind {
+			ctx.cre.push(hir::DefPath::Path {
+				base: ctx.path,
+				name: ident.sid(),
+			})
+		} else {
+			ctx.path
+		}
+	});
+
 	let impl_path = if let Some(trait_ty) = trait_ty {
 		let trait_path = ctx.type_path(trait_ty).unwrap_or(ctx.path);
-		let type_path = ctx.type_path(type_ty).unwrap_or(ctx.path);
 		ctx.cre.push(hir::DefPath::Impl {
 			base: trait_path,
-			spec: type_path,
+			spec: resolved_type_path,
 		})
 	} else {
-		ctx.type_path(type_ty).unwrap_or(ctx.path)
+		resolved_type_path
 	};
 
 	let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;

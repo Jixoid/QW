@@ -51,7 +51,14 @@ fn extract_suffix(s: &str) -> Option<(&str, &str)> {
 	let (begin, suffix) = s.rsplit_once('_')?;
 	let first_char = suffix.chars().next()?;
 
-	if !first_char.is_ascii_digit() {
+	let is_hex = s.starts_with("0x") || s.starts_with("0X");
+	if is_hex {
+		if !suffix.chars().all(|c| c.is_ascii_hexdigit()) {
+			Some((begin, suffix))
+		} else {
+			None
+		}
+	} else if !first_char.is_ascii_digit() {
 		Some((begin, suffix))
 	} else {
 		None
@@ -125,11 +132,21 @@ pub fn low_number(
 		(FP::I32, str)
 	};
 
-	let str: &str = &str.replace('_', "");
+	let clean = str.replace('_', "");
+	let (radix, digits) = if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X"))
+	{
+		(16, d)
+	} else if let Some(d) = clean.strip_prefix("0b").or_else(|| clean.strip_prefix("0B")) {
+		(2, d)
+	} else if let Some(d) = clean.strip_prefix("0o").or_else(|| clean.strip_prefix("0O")) {
+		(8, d)
+	} else {
+		(10, clean.as_str())
+	};
 
 	macro_rules! parse_int {
 		($ty:ident, $cons:ident) => {
-			match $ty::from_str(str) {
+			match $ty::from_str_radix(digits, radix) {
 				Ok(v) => Const::$cons(v),
 				Err(_) => ret_err!(
 					sum,
@@ -141,7 +158,7 @@ pub fn low_number(
 
 	macro_rules! parse_float {
 		($ty:path, $cons:ident) => {
-			match <$ty>::from_str(str) {
+			match <$ty>::from_str(clean.as_str()) {
 				Ok(v) => Const::$cons(v),
 				Err(_) => ret_err!(
 					sum,

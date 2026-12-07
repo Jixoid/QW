@@ -12,7 +12,7 @@ use qwc_ast::{Expr, ExprId, ExprKind, IdentSave, PushOkApi};
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
 
-use crate::{ExprParser, ctx, expr_p::postfix_p, meta_p::WordCheck, parse::Ctx};
+use crate::{ExprParser, ctx, expr_p::{ExprRestriction, postfix_p}, meta_p::WordCheck, parse::Ctx};
 
 
 // Nick
@@ -50,7 +50,7 @@ pub fn pre_nick_no_field_init(ctx: &mut Ctx) -> Status<ExprId> {
 
 
 // Self
-pub fn pre_self_big(ctx: &mut Ctx) -> Status<ExprId> {
+pub fn pre_self_big(ctx: &mut Ctx, rest: ExprRestriction) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
 
@@ -61,7 +61,7 @@ pub fn pre_self_big(ctx: &mut Ctx) -> Status<ExprId> {
 	}
 	.push(cre);
 
-	if lex.peek(sum)?.kind() == WK::BraceL {
+	if !rest.contains(ExprRestriction::NO_FIELD_INIT) && lex.peek(sum)?.kind() == WK::BraceL {
 		postfix_p::post_field_create(ctx, start.into(), this)
 	} else {
 		Success(this)

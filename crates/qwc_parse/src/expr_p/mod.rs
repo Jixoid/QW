@@ -57,7 +57,7 @@ impl ExprParser {
 		// Starter / Pre Unary
 		let mut lhs = match ctx.lex.peek(ctx.sum)?.kind() {
 			// Literal
-			WK::SelfB => literal_p::pre_self_big(ctx)?,
+			WK::SelfB => literal_p::pre_self_big(ctx, rest)?,
 			WK::SelfS => literal_p::pre_self_small(ctx)?,
 
 			WK::Word => {
@@ -99,7 +99,7 @@ impl ExprParser {
 			WK::Match => condition_p::pre_match(ctx)?,
 
 			// Operator
-			WK::Sub | WK::Add | WK::Bang => operator_p::pre_unary(ctx)?,
+			WK::Sub | WK::Add | WK::Bang => operator_p::pre_unary(ctx, rest)?,
 
 			// Type-as-expression (e.g. `&[T]::from_raw(...)`, `&mut [T]::from_raw(...)`)
 			WK::Amp => {

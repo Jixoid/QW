@@ -57,7 +57,15 @@ impl ExprLow {
 			}
 
 			// MemRef
-			GlobalRef(item) => Some(Self::low_global_ref(ctx, sum, item)?),
+			GlobalRef(item) => {
+				let val = Self::low_global_ref(ctx, sum, item)?;
+				if matches!(ctx.get(item).kind, hir::ItemKind::Variable { .. }) {
+					let kind = TypeLow::low(ctx, sum, it.ety)?;
+					Some(bbld.build_load(val, kind))
+				} else {
+					Some(val)
+				}
+			}
 			LocalRef(local) => Some(Self::low_local_ref(ctx, sum, bbld, it, local)?),
 
 			// Ref & Deref
@@ -184,6 +192,9 @@ impl ExprLow {
 			}
 			IntNeg(val) => Some(integer_p::low_int_neg(ctx, sum, bbld, val)?),
 			IntNot(val) => Some(integer_p::low_int_not(ctx, sum, bbld, val)?),
+			IntAbs(val) => Some(integer_p::low_int_abs(ctx, sum, bbld, val)?),
+			IntMin(lhs, rhs) => Some(integer_p::low_int_minmax(ctx, sum, bbld, true, lhs, rhs)?),
+			IntMax(lhs, rhs) => Some(integer_p::low_int_minmax(ctx, sum, bbld, false, lhs, rhs)?),
 
 			IntLogic { op, lhs, rhs } => Some(integer_p::low_int_logic(ctx, sum, bbld, op, lhs, rhs)?),
 			AssignIntLogic { op, lhs, rhs } => {
@@ -204,6 +215,36 @@ impl ExprLow {
 				None
 			}
 			FloatNeg(val) => Some(float_p::low_float_neg(ctx, sum, bbld, val)?),
+			FloatAbs(val) => Some(float_p::low_float_unary(
+				ctx,
+				sum,
+				bbld,
+				mir::FloatUnaryOp::Abs,
+				val,
+			)?),
+			FloatSqrt(val) => Some(float_p::low_float_unary(
+				ctx,
+				sum,
+				bbld,
+				mir::FloatUnaryOp::Sqrt,
+				val,
+			)?),
+			FloatMin(lhs, rhs) => Some(float_p::low_float_minmax(
+				ctx,
+				sum,
+				bbld,
+				mir::FloatArithmeticOp::Min,
+				lhs,
+				rhs,
+			)?),
+			FloatMax(lhs, rhs) => Some(float_p::low_float_minmax(
+				ctx,
+				sum,
+				bbld,
+				mir::FloatArithmeticOp::Max,
+				lhs,
+				rhs,
+			)?),
 
 			FloatCondition { op, lhs, rhs } => {
 				Some(float_p::low_float_condition(ctx, sum, bbld, op, lhs, rhs)?)

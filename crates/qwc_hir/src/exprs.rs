@@ -126,6 +126,17 @@ pub enum BuiltinMethod {
 	FatPtr,
 	FatMutPtr,
 	StrAsBytes,
+
+	FloatAbs,
+	FloatSqrt,
+	FloatMin,
+	FloatMax,
+	FloatClamp,
+
+	IntAbs,
+	IntMin,
+	IntMax,
+	IntClamp,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
@@ -278,6 +289,9 @@ pub enum ExprKind {
 
 	IntNeg(ExprId),
 	IntNot(ExprId),
+	IntAbs(ExprId),
+	IntMin(ExprId, ExprId),
+	IntMax(ExprId, ExprId),
 
 	// Floating
 	FloatArithmetic {
@@ -298,6 +312,10 @@ pub enum ExprKind {
 	},
 
 	FloatNeg(ExprId),
+	FloatAbs(ExprId),
+	FloatSqrt(ExprId),
+	FloatMin(ExprId, ExprId),
+	FloatMax(ExprId, ExprId),
 
 	// Bool
 	BoolCondition {

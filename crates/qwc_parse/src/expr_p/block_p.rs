@@ -9,7 +9,12 @@
 
 
 use qwc_ast::{Expr, ExprId, ExprKind, IdentSave, PushOkApi};
-use qwc_diagnostic::{ret_err, Label, Message, Status, msg::*};
+use qwc_diagnostic::{
+	Label, Message,
+	Status::{self, Fail, Success},
+	msg::*,
+	ret_err,
+};
 use qwc_lexer::WK;
 
 use crate::{ExprParser, ctx, WordCheck, parse::Ctx, PattParser, TypeParser};
@@ -59,23 +64,54 @@ impl ExprParser {
 					_ => {}
 				}
 
-				let ex_id = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
-
-				match lex.peek_k(sum)? {
-					(WK::Semicolon, _) => {
-						lex.bump(sum)?;
-						ctn.push(ex_id);
-					}
-
-					(WK::BraceR, _) => {
-						expr = Some(ex_id);
-					}
-
-					(_, c) => {
-						if cre.get(ex_id).is_like_blok() {
+				match ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side)) {
+					Success(ex_id) => match lex.peek_k(sum)? {
+						(WK::Semicolon, _) => {
+							lex.bump(sum)?;
 							ctn.push(ex_id);
-						} else {
-							c.panic_kind(sum, WK::Semicolon)?;
+						}
+
+						(WK::BraceR, _) => {
+							expr = Some(ex_id);
+						}
+
+						(_, c) => {
+							if cre.get(ex_id).is_like_blok() {
+								ctn.push(ex_id);
+							} else {
+								let _ = c.panic_kind(sum, WK::Semicolon);
+								ctn.push(ex_id);
+							}
+						}
+					},
+
+					Fail => {
+						// Recover to the next statement boundary (`;`) or end of the current block (`}`).
+						let mut depth: usize = 0;
+						while let Some(tok) = lex.peek_safe() {
+							match tok.kind() {
+								WK::BraceL => {
+									depth += 1;
+									let _ = lex.bump(sum);
+								}
+								WK::BraceR => {
+									if depth == 0 {
+										break;
+									}
+									depth -= 1;
+									let _ = lex.bump(sum);
+									if depth == 0 {
+										break;
+									}
+								}
+								WK::Semicolon if depth == 0 => {
+									let _ = lex.bump(sum);
+									break;
+								}
+								_ => {
+									let _ = lex.bump(sum);
+								}
+							}
 						}
 					}
 				}
