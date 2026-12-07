@@ -86,6 +86,7 @@ impl ExprLow {
 			Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,
 
 			Array(args) => const_p::low_array(ctx, sum, fctx, it, args)?,
+			Propagate(args, count) => const_p::low_propagate(ctx, sum, fctx, it, args, count)?,
 
 			// Block
 			Block { rng, expr, .. } => block_p::low_block(ctx, fctx, sum, it, rng, expr)?,

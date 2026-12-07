@@ -10,6 +10,7 @@
 
 use std::str::FromStr;
 
+use qwc_comptime::GetConst;
 use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, Const, ExprCategory, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
@@ -347,6 +348,68 @@ pub fn low_array(
 
 		(ctx.cre.extra(&items), rety.unwrap_or(ctx.prims.ty_unit))
 	};
+
+	let len = hir::Expr {
+		kind: hir::ExprKind::Const(Const::U32(items_rng.count())),
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.prims.ty_usize,
+	}
+	.push(ctx.cre);
+
+	let ety = hir::Type {
+		kind: hir::TypeKind::Array(kind, len),
+		attr: TypeAttr::empty(),
+		layout: Layout::STATIC,
+	}
+	.push(ctx.cre);
+
+	hir::Expr {
+		kind: hir::ExprKind::Const(Const::Array(kind, items_rng)),
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
+}
+
+pub fn low_propagate(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fctx: &FunCtx,
+	it: &ast::Expr,
+	args: ast::ExprRng,
+	count: ast::ExprId,
+) -> Status<hir::ExprId> {
+	let count_fctx = FunCtx::new_const(ctx.src.get(count).pos);
+	let count_hir = ExprLow::low(ctx, &count_fctx, sum, count)?;
+	let count_val = qwc_comptime::Evaluator::new(ctx.cre)
+		.eval(sum, count_hir)?
+		.get_u64(sum)? as usize;
+
+	let mut base_items = vec![];
+	let mut rety: Option<hir::TypeId> = None;
+
+	for rid in ctx.src.extra_get(args) {
+		let id = ExprLow::low(ctx, fctx, sum, rid)?;
+		let ty = ctx.cre.get(id).ety;
+
+		if let Some(expected_ty) = rety {
+			TypeMatch::matches(ctx, sum, expected_ty, ty, ctx.get(id).pos, None)?;
+		} else {
+			rety = Some(ty);
+		}
+
+		base_items.push(id);
+	}
+
+	let kind = rety.unwrap_or(ctx.prims.ty_unit);
+	let mut items = Vec::with_capacity(base_items.len().saturating_mul(count_val));
+	for _ in 0..count_val {
+		items.extend_from_slice(&base_items);
+	}
+
+	let items_rng = ctx.cre.extra(&items);
 
 	let len = hir::Expr {
 		kind: hir::ExprKind::Const(Const::U32(items_rng.count())),

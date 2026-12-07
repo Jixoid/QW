@@ -1244,3 +1244,36 @@ pub fun main() {
 	);
 	assert_eq!(code, 42);
 }
+
+#[test]
+fn e2e_array_repeat_propagate_init() {
+	let env = QwTestEnv::new("arr_propagate");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+var g_buls: [u64; 4] = [0_u64; 4];
+
+![entry]
+pub fun main() {
+	let local_arr: [i32; 4] = [7; 4];
+	let pat_arr: [i32; 4] = [1, 2; 2];
+
+	let g_ptr = unsafe { ((g_buls.& as ^[u64; 4]) as usize) as ^u64 };
+	let l_ptr = unsafe { ((local_arr.& as ^[i32; 4]) as usize) as ^i32 };
+	let p_ptr = unsafe { ((pat_arr.& as ^[i32; 4]) as usize) as ^i32 };
+
+	let g0 = unsafe { g_ptr.^ };
+	let l0 = unsafe { l_ptr.^ };
+	let p0 = unsafe { p_ptr.^ };
+
+	if g0 == 0_u64 && l0 == 7 && p0 == 1 {
+		exit(33);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 33);
+}
