@@ -563,6 +563,13 @@ pub fn build_link(
 			}
 		}
 	} else {
+		let multiarch = format!("/usr/lib/{}", info.triple.rtl_triple());
+		if Path::new(&multiarch).is_dir() {
+			owned_args.push(format!("-L{multiarch}"));
+		}
+		if Path::new("/usr/lib64").is_dir() {
+			owned_args.push("-L/usr/lib64".to_string());
+		}
 		owned_args.push("-L/usr/lib".to_string());
 	}
 

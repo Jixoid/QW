@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, ci-test]
+  pull_request:
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-24.04
+    env:
+      LLVM_SYS_221_PREFIX: /usr/lib/llvm-22
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install LLVM 22 and system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release zlib1g-dev libzstd-dev libxml2-dev libffi-dev libncurses-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+          CODENAME="$(lsb_release -cs)"
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME}-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm-22-dev libpolly-22-dev lld-22
+          sudo ln -sf /usr/bin/ld.lld-22 /usr/local/bin/ld.lld
+
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - run: cargo self-test
+
+  test-windows:
+    runs-on: windows-latest
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup MSYS2 and LLVM 22
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          cache: true
+          pacboy: >-
+            gcc:p
+            llvm22:p
+            lld22:p
+            libffi:p
+            zlib:p
+            zstd:p
+            libxml2:p
+
+      - name: Configure LLVM 22 environment
+        shell: msys2 {0}
+        run: |
+          LLVM_CONFIG="$(pacman -Ql mingw-w64-ucrt-x86_64-llvm22 | awk '/\/bin\/llvm-config\.exe$/ {print $2; exit}')"
+          LLVM_PREFIX_POSIX="$(dirname "$(dirname "${LLVM_CONFIG}")")"
+          UCRT_LIB_WIN="$(cygpath -m /ucrt64/lib)"
+          echo "LLVM_SYS_221_PREFIX=$(cygpath -m "${LLVM_PREFIX_POSIX}")" >> "${GITHUB_ENV}"
+          echo "RUSTFLAGS=-C link-arg=-L${UCRT_LIB_WIN} -C link-arg=-lffi -C link-arg=-lzstd" >> "${GITHUB_ENV}"
+          echo "$(cygpath -w "${LLVM_PREFIX_POSIX}/bin")" >> "${GITHUB_PATH}"
+          echo "$(cygpath -w /ucrt64/bin)" >> "${GITHUB_PATH}"
+
+      - run: rustup show active-toolchain && rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - run: cargo self-test

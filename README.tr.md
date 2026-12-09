@@ -1,6 +1,8 @@
-# QW Programlama Dili
+[![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![Lisans](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
 
-QW, Rust ile geliştirilmiş minimalist, modern bir sistem programlama dili ve modüler derleyici altyapısıdır. QAOS ekosisteminin bir parçası olarak, yerel makine kodu için LLVM, GPU shader'ları için SPIR-V ve donanım için CIRCT/MLIR arka uçlarını destekleyen, arena bellek yönetimli temiz bir mimariye odaklanmaktadır.
+QW, Rust ile geliştirilmiş minimalist, modern bir sistem programlama dili ve modüler derleyici altyapısıdır. Yerel makine kodu için LLVM, GPU shader'ları için SPIR-V ve donanım için CIRCT/MLIR arka uçlarını destekleyen, arena bellek yönetimli temiz bir mimariye odaklanmaktadır.
 
 Diğer diller: [en](README.md) | [Dökümantasyon Dizini](doc/README.md)
 

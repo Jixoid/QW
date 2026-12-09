@@ -7,6 +7,7 @@
 //
 // Copyright Kadir Aydın
 
+#![cfg(target_os = "linux")]
 
 use std::{
 	fs,

@@ -1,6 +1,8 @@
-# QW Language
+[![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
 
-QW is a minimalist, modern systems programming language and modular compiler infrastructure written in Rust. Part of the QAOS ecosystem, it focuses on a clean, arena-allocated architecture with multi-target backends (LLVM for native machine code, SPIR-V for GPU shaders, and CIRCT/MLIR for hardware).
+QW is a minimalist, modern systems programming language and modular compiler infrastructure written in Rust. It focuses on a clean, arena-allocated architecture with multi-target backends (LLVM for native machine code, SPIR-V for GPU shaders, and CIRCT/MLIR for hardware).
 
 Other languages: [tr](README.tr.md) | [Documentation Index](doc/README.md)
 
