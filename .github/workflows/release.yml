@@ -107,7 +107,7 @@ jobs:
           Copy-Item target/${{ matrix.target }}/release/qw.exe, target/${{ matrix.target }}/release/qw-compiler.exe, target/${{ matrix.target }}/release/qw-lsp.exe "$pkgDir/bin/"
           Copy-Item -Recurse rtl, std, sys "$pkgDir/"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/std/build", "$pkgDir/sys/build"
-          Copy-Item LICENSE, LICENSE-MPL-2.0, README.md README.tr.md "$pkgDir/"
+          Copy-Item LICENSE, LICENSE-MPL-2.0, README.md, README.tr.md "$pkgDir/"
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
 
       - uses: actions/upload-artifact@v4
