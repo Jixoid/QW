@@ -86,14 +86,19 @@ impl FunCtx {
 }
 
 
+#[derive(Clone)]
+pub struct SpecInfo {
+	pub generic: hir::ItemId,
+	pub origin: hir::SpecOrigin,
+	pub args: Vec<hir::AnyId>,
+}
+
 pub struct CacheMap {
 	pub(crate) cache_type: FxHashMap<ast::TypeId, hir::TypeId>,
 	pub(crate) cache_item: FxHashMap<ast::ItemId, Option<hir::ItemId>>,
 	pub(crate) cache_expr: FxHashMap<ast::ExprId, hir::ExprId>,
 
 	pub(crate) cache_generic_type: FxHashMap<(hir::TypeId, Vec<hir::AnyId>), hir::TypeId>,
-	pub(crate) cache_generic_type_rev:
-		FxHashMap<hir::TypeId, (hir::ItemId, hir::TypeId, Vec<hir::AnyId>)>,
 	pub(crate) cache_generic_item: FxHashMap<(hir::ItemId, Vec<hir::AnyId>), hir::ItemId>,
 	pub(crate) cache_generic_expr: FxHashMap<(hir::ExprId, Vec<hir::AnyId>), hir::ExprId>,
 
@@ -107,6 +112,36 @@ pub struct CacheMap {
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
+	pub fn spec_of_path(&self, path: hir::DefPathId) -> Option<SpecInfo> {
+		let hir::DefPath::Spec {
+			generic,
+			origin,
+			args,
+			..
+		} = *self.get(path)
+		else {
+			return None;
+		};
+
+		let args = self.get_krate(args.cid()).extra_any_get(args).collect();
+		Some(SpecInfo {
+			generic,
+			origin,
+			args,
+		})
+	}
+
+	pub fn spec_of_type(&self, ty: hir::TypeId) -> Option<SpecInfo> {
+		self.get(ty).kind.path().and_then(|path| self.spec_of_path(path))
+	}
+
+	pub fn base_path(&self, mut path: hir::DefPathId) -> hir::DefPathId {
+		while let hir::DefPath::Spec { base, .. } = *self.get(path) {
+			path = base;
+		}
+		path
+	}
+
 	pub fn get_krate(&self, cid: CID) -> &hir::Krate {
 		if cid == self.cre.cid() {
 			self.cre
@@ -164,6 +199,31 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 		self.get_krate(rng.cid()).extra_get(rng)
 	}
 
+
+	fn nominal_name(&self, sum: &mut Summary, path: hir::DefPathId) -> String {
+		let base = self.poit_path(self.base_path(path)).to_string();
+
+		let Some(spec) = self.spec_of_path(path) else {
+			return base;
+		};
+
+		let args = spec
+			.args
+			.iter()
+			.map(|&arg| match arg.kind() {
+				hir::id::NodeKind::Type => self.type_name(sum, hir::TypeId::from_any(arg)),
+				hir::id::NodeKind::Expr => {
+					match crate::specialize::const_arg(self, hir::ExprId::from_any(arg)) {
+						Some(c) => format!("{c:?}"),
+						None => "_".to_string(),
+					}
+				}
+				_ => unreachable!(),
+			})
+			.collect::<Vec<_>>();
+
+		format!("{base}<{}>", args.join(", "))
+	}
 
 	pub fn type_name(&self, sum: &mut Summary, id: hir::TypeId) -> String {
 		let eval = Evaluator::new(self.cre);
@@ -284,7 +344,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 			// Combinated
 			hir::TypeKind::ItemStruct { path, .. } | hir::TypeKind::ItemTuple { path, .. } => {
-				self.poit_path(path).to_string()
+				self.nominal_name(sum, path)
 			}
 
 			hir::TypeKind::Struct(fields) => {
@@ -315,8 +375,9 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::Range(sub) => format!("..{}", self.type_name(sum, sub)),
 
 			// Trait
-			hir::TypeKind::ItemTrait { path, .. } => self.poit_path(path).to_string(),
-			hir::TypeKind::ItemIface { path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::ItemTrait { path, .. } | hir::TypeKind::ItemIface { path, .. } => {
+				self.nominal_name(sum, path)
+			}
 
 			hir::TypeKind::TraitFrom { trait_ty, hidden } => format!(
 				"{} $({})",
@@ -325,8 +386,9 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			),
 
 			// Enum
-			hir::TypeKind::ItemEnum { path, .. } => self.poit_path(path).to_string(),
-			hir::TypeKind::ItemFlag { path, .. } => self.poit_path(path).to_string(),
+			hir::TypeKind::ItemEnum { path, .. } | hir::TypeKind::ItemFlag { path, .. } => {
+				self.nominal_name(sum, path)
+			}
 
 			// Function
 			hir::TypeKind::Fun {
@@ -472,7 +534,6 @@ impl<'ast, 'imod> HGen {
 			cache_item: FxHashMap::default(),
 			cache_expr: FxHashMap::default(),
 			cache_generic_type: FxHashMap::default(),
-			cache_generic_type_rev: FxHashMap::default(),
 			cache_generic_item: FxHashMap::default(),
 			cache_generic_expr: FxHashMap::default(),
 			self_ty: vec![],

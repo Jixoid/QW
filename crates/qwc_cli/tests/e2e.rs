@@ -1534,3 +1534,478 @@ pub fun main() {
 	);
 	assert_eq!(code, 52);
 }
+
+#[test]
+fn e2e_size_of_user_struct() {
+	let env = QwTestEnv::new("size_of_user_struct");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Pair {
+	a: i64;
+	b: i8;
+}
+
+![entry]
+pub fun main() {
+	let s = core::size_of::<Pair>();
+	if core::size_of::<i32>() == 4 && core::align_of::<i64>() == 8 && s == 16 {
+		exit(7);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 7);
+}
+
+#[test]
+fn e2e_generic_without_turbofish_errors() {
+	let env = QwTestEnv::new("generic_without_turbofish");
+	let out = env.check(
+		r#"
+![entry]
+pub fun main() {
+	let s = core::size_of<i32>();
+}
+"#,
+	);
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(!out.status.success());
+	assert!(
+		!stderr.contains("internal compiler error"),
+		"compiler crashed instead of emitting a diagnostic:\n{stderr}"
+	);
+	assert!(stderr.contains("E0033"), "expected E0033:\n{stderr}");
+	assert!(stderr.contains("core::size_of::"), "expected turbofish suggestion:\n{stderr}");
+}
+
+#[test]
+fn e2e_field_auto_deref_through_ref() {
+	let env = QwTestEnv::new("field_auto_deref");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Inner {
+	v: i32;
+}
+
+struct Player {
+	hp: i32;
+	inner: Inner;
+}
+
+struct Holder {
+	p: &mut Player;
+}
+
+fun update(this: &mut Player, dt: i32) {
+	this.hp = this.hp + dt;
+	this.inner.v = this.inner.v * 2;
+}
+
+fun read(h: &Holder) -> i32 {
+	ret h.p.hp + h.p.inner.v;
+}
+
+![entry]
+pub fun main() {
+	var p: Player = Player { hp: 10, inner: Inner { v: 3 } };
+	update(p.&mut, 5);
+	let h: Holder = Holder { p: p.&mut };
+	exit(read(h.&));
+}
+"#,
+	);
+	assert_eq!(code, 21);
+}
+
+#[test]
+fn e2e_field_auto_deref_respects_immutability() {
+	let env = QwTestEnv::new("field_auto_deref_immut");
+	env.check_err(
+		r#"
+struct Player {
+	hp: i32;
+}
+
+fun bad(this: &Player) {
+	this.hp = 1;
+}
+
+![entry]
+pub fun main() {}
+"#,
+		"E0009",
+	);
+}
+
+#[test]
+fn e2e_ref_to_byte_ptr_and_int_cast() {
+	let env = QwTestEnv::new("ref_to_byte_ptr");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Player {
+	hp: i32;
+}
+
+![entry]
+pub fun main() {
+	let p: Player = Player { hp: 9 };
+	let r: &Player = p.&;
+	unsafe {
+		let a = r as usize;
+		let b = r as ^u8 as usize;
+		let c = r as ^Player as usize;
+		if a == b && b == c && a != 0 {
+			exit(11);
+		}
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 11);
+}
+
+#[test]
+fn e2e_ref_to_int_cast_requires_unsafe() {
+	let env = QwTestEnv::new("ref_to_int_unsafe");
+	env.check_err(
+		r#"
+struct Player {
+	hp: i32;
+}
+
+![entry]
+pub fun main() {
+	let p: Player = Player { hp: 9 };
+	let a = p.& as usize;
+}
+"#,
+		"E002a",
+	);
+}
+
+#[test]
+fn e2e_ref_to_mismatched_ptr_cast_errors() {
+	let env = QwTestEnv::new("ref_to_mismatched_ptr");
+	env.check_err(
+		r#"
+struct Player {
+	hp: i32;
+}
+
+struct Other {
+	a: i64;
+}
+
+![entry]
+pub fun main() {
+	let p: Player = Player { hp: 9 };
+	unsafe {
+		let o = p.& as ^Other;
+	}
+}
+"#,
+		"E0017",
+	);
+}
+
+#[test]
+fn e2e_recursive_functions() {
+	let env = QwTestEnv::new("recursive_functions");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+fun down(n: i32) -> i32 {
+	if n <= 0 { ret 0; }
+	ret down(n - 1) + 1;
+}
+
+fun is_even(n: i32) -> bool {
+	if n == 0 { ret true; }
+	ret is_odd(n - 1);
+}
+
+fun is_odd(n: i32) -> bool {
+	if n == 0 { ret false; }
+	ret is_even(n - 1);
+}
+
+![entry]
+pub fun main() {
+	if is_even(10) && !is_odd(4) {
+		exit(down(7));
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 7);
+}
+
+#[test]
+fn e2e_generic_functions() {
+	let env = QwTestEnv::new("generic_functions");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+generic<T> {
+	pub struct Pair {
+		pub a: T;
+		pub b: T;
+	}
+}
+
+generic<T> {
+	pub fun first(p: &Pair<T>) -> T { ret p.a; }
+	pub fun swap(p: &mut Pair<T>) {
+		let t: T = p.a;
+		p.a = p.b;
+		p.b = t;
+	}
+}
+
+generic<T> {
+	pub fun pass(x: T) -> T { let y: T = x; ret y; }
+	pub fun twice(x: T) -> T { ret pass(pass(x)); }
+}
+
+generic<T> {
+	pub fun id(x: T) -> T { ret x; }
+}
+
+generic<T> {
+	pub fun via_id(x: T) -> T { ret id::<T>(x); }
+}
+
+generic<T> {
+	pub fun count_down(n: i32) -> i32 {
+		if n <= 0 { ret core::size_of::<T>() as i32; }
+		ret count_down(n - 1) + 1;
+	}
+}
+
+generic<T> {
+	pub fun sum_sizes(n: i32) -> i32 {
+		var acc = 0;
+		var i = 0;
+		while i < n {
+			acc = acc + (core::size_of::<T>() as i32);
+			i = i + 1;
+		}
+		ret acc;
+	}
+}
+
+generic<T> {
+	pub fun addr_nonzero(x: &T) -> bool {
+		unsafe { ret (x as ^u8 as usize) != 0; }
+	}
+}
+
+![entry]
+pub fun main() {
+	var p = Pair::<i32> { a: 1, b: 2 };
+	swap::<i32>(p.&mut);
+	let q = Pair::<i64> { a: 7, b: 9 };
+
+	if first::<i32>(p.&) == 2
+		&& (first::<i64>(q.&) as i32) == 7
+		&& twice::<i32>(3) == 3
+		&& (via_id::<i64>(100) as i32) == 100
+		&& count_down::<i64>(4) == 12
+		&& sum_sizes::<i16>(5) == 10
+		&& addr_nonzero::<Pair<i64>>(q.&)
+	{
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_generic_type_args_on_non_generic_errors() {
+	let env = QwTestEnv::new("generic_args_non_generic");
+	env.check_err(
+		r#"
+generic<T> {
+	pub fun pass(x: T) -> T { ret x; }
+	pub fun twice(x: T) -> T { ret pass::<T>(x); }
+}
+
+![entry]
+pub fun main() {}
+"#,
+		"E0034",
+	);
+}
+
+#[test]
+fn e2e_generic_functions_cross_crate() {
+	let env = QwTestEnv::new("generic_cross_crate");
+	let lib_src = env.write_src(
+		"lib/lib.qw",
+		r#"
+generic<T> {
+	pub struct Pair {
+		pub a: T;
+		pub b: T;
+	}
+}
+
+generic<T> {
+	pub fun id(x: T) -> T { ret x; }
+}
+
+generic<T> {
+	pub fun first(p: &Pair<T>) -> T { ret id::<T>(p.a); }
+	pub fun size2() -> usize { ret core::size_of::<T>() * 2 + 1; }
+	pub fun depth(n: i32) -> i32 { if n <= 0 { ret 0; } ret depth(n - 1) + 1; }
+	pub fun make(v: T) -> Pair<T> { ret Pair::<T> { a: v, b: id::<T>(v) }; }
+}
+
+pub fun make_pair() -> Pair<i64> { ret Pair::<i64> { a: 40, b: 2 }; }
+pub fun read_pair(p: &Pair<i64>) -> i64 { ret p.b; }
+"#,
+	);
+	let lib_out = env.dir.join("lib_out");
+	let lib = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			lib_src.to_str().unwrap(),
+			"--outdir",
+			lib_out.to_str().unwrap(),
+			"--krate-name",
+			"lib",
+			"--no-link",
+		])
+		.output()
+		.expect("failed to compile lib crate");
+	assert!(
+		lib.status.success(),
+		"lib compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&lib.stderr)
+	);
+
+	let app_src = env.write_src(
+		"app/main.qw",
+		r#"
+use lib::*;
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let p = Pair::<i64> { a: 30, b: 4 };
+	let f = first::<i64>(p.&) as i32;
+	let s = size2::<u32>() as i32;
+	let d = depth::<u8>(3);
+	let m: Pair<i16> = make::<i16>(2);
+
+	// Instances built by the dependency and by this crate are the same type.
+	let theirs: Pair<i64> = make_pair();
+	let mine = Pair::<i64> { a: 1, b: 5 };
+	let r = (read_pair(mine.&) + first::<i64>(theirs.&)) as i32;
+
+	exit(f + s + d + (m.b as i32) + r);
+}
+"#,
+	);
+	let bin = env.dir.join("app_bin");
+	let app = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			app_src.to_str().unwrap(),
+			"--outdir",
+			env.dir.join("app_out").to_str().unwrap(),
+			"-o",
+			bin.to_str().unwrap(),
+			"--dep",
+			&format!("lib={}", lib_out.display()),
+			"--rtl",
+			QwTestEnv::rtl_dir().to_str().unwrap(),
+		])
+		.output()
+		.expect("failed to compile app crate");
+	assert!(
+		app.status.success(),
+		"app compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&app.stderr)
+	);
+
+	let run = Command::new(&bin).status().expect("failed to run app");
+	// 30 + (4 * 2 + 1) + 3 + 2 + (5 + 40)
+	assert_eq!(run.code(), Some(89));
+}
+
+#[test]
+fn e2e_generic_instances_are_distinct_types() {
+	let env = QwTestEnv::new("generic_instances_distinct");
+	// `T` is not used by any field, yet `Tag<i32>` and `Tag<i64>` are different types.
+	env.check_err(
+		r#"
+generic<T> {
+	pub struct Tag {
+		pub x: i32;
+	}
+}
+
+![entry]
+pub fun main() {
+	let a: Tag<i32> = Tag::<i64> { x: 1 };
+}
+"#,
+		"::Tag<i32>`, found `test_pkg::Tag<i64>",
+	);
+}
+
+#[test]
+fn e2e_generic_function_uses_plain_struct() {
+	let env = QwTestEnv::new("generic_plain_struct");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Player {
+	hp: i32;
+}
+
+generic<T> {
+	pub fun hp_of(p: &Player, x: T) -> i32 { ret p.hp; }
+	pub fun spawn(x: T) -> Player { ret Player { hp: 5 }; }
+}
+
+fun take(p: Player) -> i32 {
+	ret p.hp;
+}
+
+![entry]
+pub fun main() {
+	let p = Player { hp: 9 };
+	let q: Player = spawn::<i64>(1);
+	exit(hp_of::<i64>(p.&, 1) + take(spawn::<u8>(2)) + q.hp);
+}
+"#,
+	);
+	assert_eq!(code, 19);
+}

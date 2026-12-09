@@ -11,14 +11,33 @@
 use qwc_serial_macro::{Decode, Encode};
 use qwc_string_interner::Sid;
 
-use crate::{DefPathId, DefPathRng};
+use crate::{AnyRng, DefPathId, DefPathRng, ItemId, TypeId};
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum SpecOrigin {
+	Item(ItemId),
+	Type(TypeId),
+}
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum DefPath {
 	Root(Sid),
-	Path { base: DefPathId, name: Sid },
-	Impl { base: DefPathId, spec: DefPathId },
-	Spec { base: DefPathId, spec: DefPathId },
+	Path {
+		base: DefPathId,
+		name: Sid,
+	},
+	Impl {
+		base: DefPathId,
+		spec: DefPathId,
+	},
+	Spec {
+		base: DefPathId,
+		generic: ItemId,
+		origin: SpecOrigin,
+		args: AnyRng,
+		key: u64,
+	},
 	AnonymousTuple(DefPathRng),
 }

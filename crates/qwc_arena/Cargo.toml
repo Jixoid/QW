@@ -5,4 +5,4 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.0", features = ["derive"] }

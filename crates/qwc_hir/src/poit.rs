@@ -61,11 +61,7 @@ fn read(cre: &Krate, ideps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
 			read(cre, ideps, sin, spec)
 		),
 
-		DefPath::Spec { base, spec } => format!(
-			"{}<{}>",
-			read(cre, ideps, sin, base),
-			read(cre, ideps, sin, spec)
-		),
+		DefPath::Spec { base, key, .. } => format!("{}<#{key:016x}>", read(cre, ideps, sin, base)),
 
 		DefPath::AnonymousTuple(rng) => {
 			let items = cre

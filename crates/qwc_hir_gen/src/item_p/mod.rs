@@ -236,7 +236,20 @@ impl ItemLow {
 
 		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
 
-		let (mut vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		let item_id = hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Function {
+				expr: None,
+				kind: hir_kind,
+			},
+			path,
+			vis,
+			attr,
+		}
+		.push(ctx.cre);
+		ctx.cmap.cache_item.insert(id, Some(item_id));
 
 		if let Some(expr) = expr {
 			let mut loc = qwc_resolve::LocalScopeManager::default();
@@ -307,34 +320,16 @@ impl ItemLow {
 			TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
 
 			// Post
-			hir::Item {
-				name: Some(name),
-				kind: hir::ItemKind::Function {
-					expr: Some(expr_hir),
-					kind: hir_kind,
-				},
-				path,
-				vis,
-				attr,
-			}
-			.push_ok(ctx.cre)
+			ctx.cre.get_mut(item_id).kind = hir::ItemKind::Function {
+				expr: Some(expr_hir),
+				kind: hir_kind,
+			};
 		} else {
 			// Import function (no body)
-			vis = hir::ItemVis::Public(hir::SymVis::Import);
-
-			// Post
-			hir::Item {
-				name: Some(name),
-				kind: hir::ItemKind::Function {
-					expr: None,
-					kind: hir_kind,
-				},
-				path,
-				vis,
-				attr,
-			}
-			.push_ok(ctx.cre)
+			ctx.cre.get_mut(item_id).vis = hir::ItemVis::Public(hir::SymVis::Import);
 		}
+
+		Status::Success(item_id)
 	}
 
 	fn low_task(

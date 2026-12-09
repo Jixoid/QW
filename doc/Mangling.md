@@ -65,6 +65,18 @@ qw_vmt_<struct_path>_<iface_name>
 - **Example:** Struct `Circle` implementing `Drawable`:
   - Emitted Symbol: `qw_vmt_6Circle_8Drawable`
 
+### 2.4 Generic Instances
+Each instance of a generic item (`f::<i32>`, `f::<Pair<i64>>`, …) is a separate symbol, built from the generic item's own path followed by a 64-bit hash (16 hex digits) of its generic arguments:
+```
+qw_spec_<item_path>_<args_hash>
+```
+
+- **Example:** `id::<i32>` for `generic<T> { fun id(x: T) -> T; }` in crate `app`:
+  - Emitted Symbol: `qw_spec_3app2id_<16 hex digits>`
+- Instances of generic nominal types (`Pair<i64>`) have such a path too, so symbols derived from a type's path (methods, VMTs) differ per instance.
+- The hash is FNV-1a over a description of the arguments that depends only on the arguments themselves (`app::Pair<i64>`), so every crate derives the same name for the same instance.
+- Function instances have **private** linkage: each crate that uses an instance emits its own copy, so instances never clash at link time and are never exported.
+
 ---
 
 ## 3. Formal Type-Safe Mangling Grammar (Target ABI Specification)

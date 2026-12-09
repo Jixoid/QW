@@ -8,7 +8,11 @@
 // Copyright Kadir Aydın
 
 
-use qwc_diagnostic::{Status, Summary};
+use qwc_diagnostic::{
+	Applicability, Label, Message, Status, Suggestion, Summary,
+	msg::{GENERIC_X_REQUIRES_TYPE_ARGUMENTS, USE_TURBOFISH_FOR_TYPE_ARGUMENTS},
+	ret_err,
+};
 use qwc_ast as ast;
 use qwc_hir as hir;
 
@@ -47,6 +51,50 @@ pub struct ExprLow;
 
 impl ExprLow {
 	pub fn low(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let ret = Self::low_allow_generic(ctx, fctx, sum, id)?;
+
+		let it = ctx.cre.get(ret);
+		if matches!(it.kind, hir::ExprKind::GenericRaw { .. }) {
+			let pos = it.pos;
+			let text = pos.str(ctx.far);
+
+			// `f<T>()` parses as a comparison; there only `::` is missing.
+			let followed_by_lt = !pos.is_builtin() && {
+				let (off, len, fid) = pos.to();
+				let src = ctx.far.get(fid).map();
+				src[(off as usize) + (len.get() as usize)..]
+					.iter()
+					.find(|c| !c.is_ascii_whitespace())
+					== Some(&b'<')
+			};
+			let replacement = if followed_by_lt {
+				format!("{text}::")
+			} else {
+				format!("{text}::<...>")
+			};
+			ret_err!(
+				sum,
+				Message::error(
+					GENERIC_X_REQUIRES_TYPE_ARGUMENTS.args(&[text]),
+					Label::new_pos(pos)
+				) + Suggestion::new(
+					USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
+					Applicability::MaybeIncorrect,
+					replacement,
+					Label::new_pos(pos)
+				)
+			);
+		}
+
+		Status::Success(ret)
+	}
+
+	pub fn low_allow_generic(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
 		sum: &mut Summary,

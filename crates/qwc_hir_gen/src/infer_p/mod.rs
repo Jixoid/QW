@@ -629,8 +629,12 @@ impl Infer {
 					None
 				})
 			}
-		} else if let Some((_, base_ty, _)) = ctx.cmap.cache_generic_type_rev.get(&target_ty) {
-			ctx.type_impls.get(base_ty)
+		} else if let Some(crate::SpecInfo {
+			origin: hir::SpecOrigin::Type(template),
+			..
+		}) = ctx.spec_of_type(target_ty)
+		{
+			ctx.type_impls.get(&template)
 		} else {
 			ctx.type_impls.iter().find_map(|(&impl_ty, m)| {
 				if let hir::TypeKind::GenericRaw { kind, .. } = ctx.get(impl_ty).kind
@@ -755,12 +759,10 @@ impl Infer {
 						continue;
 					};
 
-					let Some(mut impl_path) = ctx.type_path(trait_ty) else {
+					let Some(impl_path) = ctx.type_path(trait_ty) else {
 						continue;
 					};
-					while let hir::DefPath::Spec { base, .. } = *ctx.get(impl_path) {
-						impl_path = base;
-					}
+					let impl_path = ctx.base_path(impl_path);
 
 					if Some(impl_path) != target_path {
 						continue;
@@ -850,12 +852,10 @@ impl Infer {
 					continue;
 				};
 
-				let Some(mut impl_path) = ctx.type_path(trait_ty) else {
+				let Some(impl_path) = ctx.type_path(trait_ty) else {
 					continue;
 				};
-				while let hir::DefPath::Spec { base, .. } = *ctx.get(impl_path) {
-					impl_path = base;
-				}
+				let impl_path = ctx.base_path(impl_path);
 
 				if Some(impl_path) != target_path {
 					continue;
@@ -957,12 +957,10 @@ impl Infer {
 						continue;
 					};
 
-					let Some(mut impl_path) = ctx.type_path(trait_ty) else {
+					let Some(impl_path) = ctx.type_path(trait_ty) else {
 						continue;
 					};
-					while let hir::DefPath::Spec { base, .. } = *ctx.get(impl_path) {
-						impl_path = base;
-					}
+					let impl_path = ctx.base_path(impl_path);
 
 					if Some(impl_path) != target_path {
 						continue;
@@ -1018,12 +1016,10 @@ impl Infer {
 					continue;
 				};
 
-				let Some(mut impl_path) = ctx.type_path(trait_ty) else {
+				let Some(impl_path) = ctx.type_path(trait_ty) else {
 					continue;
 				};
-				while let hir::DefPath::Spec { base, .. } = *ctx.get(impl_path) {
-					impl_path = base;
-				}
+				let impl_path = ctx.base_path(impl_path);
 
 				if Some(impl_path) != target_path {
 					continue;

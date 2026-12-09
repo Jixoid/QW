@@ -1922,10 +1922,21 @@ pub fn low_member(
 		};
 
 
-		// Basic Search
-		let bsearch = match ctx.get(ctx.cre.get(current_id).ety).kind {
+		// Basic Search (fields auto-deref)
+		let mut field_base = current_id;
+		while let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(ctx.cre.get(field_base).ety).kind {
+			field_base = hir::Expr {
+				kind: hir::ExprKind::Deref(field_base),
+				category: ExprCategory::lvalue(ism),
+				pos: ctx.cre.get(field_base).pos,
+				ety: kind,
+			}
+			.push(ctx.cre);
+		}
+
+		let bsearch = match ctx.get(ctx.cre.get(field_base).ety).kind {
 			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
-				Some(low_member_struct(ctx, it, current_id, ident, fields)?)
+				Some(low_member_struct(ctx, it, field_base, ident, fields)?)
 			}
 
 			_ => None,

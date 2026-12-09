@@ -29,7 +29,9 @@ impl Mangler for ManglerBare {
 			DefPath::Root(name) => sin.str(name).to_string(),
 			DefPath::Path { name, .. } => sin.str(name).to_string(),
 			DefPath::Impl { base, .. } => Self::generate(cre, deps, sin, base),
-			DefPath::Spec { base, .. } => Self::generate(cre, deps, sin, base),
+			DefPath::Spec { base, key, .. } => {
+				format!("{}_{key:016x}", Self::generate(cre, deps, sin, base))
+			}
 			DefPath::AnonymousTuple(..) => String::from("tuple"),
 		}
 	}

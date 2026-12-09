@@ -143,6 +143,36 @@ impl TypeKind {
 			_ => None,
 		}
 	}
+
+	pub fn with_path(self, new: DefPathId) -> Option<Self> {
+		Some(match self {
+			TypeKind::ItemStruct { fields, .. } => TypeKind::ItemStruct { fields, path: new },
+			TypeKind::ItemTuple { fields, .. } => TypeKind::ItemTuple { fields, path: new },
+			TypeKind::ItemTrait {
+				methods,
+				types,
+				reqs,
+				..
+			} => TypeKind::ItemTrait {
+				methods,
+				types,
+				reqs,
+				path: new,
+			},
+			TypeKind::ItemIface { methods, .. } => TypeKind::ItemIface { methods, path: new },
+			TypeKind::ItemEnum { repr, values, .. } => TypeKind::ItemEnum {
+				repr,
+				values,
+				path: new,
+			},
+			TypeKind::ItemFlag { repr, values, .. } => TypeKind::ItemFlag {
+				repr,
+				values,
+				path: new,
+			},
+			_ => return None,
+		})
+	}
 }
 
 bitflags! {

@@ -53,12 +53,8 @@ fn read(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
 			)
 		}
 
-		DefPath::Spec { base, spec } => {
-			format!(
-				"_spec_{}_{}",
-				read(cre, deps, sin, base),
-				read(cre, deps, sin, spec)
-			)
+		DefPath::Spec { base, key, .. } => {
+			format!("_spec_{}_{key:016x}", read(cre, deps, sin, base))
 		}
 
 		DefPath::AnonymousTuple(rng) => {

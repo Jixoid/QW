@@ -77,8 +77,12 @@ pub fn low_cast(
 		.push_ok(ctx.cre);
 	}
 
-	// Raw pointer -> integer cast (requires unsafe)
-	if matches!(ctx.get(expr_ty).kind, hir::TypeKind::Ptr { .. }) && is_int(target) {
+	// Raw pointer / reference -> integer cast (requires unsafe)
+	if matches!(
+		ctx.get(expr_ty).kind,
+		hir::TypeKind::Ptr { .. } | hir::TypeKind::Ref { .. }
+	) && is_int(target)
+	{
 		if ctx.cmap.unsafe_level == 0 {
 			ret_err!(
 				sum,
@@ -359,11 +363,22 @@ fn cast_to_ptr(
 		)
 	})?;
 
-	let is_str_to_u8 = matches!(ctx.get(expr_unwrap).kind, hir::TypeKind::Str)
-		&& matches!(ctx.get(target_unwrap).kind, hir::TypeKind::Int(8, false));
+	// `&T as ^u8` reinterprets any reference as a byte pointer.
+	let is_byte_ptr = matches!(ctx.get(target_unwrap).kind, hir::TypeKind::Int(8, false));
 
-	if !is_str_to_u8 {
-		TypeMatch::matches(ctx, sum, target_unwrap, expr_unwrap, it.pos, None)?;
+	if !is_byte_ptr {
+		let mut scratch = Summary::new();
+		if let Status::Fail =
+			TypeMatch::matches(ctx, &mut scratch, target_unwrap, expr_unwrap, it.pos, None)
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					CANNOT_CAST_X_TO_Y.args(&[&ctx.type_name(sum, expr_ty), &ctx.type_name(sum, target)]),
+					Label::new(it.pos, CANNOT_CAST),
+				)
+			);
+		}
 	}
 
 

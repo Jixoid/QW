@@ -87,7 +87,7 @@ impl SymbLow {
 			Using { .. } => None,
 
 			Variable { kind, expr, ism } => Some(Self::low_variable(ctx, sum, it, kind, expr, ism)?),
-			Function { kind, expr } => Some(Self::low_function(ctx, sum, it, kind, expr)?),
+			Function { kind, expr } => Some(Self::low_function(ctx, sum, id, it, kind, expr)?),
 
 			Impl {
 				type_ty,
@@ -170,6 +170,7 @@ impl SymbLow {
 	fn low_function(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
+		id: hir::ItemId,
 		it: &hir::Item,
 		kind: hir::TypeId,
 		expr: Option<hir::ExprId>,
@@ -230,8 +231,6 @@ impl SymbLow {
 				unreachable!()
 			};
 
-		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
-
 		let stat = if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
 			mir::SymbolStat::Export
 		} else {
@@ -241,21 +240,41 @@ impl SymbLow {
 			}
 		};
 
-		// Post
-		mir::Symbol {
-			name: ctx.cre.sym(&sym),
+		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, shader);
+		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
+		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+
+		Success(symb)
+	}
+
+	fn push_function_stub(
+		ctx: &mut Ctx,
+		id: hir::ItemId,
+		sym: &str,
+		stat: mir::SymbolStat,
+		ety: mir::TypeId,
+		shader: Option<mir::ShaderStage>,
+	) -> mir::SymbId {
+		let symb = mir::Symbol {
+			name: ctx.cre.sym(sym),
 			stat,
 			ety,
 			shader,
-			kind: mir::SymbolKind::Function { entry, blocks },
+			kind: mir::SymbolKind::Function {
+				entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
+				blocks: mir::BlokRng::empty(),
+			},
 		}
-		.push_ok(ctx.cre)
+		.push(ctx.cre);
+		ctx.cmap.cache_item.insert(id, Some(symb));
+		symb
 	}
 
 
 	fn low_method_sym(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
+		id: hir::ItemId,
 		it: &hir::Item,
 		kind: hir::TypeId,
 		expr: hir::ExprId,
@@ -289,8 +308,6 @@ impl SymbLow {
 			unreachable!()
 		};
 
-		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
-
 		let stat = if is_trait {
 			mir::SymbolStat::Export
 		} else {
@@ -300,15 +317,11 @@ impl SymbLow {
 			}
 		};
 
-		// Post
-		mir::Symbol {
-			name: ctx.cre.sym(&sym),
-			stat,
-			ety,
-			shader: None,
-			kind: mir::SymbolKind::Function { entry, blocks },
-		}
-		.push_ok(ctx.cre)
+		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, None);
+		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
+		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+
+		Success(symb)
 	}
 
 	fn low_impl(
@@ -339,7 +352,7 @@ impl SymbLow {
 				expr: Some(expr),
 			} = it.kind
 			{
-				let symb_id = Self::low_method_sym(ctx, sum, it, kind, expr, is_trait)?;
+				let symb_id = Self::low_method_sym(ctx, sum, id, it, kind, expr, is_trait)?;
 				method_symbs.push(symb_id);
 				Some(symb_id)
 			} else {

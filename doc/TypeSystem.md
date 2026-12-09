@@ -144,24 +144,35 @@ fun handle_event(e: WebEvent) {
 
 QW distinguishes between non-owning raw pointers and references:
 
-### Raw Pointers (`^T`, `^mut T`)
-- **`^T`**: Constant raw pointer.
-- **`^mut T`**: Mutable raw pointer.
-- **Dereferencing:** Performed using the postfix `^` operator:
-  ```qw
-  let p: ^i32 = ...;
-  let val: i32 = p^;           // Read value from pointer
-  ```
-- **Address-of:** Performed using the postfix `&` operator:
-  ```qw
-  var num: i32 = 100;
-  let p: ^i32 = num&;          // Obtain raw pointer
-  ```
+Address-of and dereference are postfix operators written after a dot: `x.&`, `x.&mut` and `x.^`.
 
 ### References (`&T`, `&mut T`)
 - **`&T`**: Safe, immutable reference.
 - **`&mut T`**: Safe, mutable reference.
 - References guarantee proper alignment and are non-null by contract.
+- **Address-of:** `x.&` yields `&T`, `x.&mut` yields `&mut T`:
+  ```qw
+  var num: i32 = 100;
+  let r: &i32 = num.&;
+  let val: i32 = r.^;           // Read through the reference
+  ```
+- **Field access auto-dereferences:** `r.field` on a reference (`&T`, `&mut T`, also nested `&&T`) is the same as `r.^.field`. Assigning through `&T` is rejected; `&mut T` is required:
+  ```qw
+  fun move_right(p: &mut Point) {
+    p.x = p.x + 1.0;            // same as p.^.x = p.^.x + 1.0
+  }
+  ```
+  Raw pointers are **not** auto-dereferenced; use `p.^.field` inside `unsafe`.
+
+### Raw Pointers (`^T`, `^mut T`)
+- **`^T`**: Constant raw pointer.
+- **`^mut T`**: Mutable raw pointer.
+- Raw pointers are obtained by casting (see §8) and dereferenced with postfix `.^`. Both require `unsafe`:
+  ```qw
+  var num: i32 = 100;
+  let p: ^i32 = unsafe { num.& as ^i32 };
+  let val: i32 = unsafe { p.^ };
+  ```
 
 ---
 
@@ -174,17 +185,60 @@ QW distinguishes between non-owning raw pointers and references:
 | **`[T * N]`** | SIMD Vector | Fixed SIMD vector of `N` lanes | Hardware vector register (`<N x T>`) |
 | **`[T *]`** | Scalable Vector | Architecture-scalable vector | Scalable vector register (`<vscale x N x T>`) |
 
-```qw
-// Fixed-size array initialized with propagate syntax:
-var buffer: [u8; 1024];
+Every `let` / `var` requires an initializer (`E000b`); there are no uninitialized variables.
 
-// SIMD vector:
-let v1: [f32 * 4];
+```qw
+// Fixed-size array initialized with propagate syntax `[value; N]`:
+var buffer: [u8; 1024] = [0_u8; 1024];
+
+// Repeating a pattern: [1, 2, 1, 2]
+let pattern: [i32; 4] = [1, 2; 2];
 ```
 
 ---
 
-## 6. Wrapper Types: Option & Error Propagation
+## 6. Generics
+
+Generic items are declared inside a `generic<...> { ... }` block. Every item in the block can use the block's type parameters:
+
+```qw
+generic<T> {
+  pub struct Pair {
+    pub a: T;
+    pub b: T;
+  }
+}
+```
+
+Type arguments are written differently depending on position:
+
+- **Type position:** plain angle brackets, `Pair<i32>`.
+- **Expression position:** turbofish `::<...>`, e.g. `Pair::<i32> { a: 1, b: 2 }` or `core::size_of::<Pair<i64>>()`. Without `::`, `name<T>` parses as a comparison and is rejected with `E0033`.
+
+```qw
+let p: Pair<i64> = Pair::<i64> { a: 3, b: 4 };
+```
+
+Functions are made generic the same way; each distinct set of type arguments produces a separate, fully specialized copy (monomorphization):
+
+```qw
+generic<T> {
+  pub fun first(p: &Pair<T>) -> T { ret p.a; }
+  pub fun elem_size(p: &Pair<T>) -> usize { ret core::size_of::<T>(); }
+}
+
+let a: i64 = first::<i64>(p.&);
+let s: usize = core::size_of::<Pair<i64>>();
+```
+
+- **Items of the same `generic` block** already use the block's parameters: call them without type arguments (`pass(x)`, not `pass::<T>(x)`, which is rejected with `E0034`). Recursion works the same way (`count(n - 1)`).
+- **Other generics** are called with explicit arguments, which may use the block's parameters: `id::<T>(x)`.
+- **Across crates:** generic functions of a dependency are instantiated in the crate that uses them.
+- **Limitation:** requirement bounds on type parameters are not enforced yet, so a generic body cannot call trait methods or operators on values of type `T`. Bodies may move `T` values, store them in generic structs, take references to them, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
+
+---
+
+## 7. Wrapper Types: Option & Error Propagation
 
 - **Option Type (`?T`):** Represents an optional value:
   ```qw
@@ -200,7 +254,7 @@ let v1: [f32 * 4];
 
 ---
 
-## 7. Type Conversions & Casting (`as`)
+## 8. Type Conversions & Casting (`as`)
 
 Explicit type conversions are performed via the `as` operator:
 
@@ -212,7 +266,22 @@ let raw_ptr: ^u8 = alloc(...) as ^u8; // Pointer type reinterpretation
 
 // Interface upcasting (constructs a Fat Pointer):
 let circle = Circle { radius: 10.0 };
-let drawable: &Drawable = circle& as &Drawable;
+let drawable: &Drawable = circle.& as &Drawable;
+```
+
+Pointer and reference casts (all require `unsafe`):
+
+| From | To | Notes |
+| :--- | :--- | :--- |
+| `&T` | `^T` | Same pointee type only. |
+| `&T` | `^u8` | Any `T`; byte-pointer reinterpretation. |
+| `&T` / `^T` | integer (`usize`, …) | The address as an integer. |
+| `^T` | `^U` | Any pointee types. |
+| integer | `^T` | Integer to address. |
+
+```qw
+let addr: usize = unsafe { player.& as usize };
+let bytes: ^u8 = unsafe { player.& as ^u8 };
 ```
 
 Interface casting verifies at compile time that the source structure implements all required methods and properties of the destination interface, constructing the proper VMT pointer in the emitted MIR.

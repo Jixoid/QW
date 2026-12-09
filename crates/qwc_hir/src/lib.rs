@@ -19,7 +19,7 @@ mod poit;
 mod things;
 mod types;
 
-pub use defpath::DefPath;
+pub use defpath::{DefPath, SpecOrigin};
 pub use krate::{Krate, Deps, CID, PushApi, GetApi, IterApi, PathApi, LazyLoader};
 pub use id::{
 	HirId, HirKind, AnyId, TypeId, ExprId, ItemId, ThingId, PushOkApi, NodeKind, Rng, AnyRng,

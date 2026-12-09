@@ -110,6 +110,12 @@ pub const FLOATS_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
 	0x0032,
 	"floating-point types and literals are not allowed in this dialect",
 );
+pub const GENERIC_X_REQUIRES_TYPE_ARGUMENTS: CodedMsg = CodedMsg::new(
+	0x0033,
+	"generic `{}` cannot be used without explicit type arguments",
+);
+pub const X_IS_NOT_GENERIC: CodedMsg =
+	CodedMsg::new(0x0034, "`{}` is not generic and takes no type arguments");
 
 
 // Non Coded Messages
@@ -132,6 +138,11 @@ pub const VISIBILITY_AFTER_ATTRIBUTE: CodedMsg =
 	CodedMsg::new_str("a visibility modifier cannot appear after the attributes");
 pub const DUPLICATE_IDENTIFIER: CodedMsg = CodedMsg::new_str("duplicate identifier");
 pub const DID_YOU_MEAN: CodedMsg = CodedMsg::new_str("did you mean `{}`?");
+pub const REMOVE_TYPE_ARGUMENTS_SAME_GENERIC: CodedMsg = CodedMsg::new_str(
+	"remove the type arguments (items of the enclosing `generic` block already use its parameters)",
+);
+pub const USE_TURBOFISH_FOR_TYPE_ARGUMENTS: CodedMsg =
+	CodedMsg::new_str("in expressions, type arguments are written with `::<...>`");
 pub const CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION: CodedMsg =
 	CodedMsg::new_str("cannot use generic type without specialization");
 pub const YOU_MIGHT_HAVE_MEANT_TO_BREAK_THE_LOOP: CodedMsg =

@@ -18,7 +18,7 @@ mod ty_interner;
 mod type_p;
 
 use specialize::Specialization;
-use hgen::{Ctx, FunCtx, LoopCtx};
+use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{TypeLow, TypeMatch},
 	expr_p::ExprLow,

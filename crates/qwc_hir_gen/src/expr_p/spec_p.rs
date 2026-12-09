@@ -12,7 +12,7 @@ use itertools::Itertools;
 use qwc_ast as ast;
 use qwc_hir::{self as hir, PushOkApi};
 use qwc_diagnostic::{
-	Label, Message,
+	Applicability, Label, Message, Suggestion,
 	Status::{self, Success},
 	Summary,
 	msg::*,
@@ -30,7 +30,7 @@ pub fn low_specialize(
 	callee: ast::ExprId,
 	args: ast::AnyRng,
 ) -> Status<hir::ExprId> {
-	let callee = ExprLow::low(ctx, fctx, sum, callee)?;
+	let callee = ExprLow::low_allow_generic(ctx, fctx, sum, callee)?;
 
 	enum KindTarget {
 		Expr(hir::ExprId),
@@ -51,13 +51,22 @@ pub fn low_specialize(
 			};
 			(generic, KindTarget::Type(kind))
 		}
-		_ => ret_err!(
-			sum,
-			Message::error(
-				EXPECTED_BUT_FOUND.args(&["generic", "expr"]),
-				Label::new_pos(it.pos)
+		_ => {
+			let callee_pos = ctx.cre.get(callee).pos;
+			let callee_text = callee_pos.str(ctx.far);
+			ret_err!(
+				sum,
+				Message::error(
+					X_IS_NOT_GENERIC.args(&[callee_text]),
+					Label::new_pos(it.pos)
+				) + Suggestion::new(
+					REMOVE_TYPE_ARGUMENTS_SAME_GENERIC,
+					Applicability::MaybeIncorrect,
+					callee_text.to_string(),
+					Label::new_pos(it.pos)
+				)
 			)
-		),
+		}
 	};
 
 	let hir::ItemKind::GenericNS {

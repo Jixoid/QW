@@ -321,6 +321,11 @@ impl ExprLow {
 				}
 			}
 
+			Error => unreachable!(
+				"HIR `Error` expression reached MIR lowering without a reported diagnostic (at {:?})",
+				ctx.src.get(id).pos
+			),
+
 			c => todo!("{c:#?}"),
 		};
 

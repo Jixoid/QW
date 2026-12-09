@@ -407,6 +407,39 @@ impl TypeLow {
 pub struct TypeMatch;
 
 impl TypeMatch {
+	fn same_instance(ctx: &Ctx, ty1: hir::TypeId, ty2: hir::TypeId) -> bool {
+		let (Some(s1), Some(s2)) = (ctx.spec_of_type(ty1), ctx.spec_of_type(ty2)) else {
+			return false;
+		};
+
+		s1.generic == s2.generic
+			&& s1.origin == s2.origin
+			&& s1.args.len() == s2.args.len()
+			&& s1
+				.args
+				.iter()
+				.zip(&s2.args)
+				.all(|(&a1, &a2)| match (a1.kind(), a2.kind()) {
+					(hir::id::NodeKind::Type, hir::id::NodeKind::Type) => {
+						let mut scratch = Summary::new();
+						let (t1, t2) = (hir::TypeId::from_any(a1), hir::TypeId::from_any(a2));
+						matches!(
+							Self::matches(ctx, &mut scratch, t1, t2, Span::BUILTIN, None),
+							Status::Success(())
+						)
+					}
+					(hir::id::NodeKind::Expr, hir::id::NodeKind::Expr) => {
+						let (e1, e2) = (hir::ExprId::from_any(a1), hir::ExprId::from_any(a2));
+						e1 == e2
+							|| matches!(
+								(crate::specialize::const_arg(ctx, e1), crate::specialize::const_arg(ctx, e2)),
+								(Some(c1), Some(c2)) if c1 == c2
+							)
+					}
+					_ => false,
+				})
+	}
+
 	pub fn matches(
 		ctx: &Ctx,
 		sum: &mut Summary,
@@ -418,7 +451,7 @@ impl TypeMatch {
 		let ty1 = ctx.resolve_infer(ty1);
 		let ty2 = ctx.resolve_infer(ty2);
 
-		if ty1 == ty2 {
+		if ty1 == ty2 || Self::same_instance(ctx, ty1, ty2) {
 			return Status::Success(());
 		}
 

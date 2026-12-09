@@ -15,7 +15,7 @@ QW is a modern, minimalist systems programming language designed for predictable
 | [**Type System (`TypeSystem.md`)**](TypeSystem.md) | Primitive types, compound types (`struct`, `iface`, `trait`, `enum`, `flags`, `variant`), pointer/reference semantics, slices, arrays, vectors, and casting rules. |
 | [**Virtual Method Tables & ABI (`VMT.md`)**](VMT.md) | Runtime ABI specification, negative-offset metadata headers, Fat Pointer layout for dynamic dispatch, and zero-cost upcasting. |
 | [**Name Mangling (`Mangling.md`)**](Mangling.md) | Linker compatibility rules, current runtime mangling implementation (`qwc_mangling`), and the complete formal EBNF ABI mangling specification. |
-| [**Compiler Intrinsics (`SysIntrinsic.md`)**](SysIntrinsic.md) | Built-in compile-time reflection, type queries, and layout introspection functions (`sys::*`). |
+| [**Compiler Intrinsics (`SysIntrinsic.md`)**](SysIntrinsic.md) | Built-in compile-time reflection, type queries, and layout introspection functions (`core::*`). |
 | [**CLI & Configuration (`CLI_and_Config.md`)**](CLI_and_Config.md) | The `qw` command-line tool (`init`, `build`, `run`, `check`), inspection flags (`--timings`, `--usages`, `--dump`), and `qw.conf` package configuration. |
 
 ---
@@ -35,8 +35,9 @@ fun main() -> i32 {
 - **Explicit Pointers & References:**
   ```qw
   var value: i32 = 42;
-  let ptr: ^i32 = value&;       // Raw pointer obtained via '&'
-  let val: i32 = ptr^;          // Dereferenced via postfix '^'
+  let r: &i32 = value.&;                  // Reference via postfix '.&'
+  let ptr: ^i32 = unsafe { value.& as ^i32 }; // Raw pointer via cast
+  let val: i32 = unsafe { ptr.^ };         // Dereferenced via postfix '.^'
   ```
 
 - **Object-Oriented & Polymorphic Abstractions:**

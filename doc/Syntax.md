@@ -327,8 +327,8 @@ PostfixExpr   <- PrimaryExpr (
                  / As Spacing Type                        # Type Cast
                  / '?' Spacing                            # Try / Propagate
                  / "!!" Spacing                           # Force Unwrap
-                 / '&' Spacing                            # Address-of
-                 / '^' Spacing                            # Dereference
+                 / '.' '&' Mut? Spacing                   # Address-of (`x.&`, `x.&mut`)
+                 / '.' '^' Spacing                        # Dereference (`x.^`)
                  / StructInitBlock                        # Struct Field Init
                  )*
 
@@ -417,5 +417,5 @@ The table below summarizes all QW binary and unary operators from lowest to high
 | **10** | `+`, `-` | Addition, Subtraction | Left-to-Right |
 | **11** | `*`, `/`, `%` | Multiplication, Division, Remainder | Left-to-Right |
 | **12** | `-`, `+`, `!` (Prefix) | Negation, Identity, Logical NOT | Right-to-Left (Prefix) |
-| | `?`, `!!`, `&`, `^` (Postfix) | Try, Force Unwrap, Address-of, Dereference | Left-to-Right (Postfix) |
+| | `?`, `!!`, `.&`, `.^` (Postfix) | Try, Force Unwrap, Address-of, Dereference | Left-to-Right (Postfix) |
 | **13 (Highest)**| `.`, `::`, `()`, `[]`, `as`, `{ fields }` | Member, Scope, Call, Index, Cast, Struct Init | Left-to-Right |
