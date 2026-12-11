@@ -1,6 +1,6 @@
 # QW Shader Desteği: Uygulama Planı
 
-Bu belge `ShaderPlan.md`'deki hedeflerin uygulama adımlarını anlatır. Hedef belgesi *ne* yapılacağını söyler; bu belge *nasıl* ve *hangi sırayla* yapılacağını. Her adım ayrı bir commit olarak düşünüldü ve her adım `cargo self-test` ile geçmeden bir sonrakine geçilmez.
+Bu belge QW'ye SPIR-V (Vulkan) shader desteğinin nasıl ve hangi sırayla ekleneceğini anlatır. Her adım ayrı bir commit olarak düşünüldü ve her adım `cargo self-test` ile geçmeden bir sonrakine geçilmez.
 
 ---
 
@@ -201,11 +201,11 @@ Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin ta
 
 | # | İş | Not |
 |---|---|---|
-| C.1 | `![lang = "..."]`: AST→HIR'da öğeye bağlama, lang tablosu (`qwc_resolve`), `.qwu`, doğrulama ve hata kodları | K9 |
-| C.2 | Gövdesiz `using` (`![lang = "type::i32"] pub using i32;`): yalnızca lang ile bağlıysa geçerli; tanımı derleyici verir. Gövdesiz `fun` için aynı kural | Parser + hir_gen |
-| C.3 | `core/` QW kütüphanesi (`qw.conf`, `src/lib.qw`, `types`, `ops`, `cmp`, `convert`, `mem`, `sys` modülleri). Sürücü `core`'u ilk derler; her crate örtük olarak ona bağımlıdır. Release paketine eklenir | `qwc_compiler/compile.rs`, `qwc_deps` |
-| C.4 | İlkel tipler `type::…` ile; `Option`, `Result`, `Ordering` `type::…` ile | Bugünkü `TypeKind` temsilleri korunur, yalnızca bildirim yeri değişir |
-| C.5 | Trait'ler QW'de yazılır ve `trait::…` ile bağlanır. hir_gen operatör ve dönüşüm dağıtımını `PrimOps` yerine lang tablosundan yapar | — |
+| C.1 ✅ | `![lang = "..."]`: AST→HIR'da öğeye bağlama, lang tablosu, `.qwu`, doğrulama ve hata kodları | K9. Notlar aşağıda |
+| C.2 ✅ | Gövdesiz `using` (`![lang = "type::i32"] pub using i32;`): yalnızca lang ile bağlıysa geçerli; tanımı derleyici verir. Gövdesiz `fun` için aynı kural | Parser + hir_gen |
+| C.3 ✅ | `core/` QW kütüphanesi (`qw.conf`, `src/lib.qw`, `types`; `ops`, `cmp`, `convert`, `mem`, `sys` sonraki adımlarda). Derleyici `core`'u her crate'ten önce derler; her crate örtük olarak ona bağımlıdır. Release paketine eklenir | `qwc_intrinsic::CoreKrate`, `qwc_deps::DefaultDep` |
+| C.4 ✅ | İlkel tipler ve `Ordering` `type::…` ile. `Option` ve `Result` taşınmaz (karar 2026-12-11): `?T` / `!T` yerleşik tipler olarak kalır | Bugünkü `TypeKind` temsilleri korunur, yalnızca bildirim yeri değişir |
+| C.5 ✅ | Trait'ler QW'de yazılır ve `trait::…` ile bağlanır. hir_gen operatör ve dönüşüm dağıtımını `PrimOps` yerine lang tablosundan yapar | — |
 | C.6 | İlkel operatörler: `impl i32: Add<i32> { ![lang = "fn::int::add"] fun add(self, rhs: i32) -> i32; }` gibi. hir_gen'deki tipe bakan doğrudan aritmetik yolu (`low_binary_arithmetic`'in Int/Float kolları) kalkar; `+` her zaman trait üzerinden çözülür, lang metodu `LangCall` → `IntArithmetic` olur | Risk: `{integer}` / `{float}` literal çıkarımı trait çözümüyle çalışmalı |
 | C.7 | `size_of`, `align_of`, `syscall0..6`, `str_len` → `fn::…`. mir_gen'deki isimle yakalama (`expr_p/mod.rs`'deki `"syscall0" …` eşleşmesi) kalkar | — |
 | C.8 | `BuiltinMethod` (`FatLen`, `FloatAbs`, `FloatSqrt`, `IntMin` …) kalkar; yerine `core`'da `fn::…` ile bağlı metotlar | — |
@@ -213,7 +213,48 @@ Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin ta
 | C.10 | `qwc_intrinsic::new_core` kaldırılır; crate yalnızca anahtar listesini (enum) tutar ya da `qwc_hir`'a katılır | — |
 | C.11 | Belgeler: `Syntax.md` (lang, gövdesiz `using`), `TypeSystem.md`, `Architecture.md` | — |
 
+C.1 notları (2026-12-11):
+- Anahtarlar `hir::LangKey` enum'unda (`qwc_hir/src/lang.rs`); şimdilik Rust `core`'unun içerdiği tipler, trait'ler ve `size_of`/`align_of`/`syscall0..6`. Sonraki adımlar listeyi genişletir.
+- Tablo `qwc_resolve` yerine `impl` tablosu gibi `hir::Krate` içinde tutuluyor; `.qwu` sürümü 2 oldu. Arama `Krate::lang_item` ve `Deps::lang_item` ile.
+- Bağlama `ItemLow::low`'da (`item_p/lang_p.rs`, `LangBind`). Hatalar: E003d bilinmeyen anahtar, E003e zaten bağlı, E003f öğe türü uymuyor, E0040 değer string değil.
+- Geçici Rust `core`'u kendi öğelerini aynı tabloya kaydediyor; birim testi her anahtarın tam bir kez bağlandığını denetliyor. C.3'te QW kaynağı bu kaydı devralacak.
+- Ertelenenler: `impl` içindeki metotların bağlanması ve gövdesiz `fn::` kuralı (C.6), anahtar başına imza doğrulaması (anahtarı kullanan adımlarda), `qwc_explain` girdileri.
+
+C.2 notları (2026-12-11):
+- AST'de `ItemKind::Using(Option<TypeId>)`; tip yoksa hir_gen tipi `LangKey::builtin_type`'tan kurar (`bool`, `char`, `str`, tamsayılar, `isize`/`usize`, `f16`..`f128`).
+- Hatalar: E0041 tipsiz `using` lang ile bağlı değil, E0042 anahtarın yerleşik tipi yok.
+- Gövdesiz `fun` kuralı ertelendi: bugün `![C]` dış fonksiyonları gövdesiz yazılıyor; `fn::` gövdeleri C.6/C.7'de geldiğinde "gövdesiz fonksiyon ya `![C]` ya da `![lang]` olmalı" kuralı eklenecek.
+- Gözlem: lang ile kurulan bir `i32`, Rust `core`'unun `i32`'sinden ayrı bir tip. C.3/C.4'te `type::i32` yalnızca QW `core`'unda bağlanacak ve `PrimTypes` lang tablosundan doldurulacak; böylece tek bir `i32` kalacak.
+- CIRCT hedefinde `f16`..`f128` bugün tanımsız; QW `core`'unda bu, hedefe göre `cfg` ile çözülecek (C.3).
+
+C.3 notları (2026-12-11):
+- `core/` artık bir QW kütüphanesi; `core/src/types.qw` ilkel tipleri gövdesiz `using` ve `![lang = "type::…"]` ile bildiriyor (C.4'ün ilkel tip kısmı da böylece yapıldı). CIRCT'te `f16`..`f128` `![cfg(not(arch = "circt"))]` ile kapalı.
+- Plandan sapma: `core`'u sürücü değil derleyici derliyor (`CoreKrate::build`), her derlemede kaynaktan ve süreç içinde. Nedenleri: `qw compile` ve e2e testleri sürücünün bağımlılık adımından geçmiyor; paralel testler aynı `core/build`'e yazarken yarışır; LSP ve `qw explain` aynı yolu kullanabiliyor. `core`'da nesne kodu gerektiren gövdeler geldiğinde (C.9) sürücünün `core`'u kütüphane olarak derlemesine geçilecek.
+- `core`'un yeri `qwc_deps::DefaultDep::find("core")`: `QW_CORE`, `/usr/lib/qwc/core`, ardından derleyicinin yanındaki kaynak ağacı. `std`/`sys` de aynı yolu kullanıyor.
+- Bootstrap kuralı: bağımlılıklarda ilkel tip tablosu yoksa hir_gen tabloyu derlenen crate'te kurar (`PrimTypes::create`); gövdesiz `using`'ler bu tiplere ad verir. Böylece tek bir `i32` var; bağımlı crate'te `type::i32`'yi yeniden bağlamak E003e.
+- Geçiş: `qwc_intrinsic::Intrinsic::extend` `size_of`/`align_of`'u ve syscall'ları `core`'un HIR'ına ekliyor; bunlar C.7'de QW kaynağına taşınınca kalkacak (trait'ler C.5'te taşındı).
+- Dosya okuyucu `qwc_parse::Parse::read_tree` oldu (derleyici ve `CoreKrate` ortak kullanıyor).
+
+C.4 + C.5 notları (2026-12-11):
+- `core/src/ops.qw` (`Add`..`Rem`, `AddAssign`..`RemAssign`, `Neg`, `Not`, `Deref`, `Index`, `IndexMut`), `core/src/cmp.qw` (`Ordering`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`), `core/src/convert.qw` (`From`, `TryFrom`). İmzalar Rust `core`'undakilerle aynı.
+- Yol değişikliği: karşılaştırma trait'leri ve `Ordering` `core::ops` yerine `core::cmp` altında (plandaki modül düzeni).
+- `PrimOps` ve `hir::LayoutInfo` kaldırıldı. hir_gen trait'i `Ctx::lang_trait` ile lang tablosundan buluyor; bağlı değilse E0043.
+- `Option`/`Result` boyut kontrolü: trait içindeki `Self` ve ilişkili tipler (`<Self ! Error>`) boyutlarını impl'den alır, kontrol orada yapılır. Rust `core`'u bu kontrolden hiç geçmiyordu.
+- `core` hedefin lehçesiyle derleniyor. Referans alan trait'ler (`*Assign`, `Index*`, `PartialEq`, `PartialOrd`, `Ord`) CIRCT'te (referans yok) ve SPIR-V'de (referans adres uzayı ister) `cfg` ile bildirilmiyor; `Deref` yalnızca CIRCT'te kapalı. Rust `core`'u bunları lehçe denetimine sokmadan tanımlıyordu, ama bu hedeflerde zaten uygulanamıyorlardı. GPU'da `Index`/`Deref` gerektiğinde (Faz 3/4, `BufPtr`) adres uzayı ile genel bir çözüm gerekecek.
+- Operatör metot adları (`add`, `eq` …) hâlâ hir_gen'de sabit; trait başına tek metot olduğundan C.6'da trait'in kendisinden okunabilir.
+
 **Testler:** mevcut e2e ve shader testlerinin tamamı; lang hataları için `check_err` (bilinmeyen anahtar, iki kez bağlama, biçim/imza uyuşmazlığı, lang'sız gövdesiz `using`); bağımlı crate'in `core` lang öğelerini `.qwu` üzerinden görmesi.
+
+### Faz P — Property (K11)
+
+Shader'dan bağımsız, genel bir dil özelliği. Faz C'den sonra, Faz 2'nin swizzle adımından (2.4) önce yapılır.
+
+- Struct, `impl` ve trait içinde alan gibi okunup yazılan erişimciler: `v.p` okuması `get`, `v.p = x` ataması `set` çağrısına dönüşür. Sözdizimi ve anlam her tip için aynıdır; derleyicide tipe özel bir durum yoktur.
+- Kurallar: `get`'i olmayan property okunamaz, `set`'i olmayan property'ye atanamaz (yeni `CodedMsg` kodları); bileşik atama (`v.p += x`) `get` + `set` olarak açılır ve hedef ifade bir kez değerlendirilir; aynı isimde alan ve property olamaz.
+- `.qwu` serileştirmesi; bağımlı crate'ler property'leri görür.
+- Sözdizimi önerisi bu faz başlamadan ayrıca onaylanır; `doc/Syntax.md` güncellenir.
+
+**Testler:** `check_ok` / `check_err` ile kurallar; `compile_and_run` ile okuma, atama, bileşik atama ve yan etkinin bir kez çalışması; bağımlı crate üzerinden kullanım.
 
 ### Faz 2 — Vektör, matris, swizzle, GLSL.std.450 — ⛔ yeniden yapılacak
 
@@ -260,7 +301,7 @@ pub using ivec3 = vec3<i32>;
 | 2.1 | `type::vec2..4`, `type::mat2..4` doğrulaması ve `TypeLow`'da `Vector`/`Matrix`'e düşürme | K9 |
 | 2.2 | `fn::vec::…`, `fn::mat::…` anahtarları, imza doğrulaması, mir_gen tablosu: `add sub mul div rem neg splat`, `mul_vec vec_mul mul transpose`, `dot cross length normalize distance reflect`, bileşen bazlı `fn::float::…` (vektör sürümleri), `fn::float::to_bits` / `fn::int::bits_to_float` | — |
 | 2.3 | `core::gpu` kaynağı: tipler, takma adlar (her tip bir kez), `init` kurucuları (`splat`, `from_xyz` …), `From` impl'leri (`mat3: From<mat4>`), operatör impl'leri (`Add`, `Mul<T>`, `Mul<vec4>` for `mat4`, `Neg`, `AddAssign` …, `Index<usize>` sütun) | Dilde aşırı yükleme yok: farklı isimli `init`'ler ve trait impl'leri |
-| 2.4 | Çok bileşenli swizzle: K11 kararına göre property'ler (property dil özelliği ayrı bir fazda, Faz 2.4'ten önce) | — |
+| 2.4 | Çok bileşenli swizzle ve `rgba`/`stpq` adları: `core::gpu`'da betikle üretilmiş property'ler (Faz P) | K11 |
 | 2.5 | Testler ve belgeler | — |
 
 #### Kararlar (2026-12-11 onaylandı)
@@ -284,8 +325,8 @@ pub using ivec3 = vec3<i32>;
 | 3.4 | SPIR-V wrapper üretimi: `Input`/`Output`/`PushConstant` global değişkenleri, dekorasyonlar (`Location`, `Flat`, `Invariant`, `BuiltIn`, `Block`, `Offset`, `ArrayStride`, `MatrixStride`, `RowMajor`, `ColMajor`) | K6 |
 | 3.5 | Entry point başına call-graph taraması; `OpEntryPoint` interface listesi (SPIR-V 1.4+'te kullanılan bütün global değişkenler) | Bulgu #10 |
 | 3.6 | Execution mode'lar: `OriginUpperLeft`, `LocalSize`, `DepthReplacing` | — |
-| 3.7 | Built-in fonksiyonlar: `gpu::vertex_id()`, `instance_id()`, `frag_coord()`, `global_invocation_id()`, `local_invocation_id()`, `workgroup_id()`. Her biri, çağrıldığı entry point için gerekli `Input` değişkenini oluşturur. | — |
-| 3.8 | `gpu::discard()` → `OpDemoteToHelperInvocation` (1.6'da çekirdekte); `fwidth`, `dpdx`, `dpdy` | — |
+| 3.7 | Built-in fonksiyonlar `core::gpu`'da gövdesiz, `![lang = "fn::gpu::vertex_id"]` gibi bağlı: `vertex_id()`, `instance_id()`, `frag_coord()`, `global_invocation_id()`, `local_invocation_id()`, `workgroup_id()`. Her biri, çağrıldığı entry point için gerekli `Input` değişkenini oluşturur. | K9 |
+| 3.8 | `core::gpu::discard()` (`fn::gpu::discard`) → `OpDemoteToHelperInvocation` (1.6'da çekirdekte); `fwidth`, `dpdx`, `dpdy` (`fn::gpu::fwidth` …) | K9 |
 | 3.9 | Teşhis: stage dışı kullanım (ör. vertex'te `discard`), çakışan `loc`, `bool` arayüz alanı, desteklenmeyen tip | Yeni `CodedMsg` kodları + `qwc_explain` |
 
 **Testler:** Tek dosyada `vs_main` + `fs_main` + `cs_main` (iki farklı `PushConstants` tipiyle), fullscreen üçgen, prosedürel gökyüzü, `frag_depth`, `flat` + `invariant`. Hata testleri `check_err` ile.
@@ -295,11 +336,11 @@ pub using ivec3 = vec3<i32>;
 | # | İş | Not |
 |---|---|---|
 | 4.1 | `TypeKind::RuntimeArray` (K3); `&[T]` / `&mut [T]` kaynak parametreleri → `StorageBuffer` + `Block` sarmalayıcı struct; `.len()` → `OpArrayLength` | — |
-| 4.2 | `BufPtr<T>`: `u64` ↔ `BufPtr` (`OpConvertUToPtr` / `OpConvertPtrToU`), `uvec2` → `u64` bitcast; erişimlerde `Aligned` memory operand; `PhysicalStorageBufferAddresses` capability ve `PhysicalStorageBuffer64` addressing | Space 5 |
-| 4.3 | `BufPtr<[T]>` indeksleme ve `BufPtr<T>` alan erişimi (`Index` trait'i ve `Deref` benzeri bir otomatik erişim) | — |
-| 4.4 | Görüntü tipleri: `Texture2D`, `TextureCube`, `Sampler`, `SampledTexture2D`, `SampledTextureCube`, storage image (`RWTexture2D<fmt>`) | `OpTypeImage`, `OpTypeSampler`, `OpTypeSampledImage` |
+| 4.2 | `BufPtr<T>` (`core::gpu`, `type::BufPtr`): `u64` ↔ `BufPtr` (`OpConvertUToPtr` / `OpConvertPtrToU`), `uvec2` → `u64` bitcast; erişimlerde `Aligned` memory operand; `PhysicalStorageBufferAddresses` capability ve `PhysicalStorageBuffer64` addressing | Space 5 |
+| 4.3 | `BufPtr<[T]>` indeksleme `trait::Index` / `trait::IndexMut` impl'leriyle; `BufPtr<T>` alanlarına erişim `trait::Deref` impl'iyle (`*p`, `p.field`). İkisi de `core::gpu`'da yazılır, gövdeleri `fn::gpu::bufptr_*` lang fonksiyonları; derleyicide `BufPtr`'a özel kod yok | K9 |
+| 4.4 | Görüntü tipleri (`core::gpu`, her biri `type::…` ile bağlı): `Texture2D`, `TextureCube`, `Sampler`, `SampledTexture2D`, `SampledTextureCube`, storage image (`RWTexture2D<fmt>`) | `OpTypeImage`, `OpTypeSampler`, `OpTypeSampledImage` |
 | 4.5 | Kaynak dizileri: `[SampledTexture2D]` → `OpTypeRuntimeArray` + `RuntimeDescriptorArray` | — |
-| 4.6 | `gpu::nonuniform(i)` → `Decoration::NonUniform` (indekse, erişim zincirine ve yüklenen değere); ilgili capability'ler | — |
+| 4.6 | `core::gpu::nonuniform(i)` (`fn::gpu::nonuniform`) → `Decoration::NonUniform` (indekse, erişim zincirine ve yüklenen değere); ilgili capability'ler | K9 |
 | 4.7 | Texture metodları: `sample`, `sample_lod`, `sample_lod_offset`, `sample_grad`, `fetch`, `size`, `gather`, `sample_cmp` | — |
 | 4.8 | K5'in doğrulanması: kaynak parametresi alan bir yardımcı fonksiyon testi; `spirv-val` reddederse `always_inline` pass'i | — |
 
@@ -307,7 +348,15 @@ pub using ivec3 = vec3<i32>;
 
 ### Faz 5 — Referans shader paketi
 
-`ShaderPlan.md` Faz 5'teki yedi referans shader `tests/shaders/*.qw` altında yazılır ve `shader_e2e.rs` bunları tek tek derleyip doğrular. Bunlar birbirinden bağımsız olduğu için önceki fazlar bitince sırayla eklenebilir.
+Yedi referans shader QW ile sıfırdan `tests/shaders/*.qw` altında yazılır; `shader_e2e.rs` bunları tek tek derleyip `spirv-val --target-env vulkan1.3` ile doğrular. Birbirinden bağımsız oldukları için önceki fazlar bitince sırayla eklenebilir.
+
+1. `fullscreen.vert`: sabit `[vec2; 3]` dizisi, `vertex_id`.
+2. `fullscreen_blit.frag`: bindless `SampledTexture2D[]`, `nonuniform`, push constant.
+3. `debug_grid.frag`: BDA ile sahne verisi, `row_major mat4`, `fwidth`, `discard`, `frag_depth`.
+4. `skybox.vert` / `skybox.frag`: `SampledTextureCube[]`, `mat4`.
+5. `pbr.vert`: birden çok BDA buffer, skinning döngüsü, `invariant`, `instance_id`.
+6. `pbr.frag`: cluster döngüleri, `gather`, `fetch`, `size`, `sample_lod`, `fwidth`, tam PBR matematiği.
+7. `smaa_edge.frag` / `smaa_blend.frag`: `sample_lod_offset`, `discard`, `for`/`break`.
 
 ### Faz 6 — Sonraki adımlar (bu planın kapsamı dışında)
 

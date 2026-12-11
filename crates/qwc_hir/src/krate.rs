@@ -14,8 +14,8 @@ use qwc_serial_macro::Encode;
 use qwc_arena::Arena;
 
 use crate::{
-	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimOps, PrimTypes, Rng, Thing,
-	ThingId, Type, TypeId,
+	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimTypes, Rng, Thing, ThingId,
+	Type, TypeId,
 	id::{HirId, HirKind, NodeKind, SpecAny},
 };
 
@@ -47,7 +47,6 @@ impl qwc_serial::Decoder for CID {
 pub struct Deps {
 	imod: Vec<Krate>,
 	prims: Option<PrimTypes>,
-	prim_op: Option<PrimOps>,
 }
 
 impl Deps {
@@ -57,14 +56,6 @@ impl Deps {
 
 	pub fn prims(&self) -> Option<&PrimTypes> {
 		self.prims.as_ref()
-	}
-
-	pub fn set_prim_op(&mut self, prim_op: PrimOps) {
-		self.prim_op = Some(prim_op);
-	}
-
-	pub fn prim_op(&self) -> Option<&PrimOps> {
-		self.prim_op.as_ref()
 	}
 
 	pub fn add(&mut self, cre: Krate) -> CID {
@@ -79,6 +70,14 @@ impl Deps {
 
 	pub fn get(&self, cid: CID) -> &Krate {
 		&self.imod[cid.0.get() as usize - 1]
+	}
+
+	pub fn get_mut(&mut self, cid: CID) -> &mut Krate {
+		&mut self.imod[cid.0.get() as usize - 1]
+	}
+
+	pub fn lang_item(&self, key: crate::LangKey) -> Option<ItemId> {
+		self.imod.iter().find_map(|cre| cre.lang_item(key))
 	}
 }
 
@@ -101,6 +100,7 @@ pub struct LazyKrateData {
 	pub extra_ids: Vec<HirId<SpecAny>>,
 	pub extra_kinds: Vec<NodeKind>,
 	pub impl_items: Vec<ItemId>,
+	pub lang_items: Vec<(crate::LangKey, ItemId)>,
 }
 
 #[derive(Clone)]
@@ -111,6 +111,7 @@ pub struct EagerData {
 	list_thin: Arena<Thing>,
 	list_dpath: Arena<DefPath>,
 	extra_data: (Arena<HirId<SpecAny>>, Arena<NodeKind>),
+	lang_items: Vec<(crate::LangKey, ItemId)>,
 }
 
 #[derive(Clone)]
@@ -143,6 +144,7 @@ impl Krate {
 				list_thin: Arena::new(),
 				list_dpath: Arena::new(),
 				extra_data: (Arena::new(), Arena::new()),
+				lang_items: Vec::new(),
 			})),
 		}
 	}
@@ -155,6 +157,7 @@ impl Krate {
 		counts: (usize, usize, usize, usize, usize),
 		extra_data: (Vec<HirId<SpecAny>>, Vec<NodeKind>),
 		impl_items: Vec<ItemId>,
+		lang_items: Vec<(crate::LangKey, ItemId)>,
 	) -> Self {
 		let (t_cnt, e_cnt, i_cnt, th_cnt, d_cnt) = counts;
 		Self {
@@ -170,6 +173,7 @@ impl Krate {
 				extra_ids: extra_data.0,
 				extra_kinds: extra_data.1,
 				impl_items,
+				lang_items,
 			})),
 		}
 	}
@@ -304,6 +308,27 @@ impl Krate {
 				list
 			}
 			KrateData::Lazy(lazy) => lazy.impl_items.clone(),
+		}
+	}
+
+	pub fn lang_items(&self) -> &[(crate::LangKey, ItemId)] {
+		match &self.data {
+			KrateData::Eager(eager) => &eager.lang_items,
+			KrateData::Lazy(lazy) => &lazy.lang_items,
+		}
+	}
+
+	pub fn lang_item(&self, key: crate::LangKey) -> Option<ItemId> {
+		self
+			.lang_items()
+			.iter()
+			.find_map(|&(k, id)| (k == key).then_some(id))
+	}
+
+	pub fn push_lang(&mut self, key: crate::LangKey, item: ItemId) {
+		match &mut self.data {
+			KrateData::Eager(eager) => eager.lang_items.push((key, item)),
+			KrateData::Lazy(_) => panic!("cannot bind a lang item in a loaded crate"),
 		}
 	}
 

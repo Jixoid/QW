@@ -11,27 +11,6 @@
 use qwc_serial_macro::{Decode, Encode};
 
 
-pub struct LayoutInfo {
-	pub ptr_size: Layout,
-
-	pub bool_lay: Layout,
-
-	pub str_lay: Layout,
-
-	pub i8_lay: Layout,
-	pub i16_lay: Layout,
-	pub i32_lay: Layout,
-	pub i64_lay: Layout,
-	pub i128_lay: Layout,
-
-	pub bf16_lay: Layout,
-	pub f16_lay: Layout,
-	pub f32_lay: Layout,
-	pub f64_lay: Layout,
-	pub f128_lay: Layout,
-}
-
-
 #[allow(clippy::upper_case_acronyms)]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub(crate) enum LayoutKind {

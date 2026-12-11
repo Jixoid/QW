@@ -6,10 +6,10 @@ This document defines the built-in compiler intrinsics, the `core` library type 
 
 ## 1. Overview of Intrinsics in QW
 
-The `core` crate is not written in QW source; `qwc_intrinsic` generates it during Phase 1. It provides:
+The `core` crate is a QW library in `core/`. The compiler builds it from source before every crate (see `CoreKrate` in `qwc_intrinsic`) and finds it through `QW_CORE`, `/usr/lib/qwc/core` or the source tree next to the compiler. The primitive types, traits and `Ordering` are declared in the source with `![lang]`; `size_of`, `align_of` and the syscalls are still added by `qwc_intrinsic` until they move to the source. It provides:
 
 1. **Primitive Type System (`core::types`):** Low-level hardware types (`i8`..`i128`, `u8`..`u128`, `b8`..`b128`, `f16`..`f128`, `bool`).
-2. **Operator & Conversion Traits (`core::ops`, `core::convert`):** The traits that operators, indexing and conversions resolve to (e.g. `core::ops::PartialEq`, `core::convert::From`, `core::convert::TryFrom`).
+2. **Operator, Comparison & Conversion Traits (`core::ops`, `core::cmp`, `core::convert`):** Written in QW and bound with `![lang = "trait::…"]`; operators, indexing, comparisons and conversions resolve to them only through that binding (e.g. `core::ops::Add`, `core::cmp::PartialEq`, `core::cmp::Ordering`, `core::convert::From`). On CIRCT (no references) and SPIR-V (references need an address space), the traits that take references are not declared.
 3. **Layout Queries (`core::size_of`, `core::align_of`):** Generic functions folded to constants during MIR lowering. They carry zero runtime cost.
 4. **Direct System Calls (`core::syscall0` .. `core::syscall6`):** Raw syscall entry points (not available on the CIRCT target).
 

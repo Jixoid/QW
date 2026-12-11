@@ -150,7 +150,10 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 					for child_id in self.cre.extra_get(ctn) {
 						let child = self.cre.get(child_id);
 						let child_kind = match child.kind {
-							ItemKind::Using(kind) | ItemKind::ItemTy(kind) => ScopeKindAst::GenericType(id, kind),
+							ItemKind::Using(Some(kind)) | ItemKind::ItemTy(kind) => {
+								ScopeKindAst::GenericType(id, kind)
+							}
+							ItemKind::Using(None) => ScopeKindAst::Type(child_id),
 							ItemKind::Fun { .. } | ItemKind::Task { .. } | ItemKind::Let { .. } => {
 								ScopeKindAst::GenericExpr(id, child_id)
 							}

@@ -16,7 +16,7 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err, send_err,
 };
-use qwc_hir::{self as hir, ExprCategory, PushOkApi};
+use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 
 use crate::{Ctx, FunCtx, ExprLow, Infer};
 
@@ -89,7 +89,7 @@ fn low_unary_deref(
 	}
 
 	// Trait lookup: Deref
-	let op_trt = ctx.ideps.prim_op().unwrap().op_deref;
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitDeref, it.pos)?;
 	let op_sid = ctx.sin.sid_deref();
 
 	let (op_fun, op_ret) =
@@ -324,7 +324,7 @@ fn low_unary_not(
 	}
 
 	// Trait lookup: Not
-	let op_trt = ctx.ideps.prim_op().unwrap().op_not;
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitNot, it.pos)?;
 	let op_sid = ctx.sin.sid_not();
 
 	let (op_fun, op_ret) =
@@ -427,7 +427,7 @@ fn low_unary_neg(
 	}
 
 	// Trait lookup: Neg
-	let op_trt = ctx.ideps.prim_op().unwrap().op_neg;
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitNeg, it.pos)?;
 	let op_sid = ctx.sin.sid_neg();
 
 	let (op_fun, op_ret) =

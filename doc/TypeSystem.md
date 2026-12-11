@@ -17,7 +17,7 @@ The QW type system is designed for high-performance systems programming:
 
 ## 2. Primitive Types
 
-All primitive types are automatically registered in the global scope via the compiler's `core` crate (`qwc_intrinsic`):
+All primitive types are declared in the `core` library (`core/src/types.qw`) with `![lang = "type::…"]` and are in scope everywhere through the `core::types` prelude:
 
 | Type | Bit Width | Description | Example Literal |
 | :--- | :---: | :--- | :--- |

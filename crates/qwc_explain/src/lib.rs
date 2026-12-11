@@ -16,6 +16,7 @@ use qwc_ast::{self as ast, PushOkApi};
 use qwc_hir::self as hir;
 use qwc_diagnostic::msg::*;
 use qwc_hir_gen::HGen;
+use qwc_intrinsic::CoreKrate;
 use qwc_parse::Parse;
 use qwc_resolve::{Imod, ScopeCollector};
 use qwc_string_interner::StrInterner;
@@ -64,38 +65,22 @@ fn test_code(file: &str) {
 
 
 	// Layout
-	let hir_layinfo = hir::LayoutInfo {
-		bool_lay: hir::Layout::STATIC,
-
-		str_lay: hir::Layout::DST,
-
-		i8_lay: hir::Layout::STATIC,
-		i16_lay: hir::Layout::STATIC,
-		i32_lay: hir::Layout::STATIC,
-		i64_lay: hir::Layout::STATIC,
-		i128_lay: hir::Layout::STATIC,
-
-		bf16_lay: hir::Layout::STATIC,
-		f16_lay: hir::Layout::STATIC,
-		f32_lay: hir::Layout::STATIC,
-		f64_lay: hir::Layout::STATIC,
-		f128_lay: hir::Layout::STATIC,
-
-		ptr_size: hir::Layout::STATIC,
-	};
 
 
 	// Core & Imods
 	let mut deps = hir::Deps::default();
-	let core_cid = deps.get_next_id();
-	let (core_cre, core_exp, prims, prim_op) =
-		qwc_intrinsic::new_core(core_cid, sin, &hir_layinfo, qwc_target::Arch::X86_64);
-	deps.add(core_cre);
-	deps.set_prims(prims);
-	deps.set_prim_op(prim_op);
-	let core_name = sin.sid("core");
-	let imods = [Imod::new(core_name, &core_exp)];
-	let imod_cids = [core_cid];
+	let cfg = ast::CfgCtx::new(qwc_target::Triple::host());
+	let core = match CoreKrate::build(&mut deps, sin, far, &cfg, DialectOption::empty()) {
+		Ok(core) => core,
+		Err(sum) => {
+			for msg in &sum {
+				println!("{}", msg.display_human(far));
+			}
+			return;
+		}
+	};
+	let imods = [Imod::new(sin.sid_core(), &core.exp)];
+	let imod_cids = [core.cid];
 
 
 	// Scope

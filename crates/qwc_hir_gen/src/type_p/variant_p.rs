@@ -19,10 +19,9 @@ pub fn low_option(ctx: &mut Ctx, sum: &mut Summary, kind: ast::TypeId) -> Status
 	let hir_kind = TypeLow::low(ctx, sum, kind)?;
 
 	// Check
-	let lay = ctx.get(hir_kind).layout;
 	let pos = ctx.src.get(kind).pos;
 
-	if lay.is_dynamic() {
+	if is_unsized(ctx, hir_kind) {
 		ret_err!(
 			sum,
 			Message::error(
@@ -47,7 +46,7 @@ pub fn low_result(
 	let hir_err = TypeLow::low(ctx, sum, err)?;
 
 	// Check
-	if ctx.get(hir_sub).layout.is_dynamic() {
+	if is_unsized(ctx, hir_sub) {
 		ret_err!(
 			sum,
 			Message::error(
@@ -56,7 +55,7 @@ pub fn low_result(
 			)
 		)
 	}
-	if ctx.get(hir_err).layout.is_dynamic() {
+	if is_unsized(ctx, hir_err) {
 		ret_err!(
 			sum,
 			Message::error(
@@ -68,4 +67,14 @@ pub fn low_result(
 
 	// Post
 	Status::Success(ctx.tin.ty_result(ctx.cre, ctx.ideps, hir_sub, hir_err))
+}
+
+/// `Self` and associated types inside a trait get their size from each `impl`, where it is checked.
+fn is_unsized(ctx: &Ctx, ty: hir::TypeId) -> bool {
+	let it = ctx.get(ty);
+	it.layout.is_dynamic()
+		&& !matches!(
+			it.kind,
+			hir::TypeKind::GenericSelfType | hir::TypeKind::AssociatedType { .. }
+		)
 }

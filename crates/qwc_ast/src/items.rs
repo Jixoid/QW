@@ -59,9 +59,10 @@ pub enum ItemKind {
 
 	/// Using Decl
 	///
-	/// e.g., `using IVec = std::Vec<i32>;`
+	/// e.g., `using IVec = std::Vec<i32>;`, or `![lang = "type::i32"] using i32;` whose type the
+	/// compiler defines
 	///
-	Using(TypeId),
+	Using(Option<TypeId>),
 
 	/// Hidden Using Decl
 	///

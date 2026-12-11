@@ -54,15 +54,21 @@ impl QwTestEnv {
 			.join("x86_64-linux-gnu")
 	}
 
-	fn check(&self, src: &str) -> Output {
+	fn check_cmd(&self, src: &str) -> Command {
 		self.write_src(
 			"qw.conf",
 			"name: \"test_pkg\"\ndesc: \"\"\nvers: \"0.1.0\"\n",
 		);
 		self.write_src("src/main.qw", src);
 
-		Command::new(Self::qw_bin())
-			.args(["check", "--path", self.dir.to_str().unwrap()])
+		let mut cmd = Command::new(Self::qw_bin());
+		cmd.args(["check", "--path", self.dir.to_str().unwrap()]);
+		cmd
+	}
+
+	fn check(&self, src: &str) -> Output {
+		self
+			.check_cmd(src)
 			.output()
 			.expect("failed to execute QW compiler")
 	}
@@ -2274,4 +2280,196 @@ fn e2e_simd_vector_same_length_matches() {
 fn e2e_simd_vector_length_mismatch_error() {
 	let env = QwTestEnv::new("simd_len_mismatch");
 	env.check_err("fun f(a: [f32 * 3]) -> [f32 * 2] { a }\n", "E000c");
+}
+
+#[test]
+fn e2e_lang_unknown_key_error() {
+	let env = QwTestEnv::new("lang_unknown");
+	env.check_err(
+		"![lang = \"type::nope\"]\npub struct S { x: i32; }\n",
+		"E003d",
+	);
+}
+
+#[test]
+fn e2e_lang_already_bound_error() {
+	let env = QwTestEnv::new("lang_bound");
+	env.check_err(
+		"![lang = \"type::i32\"]\npub struct S { x: i32; }\n",
+		"E003e",
+	);
+}
+
+#[test]
+fn e2e_lang_wrong_item_kind_error() {
+	let env = QwTestEnv::new("lang_kind");
+	env.check_err(
+		"![lang = \"trait::Add\"]\npub struct S { x: i32; }\n",
+		"E003f",
+	);
+	env.check_err("![lang = \"type::i32\"]\nfun f() {}\n", "E003f");
+}
+
+#[test]
+fn e2e_lang_expects_string_error() {
+	let env = QwTestEnv::new("lang_string");
+	env.check_err("![lang = 5]\npub struct S { x: i32; }\n", "E0040");
+}
+
+#[test]
+fn e2e_using_without_type_needs_lang_error() {
+	let env = QwTestEnv::new("using_no_type");
+	env.check_err("pub using x;\n", "E0041");
+}
+
+#[test]
+fn e2e_using_without_type_needs_builtin_key_error() {
+	let env = QwTestEnv::new("using_no_builtin");
+	env.check_err("![lang = \"type::Ordering\"]\npub using O;\n", "E0042");
+	env.check_err("![lang = \"trait::Add\"]\npub using A;\n", "E0042");
+}
+
+#[test]
+fn e2e_using_without_type_binds_builtin() {
+	let env = QwTestEnv::new("using_builtin");
+	env.check_err("![lang = \"type::i32\"]\npub using myint;\n", "E003e");
+}
+
+#[test]
+fn e2e_core_comes_from_qw_source() {
+	let env = QwTestEnv::new("core_source");
+	let core = env.dir.join("mycore");
+	env.write_src(
+		"mycore/qw.conf",
+		"name: \"core\"\ndesc: \"\"\nvers: \"0.1.0\"\n",
+	);
+	env.write_src(
+		"mycore/src/lib.qw",
+		"pub mod types {\n\t![lang = \"type::i32\"]\n\tpub using int;\n}\n",
+	);
+
+	let out = env
+		.check_cmd("fun f(x: int) -> int { x }\n")
+		.env("QW_CORE", &core)
+		.output()
+		.unwrap();
+	assert!(
+		out.status.success(),
+		"{}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+
+	let out = env
+		.check_cmd("fun f(x: i32) {}\n")
+		.env("QW_CORE", &core)
+		.output()
+		.unwrap();
+	assert!(String::from_utf8_lossy(&out.stderr).contains("E0006"));
+}
+
+#[test]
+fn e2e_core_not_found_error() {
+	let env = QwTestEnv::new("core_missing");
+	let missing = env.dir.join("nope");
+	let out = env
+		.check_cmd("fun f() {}\n")
+		.env("QW_CORE", &missing)
+		.output()
+		.unwrap();
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(!out.status.success());
+	assert!(!stderr.contains("panicked at"), "{stderr}");
+	assert!(stderr.contains("not found"), "{stderr}");
+}
+
+#[test]
+fn e2e_core_traits_from_qw_source() {
+	let env = QwTestEnv::new("core_traits");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+use core::ops::{Add, AddAssign, Neg, Index};
+use core::cmp::{PartialEq, PartialOrd, Ordering};
+use core::convert::From;
+
+struct V { x: i32; y: i32; }
+
+impl V: Add<V> {
+	type Output = V;
+	pub fun add(self, rhs: V) -> V { V { x: self.x + rhs.x, y: self.y + rhs.y } }
+}
+
+impl V: AddAssign<i32> {
+	pub fun add_assign(&mut self, rhs: i32) { self.^.x += rhs; }
+}
+
+impl V: Neg {
+	type Output = V;
+	pub fun neg(self) -> V { V { x: 0 - self.x, y: 0 - self.y } }
+}
+
+impl V: PartialEq<V> {
+	pub fun eq(&self, other: &V) -> bool { self.^.x == other.^.x && self.^.y == other.^.y }
+	pub fun ne(&self, other: &V) -> bool { !(self.^.x == other.^.x && self.^.y == other.^.y) }
+}
+
+impl V: PartialOrd<V> {
+	pub fun partial_cmp(&self, other: &V) -> ?Ordering { if true { Ordering::Less } }
+	pub fun lt(&self, other: &V) -> bool { self.^.x < other.^.x }
+	pub fun le(&self, other: &V) -> bool { self.^.x <= other.^.x }
+	pub fun gt(&self, other: &V) -> bool { self.^.x > other.^.x }
+	pub fun ge(&self, other: &V) -> bool { self.^.x >= other.^.x }
+}
+
+impl V: From<i32> {
+	pub fun from(value: i32) -> V { V { x: value, y: value } }
+}
+
+![entry]
+pub fun main() {
+	let a = V { x: 1, y: 2 };
+	let b = V { x: 10, y: 20 };
+	var c = a + b;
+	c += 5;
+	let d = -c;
+	let e = V::from(3);
+	var r: i32 = 0;
+	let t = V { x: 16, y: 22 };
+	if c == t { r += 1; }
+	if a < b { r += 2; }
+	if d.x == -16 { r += 4; }
+	if e.y == 3 { r += 8; }
+	let o = Ordering::Greater;
+	if o as i32 == 1 { r += 16; }
+	exit(r);
+}
+"#,
+	);
+	assert_eq!(code, 31);
+}
+
+#[test]
+fn e2e_lang_item_not_bound_error() {
+	let env = QwTestEnv::new("lang_not_bound");
+	let core = env.dir.join("mycore");
+	env.write_src(
+		"mycore/qw.conf",
+		"name: \"core\"\ndesc: \"\"\nvers: \"0.1.0\"\n",
+	);
+	env.write_src(
+		"mycore/src/lib.qw",
+		"pub mod types {\n\t![lang = \"type::i32\"]\n\tpub using i32;\n}\n",
+	);
+
+	let out = env
+		.check_cmd("struct S { x: i32; }\nfun f(a: S, b: S) { let c = a + b; }\n")
+		.env("QW_CORE", &core)
+		.output()
+		.unwrap();
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(!out.status.success());
+	assert!(!stderr.contains("panicked at"), "{stderr}");
+	assert!(stderr.contains("E0043"), "{stderr}");
 }

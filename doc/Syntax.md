@@ -119,6 +119,7 @@ Attribute   <- Identifier ':' Spacing Identifier          # Key-Value, e.g. ![ca
   - `cold`: Optimizes code paths for rarely executed functions.
 - **`![entry]`**: Explicitly marks the package execution entry point.
 - **`![default: allocator]`**: Registers the struct as the default memory allocator.
+- **`![lang = "ns::name"]`**: Binds the item to an item the compiler knows. `ns` is `type`, `trait` or `fn` (`![lang = "type::i32"]`, `![lang = "trait::Add"]`, `![lang = "fn::size_of"]`). A key can be bound once across all crates (`E003e`), the item must be of the key's kind (`E003f`), unknown keys are rejected (`E003d`) and the value must be a string (`E0040`). Using an operator whose trait no crate binds is an error (`E0043`). The compiler finds these items only through this binding, never by name or path.
 
 ---
 
@@ -164,8 +165,10 @@ VarDecl     <- ( Let / Var ) Identifier ( ':' Spacing Type )? ( '=' Spacing Expr
 
 ### Type Aliases (`using`)
 ```peg
-UsingDecl   <- Using Identifier '=' Spacing Type ';' Spacing
+UsingDecl   <- Using Identifier ( '=' Spacing Type )? ';' Spacing
 ```
+
+A `using` without a type is only valid when it is bound to a built-in type with `![lang]`, for example `![lang = "type::i32"] pub using i32;`; the compiler then defines the type. Otherwise it is an error (`E0041`), as is binding it to a key that has no built-in type (`E0042`).
 
 ### Function & Task Declarations
 ```peg

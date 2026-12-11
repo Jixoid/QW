@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+
+
+generic<Rhs> {
+	![lang = "trait::Add"]
+	pub trait Add {
+		type Output;
+		fun add(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Sub"]
+	pub trait Sub {
+		type Output;
+		fun sub(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Mul"]
+	pub trait Mul {
+		type Output;
+		fun mul(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Div"]
+	pub trait Div {
+		type Output;
+		fun div(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Rem"]
+	pub trait Rem {
+		type Output;
+		fun rem(self, rhs: Rhs) -> Output;
+	}
+}
+
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::AddAssign"]
+	pub trait AddAssign {
+		fun add_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::SubAssign"]
+	pub trait SubAssign {
+		fun sub_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::MulAssign"]
+	pub trait MulAssign {
+		fun mul_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::DivAssign"]
+	pub trait DivAssign {
+		fun div_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::RemAssign"]
+	pub trait RemAssign {
+		fun rem_assign(&mut self, rhs: Rhs);
+	}
+}
+
+
+![lang = "trait::Neg"]
+pub trait Neg {
+	type Output;
+	fun neg(self) -> Output;
+}
+
+![lang = "trait::Not"]
+pub trait Not {
+	type Output;
+	fun not(self) -> Output;
+}
+
+![cfg(not(arch = "circt"))]
+![lang = "trait::Deref"]
+pub trait Deref {
+	type Output;
+	fun deref(self) -> Output;
+}
+
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Idx> {
+	![lang = "trait::Index"]
+	pub trait Index {
+		type Output;
+		fun index(&self, idx: Idx) -> &Output;
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Idx> {
+	![lang = "trait::IndexMut"]
+	pub trait IndexMut {
+		type Output;
+		fun index_mut(&mut self, idx: Idx) -> &mut Output;
+	}
+}

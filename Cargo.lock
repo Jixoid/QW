@@ -943,7 +943,13 @@ dependencies = [
 name = "qwc_intrinsic"
 version = "0.1.0"
 dependencies = [
+ "qwc_arena",
+ "qwc_ast",
+ "qwc_deps",
+ "qwc_diagnostic",
  "qwc_hir",
+ "qwc_hir_gen",
+ "qwc_parse",
  "qwc_resolve",
  "qwc_string_interner",
  "qwc_target",

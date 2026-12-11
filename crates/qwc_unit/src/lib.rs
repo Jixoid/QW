@@ -22,7 +22,7 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 
 struct UnitLoader {
@@ -170,6 +170,10 @@ impl Unit {
 		let impl_offset = enc.written() as u64;
 		let impl_items = hir.impl_items();
 		impl_items.encode(&mut enc)?;
+		let (lang_keys, lang_ids): (Vec<hir::LangKey>, Vec<hir::ItemId>) =
+			hir.lang_items().iter().copied().unzip();
+		lang_keys.encode(&mut enc)?;
+		lang_ids.encode(&mut enc)?;
 
 		// Drop enc so str_map can be accessed
 		let written_so_far = enc.written();
@@ -345,6 +349,12 @@ impl Unit {
 		let mut slice = &buffer[impl_offset..];
 		let mut imp_dec = DecodeCtx::new(&mut slice).with_cid_remap(cid_remap);
 		let impl_items = Vec::<hir::ItemId>::decode(&mut imp_dec)?;
+		let lang_keys = Vec::<hir::LangKey>::decode(&mut imp_dec)?;
+		let lang_ids = Vec::<hir::ItemId>::decode(&mut imp_dec)?;
+		if lang_keys.len() != lang_ids.len() {
+			return Err(String::from("corrupt qwu: lang table length mismatch"));
+		}
+		let lang_items = lang_keys.into_iter().zip(lang_ids).collect();
 
 		// Wrap raw buffer and create Lazy Krate
 		let raw: Arc<[u8]> = Arc::from(buffer.into_boxed_slice());
@@ -373,6 +383,7 @@ impl Unit {
 			),
 			(extra_ids, extra_kinds),
 			impl_items,
+			lang_items,
 		);
 
 		// Decode ExportMap
@@ -439,5 +450,33 @@ mod tests {
 		assert_eq!(loaded_krate.cid(), cid);
 		assert_eq!(loaded_krate.root(), Some(item_id));
 		assert_eq!(loaded_krate.get(item_id).name, Some(sid));
+	}
+
+	#[test]
+	fn test_unit_roundtrip_lang_items() {
+		let mut sin = StrInterner::default();
+		let cid = hir::Deps::default().get_next_id();
+		let mut krate = hir::Krate::new(cid);
+		let sid = sin.sid("i32");
+		let path = hir::DefPath::push(&mut krate, hir::DefPath::Root(sid));
+		let item = hir::Item {
+			vis: hir::ItemVis::Private,
+			name: Some(sid),
+			kind: hir::ItemKind::RootNS {
+				rng: hir::ItemRng::empty(cid),
+			},
+			attr: hir::ItemAttr::empty(),
+			path,
+		};
+		let item_id = hir::Item::push(&mut krate, item);
+		krate.push_lang(hir::LangKey::TypeI32, item_id);
+
+		let exp = ExportMap::new(cid, None);
+		let mut buf = Vec::new();
+		Unit::serialize(&mut buf, &krate, &exp, &sin).unwrap();
+
+		let (loaded_krate, _) = Unit::deserialize(&mut Cursor::new(buf), &mut sin).unwrap();
+		assert_eq!(loaded_krate.lang_item(hir::LangKey::TypeI32), Some(item_id));
+		assert_eq!(loaded_krate.lang_item(hir::LangKey::TypeI64), None);
 	}
 }

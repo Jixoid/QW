@@ -22,6 +22,7 @@ use qwc_ast as ast;
 use qwc_hir as hir;
 use qwc_diagnostic::{Label, Message, Summary, msg::*};
 use qwc_hir_gen::HGen;
+use qwc_intrinsic::CoreKrate;
 use qwc_parse::Parse;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
@@ -31,57 +32,45 @@ use qwc_vfs::Vfs;
 #[derive(Clone)]
 pub struct CoreUnit {
 	pub base_interner: StrInterner,
+	pub base_files: Files,
 	pub core_exp: ExportMap,
 	pub core_name_sid: qwc_string_interner::Sid,
 	pub core_cid: hir::CID,
 	pub core_cre: hir::Krate,
 	pub core_prims: hir::PrimTypes,
-	pub core_prim_op: hir::PrimOps,
 }
 
 impl CoreUnit {
-	pub fn new() -> Self {
-		let hir_layinfo = hir::LayoutInfo {
-			str_lay: hir::Layout::DST,
-			bool_lay: hir::Layout::STATIC,
-			i8_lay: hir::Layout::STATIC,
-			i16_lay: hir::Layout::STATIC,
-			i32_lay: hir::Layout::STATIC,
-			i64_lay: hir::Layout::STATIC,
-			i128_lay: hir::Layout::STATIC,
-			bf16_lay: hir::Layout::STATIC,
-			f16_lay: hir::Layout::STATIC,
-			f32_lay: hir::Layout::STATIC,
-			f64_lay: hir::Layout::STATIC,
-			f128_lay: hir::Layout::STATIC,
-			ptr_size: hir::Layout::STATIC,
-		};
-
+	pub fn new() -> std::result::Result<Self, String> {
 		let mut sin = StrInterner::default();
+		let mut far = Files::default();
 		let mut deps = hir::Deps::default();
-		let core_cid = deps.get_next_id();
-		let (core_cre, core_exp, core_prims, core_prim_op) =
-			qwc_intrinsic::new_core(core_cid, &mut sin, &hir_layinfo, qwc_target::Arch::X86_64);
-		//deps.add(core_cre);
-		deps.set_prims(core_prims);
-		deps.set_prim_op(core_prim_op);
-		let core_name_sid = sin.sid("core");
+		let cfg = qwc_ast::CfgCtx::new(qwc_target::Triple::host());
+		let core = CoreKrate::build(
+			&mut deps,
+			&mut sin,
+			&mut far,
+			&cfg,
+			qwc_target::DialectOption::empty(),
+		)
+		.map_err(|sum| {
+			sum
+				.into_iter()
+				.map(|msg| msg.display_human(&far).to_string())
+				.collect::<Vec<_>>()
+				.join("\n")
+		})?;
+		let core_name_sid = sin.sid_core();
 
-		Self {
+		Ok(Self {
 			base_interner: sin,
-			core_exp,
+			base_files: far,
+			core_exp: core.exp,
 			core_name_sid,
-			core_cid,
-			core_cre,
-			core_prims,
-			core_prim_op,
-		}
-	}
-}
-
-impl Default for CoreUnit {
-	fn default() -> Self {
-		Self::new()
+			core_cid: core.cid,
+			core_cre: deps.get(core.cid).clone(),
+			core_prims: *deps.prims().unwrap(),
+		})
 	}
 }
 
@@ -272,13 +261,12 @@ impl Backend {
 
 		let vfs = self.vfs.read().await;
 
-		let mut far = Files::default();
+		let mut far = self.core.base_files.clone();
 		let mut sin = self.core.base_interner.clone();
 		let mut summary = Summary::new();
 
 		let mut deps = hir::Deps::default();
 		deps.set_prims(self.core.core_prims);
-		deps.set_prim_op(self.core.core_prim_op);
 		let core_cid = deps.add(self.core.core_cre.clone());
 
 		let mut dep_exps = Vec::new();
@@ -791,6 +779,8 @@ impl LanguageServer for Backend {
 }
 
 pub fn start() -> std::result::Result<(), String> {
+	let core = Arc::new(CoreUnit::new()?);
+
 	tokio::runtime::Builder::new_multi_thread()
 		.enable_all()
 		.build()
@@ -799,7 +789,6 @@ pub fn start() -> std::result::Result<(), String> {
 			let stdin = tokio::io::stdin();
 			let stdout = tokio::io::stdout();
 
-			let core = Arc::new(CoreUnit::new());
 			let vfs = Arc::new(RwLock::new(Vfs::new()));
 			let analysis = Arc::new(RwLock::new(None));
 			let workspace_root = Arc::new(RwLock::new(None));

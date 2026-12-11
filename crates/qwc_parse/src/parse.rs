@@ -8,11 +8,13 @@
 // Copyright Kadir Aydın
 
 
+use std::path::Path;
 use qwc_arena::{File, Files};
 use qwc_ast::{self as ast, ItemId};
 use qwc_ast::{Krate, Visibility};
 use qwc_diagnostic::{
-	Span,
+	Label, Message, Span,
+	msg::{COULD_NOT_FIND_MODULE_FILE, NOT_FOUND_IN_OR2},
 	Status::{Fail, Success},
 	Summary,
 };
@@ -122,5 +124,79 @@ impl Parse {
 		};
 
 		(lex.pos_extend(start), rng, sum)
+	}
+
+	pub fn read_tree(
+		fpath: &Path,
+		base_path: ast::DefPathId,
+		cre: &mut ast::Krate,
+		sin: &mut StrInterner,
+		far: &mut Files,
+		cfg: &ast::CfgCtx,
+	) -> (ast::Item, Summary) {
+		let fi = {
+			let fid = far.add(fpath);
+			far.get(fid)
+		};
+
+		let (start, rng, mut sum) = Self::parse(cre, base_path, sin, far, fi);
+		let rng = ast::filter_cfg_items(cre, sin, rng, cfg);
+
+		let submods_to_load = {
+			let mut submods_to_load = vec![];
+
+			for id in cre.extra_get(rng) {
+				let it = cre.get(id);
+
+				if let ast::ItemKind::ModuleUnloaded = it.kind {
+					let name = sin.str(it.name.unwrap().sid()).to_string();
+					let path = {
+						let path1 = fpath.parent().unwrap().join(name.clone() + ".qw");
+						let path2 = fpath.parent().unwrap().join(&name).join("mod.qw");
+
+						match () {
+							_ if path1.exists() => path1,
+							_ if path2.exists() => path2,
+							_ => {
+								sum.add(Message::error(
+									COULD_NOT_FIND_MODULE_FILE,
+									Label::new(
+										it.name.unwrap(),
+										NOT_FOUND_IN_OR2.args(&[path1.to_str().unwrap(), path2.to_str().unwrap()]),
+									),
+								));
+								continue;
+							}
+						}
+					};
+
+					submods_to_load.push((id, path));
+				}
+			}
+
+			submods_to_load
+		};
+
+		for (id, path) in submods_to_load {
+			let mod_path = cre.get(id).path;
+			let (it, ssum) = Self::read_tree(&path, mod_path, cre, sin, far, cfg);
+			let ast::ItemKind::Krate(rng) = it.kind else {
+				unreachable!()
+			};
+
+			cre.get_mut(id).kind = ast::ItemKind::ModuleFile(rng, it.pos.fid());
+			sum += ssum;
+		}
+
+		// Post
+		let this = ast::Item {
+			pos: start,
+			vis: ast::Visibility::Inherited,
+			name: None,
+			kind: ast::ItemKind::Krate(rng),
+			path: base_path,
+		};
+
+		(this, sum)
 	}
 }

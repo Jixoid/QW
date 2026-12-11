@@ -127,14 +127,11 @@ impl DumpHandler for Item {
 
 			ItemKind::Using(ty) => {
 				let name = self.name.map(|n| n.str(far)).unwrap();
-				write!(
-					f,
-					"{} {} {} ",
-					"using".blue().bold(),
-					name.yellow().bold(),
-					"=".bright_black()
-				)?;
-				ty.dump(cre, sin, far, f, indent)?;
+				write!(f, "{} {}", "using".blue().bold(), name.yellow().bold())?;
+				if let Some(ty) = ty {
+					write!(f, " {} ", "=".bright_black())?;
+					ty.dump(cre, sin, far, f, indent)?;
+				}
 				writeln!(f, "{}", ";".bright_black())?;
 			}
 

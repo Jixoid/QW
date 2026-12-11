@@ -14,6 +14,7 @@ mod exprs;
 pub mod id;
 mod items;
 mod krate;
+mod lang;
 mod layout;
 mod poit;
 mod things;
@@ -27,6 +28,7 @@ pub use id::{
 };
 pub use {items::*, types::*, exprs::*, things::*};
 pub use layout::*;
+pub use lang::{LangKey, LangNs};
 pub use poit::HPoit;
 pub use dump::{Dump, DumpHandler, DumpCtx};
 pub use qwc_diagnostic::Span;

@@ -15,6 +15,7 @@ use qwc_hir::{self as hir, ItemAttr, PushOkApi};
 use crate::{Ctx, ExprLow, TypeLow, TypeMatch, ctx, FunCtx};
 
 mod impl_p;
+mod lang_p;
 mod ns_p;
 
 
@@ -70,6 +71,10 @@ impl ItemLow {
 
 		ctx.cmap.cache_item.insert(id, it);
 
+		if let Some(item) = it {
+			lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), item)?;
+		}
+
 		Status::Success(it)
 	}
 
@@ -79,9 +84,12 @@ impl ItemLow {
 		sum: &mut Summary,
 		id: ast::ItemId,
 		it: &ast::Item,
-		kind: ast::TypeId,
+		kind: Option<ast::TypeId>,
 	) -> Status<hir::ItemId> {
-		let kind = TypeLow::low(ctx, sum, kind)?;
+		let kind = match kind {
+			Some(kind) => TypeLow::low(ctx, sum, kind)?,
+			None => Self::low_builtin_type(ctx, sum, id, it)?,
+		};
 
 		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
 
@@ -100,6 +108,35 @@ impl ItemLow {
 			attr,
 		}
 		.push_ok(ctx.cre)
+	}
+
+	/// `![lang = "type::i32"] using i32;`: the compiler defines the type of a `using` without one.
+	fn low_builtin_type(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+	) -> Status<hir::TypeId> {
+		let name = it.name.unwrap();
+		let Some((key, pos)) = lang_p::LangBind::key_of(ctx, sum, ctx.src.get_attached(id))? else {
+			ret_err!(
+				sum,
+				Message::error(
+					USING_X_NEEDS_A_TYPE.args(&[name.str(ctx.far)]),
+					Label::new_pos(it.pos)
+				)
+			);
+		};
+		let Some(ty) = ctx.prims.by_key(key) else {
+			ret_err!(
+				sum,
+				Message::error(
+					LANG_ITEM_X_HAS_NO_BUILTIN_TYPE.args(&[key.name()]),
+					Label::new_pos(pos)
+				)
+			);
+		};
+		Status::Success(ty)
 	}
 
 	fn low_itemty(
@@ -505,6 +542,8 @@ fn read_attrs(
 			let key = a.ident;
 
 			match () {
+				_ if key.sid() == ctx.sin.sid_lang() => {}
+
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {
 					if attr.contains(ItemAttr::C) {

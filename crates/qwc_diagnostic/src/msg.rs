@@ -148,6 +148,27 @@ pub const GENERIC_TAKES_X_TO_X_ARGUMENTS_BUT_X_WERE_SUPPLIED: CodedMsg = CodedMs
 	0x003c,
 	"generic takes {} to {} type arguments but {} were supplied",
 );
+pub const UNKNOWN_LANG_ITEM_X: CodedMsg = CodedMsg::new(0x003d, "unknown lang item `{}`");
+pub const LANG_ITEM_X_IS_ALREADY_BOUND: CodedMsg =
+	CodedMsg::new(0x003e, "lang item `{}` is already bound");
+pub const LANG_ITEM_X_MUST_BE_BOUND_TO_X: CodedMsg =
+	CodedMsg::new(0x003f, "lang item `{}` must be bound to {}");
+pub const LANG_EXPECTS_A_STRING: CodedMsg = CodedMsg::new(
+	0x0040,
+	"`lang` expects a string, e.g. `![lang = \"type::i32\"]`",
+);
+pub const USING_X_NEEDS_A_TYPE: CodedMsg = CodedMsg::new(
+	0x0041,
+	"`using {}` needs a type; only a `![lang]` built-in type can leave it out",
+);
+pub const LANG_ITEM_X_HAS_NO_BUILTIN_TYPE: CodedMsg = CodedMsg::new(
+	0x0042,
+	"lang item `{}` has no built-in type; give the `using` a type",
+);
+pub const LANG_ITEM_X_IS_NOT_BOUND: CodedMsg = CodedMsg::new(
+	0x0043,
+	"lang item `{}` is not bound; `core` must declare it with `![lang]`",
+);
 
 
 // Non Coded Messages

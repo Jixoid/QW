@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use qwc_serial_macro::{Decode, Encode};
+
+use crate::{Krate, Layout, PrimTypes, Type, TypeAttr, TypeId, TypeKind};
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum LangNs {
+	Type,
+	Trait,
+	Fn,
+}
+
+macro_rules! lang_keys {
+	($($ns:ident $name:literal => $var:ident,)*) => {
+		/// An item the compiler knows, bound in source with `![lang = "ns::name"]`.
+		#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+		pub enum LangKey {
+			$($var,)*
+		}
+
+		impl LangKey {
+			pub const ALL: &[LangKey] = &[$(LangKey::$var,)*];
+
+			pub fn name(self) -> &'static str {
+				match self {
+					$(LangKey::$var => $name,)*
+				}
+			}
+
+			pub fn ns(self) -> LangNs {
+				match self {
+					$(LangKey::$var => LangNs::$ns,)*
+				}
+			}
+		}
+	};
+}
+
+lang_keys! {
+	Type "type::bool" => TypeBool,
+	Type "type::char" => TypeChar,
+	Type "type::str" => TypeStr,
+	Type "type::isize" => TypeIsize,
+	Type "type::usize" => TypeUsize,
+	Type "type::i8" => TypeI8,
+	Type "type::i16" => TypeI16,
+	Type "type::i32" => TypeI32,
+	Type "type::i64" => TypeI64,
+	Type "type::i128" => TypeI128,
+	Type "type::u8" => TypeU8,
+	Type "type::u16" => TypeU16,
+	Type "type::u32" => TypeU32,
+	Type "type::u64" => TypeU64,
+	Type "type::u128" => TypeU128,
+	Type "type::f16" => TypeF16,
+	Type "type::f32" => TypeF32,
+	Type "type::f64" => TypeF64,
+	Type "type::f128" => TypeF128,
+	Type "type::Ordering" => TypeOrdering,
+
+	Trait "trait::Add" => TraitAdd,
+	Trait "trait::Sub" => TraitSub,
+	Trait "trait::Mul" => TraitMul,
+	Trait "trait::Div" => TraitDiv,
+	Trait "trait::Rem" => TraitRem,
+	Trait "trait::AddAssign" => TraitAddAssign,
+	Trait "trait::SubAssign" => TraitSubAssign,
+	Trait "trait::MulAssign" => TraitMulAssign,
+	Trait "trait::DivAssign" => TraitDivAssign,
+	Trait "trait::RemAssign" => TraitRemAssign,
+	Trait "trait::Neg" => TraitNeg,
+	Trait "trait::Not" => TraitNot,
+	Trait "trait::Deref" => TraitDeref,
+	Trait "trait::Index" => TraitIndex,
+	Trait "trait::IndexMut" => TraitIndexMut,
+	Trait "trait::PartialEq" => TraitPartialEq,
+	Trait "trait::Eq" => TraitEq,
+	Trait "trait::PartialOrd" => TraitPartialOrd,
+	Trait "trait::Ord" => TraitOrd,
+	Trait "trait::From" => TraitFrom,
+	Trait "trait::TryFrom" => TraitTryFrom,
+
+	Fn "fn::size_of" => FnSizeOf,
+	Fn "fn::align_of" => FnAlignOf,
+	Fn "fn::syscall0" => FnSyscall0,
+	Fn "fn::syscall1" => FnSyscall1,
+	Fn "fn::syscall2" => FnSyscall2,
+	Fn "fn::syscall3" => FnSyscall3,
+	Fn "fn::syscall4" => FnSyscall4,
+	Fn "fn::syscall5" => FnSyscall5,
+	Fn "fn::syscall6" => FnSyscall6,
+}
+
+impl LangKey {
+	pub fn parse(name: &str) -> Option<Self> {
+		Self::ALL.iter().copied().find(|k| k.name() == name)
+	}
+
+	/// The type the compiler defines for a `using` bound to this key without a type of its own.
+	pub fn builtin_type(self) -> Option<TypeKind> {
+		Some(match self {
+			Self::TypeBool => TypeKind::Bool,
+			Self::TypeChar => TypeKind::Char,
+			Self::TypeStr => TypeKind::Str,
+			Self::TypeIsize => TypeKind::ArchInt(true),
+			Self::TypeUsize => TypeKind::ArchInt(false),
+			Self::TypeI8 => TypeKind::Int(8, true),
+			Self::TypeI16 => TypeKind::Int(16, true),
+			Self::TypeI32 => TypeKind::Int(32, true),
+			Self::TypeI64 => TypeKind::Int(64, true),
+			Self::TypeI128 => TypeKind::Int(128, true),
+			Self::TypeU8 => TypeKind::Int(8, false),
+			Self::TypeU16 => TypeKind::Int(16, false),
+			Self::TypeU32 => TypeKind::Int(32, false),
+			Self::TypeU64 => TypeKind::Int(64, false),
+			Self::TypeU128 => TypeKind::Int(128, false),
+			Self::TypeF16 => TypeKind::Float(16),
+			Self::TypeF32 => TypeKind::Float(32),
+			Self::TypeF64 => TypeKind::Float(64),
+			Self::TypeF128 => TypeKind::Float(128),
+			_ => return None,
+		})
+	}
+}
+
+
+impl PrimTypes {
+	/// Creates the primitive types in the crate that defines them; its `![lang]` bodiless
+	/// `using` items then name these types.
+	pub fn create(cre: &mut Krate) -> Self {
+		let mut ty = |kind: TypeKind| {
+			let layout = match kind {
+				TypeKind::Str => Layout::DST,
+				TypeKind::Never => Layout::new_inhabited(),
+				_ => Layout::STATIC,
+			};
+			cre.push(Type {
+				kind,
+				layout,
+				attr: TypeAttr::empty(),
+			})
+		};
+		let b = |key: LangKey| key.builtin_type().unwrap();
+
+		Self {
+			ty_type: ty(TypeKind::GenericSelfType),
+			ty_generic_self_type: ty(TypeKind::GenericSelfType),
+			ty_error: ty(TypeKind::Error),
+			ty_unit: ty(TypeKind::Unit),
+			ty_never: ty(TypeKind::Never),
+			ty_bool: ty(b(LangKey::TypeBool)),
+			ty_char: ty(b(LangKey::TypeChar)),
+			ty_str: ty(b(LangKey::TypeStr)),
+			ty_isize: ty(b(LangKey::TypeIsize)),
+			ty_usize: ty(b(LangKey::TypeUsize)),
+			ty_i8: ty(b(LangKey::TypeI8)),
+			ty_i16: ty(b(LangKey::TypeI16)),
+			ty_i32: ty(b(LangKey::TypeI32)),
+			ty_i64: ty(b(LangKey::TypeI64)),
+			ty_i128: ty(b(LangKey::TypeI128)),
+			ty_u8: ty(b(LangKey::TypeU8)),
+			ty_u16: ty(b(LangKey::TypeU16)),
+			ty_u32: ty(b(LangKey::TypeU32)),
+			ty_u64: ty(b(LangKey::TypeU64)),
+			ty_u128: ty(b(LangKey::TypeU128)),
+			ty_f16: ty(b(LangKey::TypeF16)),
+			ty_f32: ty(b(LangKey::TypeF32)),
+			ty_f64: ty(b(LangKey::TypeF64)),
+			ty_f128: ty(b(LangKey::TypeF128)),
+		}
+	}
+
+	pub fn by_key(&self, key: LangKey) -> Option<TypeId> {
+		Some(match key {
+			LangKey::TypeBool => self.ty_bool,
+			LangKey::TypeChar => self.ty_char,
+			LangKey::TypeStr => self.ty_str,
+			LangKey::TypeIsize => self.ty_isize,
+			LangKey::TypeUsize => self.ty_usize,
+			LangKey::TypeI8 => self.ty_i8,
+			LangKey::TypeI16 => self.ty_i16,
+			LangKey::TypeI32 => self.ty_i32,
+			LangKey::TypeI64 => self.ty_i64,
+			LangKey::TypeI128 => self.ty_i128,
+			LangKey::TypeU8 => self.ty_u8,
+			LangKey::TypeU16 => self.ty_u16,
+			LangKey::TypeU32 => self.ty_u32,
+			LangKey::TypeU64 => self.ty_u64,
+			LangKey::TypeU128 => self.ty_u128,
+			LangKey::TypeF16 => self.ty_f16,
+			LangKey::TypeF32 => self.ty_f32,
+			LangKey::TypeF64 => self.ty_f64,
+			LangKey::TypeF128 => self.ty_f128,
+			_ => return None,
+		})
+	}
+}

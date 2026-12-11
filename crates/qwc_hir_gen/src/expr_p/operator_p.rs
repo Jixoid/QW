@@ -16,7 +16,7 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err, send_err,
 };
-use qwc_hir::{self as hir, ExprCategory, PushOkApi};
+use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 use qwc_ast::{self as ast, Ident};
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
@@ -151,11 +151,26 @@ fn low_binary_arithmetic(
 
 	use ast::BinaryOp::*;
 	let (op_trt, op_sid) = match op {
-		Add => (ctx.ideps.prim_op().unwrap().op_add, ctx.sin.sid_add()),
-		Sub => (ctx.ideps.prim_op().unwrap().op_sub, ctx.sin.sid_sub()),
-		Mul => (ctx.ideps.prim_op().unwrap().op_mul, ctx.sin.sid_mul()),
-		Div => (ctx.ideps.prim_op().unwrap().op_div, ctx.sin.sid_div()),
-		Rem => (ctx.ideps.prim_op().unwrap().op_rem, ctx.sin.sid_rem()),
+		Add => (
+			ctx.lang_trait(sum, LangKey::TraitAdd, it.pos)?,
+			ctx.sin.sid_add(),
+		),
+		Sub => (
+			ctx.lang_trait(sum, LangKey::TraitSub, it.pos)?,
+			ctx.sin.sid_sub(),
+		),
+		Mul => (
+			ctx.lang_trait(sum, LangKey::TraitMul, it.pos)?,
+			ctx.sin.sid_mul(),
+		),
+		Div => (
+			ctx.lang_trait(sum, LangKey::TraitDiv, it.pos)?,
+			ctx.sin.sid_div(),
+		),
+		Rem => (
+			ctx.lang_trait(sum, LangKey::TraitRem, it.pos)?,
+			ctx.sin.sid_rem(),
+		),
 		_ => unreachable!(),
 	};
 
@@ -336,21 +351,24 @@ fn low_binary_condition(
 			Eq => hir::BoolConditionOp::Eq,
 			Ne => hir::BoolConditionOp::Ne,
 
-			Gt | Lt | GtEq | LtEq => ret_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"trait",
-						&format!(
-							"{}<{}>",
-							ctx.type_name(sum, ctx.ideps.prim_op().unwrap().op_partial_ord),
-							ctx.type_name(sum, rhs_ety)
-						),
-						&ctx.type_name(sum, lhs_ety),
-					]),
-					Label::new_pos(it.pos)
+			Gt | Lt | GtEq | LtEq => {
+				let trt = ctx.lang_trait(sum, LangKey::TraitPartialOrd, it.pos)?;
+				ret_err!(
+					sum,
+					Message::error(
+						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+							"trait",
+							&format!(
+								"{}<{}>",
+								ctx.type_name(sum, trt),
+								ctx.type_name(sum, rhs_ety)
+							),
+							&ctx.type_name(sum, lhs_ety),
+						]),
+						Label::new_pos(it.pos)
+					)
 				)
-			),
+			}
 
 			_ => panic!(),
 		};
@@ -368,22 +386,28 @@ fn low_binary_condition(
 
 	use ast::BinaryOp::*;
 	let (op_trt, op_sid) = match op {
-		Eq => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_eq()),
-		Ne => (ctx.ideps.prim_op().unwrap().op_partial_eq, ctx.sin.sid_ne()),
+		Eq => (
+			ctx.lang_trait(sum, LangKey::TraitPartialEq, it.pos)?,
+			ctx.sin.sid_eq(),
+		),
+		Ne => (
+			ctx.lang_trait(sum, LangKey::TraitPartialEq, it.pos)?,
+			ctx.sin.sid_ne(),
+		),
 		Lt => (
-			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.lang_trait(sum, LangKey::TraitPartialOrd, it.pos)?,
 			ctx.sin.sid_lt(),
 		),
 		LtEq => (
-			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.lang_trait(sum, LangKey::TraitPartialOrd, it.pos)?,
 			ctx.sin.sid_le(),
 		),
 		Gt => (
-			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.lang_trait(sum, LangKey::TraitPartialOrd, it.pos)?,
 			ctx.sin.sid_gt(),
 		),
 		GtEq => (
-			ctx.ideps.prim_op().unwrap().op_partial_ord,
+			ctx.lang_trait(sum, LangKey::TraitPartialOrd, it.pos)?,
 			ctx.sin.sid_ge(),
 		),
 		_ => panic!("unsupported condition operator: {:?}", op),
@@ -952,23 +976,23 @@ fn low_assign_arithmetic(
 	use ast::BinaryOp::*;
 	let (op_trt, op_sid) = match op {
 		Add => (
-			ctx.ideps.prim_op().unwrap().op_add_assign,
+			ctx.lang_trait(sum, LangKey::TraitAddAssign, it.pos)?,
 			ctx.sin.sid_add_assign(),
 		),
 		Sub => (
-			ctx.ideps.prim_op().unwrap().op_sub_assign,
+			ctx.lang_trait(sum, LangKey::TraitSubAssign, it.pos)?,
 			ctx.sin.sid_sub_assign(),
 		),
 		Mul => (
-			ctx.ideps.prim_op().unwrap().op_mul_assign,
+			ctx.lang_trait(sum, LangKey::TraitMulAssign, it.pos)?,
 			ctx.sin.sid_mul_assign(),
 		),
 		Div => (
-			ctx.ideps.prim_op().unwrap().op_div_assign,
+			ctx.lang_trait(sum, LangKey::TraitDivAssign, it.pos)?,
 			ctx.sin.sid_div_assign(),
 		),
 		Rem => (
-			ctx.ideps.prim_op().unwrap().op_rem_assign,
+			ctx.lang_trait(sum, LangKey::TraitRemAssign, it.pos)?,
 			ctx.sin.sid_rem_assign(),
 		),
 		_ => unreachable!(),
@@ -1184,11 +1208,16 @@ pub fn low_index(
 		}
 	};
 
-	let prim_op = ctx.ideps.prim_op().unwrap();
 	let (op_trt, op_sid) = if want_mut {
-		(prim_op.op_index_mut, ctx.sin.sid_index_mut())
+		(
+			ctx.lang_trait(sum, LangKey::TraitIndexMut, it.pos)?,
+			ctx.sin.sid_index_mut(),
+		)
 	} else {
-		(prim_op.op_index, ctx.sin.sid_index())
+		(
+			ctx.lang_trait(sum, LangKey::TraitIndex, it.pos)?,
+			ctx.sin.sid_index(),
+		)
 	};
 
 	let (op_fun, op_ret) =

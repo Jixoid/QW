@@ -20,9 +20,9 @@ use qwc_ast as ast;
 use qwc_cgen::{self as cgen, GenOptions, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
 use qwc_hir as hir;
 use qwc_mir as mir;
-use qwc_diagnostic::{Label, Message, Summary, msg::*};
 use qwc_parse::Parse;
 use qwc_hir_gen::HGen;
+use qwc_intrinsic::CoreKrate;
 use qwc_mir_gen::MGen;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
@@ -73,83 +73,6 @@ pub struct CompileInfo<'a> {
 }
 
 
-pub fn read_file(
-	fpath: &Path,
-	base_path: ast::DefPathId,
-	cre: &mut ast::Krate,
-	sin: &mut StrInterner,
-	far: &mut Files,
-	cfg: &ast::CfgCtx,
-) -> Result<(ast::Item, Summary), Error> {
-	let fi = {
-		let fid = far.add(fpath);
-		far.get(fid)
-	};
-
-	let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
-	let rng = ast::filter_cfg_items(cre, sin, rng, cfg);
-
-	let submods_to_load = {
-		let mut submods_to_load = vec![];
-
-		for id in cre.extra_get(rng) {
-			let it = cre.get(id);
-
-			if let ast::ItemKind::ModuleUnloaded = it.kind {
-				let name = sin.str(it.name.unwrap().sid()).to_string();
-				let path = {
-					let path1 = fpath.parent().unwrap().join(name.clone() + ".qw");
-					let path2 = fpath.parent().unwrap().join(&name).join("mod.qw");
-
-					match () {
-						_ if path1.exists() => path1,
-						_ if path2.exists() => path2,
-						_ => {
-							sum.add(Message::error(
-								COULD_NOT_FIND_MODULE_FILE,
-								Label::new(
-									it.name.unwrap(),
-									NOT_FOUND_IN_OR2.args(&[path1.to_str().unwrap(), path2.to_str().unwrap()]),
-								),
-							));
-							continue;
-						}
-					}
-				};
-
-				submods_to_load.push((id, path));
-			}
-		}
-
-		submods_to_load
-	};
-
-	for (id, path) in submods_to_load {
-		let mod_path = cre.get(id).path;
-		let _ = read_file(&path, mod_path, cre, sin, far, cfg).map(|(it, ssum)| {
-			let ast::ItemKind::Krate(rng) = it.kind else {
-				unreachable!()
-			};
-
-			cre.get_mut(id).kind = ast::ItemKind::ModuleFile(rng, it.pos.fid());
-
-			sum += ssum;
-		});
-	}
-
-	// Post
-	let this = ast::Item {
-		pos: start,
-		vis: ast::Visibility::Inherited,
-		name: None,
-		kind: ast::ItemKind::Krate(rng),
-		path: base_path,
-	};
-
-	Ok((this, sum))
-}
-
-
 pub fn build_ast_krate(
 	fpath: &Path,
 	far: &mut Files,
@@ -196,7 +119,7 @@ pub fn build_ast_krate(
 
 	let now = Instant::now();
 	let (root, sum) = {
-		let (root, sum) = read_file(&entry_file, root_path, &mut cre, &mut sin, far, cfg)?;
+		let (root, sum) = Parse::read_tree(&entry_file, root_path, &mut cre, &mut sin, far, cfg);
 
 		let id = cre.push(root);
 
@@ -687,21 +610,6 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 
 	// Layout
-	let hir_layinfo = hir::LayoutInfo {
-		str_lay: hir::Layout::DST,
-		bool_lay: hir::Layout::STATIC,
-		i8_lay: hir::Layout::STATIC,
-		i16_lay: hir::Layout::STATIC,
-		i32_lay: hir::Layout::STATIC,
-		i64_lay: hir::Layout::STATIC,
-		i128_lay: hir::Layout::STATIC,
-		bf16_lay: hir::Layout::STATIC,
-		f16_lay: hir::Layout::STATIC,
-		f32_lay: hir::Layout::STATIC,
-		f64_lay: hir::Layout::STATIC,
-		f128_lay: hir::Layout::STATIC,
-		ptr_size: hir::Layout::STATIC,
-	};
 
 	let mir_layinfo = mir::LayoutInfo {
 		fun: 0,
@@ -770,13 +678,17 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 	// Core setup
 	let mut deps = hir::Deps::default();
-	let core_cid = deps.get_next_id();
-	let (core_cre, core_exp, prims, prim_op) =
-		qwc_intrinsic::new_core(core_cid, &mut sin, &hir_layinfo, info.triple.0);
-	deps.add(core_cre);
-	deps.set_prims(prims);
-	deps.set_prim_op(prim_op);
-	let core_name = sin.sid("core");
+	let core =
+		CoreKrate::build(&mut deps, &mut sin, &mut far, &cfg, info.dialect).map_err(|sum| {
+			for emsg in &sum {
+				eprintln!("{}", emsg.display_human(&far))
+			}
+			eprint!("{}", sum);
+			Error::New | "could not build `core`"
+		})?;
+	let core_cid = core.cid;
+	let core_exp = core.exp;
+	let core_name = sin.sid_core();
 
 	// Load external dependency units (.qwu)
 	let mut dep_exps = Vec::with_capacity(info.deps.len());

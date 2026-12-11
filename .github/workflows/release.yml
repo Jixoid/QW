@@ -93,8 +93,8 @@ jobs:
           PKG_DIR="qw-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR/bin" dist
           cp target/${{ matrix.target }}/release/qw target/${{ matrix.target }}/release/qw-compiler target/${{ matrix.target }}/release/qw-lsp "$PKG_DIR/bin/"
-          cp -r rtl std sys "$PKG_DIR/"
-          rm -rf "$PKG_DIR/std/build" "$PKG_DIR/sys/build"
+          cp -r rtl core std sys "$PKG_DIR/"
+          rm -rf "$PKG_DIR/core/build" "$PKG_DIR/std/build" "$PKG_DIR/sys/build"
           cp LICENSE LICENSE-MPL-2.0 README.md README.tr.md "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
 
@@ -105,8 +105,8 @@ jobs:
           $pkgDir = "qw-$env:RELEASE_TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "$pkgDir/bin", dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/qw.exe, target/${{ matrix.target }}/release/qw-compiler.exe, target/${{ matrix.target }}/release/qw-lsp.exe "$pkgDir/bin/"
-          Copy-Item -Recurse rtl, std, sys "$pkgDir/"
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/std/build", "$pkgDir/sys/build"
+          Copy-Item -Recurse rtl, core, std, sys "$pkgDir/"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/core/build", "$pkgDir/std/build", "$pkgDir/sys/build"
           Copy-Item LICENSE, LICENSE-MPL-2.0, README.md, README.tr.md "$pkgDir/"
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
 

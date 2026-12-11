@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+
+
+![lang = "type::Ordering"]
+pub enum Ordering: i32 {
+	Less = -1,
+	Equal = 0,
+	Greater = 1,
+}
+
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::PartialEq"]
+	pub trait PartialEq {
+		fun eq(&self, other: &Rhs) -> bool;
+		fun ne(&self, other: &Rhs) -> bool;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Eq"]
+	pub trait Eq: PartialEq<Rhs> {}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::PartialOrd"]
+	pub trait PartialOrd: PartialEq<Rhs> {
+		fun partial_cmp(&self, other: &Rhs) -> ?Ordering;
+		fun lt(&self, other: &Rhs) -> bool;
+		fun le(&self, other: &Rhs) -> bool;
+		fun gt(&self, other: &Rhs) -> bool;
+		fun ge(&self, other: &Rhs) -> bool;
+	}
+}
+
+![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::Ord"]
+	pub trait Ord: PartialOrd<Rhs>, Eq<Rhs> {
+		fun cmp(&self, other: &Self) -> Ordering;
+	}
+}

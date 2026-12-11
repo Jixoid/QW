@@ -100,8 +100,12 @@ impl ItemParser {
 		let start = lex.get(sum)?;
 		let name = lex.get(sum)?.ident(sum, sin, far)?;
 
-		lex.get(sum)?.expect_kind(sum, WK::Eq)?;
-		let kind = TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+		let kind = if lex.peek(sum)?.kind() == WK::Semicolon {
+			None
+		} else {
+			lex.get(sum)?.expect_kind(sum, WK::Eq)?;
+			Some(TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?)
+		};
 		lex.get(sum)?.expect_kind(sum, WK::Semicolon)?;
 
 		let path = DefPath::Path {

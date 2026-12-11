@@ -15,6 +15,7 @@ mod arena;
 pub use arena::Arena;
 
 
+#[derive(Clone)]
 pub struct File {
 	fpath: String,
 	map: Vec<u8>,
@@ -34,7 +35,7 @@ impl File {
 }
 
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Files {
 	arena: Vec<File>,
 }

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+![lang = "type::bool"]
+pub using bool;
+
+![lang = "type::char"]
+pub using char;
+
+![lang = "type::str"]
+pub using str;
+
+
+![lang = "type::isize"]
+pub using isize;
+
+![lang = "type::usize"]
+pub using usize;
+
+![lang = "type::i8"]
+pub using i8;
+
+![lang = "type::i16"]
+pub using i16;
+
+![lang = "type::i32"]
+pub using i32;
+
+![lang = "type::i64"]
+pub using i64;
+
+![lang = "type::i128"]
+pub using i128;
+
+![lang = "type::u8"]
+pub using u8;
+
+![lang = "type::u16"]
+pub using u16;
+
+![lang = "type::u32"]
+pub using u32;
+
+![lang = "type::u64"]
+pub using u64;
+
+![lang = "type::u128"]
+pub using u128;
+
+
+![cfg(not(arch = "circt"))]
+![lang = "type::f16"]
+pub using f16;
+
+![cfg(not(arch = "circt"))]
+![lang = "type::f32"]
+pub using f32;
+
+![cfg(not(arch = "circt"))]
+![lang = "type::f64"]
+pub using f64;
+
+![cfg(not(arch = "circt"))]
+![lang = "type::f128"]
+pub using f128;

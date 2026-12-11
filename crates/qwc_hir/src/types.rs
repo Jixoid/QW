@@ -241,30 +241,3 @@ pub struct PrimTypes {
 	pub ty_f64: TypeId,
 	pub ty_f128: TypeId,
 }
-
-#[derive(Debug, Copy, Clone)]
-pub struct PrimOps {
-	pub op_add: TypeId,
-	pub op_sub: TypeId,
-	pub op_mul: TypeId,
-	pub op_div: TypeId,
-	pub op_rem: TypeId,
-
-	pub op_add_assign: TypeId,
-	pub op_sub_assign: TypeId,
-	pub op_mul_assign: TypeId,
-	pub op_div_assign: TypeId,
-	pub op_rem_assign: TypeId,
-
-	pub op_neg: TypeId,
-	pub op_not: TypeId,
-	pub op_deref: TypeId,
-	pub op_index: TypeId,
-	pub op_index_mut: TypeId,
-
-	pub op_partial_eq: TypeId,
-	pub op_eq: TypeId,
-	pub op_partial_ord: TypeId,
-	pub op_ord: TypeId,
-	pub ty_ordering: TypeId,
-}

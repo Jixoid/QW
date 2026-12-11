@@ -63,7 +63,7 @@ The compilation process is managed by `qwc_route::build` through four successive
 - **Lexer (`qwc_lexer`):** Reads the source file via memory-mapped buffers (`File`) in `qwc_arena`. Emits strongly-typed tokens (`Word`) consisting of `(offset, length, file_id, WK)` without heap allocations.
 - **Parser (`qwc_parse`):** Uses recursive descent and Pratt parsing for expressions with operator precedence. Builds the `ast::Krate` tree inside the AST arena.
 - **Module Loader:** Recursively resolves `mod <name>;` declarations into matching `<name>.qw` or `<name>/mod.qw` files on disk.
-- **Core Intrinsics Injection:** Initializes the compiler's `core` crate via `qwc_intrinsic::new_core`, registering primitive types (`bool`, `i8`..`i128`, `u8`..`u128`, `b8`..`b128`, `f16`..`f128`).
+- **Core Library:** Before the crate itself, the compiler builds the `core` library from `core/src/lib.qw` (`qwc_intrinsic::CoreKrate`). The primitive types, the operator, comparison and conversion traits and `Ordering` are declared there with `![lang]`; `qwc_intrinsic::Intrinsic` still adds `size_of`/`align_of` and the syscalls.
 - **Scope Collector (`qwc_resolve`):** Traverses the AST to establish lexical scopes, registers declared symbols, resolves imports (`use crate::...`, `use super::...`), and produces a `ScopeMap` and list of `impl` blocks.
 
 ### Pass 2: High-Level Intermediate Representation (HIR) & Type Checking

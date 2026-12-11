@@ -36,6 +36,39 @@ fn is_valid_git_arg(arg: &str) -> bool {
 	!arg.is_empty() && !arg.starts_with('-') && !arg.contains('\0')
 }
 
+
+pub struct DefaultDep;
+
+impl DefaultDep {
+	pub fn find(name: &str) -> Result<PathBuf, String> {
+		let env_key = match name {
+			"core" => "QW_CORE",
+			"sys" => "QW_SYS",
+			"std" => "QW_STD",
+			other => return Err(other.to_string()),
+		};
+
+		if let Ok(env_val) = std::env::var(env_key)
+			&& !env_val.is_empty()
+		{
+			let p = PathBuf::from(&env_val);
+			return if p.is_dir() { Ok(p) } else { Err(env_val) };
+		}
+
+		let sys_path = Path::new("/usr/lib/qwc").join(name);
+		if sys_path.is_dir() {
+			return Ok(sys_path);
+		}
+
+		std::env::current_exe()
+			.ok()
+			.and_then(|exe| fs::canonicalize(exe).ok())
+			.and_then(|real| Some(real.parent()?.parent()?.parent()?.join(name)))
+			.filter(|dir| dir.is_dir())
+			.ok_or_else(|| env_key.to_string())
+	}
+}
+
 pub fn find_deps(
 	sum: &mut Summary,
 	path: &Path,
@@ -86,43 +119,12 @@ pub fn find_deps(
 	for (entry_name, dep) in deps {
 		match &dep.from {
 			qwc_config::RepoFrom::Default => {
-				let env_key = match entry_name.as_str() {
-					"sys" => "QW_SYS",
-					"std" => "QW_STD",
-					other => {
-						ret_err!(sum, Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[other])));
-					}
-				};
-
-				let dir = if let Ok(env_val) = std::env::var(env_key)
-					&& !env_val.is_empty()
-				{
-					let p = PathBuf::from(&env_val);
-					if !p.is_dir() {
+				let dir = match DefaultDep::find(entry_name) {
+					Ok(dir) => dir,
+					Err(missing) => {
 						ret_err!(
 							sum,
-							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[&env_val]))
-						);
-					}
-					p
-				} else {
-					let sys_path = Path::new("/usr/lib/qwc").join(entry_name);
-					if sys_path.is_dir() {
-						sys_path
-					} else if let Ok(exe) = std::env::current_exe()
-						&& let Ok(real) = fs::canonicalize(exe)
-						&& let Some(dev_dir) = real
-							.parent()
-							.and_then(|p| p.parent())
-							.and_then(|p| p.parent())
-							.map(|p| p.join(entry_name))
-						&& dev_dir.is_dir()
-					{
-						dev_dir
-					} else {
-						ret_err!(
-							sum,
-							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[env_key]))
+							Message::error_nopos(FOLDER_X_NOT_FOUND.args(&[&missing]))
 						);
 					}
 				};

@@ -15,9 +15,10 @@ use qwc_ast::self as ast;
 use qwc_comptime::{Evaluator, GetConst};
 use qwc_diagnostic::{
 	Label, Message, Span,
-	Status::{Fail, Success},
+	Status::{self, Fail, Success},
 	StatusApi, Summary,
 	msg::*,
+	ret_err,
 };
 use qwc_hir::{self as hir, CID, Deps, HPoit, PathApi, PrimTypes};
 use qwc_resolve::{ImplFor, LocalScopeManager, Scope, ScopeMap};
@@ -117,6 +118,31 @@ pub struct CacheMap {
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
+	/// The trait bound to `key`; operators and conversions find their trait only this way.
+	pub fn lang_trait(&self, sum: &mut Summary, key: hir::LangKey, pos: Span) -> Status<hir::TypeId> {
+		let Some(item) = self
+			.cre
+			.lang_item(key)
+			.or_else(|| self.ideps.lang_item(key))
+		else {
+			ret_err!(
+				sum,
+				Message::error(
+					LANG_ITEM_X_IS_NOT_BOUND.args(&[key.name()]),
+					Label::new_pos(pos)
+				)
+			);
+		};
+		let hir::ItemKind::Using { kind } = self.get(item).kind else {
+			unreachable!()
+		};
+
+		Success(match self.get(kind).kind {
+			hir::TypeKind::GenericRaw { kind, .. } => kind,
+			_ => kind,
+		})
+	}
+
 	pub fn spec_of_path(&self, path: hir::DefPathId) -> Option<SpecInfo> {
 		let hir::DefPath::Spec {
 			generic,
@@ -532,9 +558,11 @@ impl<'ast, 'imod> HGen {
 		let cid = ideps.get_next_id();
 		let mut cre = hir::Krate::new(cid);
 
-		let prims = *ideps
-			.prims()
-			.expect("core primitive types must be initialized in deps");
+		let own_prims = ideps.prims().is_none();
+		let prims = match ideps.prims() {
+			Some(prims) => *prims,
+			None => hir::PrimTypes::create(&mut cre),
+		};
 		let mut tin = TypeInterner::new();
 		let mut sum = Summary::new();
 		let mut cmap = CacheMap {
@@ -638,6 +666,9 @@ impl<'ast, 'imod> HGen {
 		}
 		.run(dialect, &mut sum);
 
+		if own_prims {
+			ideps.set_prims(prims);
+		}
 		ideps.add(cre);
 
 		(Some(cid), sum)
