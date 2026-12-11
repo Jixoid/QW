@@ -22,7 +22,7 @@ use qwc_hir::{self as hir, PushOkApi, Span, TypeAttr};
 
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
-use crate::{Ctx, ExprLow, FunCtx};
+use crate::{Ctx, ExprLow, FunCtx, Specialization};
 
 mod combinated_p;
 mod enum_p;
@@ -37,7 +37,31 @@ mod variant_p;
 pub struct TypeLow;
 
 impl TypeLow {
+	/// A bare generic whose parameters all have defaults becomes its default instance
 	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
+		let ty = Self::low_allow_generic(ctx, sum, id)?;
+		Status::Success(Self::apply_defaults(ctx, sum, ty))
+	}
+
+	pub fn apply_defaults(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> hir::TypeId {
+		let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(ty).kind else {
+			return ty;
+		};
+		if !Specialization::all_defaulted(ctx, generic) {
+			return ty;
+		}
+		let fctx = FunCtx::new_const(Span::BUILTIN);
+		match Specialization::low_args(ctx, sum, &fctx, generic, &[], Span::BUILTIN) {
+			Status::Success(args) => Specialization::spec_type(ctx, sum, generic, &args, kind),
+			_ => ty,
+		}
+	}
+
+	pub fn low_allow_generic(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::TypeId,
+	) -> Status<hir::TypeId> {
 		if let Some(&id) = ctx.cmap.cache_type.get(&id) {
 			return Status::Success(id);
 		}
@@ -162,11 +186,7 @@ impl TypeLow {
 		let kind = Self::low(ctx, sum, kind)?;
 
 		let mut addr = addrspace
-			.map(|(id, _)| {
-				let fctx = FunCtx::new_const(ctx.src.get(id).pos);
-
-				ExprLow::low(ctx, &fctx, sum, id)
-			})
+			.map(|(id, _)| Self::low_addrspace(ctx, sum, id))
 			.transpose()?;
 
 		if ctx
@@ -220,11 +240,7 @@ impl TypeLow {
 		let kind = Self::low(ctx, sum, kind)?;
 
 		let mut addr = addrspace
-			.map(|(id, _)| {
-				let fctx = FunCtx::new_const(ctx.src.get(id).pos);
-
-				ExprLow::low(ctx, &fctx, sum, id)
-			})
+			.map(|(id, _)| Self::low_addrspace(ctx, sum, id))
 			.transpose()?;
 
 		if ctx
@@ -321,6 +337,18 @@ impl TypeLow {
 
 
 	// Sequentiel
+	/// Lowers the address space of a reference or pointer type (`&:N T`, `^:N T`). It is a `u16`
+	fn low_addrspace(ctx: &mut Ctx, sum: &mut Summary, id: ast::ExprId) -> Status<hir::ExprId> {
+		let pos = ctx.src.get(id).pos;
+		let fctx = FunCtx::new_const(pos);
+
+		let addr = ExprLow::low(ctx, &fctx, sum, id)?;
+		let addr_ty = ctx.cre.get(addr).ety;
+		TypeMatch::matches(ctx, sum, ctx.prims.ty_u16, addr_ty, pos, None)?;
+
+		Success(addr)
+	}
+
 	fn low_array(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -638,6 +666,27 @@ impl TypeMatch {
 
 				let len1 = eval.eval(sum, l1)?.get_u64(sum)?;
 				let len2 = eval.eval(sum, l2)?.get_u64(sum)?;
+
+				if len1 == len2 {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+				} else {
+					ret_err!(
+						sum,
+						Message::error(
+							MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+			}
+
+			(hir::TypeKind::Vector(t1, l1), hir::TypeKind::Vector(t2, l2)) => {
+				let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
+					.eval(sum, l1)?
+					.get_u64(sum)?;
+				let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
+					.eval(sum, l2)?
+					.get_u64(sum)?;
 
 				if len1 == len2 {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)

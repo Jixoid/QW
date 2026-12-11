@@ -14,7 +14,7 @@ use qwc_mir::{self as mir, LayoutInfo};
 use qwc_string_interner::StrInterner;
 
 use qwc_target::DialectOption;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use qwc_resolve::ExportMap;
 
@@ -55,6 +55,7 @@ pub struct CacheMap {
 	pub(crate) cache_item: FxHashMap<hir::ItemId, Option<mir::SymbId>>,
 	pub(crate) cache_vmt: FxHashMap<(hir::TypeId, hir::TypeId), mir::SymbId>,
 	pub(crate) cache_variant: FxHashMap<hir::TypeId, crate::niche::VariantEncoding>,
+	pub(crate) lowering_types: FxHashSet<hir::TypeId>,
 }
 
 
@@ -77,6 +78,7 @@ impl<'ast, 'hir, 'a> MGen {
 			cache_item: FxHashMap::default(),
 			cache_vmt: FxHashMap::default(),
 			cache_variant: FxHashMap::default(),
+			lowering_types: Default::default(),
 		};
 
 		let root = src.root().unwrap();

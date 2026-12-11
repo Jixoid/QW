@@ -11,12 +11,18 @@
 use qwc_mir::{self as mir, FloatKind, TypeId, TypeKind};
 use rspirv::dr::Builder;
 use rspirv::spirv::{StorageClass, Word};
+use qwc_target::GpuAddrSpace;
 use rustc_hash::FxHashMap;
 
 
 pub struct TypeLow {
 	type_cache: FxHashMap<TypeId, Word>,
 	ptr_cache: FxHashMap<(TypeId, StorageClass), Word>,
+	int_words: FxHashMap<Word, (u32, bool)>,
+	/// rspirv does not deduplicate constants; equal constants must share an id, or types built
+	/// from them (array lengths) would differ.
+	const_cache: FxHashMap<(Word, u64), Word>,
+	bool_cache: FxHashMap<bool, Word>,
 }
 
 impl TypeLow {
@@ -24,7 +30,56 @@ impl TypeLow {
 		Self {
 			type_cache: FxHashMap::default(),
 			ptr_cache: FxHashMap::default(),
+			int_words: FxHashMap::default(),
+			const_cache: FxHashMap::default(),
+			bool_cache: FxHashMap::default(),
 		}
+	}
+
+	/// A scalar constant of type `ty` with the given bits. `wide` selects a 64-bit literal
+	pub fn constant(&mut self, b: &mut Builder, ty: Word, bits: u64, wide: bool) -> Word {
+		*self.const_cache.entry((ty, bits)).or_insert_with(|| {
+			if wide {
+				b.constant_bit64(ty, bits)
+			} else {
+				b.constant_bit32(ty, bits as u32)
+			}
+		})
+	}
+
+	pub fn constant_bool(&mut self, b: &mut Builder, v: bool) -> Word {
+		*self.bool_cache.entry(v).or_insert_with(|| {
+			let bool_ty = b.type_bool();
+			if v {
+				b.constant_true(bool_ty)
+			} else {
+				b.constant_false(bool_ty)
+			}
+		})
+	}
+
+	pub fn array_type(
+		&mut self,
+		b: &mut Builder,
+		cre: &mir::Krate,
+		elem: TypeId,
+		len: u64,
+	) -> Result<Word, String> {
+		let elem_w = self.low(b, cre, elem)?;
+		let u32_ty = self.int_type(b, 32, false);
+		let len_id = self.constant(b, u32_ty, len, false);
+		Ok(b.type_array(elem_w, len_id))
+	}
+
+	pub fn int_type(&mut self, b: &mut Builder, width: u32, signed: bool) -> Word {
+		let w = b.type_int(width, signed as u32);
+		self.int_words.insert(w, (width, signed));
+		w
+	}
+
+	/// Width and signedness of an integer type, if `ty` is one
+	pub fn int_info(&self, ty: Word) -> Option<(u32, bool)> {
+		self.int_words.get(&ty).copied()
 	}
 
 	pub fn low(&mut self, b: &mut Builder, cre: &mir::Krate, ty: TypeId) -> Result<Word, String> {
@@ -36,30 +91,29 @@ impl TypeLow {
 		let word = match it.kind {
 			TypeKind::Unit => b.type_void(),
 			TypeKind::Bool => b.type_bool(),
-			TypeKind::Int(bits, signed) => b.type_int(bits.get(), if signed { 1 } else { 0 }),
+			TypeKind::Int(bits, signed) => self.int_type(b, bits.get(), signed),
 			TypeKind::Float(fk) => match fk {
 				FloatKind::F16 | FloatKind::BF16 => b.type_float(16, None),
 				FloatKind::F32 => b.type_float(32, None),
 				FloatKind::F64 => b.type_float(64, None),
 				FloatKind::F128 => return Err("128-bit float is not supported in SPIR-V".to_string()),
 			},
-			TypeKind::Ptr(space) => {
-				// Default storage class based on address space (0: Function, 1: Uniform, 2: StorageBuffer, etc.)
-				let sc = match space {
-					1 => StorageClass::Uniform,
-					2 => StorageClass::StorageBuffer,
-					3 => StorageClass::Workgroup,
-					_ => StorageClass::Function,
-				};
-				// For void / untyped pointers or generic pointers in SPIR-V, pointer to u8/i32
-				let elem_ty = b.type_int(8, 0);
-				b.type_pointer(None, sc, elem_ty)
+			TypeKind::Ptr { space, pointee } => {
+				let sc = storage_class(space)?;
+				let pointee = pointee.ok_or_else(|| {
+					"SPIR-V: pointer without a pointee type (untyped pointers are not supported)".to_string()
+				})?;
+				let inner_w = self.low(b, cre, pointee)?;
+				b.type_pointer(None, sc, inner_w)
 			}
 			TypeKind::Fun { args, ret } => {
 				let ret_w = self.low(b, cre, ret)?;
 				let mut arg_ws = Vec::new();
 				for arg_id in cre.extra_get(args) {
-					arg_ws.push(self.low(b, cre, arg_id)?);
+					// `()` parameters have no value and are dropped.
+					if !matches!(cre.get(arg_id).kind, TypeKind::Unit) {
+						arg_ws.push(self.low(b, cre, arg_id)?);
+					}
 				}
 				b.type_function(ret_w, arg_ws)
 			}
@@ -70,18 +124,29 @@ impl TypeLow {
 				}
 				b.type_struct(field_ws)
 			}
-			TypeKind::Array(elem, len) => {
+			TypeKind::Array(elem, len) => self.array_type(b, cre, elem, len)?,
+			TypeKind::Vector(elem, len) => {
+				if !(2..=4).contains(&len) {
+					return Err(format!(
+						"SPIR-V: vectors must have 2 to 4 components, not {len}"
+					));
+				}
 				let elem_w = self.low(b, cre, elem)?;
-				let u32_ty = b.type_int(32, 0);
-				let len_id = b.constant_bit32(u32_ty, len as u32);
-				b.type_array(elem_w, len_id)
+				b.type_vector(elem_w, len)
 			}
-			TypeKind::Slice(elem) => {
-				// Slice is lowered as struct { ptr, len }
-				let elem_w = self.low(b, cre, elem)?;
-				let ptr_ty = b.type_pointer(None, StorageClass::Function, elem_w);
-				let len_ty = b.type_int(64, 0);
-				b.type_struct(vec![ptr_ty, len_ty])
+			TypeKind::Matrix { col, cols } => {
+				let float_col = matches!(
+					cre.get(col).kind,
+					TypeKind::Vector(e, _) if matches!(cre.get(e).kind, TypeKind::Float(_))
+				);
+				if !float_col || !(2..=4).contains(&cols) {
+					return Err("SPIR-V: matrices need 2 to 4 float vector columns".to_string());
+				}
+				let col_w = self.low(b, cre, col)?;
+				b.type_matrix(col_w, cols)
+			}
+			TypeKind::Slice(..) => {
+				return Err("SPIR-V: slices are not supported yet".to_string());
 			}
 		};
 
@@ -104,4 +169,24 @@ impl TypeLow {
 		self.ptr_cache.insert((elem_ty, sc), ptr_w);
 		Ok(ptr_w)
 	}
+}
+
+
+/// Maps a QW GPU address space to its SPIR-V storage class
+pub fn storage_class(space: u16) -> Result<StorageClass, String> {
+	let space = GpuAddrSpace::from_u16(space)
+		.ok_or_else(|| format!("SPIR-V: unknown address space {space}"))?;
+
+	Ok(match space {
+		GpuAddrSpace::Function => StorageClass::Function,
+		GpuAddrSpace::Private => StorageClass::Private,
+		GpuAddrSpace::Uniform => StorageClass::Uniform,
+		GpuAddrSpace::StorageBuffer => StorageClass::StorageBuffer,
+		GpuAddrSpace::PushConstant => StorageClass::PushConstant,
+		GpuAddrSpace::PhysicalStorageBuffer => StorageClass::PhysicalStorageBuffer,
+		GpuAddrSpace::Input => StorageClass::Input,
+		GpuAddrSpace::Output => StorageClass::Output,
+		GpuAddrSpace::UniformConstant => StorageClass::UniformConstant,
+		GpuAddrSpace::Workgroup => StorageClass::Workgroup,
+	})
 }

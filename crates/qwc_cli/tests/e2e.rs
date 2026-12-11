@@ -345,6 +345,45 @@ pub fun main() {
 }
 
 #[test]
+fn e2e_nested_loops_break_continue_targets() {
+	let env = QwTestEnv::new("nested_loop_targets");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var total: i32 = 0;
+	var i: i32 = 0;
+	while i < 5 {
+		i = i + 1;
+		if i == 2 {
+			continue;
+		}
+
+		var j: i32 = 0;
+		let inner: i32 = loop {
+			j = j + 1;
+			if j == 3 {
+				continue;
+			}
+			if j > 4 {
+				break j;
+			}
+		};
+
+		total = total + inner;
+	}
+	exit(total);
+}
+"#,
+	);
+	// The outer loop runs the inner loop for i = 1, 3, 4, 5 (i = 2 is skipped); each yields 5.
+	assert_eq!(code, 20);
+}
+
+#[test]
 fn e2e_struct_mixed_align_fields() {
 	let env = QwTestEnv::new("struct_mixed_align");
 	let code = env.compile_and_run(
@@ -2008,4 +2047,231 @@ pub fun main() {
 "#,
 	);
 	assert_eq!(code, 19);
+}
+
+#[test]
+fn e2e_generic_default_type_params() {
+	let env = QwTestEnv::new("generic_defaults");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+generic<T = i64> {
+	pub struct Pair {
+		pub a: T;
+		pub b: T;
+	}
+}
+
+generic<A, B = A> {
+	pub struct Two {
+		pub a: A;
+		pub b: B;
+	}
+}
+
+generic<T = i32> {
+	pub fun size() -> i32 { ret core::size_of::<T>() as i32; }
+}
+
+generic<T = i64> {
+	pub struct Box {
+		pub v: T;
+	}
+	pub fun wrap(v: T) -> Box { ret Box { v: v }; }
+	pub fun box_size() -> i32 { ret core::size_of::<Box>() as i32; }
+}
+
+fun take(p: &Pair) -> i64 { ret p.b; }
+
+![entry]
+pub fun main() {
+	let p: Pair = Pair { a: 3, b: 4 };
+	let q: Pair<i64> = p;
+	let t = Two::<i16> { a: 1, b: 2 };
+	let u = Two::<i8, i32> { a: 1, b: 2 };
+	let w = wrap::<i8>(5);
+
+	if take(q.&) == 4
+		&& size() == 4
+		&& size::<i16>() == 2
+		&& core::size_of::<Pair>() == 16
+		&& core::size_of::<Two<i16>>() == 4
+		&& core::size_of::<Two<i8, i32>>() == 8
+		&& (t.b as i32) == 2
+		&& u.b == 2
+		&& (w.v as i32) == 5
+		&& box_size() == 8
+		&& box_size::<i16>() == 2
+	{
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_generic_defaults_cross_crate() {
+	let env = QwTestEnv::new("generic_defaults_cross_crate");
+	let lib_src = env.write_src(
+		"lib/lib.qw",
+		r#"
+generic<T = i64> {
+	pub struct Pair {
+		pub a: T;
+		pub b: T;
+	}
+}
+
+generic<A, B = A> {
+	pub fun size_b(a: A, b: B) -> i32 { ret core::size_of::<B>() as i32; }
+}
+"#,
+	);
+	let lib_out = env.dir.join("lib_out");
+	let lib = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			lib_src.to_str().unwrap(),
+			"--outdir",
+			lib_out.to_str().unwrap(),
+			"--krate-name",
+			"lib",
+			"--no-link",
+		])
+		.output()
+		.expect("failed to compile lib crate");
+	assert!(
+		lib.status.success(),
+		"lib compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&lib.stderr)
+	);
+
+	let app_src = env.write_src(
+		"app/main.qw",
+		r#"
+use lib::*;
+
+![C]
+fun exit(code: i32);
+
+fun take(p: &Pair) -> i64 { ret p.b; }
+
+![entry]
+pub fun main() {
+	let p = Pair { a: 3, b: 4 };
+	let q: Pair<i64> = p;
+	exit((take(q.&) as i32) + size_b::<i16>(1, 2) * 10 + size_b::<i16, i8>(1, 2) * 100);
+}
+"#,
+	);
+	let bin = env.dir.join("app_bin");
+	let app = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			app_src.to_str().unwrap(),
+			"--outdir",
+			env.dir.join("app_out").to_str().unwrap(),
+			"-o",
+			bin.to_str().unwrap(),
+			"--dep",
+			&format!("lib={}", lib_out.display()),
+			"--rtl",
+			QwTestEnv::rtl_dir().to_str().unwrap(),
+		])
+		.output()
+		.expect("failed to compile app crate");
+	assert!(
+		app.status.success(),
+		"app compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&app.stderr)
+	);
+
+	let run = Command::new(&bin).status().expect("failed to run app");
+	// 4 + 2 * 10 + 1 * 100
+	assert_eq!(run.code(), Some(124));
+}
+
+#[test]
+fn e2e_generic_default_must_be_trailing() {
+	let env = QwTestEnv::new("generic_default_order");
+	env.check_err(
+		r#"
+generic<T = i32, U> {
+	pub struct S { pub a: T; pub b: U; }
+}
+
+![entry]
+pub fun main() {}
+"#,
+		"E0039",
+	);
+}
+
+#[test]
+fn e2e_generic_default_cannot_use_later_param() {
+	let env = QwTestEnv::new("generic_default_forward");
+	env.check_err(
+		r#"
+generic<T = U, U = i32> {
+	pub struct S { pub a: T; pub b: U; }
+}
+
+![entry]
+pub fun main() {}
+"#,
+		"E003a",
+	);
+}
+
+#[test]
+fn e2e_generic_value_param_cannot_have_default() {
+	let env = QwTestEnv::new("generic_default_value");
+	env.check_err(
+		r#"
+generic<N = i32: usize> {
+	pub struct S { pub a: i32; }
+}
+
+![entry]
+pub fun main() {}
+"#,
+		"E003b",
+	);
+}
+
+#[test]
+fn e2e_generic_default_argument_count() {
+	let env = QwTestEnv::new("generic_default_count");
+	env.check_err(
+		r#"
+generic<A, B = A> {
+	pub struct S { pub a: A; pub b: B; }
+}
+
+![entry]
+pub fun main() {
+	let _x = core::size_of::<S<i8, i8, i8>>();
+}
+"#,
+		"E003c",
+	);
+}
+
+#[test]
+fn e2e_simd_vector_same_length_matches() {
+	let env = QwTestEnv::new("simd_same_len");
+	env.check_ok("fun f(a: [f32 * 3]) -> [f32 * 3] { a }\n");
+}
+
+#[test]
+fn e2e_simd_vector_length_mismatch_error() {
+	let env = QwTestEnv::new("simd_len_mismatch");
+	env.check_err("fun f(a: [f32 * 3]) -> [f32 * 2] { a }\n", "E000c");
 }

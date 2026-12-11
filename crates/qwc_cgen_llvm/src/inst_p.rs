@@ -13,6 +13,7 @@ use qwc_mir::{self as mir, Expr, SSA};
 use crate::{
 	FunCtx, TypeLow, ValueLow,
 	cgen::{CtxI, CtxM},
+	math_p::MathLow,
 };
 
 
@@ -121,7 +122,16 @@ impl InstLow {
 								.unwrap()
 						}
 					}
-					other => panic!("Gep requires struct or array type, got {other:?}"),
+					inkwell::types::BasicTypeEnum::VectorType(vec_ty) => {
+						let idx_v = ictx.ctx.i32_type().const_int(idx as u64, false);
+						unsafe {
+							ictx
+								.builder
+								.build_gep(vec_ty.get_element_type(), target_ptr, &[idx_v], "")
+								.unwrap()
+						}
+					}
+					other => panic!("Gep requires struct, array or vector type, got {other:?}"),
 				};
 				fctx.ssa_map.insert(dest, field_ptr.into());
 			}
@@ -164,63 +174,23 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_int_value();
-				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_int_value();
+				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
+				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
 
+				use inkwell::values::InstructionOpcode as Op;
 				use mir::IntArithmeticFlg2::*;
 
-				match op {
-					mir::IntArithmeticOp::Add => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_int_add(lhs, rhs, "").unwrap().into(),
-					),
-					mir::IntArithmeticOp::Sub => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_int_sub(lhs, rhs, "").unwrap().into(),
-					),
-					mir::IntArithmeticOp::Mul => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_int_mul(lhs, rhs, "").unwrap().into(),
-					),
-
-					mir::IntArithmeticOp::Div => match flg2 {
-						Signed => fctx.ssa_map.insert(
-							dest,
-							ictx
-								.builder
-								.build_int_signed_div(lhs, rhs, "")
-								.unwrap()
-								.into(),
-						),
-						Unsigned => fctx.ssa_map.insert(
-							dest,
-							ictx
-								.builder
-								.build_int_unsigned_div(lhs, rhs, "")
-								.unwrap()
-								.into(),
-						),
-					},
-
-					mir::IntArithmeticOp::Rem => match flg2 {
-						Signed => fctx.ssa_map.insert(
-							dest,
-							ictx
-								.builder
-								.build_int_signed_rem(lhs, rhs, "")
-								.unwrap()
-								.into(),
-						),
-						Unsigned => fctx.ssa_map.insert(
-							dest,
-							ictx
-								.builder
-								.build_int_unsigned_rem(lhs, rhs, "")
-								.unwrap()
-								.into(),
-						),
-					},
+				let op = match (op, flg2) {
+					(mir::IntArithmeticOp::Add, _) => Op::Add,
+					(mir::IntArithmeticOp::Sub, _) => Op::Sub,
+					(mir::IntArithmeticOp::Mul, _) => Op::Mul,
+					(mir::IntArithmeticOp::Div, Signed) => Op::SDiv,
+					(mir::IntArithmeticOp::Div, Unsigned) => Op::UDiv,
+					(mir::IntArithmeticOp::Rem, Signed) => Op::SRem,
+					(mir::IntArithmeticOp::Rem, Unsigned) => Op::URem,
 				};
+				let res = ictx.builder.build_binop(op, lhs, rhs, "").unwrap();
+				fctx.ssa_map.insert(dest, res);
 			}
 
 			Expr::IntCondition {
@@ -313,7 +283,16 @@ impl InstLow {
 			}
 
 			Expr::IntUnary { op, kind, val } => {
-				let val = ValueLow::low(uctx, ictx, fctx, &val).into_int_value();
+				let val = ValueLow::low(uctx, ictx, fctx, &val);
+				if let inkwell::values::BasicValueEnum::VectorValue(v) = val {
+					let res = match op {
+						mir::IntUnaryOp::Neg => ictx.builder.build_int_neg(v, "").unwrap(),
+						mir::IntUnaryOp::Not => ictx.builder.build_not(v, "").unwrap(),
+					};
+					fctx.ssa_map.insert(dest, res.into());
+					return;
+				}
+				let val = val.into_int_value();
 				let is_bool = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Bool);
 
 				match op {
@@ -370,30 +349,32 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_float_value();
-				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_float_value();
+				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
+				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
+
+				use inkwell::values::InstructionOpcode as Op;
+				let binop = |op| Some(ictx.builder.build_binop(op, lhs, rhs, "").unwrap());
+				let res = match op {
+					mir::FloatArithmeticOp::Add => binop(Op::FAdd),
+					mir::FloatArithmeticOp::Sub => binop(Op::FSub),
+					mir::FloatArithmeticOp::Mul => binop(Op::FMul),
+					mir::FloatArithmeticOp::Div => binop(Op::FDiv),
+					mir::FloatArithmeticOp::Rem => binop(Op::FRem),
+					_ => None,
+				};
+				if let Some(res) = res {
+					fctx.ssa_map.insert(dest, res);
+					return;
+				}
+				let lhs = lhs.into_float_value();
+				let rhs = rhs.into_float_value();
 
 				match op {
-					mir::FloatArithmeticOp::Add => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_float_add(lhs, rhs, "").unwrap().into(),
-					),
-					mir::FloatArithmeticOp::Sub => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_float_sub(lhs, rhs, "").unwrap().into(),
-					),
-					mir::FloatArithmeticOp::Mul => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_float_mul(lhs, rhs, "").unwrap().into(),
-					),
-					mir::FloatArithmeticOp::Div => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_float_div(lhs, rhs, "").unwrap().into(),
-					),
-					mir::FloatArithmeticOp::Rem => fctx.ssa_map.insert(
-						dest,
-						ictx.builder.build_float_rem(lhs, rhs, "").unwrap().into(),
-					),
+					mir::FloatArithmeticOp::Add
+					| mir::FloatArithmeticOp::Sub
+					| mir::FloatArithmeticOp::Mul
+					| mir::FloatArithmeticOp::Div
+					| mir::FloatArithmeticOp::Rem => unreachable!(),
 					mir::FloatArithmeticOp::Min => {
 						let cond = ictx
 							.builder
@@ -465,7 +446,21 @@ impl InstLow {
 			}
 
 			Expr::FloatUnary { op, kind: _, val } => {
-				let val = ValueLow::low(uctx, ictx, fctx, &val).into_float_value();
+				let val = ValueLow::low(uctx, ictx, fctx, &val);
+				if let inkwell::values::BasicValueEnum::VectorValue(v) = val {
+					let res = match op {
+						mir::FloatUnaryOp::Neg => ictx.builder.build_float_neg(v, "").unwrap().into(),
+						mir::FloatUnaryOp::Abs => {
+							MathLow { ictx }.math(mir::MathOp::Abs, v.get_type().into(), &[val])
+						}
+						mir::FloatUnaryOp::Sqrt => {
+							MathLow { ictx }.math(mir::MathOp::Sqrt, v.get_type().into(), &[val])
+						}
+					};
+					fctx.ssa_map.insert(dest, res);
+					return;
+				}
+				let val = val.into_float_value();
 
 				match op {
 					mir::FloatUnaryOp::Neg => {
@@ -505,6 +500,50 @@ impl InstLow {
 						.unwrap(),
 				};
 				fctx.ssa_map.insert(dest, casted.into());
+			}
+
+			Expr::Construct { kind, args } => {
+				let ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let args = ictx
+					.cre
+					.extra_get(args)
+					.map(|id| ValueLow::low(uctx, ictx, fctx, ictx.cre.get(id)))
+					.collect::<Vec<_>>();
+				fctx
+					.ssa_map
+					.insert(dest, MathLow { ictx }.construct(ty, &args));
+			}
+
+			Expr::Extract { kind: _, val, idx } => {
+				let val = ValueLow::low(uctx, ictx, fctx, &val);
+				fctx
+					.ssa_map
+					.insert(dest, MathLow { ictx }.extract(val, idx));
+			}
+
+			Expr::Shuffle {
+				kind: _,
+				lhs,
+				rhs,
+				mask,
+				len,
+			} => {
+				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
+				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
+				let res = MathLow { ictx }.shuffle(lhs, rhs, &mask[..len as usize]);
+				fctx.ssa_map.insert(dest, res);
+			}
+
+			Expr::Math { op, kind, args } => {
+				let ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let args = ictx
+					.cre
+					.extra_get(args)
+					.map(|id| ValueLow::low(uctx, ictx, fctx, ictx.cre.get(id)))
+					.collect::<Vec<_>>();
+				fctx
+					.ssa_map
+					.insert(dest, MathLow { ictx }.math(op, ty, &args));
 			}
 
 			Expr::FloatToIntCast { kind, val, signed } => {
@@ -611,6 +650,10 @@ impl InstLow {
 			| Expr::FloatCast { .. } => panic!(),
 
 			Expr::IntToFloatCast { .. } | Expr::FloatToIntCast { .. } => panic!(),
+
+			Expr::Construct { .. } | Expr::Extract { .. } | Expr::Shuffle { .. } | Expr::Math { .. } => {
+				panic!()
+			}
 		}
 	}
 }

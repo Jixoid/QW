@@ -26,6 +26,7 @@ pub enum ThingKind {
 
 	NamedExpr(Ident, ExprId),
 	NamedType(Ident, TypeId),
+	DefaultType(Ident, TypeId),
 
 	Alias(ThingId, Ident),
 

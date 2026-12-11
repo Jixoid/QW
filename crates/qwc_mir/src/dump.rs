@@ -11,12 +11,12 @@
 use std::fmt;
 
 use owo_colors::OwoColorize;
-use qwc_dump::{kw, lit_bool, lit_num, name, op, punct, tmpval, ty, write_indent};
+use qwc_dump::{attr, kw, lit_bool, lit_num, name, op, punct, tmpval, ty, write_indent};
 use qwc_string_interner::StrInterner;
 
 use crate::{
-	AnyId, Block, BlokId, Const, Expr, Inst, Krate, Layout, SymbId, Symbol, SymbolKind, SymbolStat,
-	Terminator, Type, TypeId, TypeKind, Value, ValueId,
+	AnyId, Block, BlokId, Const, Expr, Inst, Krate, Layout, Merge, SymbId, Symbol, SymbolKind,
+	SymbolStat, Terminator, Type, TypeId, TypeKind, Value, ValueId,
 	id::{InstId, MirId, NodeKind, SpecAny},
 	types::FloatKind,
 };
@@ -163,7 +163,14 @@ impl DumpHandler for Type {
 
 			TypeKind::Bool => write!(f, "{}", ty("bool"))?,
 
-			TypeKind::Ptr(addr) => write!(f, "{}{}{}{}", ty("ptr"), punct("("), addr, punct(")"))?,
+			TypeKind::Ptr { space, pointee } => {
+				write!(f, "{}{}{}", ty("ptr"), punct("("), space)?;
+				if let Some(pointee) = pointee {
+					write!(f, "{} ", punct(","))?;
+					pointee.dump(cre, sin, f, indent)?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
 
 			TypeKind::Int(bits, signed) => {
 				let prefix = if signed { "i" } else { "u" };
@@ -182,6 +189,18 @@ impl DumpHandler for Type {
 				write!(f, "{}", punct("["))?;
 				elem.dump(cre, sin, f, indent)?;
 				write!(f, "{}", punct("]"))?;
+			}
+
+			TypeKind::Vector(elem, count) => {
+				write!(f, "{}", punct("<"))?;
+				elem.dump(cre, sin, f, indent)?;
+				write!(f, " {} {}{}", punct("x"), lit_num(count), punct(">"))?;
+			}
+
+			TypeKind::Matrix { col, cols } => {
+				write!(f, "{}{}", ty("mat"), punct("["))?;
+				col.dump(cre, sin, f, indent)?;
+				write!(f, "{} {}{}", punct(";"), lit_num(cols), punct("]"))?;
 			}
 
 			TypeKind::Fun { args, ret } => {
@@ -226,7 +245,29 @@ impl DumpHandler for Block {
 		f: &mut fmt::Formatter,
 		indent: usize,
 	) -> fmt::Result {
-		writeln!(f, "{}", punct("{"))?;
+		write!(f, "{}", punct("{"))?;
+		match self.merge {
+			Some(Merge::Selection { merge_bb }) => write!(
+				f,
+				" {} {}",
+				attr("merge"),
+				format!("#{}", merge_bb.idx()).purple().bold()
+			)?,
+			Some(Merge::Loop {
+				merge_bb,
+				continue_bb,
+			}) => write!(
+				f,
+				" {} {}{} {} {}",
+				attr("loop_merge"),
+				format!("#{}", merge_bb.idx()).purple().bold(),
+				punct(","),
+				attr("continue"),
+				format!("#{}", continue_bb.idx()).purple().bold()
+			)?,
+			None => {}
+		}
+		writeln!(f)?;
 
 		for id in cre.extra_get(self.insts) {
 			let it: &Inst = cre.get(id);
@@ -344,6 +385,52 @@ impl DumpHandler for Expr {
 				write!(f, " ")?;
 
 				target.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::Construct { kind, args } => {
+				write!(f, "{} ", kw("construct"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
+			Expr::Extract { kind, val, idx } => {
+				write!(f, "{} ", kw("extract"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+				write!(f, "{} {}", punct(","), lit_num(idx))?;
+			}
+
+			Expr::Shuffle {
+				kind,
+				lhs,
+				rhs,
+				mask,
+				len,
+			} => {
+				write!(f, "{} ", kw("shuffle"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				lhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} ", punct(","))?;
+				rhs.dump(cre, sin, f, indent)?;
+				write!(f, "{} {:?}", punct(","), &mask[..len as usize])?;
+			}
+
+			Expr::Math { op, kind, args } => {
+				write!(f, "{} ", kw(format!("{op:?}").to_lowercase()))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
 			}
 
 			Expr::Call { callee, args } => {

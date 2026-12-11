@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+mod dialect_p;
 mod expr_p;
 mod hgen;
 mod infer_lit;

@@ -69,6 +69,8 @@ pub fn low_break(
 		)
 	})?;
 
+	let target = lloop.id;
+
 	match val {
 		None => lloop.opt_ty = true,
 		Some(val) => {
@@ -86,7 +88,7 @@ pub fn low_break(
 
 	// Post
 	hir::Expr {
-		kind: hir::ExprKind::Break(val),
+		kind: hir::ExprKind::Break { target, val },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: ctx.prims.ty_never,
@@ -100,17 +102,23 @@ pub fn low_continue(
 	sum: &mut Summary,
 	it: &ast::Expr,
 ) -> Status<hir::ExprId> {
-	fctx.loops.borrow().last().status().map_err(|| {
-		send_err!(
-			sum,
-			Message::error(CONTINUE_OUTSIDE_OF_LOOP, Label::new_pos(it.pos))
-		)
-	})?;
+	let target = fctx
+		.loops
+		.borrow()
+		.last()
+		.map(|lloop| lloop.id)
+		.status()
+		.map_err(|| {
+			send_err!(
+				sum,
+				Message::error(CONTINUE_OUTSIDE_OF_LOOP, Label::new_pos(it.pos))
+			)
+		})?;
 
 
 	// Post
 	hir::Expr {
-		kind: hir::ExprKind::Continue,
+		kind: hir::ExprKind::Continue { target },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: ctx.prims.ty_never,

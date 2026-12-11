@@ -116,6 +116,38 @@ pub const GENERIC_X_REQUIRES_TYPE_ARGUMENTS: CodedMsg = CodedMsg::new(
 );
 pub const X_IS_NOT_GENERIC: CodedMsg =
 	CodedMsg::new(0x0034, "`{}` is not generic and takes no type arguments");
+pub const RECURSIVE_CALLS_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
+	0x0035,
+	"recursive calls are not allowed in this dialect: `{}` can call itself",
+);
+pub const RECURSIVE_TYPES_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
+	0x0036,
+	"recursive types are not allowed in this dialect: `{}` contains itself",
+);
+pub const MUTABLE_REFERENCE_VARIABLES_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
+	0x0037,
+	"a mutable variable (`var`) cannot hold a reference in this dialect; use `let`",
+);
+pub const REFERENCE_TO_REFERENCE_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
+	0x0038,
+	"cannot take a reference to a reference in this dialect",
+);
+pub const GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS: CodedMsg = CodedMsg::new(
+	0x0039,
+	"generic parameter `{}` has no default but follows a parameter with one",
+);
+pub const GENERIC_DEFAULT_REFERS_TO_LATER_PARAMETER_X: CodedMsg = CodedMsg::new(
+	0x003a,
+	"a generic default can only use earlier parameters, not `{}`",
+);
+pub const GENERIC_VALUE_PARAMETER_X_CANNOT_HAVE_DEFAULT: CodedMsg = CodedMsg::new(
+	0x003b,
+	"value parameter `{}` cannot have a default; defaults are only for type parameters",
+);
+pub const GENERIC_TAKES_X_TO_X_ARGUMENTS_BUT_X_WERE_SUPPLIED: CodedMsg = CodedMsg::new(
+	0x003c,
+	"generic takes {} to {} type arguments but {} were supplied",
+);
 
 
 // Non Coded Messages

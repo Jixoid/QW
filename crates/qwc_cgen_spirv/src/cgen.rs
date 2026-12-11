@@ -14,11 +14,10 @@ use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOp
 use qwc_mir as mir;
 use qwc_string_interner::StrInterner;
 use rspirv::binary::{Assemble, Disassemble};
-use rspirv::dr::Builder;
-use rspirv::spirv::{AddressingModel, Capability, MemoryModel};
-use rustc_hash::FxHashMap;
+use rspirv::dr::{self, Builder};
+use rspirv::spirv::{AddressingModel, Capability, MemoryModel, Op};
 
-use crate::{symb_p::SymbLow, type_p::TypeLow};
+use crate::{symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
 
 
 pub struct GenSpirV;
@@ -52,40 +51,33 @@ impl ICodeGen for GenSpirV {
 	fn generate(
 		&self,
 		mir: &mir::Krate,
-		sin: &StrInterner,
+		_sin: &StrInterner,
 		outdir: &Path,
 		options: &GenOptions,
 	) -> Result<GenOutput, String> {
 		let mut b = Builder::new();
+		b.set_version(1, 6);
 
-		// Capabilities
 		b.capability(Capability::Shader);
-		b.capability(Capability::Int64);
-		b.capability(Capability::Float64);
-
-		// Memory Model
 		b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
 
-		// Types and Symbols
 		let mut ty_low = TypeLow::new();
-		let mut symbols = FxHashMap::default();
+		let mut m = ModCtx::new();
 		let mut entry_points = Vec::new();
 
-		// Pass 1: Declare symbols
-		SymbLow::declare_symbols(
-			&mut b,
-			mir,
-			sin,
-			&mut ty_low,
-			&mut symbols,
-			&mut entry_points,
-		)?;
+		// Pass 1: ids for every symbol, so functions can refer to each other in any order
+		SymbLow::declare_symbols(&mut b, mir, &mut m, &mut entry_points)?;
 
-		// Pass 2: Define symbols (function bodies)
-		SymbLow::define_symbols(&mut b, mir, &mut ty_low, &symbols)?;
+		// Pass 2: module-level variables, then function bodies
+		SymbLow::define_globals(&mut b, mir, &mut ty_low, &mut m)?;
+		SymbLow::define_functions(&mut b, mir, &mut ty_low, &mut m)?;
 
-		// Register Entry Points
-		SymbLow::register_entry_points(&mut b, &entry_points);
+		SymbLow::register_entry_points(&mut b, mir, &m, &entry_points)?;
+
+		// Capabilities for the scalar types the module ended up using
+		for cap in used_capabilities(b.module_ref()) {
+			b.capability(cap);
+		}
 
 		// Assemble and Disassemble
 		let module = b.module();
@@ -106,4 +98,31 @@ impl ICodeGen for GenSpirV {
 
 		Ok(GenOutput { binary, text_ir })
 	}
+}
+
+
+fn used_capabilities(module: &dr::Module) -> Vec<Capability> {
+	let mut caps = Vec::new();
+	let mut add = |cap: Capability| {
+		if !caps.contains(&cap) {
+			caps.push(cap);
+		}
+	};
+
+	for inst in &module.types_global_values {
+		let width = match inst.operands.first() {
+			Some(dr::Operand::LiteralBit32(w)) => *w,
+			_ => continue,
+		};
+		match (inst.class.opcode, width) {
+			(Op::TypeInt, 8) => add(Capability::Int8),
+			(Op::TypeInt, 16) => add(Capability::Int16),
+			(Op::TypeInt, 64) => add(Capability::Int64),
+			(Op::TypeFloat, 16) => add(Capability::Float16),
+			(Op::TypeFloat, 64) => add(Capability::Float64),
+			_ => {}
+		}
+	}
+
+	caps
 }

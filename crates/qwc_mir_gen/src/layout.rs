@@ -45,8 +45,18 @@ impl Layouter {
 			// Sequential
 			TypeKind::Array(ty, count) => lay_array(cre, ty, count),
 
+			// Vector
+			TypeKind::Vector(ty, count) => {
+				let elem = (cre.get(ty) as &Type).layout.aligned_size().unwrap_or(0);
+				let size = (elem * count as u64).next_power_of_two();
+				Success(Layout::new_sst(size, size as u32))
+			}
+			TypeKind::Matrix { col, cols } => lay_array(cre, col, cols as u64),
+
 			// Reference
-			TypeKind::Ptr(addrspace) => {
+			TypeKind::Ptr {
+				space: addrspace, ..
+			} => {
 				if let Some(&addr) = layinfo.ptr.get(&addrspace) {
 					Success(addr)
 				} else {

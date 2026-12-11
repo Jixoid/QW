@@ -645,7 +645,7 @@ fn read_attrs(
 					if let ast::AttrKind::Bin(val) = a.kind {
 						if val.sid() == ctx.sin.sid_vertex() {
 							attr |= ItemAttr::ShaderVertex;
-						} else if val.sid() == ctx.sin.sid_fragment() || val.sid() == ctx.sin.sid_pixel() {
+						} else if val.sid() == ctx.sin.sid_fragment() {
 							attr |= ItemAttr::ShaderFragment;
 						} else if val.sid() == ctx.sin.sid_compute() {
 							attr |= ItemAttr::ShaderCompute;
@@ -682,7 +682,7 @@ fn read_attrs(
 					attr |= ItemAttr::ShaderVertex;
 					ivis = Some((key, hir::SymVis::Export));
 				}
-				_ if key.sid() == ctx.sin.sid_fragment() || key.sid() == ctx.sin.sid_pixel() => {
+				_ if key.sid() == ctx.sin.sid_fragment() => {
 					if attr.is_shader() {
 						ret_err!(
 							sum,

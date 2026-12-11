@@ -25,6 +25,7 @@ pub fn any_type_to_basic<'ctx>(any_ty: AnyTypeEnum<'ctx>) -> BasicTypeEnum<'ctx>
 		AnyTypeEnum::PointerType(t) => t.into(),
 		AnyTypeEnum::StructType(t) => t.into(),
 		AnyTypeEnum::ArrayType(t) => t.into(),
+		AnyTypeEnum::VectorType(t) => t.into(),
 		_ => panic!("Expected basic type, found {:?}", any_ty),
 	}
 }
@@ -49,11 +50,27 @@ impl TypeLow {
 				FloatKind::F128 => ictx.ctx.f128_type().into(),
 			},
 
-			TypeKind::Ptr(addrspace) => ictx.ctx.ptr_type(AddressSpace::from(addrspace)).into(),
+			TypeKind::Ptr {
+				space: addrspace, ..
+			} => ictx.ctx.ptr_type(AddressSpace::from(addrspace)).into(),
 
 			TypeKind::Array(elem, count) => {
 				let elem_ty = any_type_to_basic(Self::low(ictx, ictx.cre.get(elem)));
 				elem_ty.array_type(u32::try_from(count).unwrap()).into()
+			}
+
+			TypeKind::Vector(elem, count) => {
+				match any_type_to_basic(Self::low(ictx, ictx.cre.get(elem))) {
+					BasicTypeEnum::FloatType(t) => t.vec_type(count).into(),
+					BasicTypeEnum::IntType(t) => t.vec_type(count).into(),
+					BasicTypeEnum::PointerType(t) => t.vec_type(count).into(),
+					other => panic!("invalid vector element {other:?}"),
+				}
+			}
+
+			TypeKind::Matrix { col, cols } => {
+				let col_ty = any_type_to_basic(Self::low(ictx, ictx.cre.get(col)));
+				col_ty.array_type(cols).into()
 			}
 
 			TypeKind::Slice(..) => {

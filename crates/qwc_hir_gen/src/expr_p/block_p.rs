@@ -164,6 +164,24 @@ pub fn low_let(
 	};
 
 
+	// GPU pointers are logical: they cannot be stored, so they cannot be reassigned either
+	if ism
+		&& ctx
+			.dialect
+			.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+		&& matches!(
+			ctx.get(ctx.resolve_infer(kind)).kind,
+			hir::TypeKind::Ref { .. } | hir::TypeKind::Ptr { .. }
+		) {
+		ret_err!(
+			sum,
+			Message::error(
+				MUTABLE_REFERENCE_VARIABLES_NOT_ALLOWED_IN_DIALECT,
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
 	// Local Push
 	let local_id = ctx.loc.insert(name, kind, ism, span);
 

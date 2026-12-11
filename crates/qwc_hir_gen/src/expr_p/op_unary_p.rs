@@ -199,6 +199,23 @@ fn low_unary_ref(
 	}
 
 	let ty = ctx.cre.get(id).ety;
+
+	if ctx
+		.dialect
+		.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+		&& matches!(
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::Ref { .. } | hir::TypeKind::Ptr { .. }
+		) {
+		ret_err!(
+			sum,
+			Message::error(
+				REFERENCE_TO_REFERENCE_NOT_ALLOWED_IN_DIALECT,
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
 	let ty = ctx.tin.ty_ref(ctx.cre, ty, ism, None);
 
 	// Post

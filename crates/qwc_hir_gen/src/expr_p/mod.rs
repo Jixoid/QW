@@ -14,9 +14,9 @@ use qwc_diagnostic::{
 	ret_err,
 };
 use qwc_ast as ast;
-use qwc_hir as hir;
+use qwc_hir::{self as hir, PushOkApi};
 
-use crate::{Ctx, FunCtx};
+use crate::{Ctx, FunCtx, Specialization};
 
 macro_rules! err_bypass {
   ($ctx:expr, $pos:expr, $($id:expr),+) => {
@@ -57,6 +57,7 @@ impl ExprLow {
 		id: ast::ExprId,
 	) -> Status<hir::ExprId> {
 		let ret = Self::low_allow_generic(ctx, fctx, sum, id)?;
+		let ret = Self::apply_defaults(ctx, fctx, sum, ret);
 
 		let it = ctx.cre.get(ret);
 		if matches!(it.kind, hir::ExprKind::GenericRaw { .. }) {
@@ -92,6 +93,44 @@ impl ExprLow {
 		}
 
 		Status::Success(ret)
+	}
+
+	fn apply_defaults(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: hir::ExprId,
+	) -> hir::ExprId {
+		let it = *ctx.cre.get(id);
+		let (generic, target) = match it.kind {
+			hir::ExprKind::GenericRaw { generic, kind } => (generic, Ok(kind)),
+			hir::ExprKind::TypeOf { kind } => match ctx.get(kind).kind {
+				hir::TypeKind::GenericRaw { generic, kind } => (generic, Err(kind)),
+				_ => return id,
+			},
+			_ => return id,
+		};
+		if !Specialization::all_defaulted(ctx, generic) {
+			return id;
+		}
+		let Status::Success(args) = Specialization::low_args(ctx, sum, fctx, generic, &[], it.pos)
+		else {
+			return id;
+		};
+
+		match target {
+			Ok(expr) => Specialization::spec_expr(ctx, sum, generic, &args, expr),
+			Err(kind) => {
+				let kind = Specialization::spec_type(ctx, sum, generic, &args, kind);
+				hir::Expr {
+					kind: hir::ExprKind::TypeOf { kind },
+					category: hir::ExprCategory::RValue,
+					pos: it.pos,
+					ety: ctx.tin.ty_meta(ctx.cre, kind),
+				}
+				.push(ctx.cre)
+			}
+		}
 	}
 
 	pub fn low_allow_generic(

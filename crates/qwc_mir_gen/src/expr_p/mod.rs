@@ -18,7 +18,7 @@ use qwc_string_interner::Sid;
 
 use crate::{
 	FunBuilder, Ctx, SymbLow,
-	builder::{ExprEmit, LoopFrame, RawTerminator},
+	builder::{ExprEmit, LoopTargets, RawMerge, RawTerminator},
 	type_p::TypeLow,
 };
 
@@ -88,19 +88,19 @@ impl ExprLow {
 			}
 
 			// Loop
-			Loop { blok, elsb } => Some(Self::low_loop(ctx, sum, bbld, it, blok, elsb)?),
+			Loop { id, blok, elsb } => Some(Self::low_loop(ctx, sum, bbld, it, id, blok, elsb)?),
 
 			// Route
 			Return(val) => {
 				route_p::low_return(ctx, sum, bbld, val)?;
 				None
 			}
-			Break(val) => {
-				route_p::low_break(ctx, sum, bbld, val)?;
+			Break { target, val } => {
+				route_p::low_break(ctx, sum, bbld, target, val)?;
 				None
 			}
-			Continue => {
-				route_p::low_continue(ctx, sum, bbld)?;
+			Continue { target } => {
+				route_p::low_continue(ctx, sum, bbld, target)?;
 				None
 			}
 
@@ -564,7 +564,8 @@ impl ExprLow {
 		let init_hir = ctx.src.get(init);
 		let ty = TypeLow::low(ctx, sum, init_hir.ety)?;
 
-		if bbld.dialect.contains(qwc_target::DialectOption::DENY_STACK) {
+		if bbld.dialect.contains(qwc_target::DialectOption::DENY_STACK) || bbld.binds_as_value(ctx, ty)
+		{
 			let val = ExprLow::low(ctx, sum, bbld, init)?.unwrap();
 			bbld.set_local_value(local, val);
 		} else {
@@ -643,6 +644,7 @@ impl ExprLow {
 		sum: &mut Summary,
 		bbld: &mut FunBuilder,
 		it: &hir::Expr,
+		id: hir::LoopId,
 		blok: hir::ExprId,
 		elsb: Option<hir::ExprId>,
 	) -> Status<Value> {
@@ -652,37 +654,49 @@ impl ExprLow {
 
 		let result_slot = (!is_unit_or_never).then(|| bbld.build_alloca(loop_ty));
 
+		// header -> body -> ... -> continue -> header, `break` -> exit
+		let header_bb = bbld.create_block();
 		let body_bb = bbld.create_block();
+		let continue_bb = bbld.create_block();
 		let exit_bb = bbld.create_block();
 
-		// Fallthrough to body_bb
+		bbld.terminate(RawTerminator::Jump(header_bb));
+
+		bbld.switch_to(header_bb);
+		bbld.set_merge(RawMerge::Loop {
+			merge_bb: exit_bb,
+			continue_bb,
+		});
 		bbld.terminate(RawTerminator::Jump(body_bb));
 
-		// Push loop frame
-		bbld.push_loop(LoopFrame {
-			continue_bb: body_bb,
-			exit_bb,
-			result_slot: result_slot.map(|v| {
-				if let Value::SSA(v) = v {
-					v
-				} else {
-					unreachable!()
-				}
-			}),
-			result_ty: loop_ty,
-		});
+		bbld.switch_to(continue_bb);
+		bbld.terminate(RawTerminator::Jump(header_bb));
+
+		bbld.enter_loop(
+			id,
+			LoopTargets {
+				continue_bb,
+				exit_bb,
+				result_slot: result_slot.map(|v| {
+					if let Value::SSA(v) = v {
+						v
+					} else {
+						unreachable!()
+					}
+				}),
+				result_ty: loop_ty,
+			},
+		);
 
 		// Lower body
 		bbld.switch_to(body_bb);
-		let body_val = ExprLow::low(ctx, sum, bbld, blok)?;
+		// The body's own value is `()` (HIR checks it); a loop only yields values through `break`.
+		ExprLow::low(ctx, sum, bbld, blok)?;
 		if !bbld.is_current_terminated() {
-			if let (Some(slot), Some(val)) = (result_slot, body_val) {
-				bbld.build_store(slot, loop_ty, val);
-			}
-			bbld.terminate(RawTerminator::Jump(body_bb));
+			bbld.terminate(RawTerminator::Jump(continue_bb));
 		}
 
-		bbld.pop_loop();
+		bbld.leave_loop(id);
 
 		// If else block is present
 		if let Some(elsb) = elsb {
@@ -854,6 +868,7 @@ impl ExprLow {
 			merge_bb
 		};
 
+		bbld.set_merge(RawMerge::Selection { merge_bb });
 		bbld.terminate(RawTerminator::Branch {
 			cond: cond_val,
 			then_bb,

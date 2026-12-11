@@ -294,7 +294,9 @@ impl DumpHandler for Type {
 				let it = ctx.get(generic);
 				if let ItemKind::GenericNS { args, .. } = it.kind {
 					let thing = ctx.extra_get(args)[idx as usize];
-					if let Thing::Name(name) | Thing::NamedType(name, _) = *ctx.get(thing) {
+					if let Thing::Name(name) | Thing::NamedType(name, _) | Thing::DefaultType(name, _) =
+						*ctx.get(thing)
+					{
 						write!(f, "{}", ty(ctx.sin.str(name)))?;
 					} else {
 						write!(f, "{}", ty(format!("<{}>", idx)))?;
@@ -324,7 +326,9 @@ impl DumpHandler for Type {
 					TypeKind::ItemTrait { types, .. } => {
 						let thing = ctx.extra_get(types)[idx as usize];
 
-						if let Thing::Name(name) | Thing::NamedType(name, _) = *ctx.get(thing) {
+						if let Thing::Name(name) | Thing::NamedType(name, _) | Thing::DefaultType(name, _) =
+							*ctx.get(thing)
+						{
 							ctx.sin.str(name)
 						} else {
 							unreachable!()
@@ -524,7 +528,9 @@ impl DumpHandler for Expr {
 				let it = ctx.get(generic);
 				if let ItemKind::GenericNS { args, .. } = it.kind {
 					let thing = ctx.extra_get(args)[idx as usize];
-					if let Thing::Name(name) | Thing::NamedType(name, _) = *ctx.get(thing) {
+					if let Thing::Name(name) | Thing::NamedType(name, _) | Thing::DefaultType(name, _) =
+						*ctx.get(thing)
+					{
 						write!(f, "{}", ty(ctx.sin.str(name)))?;
 					} else {
 						write!(f, "{}", ty(format!("<generic expr {}>", idx)))?;
@@ -622,8 +628,8 @@ impl DumpHandler for Expr {
 			}
 
 			// Loop
-			ExprKind::Loop { blok, elsb } => {
-				write!(f, "{} ", kw2("loop"))?;
+			ExprKind::Loop { id, blok, elsb } => {
+				write!(f, "{}{} ", kw2("loop"), punct(format!("'{}", id.0)))?;
 				blok.dump(ctx, f, indent)?;
 				if let Some(el) = elsb {
 					write!(f, " {} ", kw2("else"))?;
@@ -637,16 +643,16 @@ impl DumpHandler for Expr {
 				val.dump(ctx, f, indent)?;
 			}
 
-			ExprKind::Break(val) => {
-				write!(f, "{}", kw2("break"))?;
+			ExprKind::Break { target, val } => {
+				write!(f, "{} {}", kw2("break"), punct(format!("'{}", target.0)))?;
 				if let Some(v) = val {
 					write!(f, " ")?;
 					v.dump(ctx, f, indent)?;
 				}
 			}
 
-			ExprKind::Continue => {
-				write!(f, "{}", kw2("continue"))?;
+			ExprKind::Continue { target } => {
+				write!(f, "{} {}", kw2("continue"), punct(format!("'{}", target.0)))?;
 			}
 
 			// Condition
@@ -1081,6 +1087,11 @@ impl DumpHandler for Thing {
 
 			Thing::NamedType(name_sid, kind) => {
 				write!(f, "{}{}", ident(ctx.sin.str(name_sid)), punct(": "))?;
+				kind.dump(ctx, f, indent)?;
+			}
+
+			Thing::DefaultType(name_sid, kind) => {
+				write!(f, "{}{}", ident(ctx.sin.str(name_sid)), op(" = "))?;
 				kind.dump(ctx, f, indent)?;
 			}
 

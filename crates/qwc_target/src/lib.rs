@@ -253,6 +253,8 @@ impl Triple {
 		let has_apple = parts.contains(&"apple");
 		let has_gnu = parts.contains(&"gnu");
 		let has_linux = parts.contains(&"linux");
+		let has_vulkan = parts.contains(&"vulkan");
+		let has_opencl = parts.contains(&"opencl");
 
 		let vendor = if has_apple || has_darwin || has_ios {
 			Vendor::Apple
@@ -260,7 +262,11 @@ impl Triple {
 			Vendor::Unknown
 		};
 
-		let (sys, abi) = if has_android {
+		let (sys, abi) = if has_vulkan {
+			(Sys::Vulkan, Abi::Unknown)
+		} else if has_opencl {
+			(Sys::OpenCL, Abi::Unknown)
+		} else if has_android {
 			(Sys::Android, Abi::Android)
 		} else if has_windows {
 			(Sys::Window, Abi::GNU)
@@ -380,5 +386,87 @@ bitflags! {
 
 		/// Prevents floating-point types and operations (`f16`, `f32`, `f64`, `f128`).
 		const DENY_FLOAT = 1 << 9;
+	}
+}
+
+
+/// Address spaces used by GPU dialects (`SPECIFIED_ADDRESS_SPACES`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[repr(u16)]
+pub enum GpuAddrSpace {
+	/// Function-local variables
+	Function = 0,
+	/// Module-level variables private to one invocation
+	Private = 1,
+	/// Read-only resource buffers
+	Uniform = 2,
+	/// Read-write resource buffers
+	StorageBuffer = 3,
+	/// Push constant
+	PushConstant = 4,
+	/// Buffer device addresses
+	PhysicalStorageBuffer = 5,
+	/// Stage inputs
+	Input = 6,
+	/// Stage outputs
+	Output = 7,
+	/// Textures and samplers
+	UniformConstant = 8,
+	/// Memory shared by a compute workgroup
+	Workgroup = 9,
+}
+
+impl GpuAddrSpace {
+	pub const ALL: [Self; 10] = [
+		Self::Function,
+		Self::Private,
+		Self::Uniform,
+		Self::StorageBuffer,
+		Self::PushConstant,
+		Self::PhysicalStorageBuffer,
+		Self::Input,
+		Self::Output,
+		Self::UniformConstant,
+		Self::Workgroup,
+	];
+
+	pub fn from_u16(space: u16) -> Option<Self> {
+		Self::ALL.get(space as usize).copied()
+	}
+
+	pub fn as_u16(self) -> u16 {
+		self as u16
+	}
+
+	pub fn is_physical(self) -> bool {
+		matches!(self, Self::PhysicalStorageBuffer)
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+
+	#[test]
+	fn parse_gpu_triples() {
+		let t = Triple::parse("spirv64-unknown-vulkan").unwrap();
+		assert!(t.0.is_spirv());
+		assert!(matches!(t.2, Sys::Vulkan));
+		assert_eq!(t.llvm_triple(), "spirv64-unknown-vulkan");
+
+		let t = Triple::parse("spirv32-unknown-opencl").unwrap();
+		assert!(matches!(t.0, Arch::SpirV32));
+		assert!(matches!(t.2, Sys::OpenCL));
+		assert_eq!(t.llvm_triple(), "spirv32-unknown-opencl");
+	}
+
+	#[test]
+	fn gpu_addr_space_round_trip() {
+		for space in GpuAddrSpace::ALL {
+			assert_eq!(GpuAddrSpace::from_u16(space.as_u16()), Some(space));
+		}
+		assert_eq!(GpuAddrSpace::from_u16(GpuAddrSpace::ALL.len() as u16), None);
 	}
 }

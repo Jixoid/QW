@@ -21,7 +21,7 @@ jobs:
           CODENAME="$(lsb_release -cs)"
           echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME}-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends llvm-22-dev libpolly-22-dev lld-22
+          sudo apt-get install -y --no-install-recommends llvm-22-dev libpolly-22-dev lld-22 spirv-tools
           sudo ln -sf /usr/bin/ld.lld-22 /usr/local/bin/ld.lld
 
       - run: rustup show active-toolchain

@@ -1382,6 +1382,12 @@ impl DumpHandler for Thing {
 				type_id.dump(cre, sin, far, f, indent)?;
 			}
 
+			ThingKind::DefaultType(idnt, type_id) => {
+				write!(f, "{}", ident(idnt.str(far)))?;
+				write!(f, " {} ", punct("="))?;
+				type_id.dump(cre, sin, far, f, indent)?;
+			}
+
 			ThingKind::TypeVis(type_id, vis) => {
 				vis.dump(cre, sin, far, f, indent)?;
 				type_id.dump(cre, sin, far, f, indent)?;

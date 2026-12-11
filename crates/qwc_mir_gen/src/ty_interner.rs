@@ -33,7 +33,7 @@ pub struct TypeInterner<'a> {
 	ty_bool: TypeId,
 
 	// Ptr
-	ty_ptr: FxHashMap<u16, TypeId>,
+	ty_ptr: FxHashMap<(u16, Option<TypeId>), TypeId>,
 	ty_fatptr: FxHashMap<u16, TypeId>,
 	ty_fatptrint: FxHashMap<u16, TypeId>,
 
@@ -170,8 +170,18 @@ impl<'a> TypeInterner<'a> {
 
 	// Ptr(s)
 	pub fn ty_ptr(&mut self, cre: &mut Krate, sum: &mut Summary, addrspace: u16) -> Status<TypeId> {
+		self.ty_ptr_to(cre, sum, addrspace, None)
+	}
+
+	pub fn ty_ptr_to(
+		&mut self,
+		cre: &mut Krate,
+		sum: &mut Summary,
+		addrspace: u16,
+		pointee: Option<TypeId>,
+	) -> Status<TypeId> {
 		use std::collections::hash_map::Entry::*;
-		match self.ty_ptr.entry(addrspace) {
+		match self.ty_ptr.entry((addrspace, pointee)) {
 			Occupied(entry) => Success(*entry.get()),
 
 			Vacant(entry) => {
@@ -187,7 +197,10 @@ impl<'a> TypeInterner<'a> {
 				};
 
 				let id = Type {
-					kind: TypeKind::Ptr(addrspace),
+					kind: TypeKind::Ptr {
+						space: addrspace,
+						pointee,
+					},
 					layout,
 				}
 				.push(cre);

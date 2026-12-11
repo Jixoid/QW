@@ -35,7 +35,9 @@ impl BlokLow {
 
 		// Args
 		for (idx, &param_ty) in param_tys.iter().enumerate() {
-			if fbld.dialect.contains(qwc_target::DialectOption::DENY_STACK) {
+			if fbld.dialect.contains(qwc_target::DialectOption::DENY_STACK)
+				|| fbld.binds_as_value(ctx, param_ty)
+			{
 				fbld.set_local_value(idx as u32, mir::Value::Param(idx as u32));
 			} else {
 				let slot = fbld.build_alloca(param_ty);

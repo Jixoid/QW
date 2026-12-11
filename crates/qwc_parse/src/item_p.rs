@@ -269,14 +269,30 @@ impl ItemParser {
 						(WK::Word, c) => c.ident(sum, sin, far)?,
 						(_, c) => ret_err!(sum, Message::error(EXPECTED_IDENTIFIER, Label::new_pos(c))),
 					};
-					names.push(name);
+
+					let default = if lex.peek(sum)?.kind() == WK::Eq {
+						lex.bump(sum)?;
+						Some(TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?)
+					} else {
+						None
+					};
+					names.push((name, default));
 
 					match lex.peek_k(sum)? {
 						(WK::Comma, _) => {
 							lex.bump(sum)?;
 							continue;
 						}
-						(WK::Colon, _) => {
+						(WK::Colon, c) => {
+							if let Some(&(name, _)) = names.iter().find(|(_, d)| d.is_some()) {
+								ret_err!(
+									sum,
+									Message::error(
+										GENERIC_VALUE_PARAMETER_X_CANNOT_HAVE_DEFAULT.args(&[name.str(far)]),
+										Label::new_pos(c)
+									)
+								);
+							}
 							lex.bump(sum)?;
 							break (true, false);
 						}
@@ -296,16 +312,15 @@ impl ItemParser {
 					None
 				};
 
-				for x in names {
-					let thing = match kind {
-						Some(kind) => Thing {
-							kind: ThingKind::NamedType(x, kind),
-							pos: x.into(),
-						},
-						None => Thing {
-							kind: ThingKind::Name(x),
-							pos: x.into(),
-						},
+				for (x, default) in names {
+					let kind = match (kind, default) {
+						(Some(kind), _) => ThingKind::NamedType(x, kind),
+						(None, Some(default)) => ThingKind::DefaultType(x, default),
+						(None, None) => ThingKind::Name(x),
+					};
+					let thing = Thing {
+						kind,
+						pos: x.into(),
 					};
 
 					args.push(thing.push(cre));

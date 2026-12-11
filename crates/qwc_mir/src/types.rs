@@ -24,7 +24,7 @@ pub enum TypeKind {
 	Bool,
 
 	// Pointer
-	Ptr(u16),
+	Ptr { space: u16, pointee: Option<TypeId> },
 
 	// Combinated
 	Struct(TypeRng),
@@ -32,6 +32,10 @@ pub enum TypeKind {
 	// Sequential
 	Array(TypeId, u64),
 	Slice(TypeId),
+
+	// Vector
+	Vector(TypeId, u32),
+	Matrix { col: TypeId, cols: u32 },
 
 	// Callable
 	Fun { args: TypeRng, ret: TypeId },

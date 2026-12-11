@@ -69,36 +69,13 @@ pub fn low_specialize(
 		}
 	};
 
-	let hir::ItemKind::GenericNS {
-		args: generic_trait,
-		..
-	} = ctx.get(generic).kind
-	else {
-		panic!()
-	};
-
-
-	let expected = ctx.extra_get(generic_trait).collect_vec();
 	let received = ctx.src.extra_any_get(args).collect_vec();
-
-	if expected.len() != received.len() {
-		ret_err!(
-			sum,
-			Message::error(
-				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-					.args(&[&expected.len().to_string(), &received.len().to_string(),]),
-				Label::new_pos(it.pos)
-			)
-		)
-	}
+	let args = Specialization::low_args(ctx, sum, fctx, generic, &received, it.pos)?;
 
 	let spec = match kind_target {
-		KindTarget::Expr(expr) => {
-			Specialization::spec_expr(ctx, sum, fctx, &expected, &received, generic, expr)?
-		}
-
+		KindTarget::Expr(expr) => Specialization::spec_expr(ctx, sum, generic, &args, expr),
 		KindTarget::Type(kind) => {
-			let spec = Specialization::spec_type(ctx, sum, &expected, &received, generic, kind)?;
+			let spec = Specialization::spec_type(ctx, sum, generic, &args, kind);
 
 			hir::Expr {
 				kind: hir::ExprKind::TypeOf { kind: spec },

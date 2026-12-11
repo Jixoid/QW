@@ -175,7 +175,7 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 				let idx = idx as u32;
 
 				match self.cre.get(param_id).kind {
-					ThingKind::Name(name) => {
+					ThingKind::Name(name) | ThingKind::DefaultType(name, _) => {
 						let it = ScopeKindAst::TypeParam(generic_id, idx, param_id);
 
 						current_scope.insert(name, it, &mut self.sum);

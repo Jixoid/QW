@@ -34,12 +34,10 @@ pub fn low_break(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	bbld: &mut FunBuilder,
+	target: hir::LoopId,
 	val: Option<hir::ExprId>,
 ) -> Status<()> {
-	let frame = bbld
-		.peek_loop()
-		.cloned()
-		.expect("break used outside of loop");
+	let frame = bbld.loop_targets(target).clone();
 
 	if let Some(val_id) = val
 		&& let Some(slot) = frame.result_slot
@@ -53,13 +51,15 @@ pub fn low_break(
 	Success(())
 }
 
-pub fn low_continue(_ctx: &mut Ctx, _sum: &mut Summary, bbld: &mut FunBuilder) -> Status<()> {
-	let frame = bbld
-		.peek_loop()
-		.cloned()
-		.expect("continue used outside of loop");
+pub fn low_continue(
+	_ctx: &mut Ctx,
+	_sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	target: hir::LoopId,
+) -> Status<()> {
+	let continue_bb = bbld.loop_targets(target).continue_bb;
 
-	RawTerminator::Jump(frame.continue_bb).terminate(bbld);
+	RawTerminator::Jump(continue_bb).terminate(bbld);
 
 	Success(())
 }

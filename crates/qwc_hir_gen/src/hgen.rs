@@ -55,6 +55,7 @@ pub struct TypeMethods {
 
 
 pub struct LoopCtx {
+	pub id: hir::LoopId,
 	pub ret_ty: Option<hir::TypeId>,
 	pub opt_ty: bool,
 }
@@ -109,6 +110,10 @@ pub struct CacheMap {
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
 	pub(crate) lit_infer: RefCell<crate::infer_lit::LitInferTable>,
+
+	/// Next free `hir::LoopId` in this crate
+	pub(crate) next_loop_id: u32,
+	pub(crate) default_param_limit: Option<(hir::ItemId, u32)>,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
@@ -240,7 +245,10 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 					unreachable!()
 				};
 
-				let (hir::Thing::Name(name) | hir::Thing::NamedType(name, _)) = *self.cre.get(thing) else {
+				let (hir::Thing::Name(name)
+				| hir::Thing::NamedType(name, _)
+				| hir::Thing::DefaultType(name, _)) = *self.cre.get(thing)
+				else {
 					unreachable!()
 				};
 				self.sin.str(name).to_string()
@@ -542,6 +550,8 @@ impl<'ast, 'imod> HGen {
 			unsafe_level: 0,
 			relaxed_level: 0,
 			lit_infer: RefCell::new(crate::infer_lit::LitInferTable::default()),
+			next_loop_id: 0,
+			default_param_limit: None,
 		};
 		let mut loc = LocalScopeManager::default();
 
@@ -618,6 +628,15 @@ impl<'ast, 'imod> HGen {
 			&mut cmap.lit_infer.borrow_mut(),
 			&mut sum,
 		);
+
+		crate::dialect_p::DialectCheck {
+			cre: &cre,
+			deps: ideps,
+			src,
+			sin,
+			cmap: &cmap,
+		}
+		.run(dialect, &mut sum);
 
 		ideps.add(cre);
 

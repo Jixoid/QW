@@ -234,6 +234,21 @@ let s: usize = core::size_of::<Pair<i64>>();
 - **Items of the same `generic` block** already use the block's parameters: call them without type arguments (`pass(x)`, not `pass::<T>(x)`, which is rejected with `E0034`). Recursion works the same way (`count(n - 1)`).
 - **Other generics** are called with explicit arguments, which may use the block's parameters: `id::<T>(x)`.
 - **Across crates:** generic functions of a dependency are instantiated in the crate that uses them.
+- **Default type arguments:** a type parameter can have a default, `generic<T = f32>`. Parameters with defaults come last (`E0039`), and a default may use earlier parameters only (`generic<A, B = A>`; otherwise `E003a`). Value parameters (`N: usize`) cannot have defaults (`E003b`). Missing trailing arguments are filled from the defaults, so `Pair` and `Pair<f32>` are the same type, and `size()` means `size::<f32>()` when every parameter has a default. Inside the generic block, bare names keep meaning the block's own parameters (`Box` is `Box<T>`). Defaults work across crates.
+
+```qw
+generic<T = f32> {
+  pub struct Vec2 { pub x: T; pub y: T; }
+}
+
+generic<A, B = A> {
+  pub struct Two { pub a: A; pub b: B; }
+}
+
+let v: Vec2 = Vec2 { x: 1.0, y: 2.0 };   // Vec2<f32>
+let t = Two::<i16> { a: 1, b: 2 };       // Two<i16, i16>
+```
+
 - **Limitation:** requirement bounds on type parameters are not enforced yet, so a generic body cannot call trait methods or operators on values of type `T`. Bodies may move `T` values, store them in generic structs, take references to them, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
 
 ---

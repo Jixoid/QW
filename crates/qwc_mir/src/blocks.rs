@@ -15,6 +15,19 @@ use crate::{BlokId, InstRng, Value};
 pub struct Block {
 	pub insts: InstRng,
 	pub term: Terminator,
+	pub merge: Option<Merge>,
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Merge {
+	Selection {
+		merge_bb: BlokId,
+	},
+	Loop {
+		merge_bb: BlokId,
+		continue_bb: BlokId,
+	},
 }
 
 

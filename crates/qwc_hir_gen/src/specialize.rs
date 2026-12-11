@@ -9,7 +9,7 @@
 
 
 use itertools::{Itertools, izip};
-use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
+use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_comptime::Evaluator;
 use qwc_hir::{self as hir, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
@@ -38,155 +38,131 @@ pub struct Specialization<'a> {
 }
 
 impl<'a> Specialization<'a> {
-	pub fn spec_type(
+	pub fn params(ctx: &Ctx, generic: hir::ItemId) -> Vec<hir::Thing> {
+		let hir::ItemKind::GenericNS { args, .. } = ctx.get(generic).kind else {
+			unreachable!()
+		};
+		ctx.extra_get(args).map(|id| *ctx.get(id)).collect()
+	}
+
+	pub fn all_defaulted(ctx: &Ctx, generic: hir::ItemId) -> bool {
+		let params = Self::params(ctx, generic);
+		!params.is_empty()
+			&& params
+				.iter()
+				.all(|p| matches!(p, hir::Thing::DefaultType(..)))
+	}
+
+	pub fn low_args(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		expected: &[hir::ThingId],
-		received: &[ast::AnyId],
+		fctx: &FunCtx,
 		generic: hir::ItemId,
-		kind: hir::TypeId,
-	) -> Status<hir::TypeId> {
-		assert_eq!(expected.len(), received.len());
+		received: &[ast::AnyId],
+		pos: Span,
+	) -> Status<Vec<hir::AnyId>> {
+		let params = Self::params(ctx, generic);
+		let required = params
+			.iter()
+			.filter(|p| !matches!(p, hir::Thing::DefaultType(..)))
+			.count();
 
-		let mut args = vec![];
+		if received.len() < required || received.len() > params.len() {
+			let msg = if required == params.len() {
+				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+					.args(&[&params.len().to_string(), &received.len().to_string()])
+			} else {
+				GENERIC_TAKES_X_TO_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&[
+					&required.to_string(),
+					&params.len().to_string(),
+					&received.len().to_string(),
+				])
+			};
+			ret_err!(sum, Message::error(msg, Label::new_pos(pos)));
+		}
 
-		for (&exp_id, &rec_id) in izip!(expected, received) {
-			let expected_thing = *ctx.get(exp_id);
-			let is_expected_type = match expected_thing {
-				hir::Thing::Name(_) => true,
-				hir::Thing::NamedType(_, ty) => ty == ctx.prims.ty_type,
+		let mut args = Vec::with_capacity(params.len());
+
+		for (&param, &rec_id) in izip!(&params, received) {
+			let value_ty = match param {
+				hir::Thing::Name(_) | hir::Thing::DefaultType(..) => None,
+				hir::Thing::NamedType(_, ty) if ty == ctx.prims.ty_type => None,
+				hir::Thing::NamedType(_, ty) => Some(ty),
 				_ => unreachable!(),
 			};
 
-			match (is_expected_type, rec_id.kind()) {
-				(true, ast::id::NodeKind::Type) => {
-					let id = ast::TypeId::from_any(rec_id);
-					let id = TypeLow::low(ctx, sum, id)?;
-					args.push(id.to_any());
+			match (value_ty, rec_id.kind()) {
+				(None, ast::id::NodeKind::Type) => {
+					let ty = TypeLow::low(ctx, sum, ast::TypeId::from_any(rec_id))?;
+					args.push(ty.to_any());
 				}
 
-				(true, ast::id::NodeKind::Expr) => {
-					let id = ast::ExprId::from_any(rec_id);
+				(Some(expected_ty), ast::id::NodeKind::Expr) => {
+					let expr = ExprLow::low(ctx, fctx, sum, ast::ExprId::from_any(rec_id))?;
+					let expr_ty = ctx.cre.get(expr).ety;
+					TypeMatch::matches(ctx, sum, expected_ty, expr_ty, ctx.cre.get(expr).pos, None)?;
+					args.push(expr.to_any());
+				}
+
+				(None, ast::id::NodeKind::Expr) => {
+					let pos = ctx.src.get(ast::ExprId::from_any(rec_id)).pos;
 					ret_err!(
 						sum,
 						Message::error(
 							EXPECTED_BUT_FOUND.args(&["type", "expr"]),
-							Label::new_pos(ctx.src.get(id).pos)
+							Label::new_pos(pos)
 						)
 					);
 				}
 
-				(false, ast::id::NodeKind::Type) => {
-					let id = ast::TypeId::from_any(rec_id);
+				(Some(_), ast::id::NodeKind::Type) => {
+					let pos = ctx.src.get(ast::TypeId::from_any(rec_id)).pos;
 					ret_err!(
 						sum,
 						Message::error(
 							EXPECTED_BUT_FOUND.args(&["expr", "type"]),
-							Label::new_pos(ctx.src.get(id).pos)
+							Label::new_pos(pos)
 						)
 					);
-				}
-
-				(false, ast::id::NodeKind::Expr) => {
-					let hir::Thing::NamedType(_, expected_ty) = expected_thing else {
-						unreachable!()
-					};
-					let id = ast::ExprId::from_any(rec_id);
-					let pos = ctx.src.get(id).pos;
-					let fctx = FunCtx::new_const(pos);
-					let expr = ExprLow::low(ctx, &fctx, sum, id)?;
-					let expr_ty = ctx.cre.get(expr).ety;
-					TypeMatch::matches(ctx, sum, expected_ty, expr_ty, ctx.cre.get(expr).pos, None)?;
-					args.push(expr.to_any());
 				}
 
 				_ => unreachable!(),
 			}
 		}
 
-		let id = Specialization {
-			generic,
-			args: &args,
+		for &param in &params[received.len()..] {
+			let hir::Thing::DefaultType(_, default) = param else {
+				unreachable!()
+			};
+			let ty = Specialization {
+				generic,
+				args: &args,
+			}
+			.sub_spec_type(ctx, sum, default);
+			args.push(ty.to_any());
 		}
-		.sub_spec_type(ctx, sum, kind);
 
-		Status::Success(id)
+		Status::Success(args)
+	}
+
+	pub fn spec_type(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+		kind: hir::TypeId,
+	) -> hir::TypeId {
+		Specialization { generic, args }.sub_spec_type(ctx, sum, kind)
 	}
 
 	pub fn spec_expr(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		fctx: &FunCtx,
-		expected: &[hir::ThingId],
-		received: &[ast::AnyId],
 		generic: hir::ItemId,
+		args: &[hir::AnyId],
 		expr: hir::ExprId,
-	) -> Status<hir::ExprId> {
-		assert_eq!(expected.len(), received.len());
-
-		let mut args = vec![];
-
-		for (&exp_id, &rec_id) in izip!(expected, received) {
-			let expected_thing = *ctx.get(exp_id);
-			let is_expected_type = match expected_thing {
-				hir::Thing::Name(_) => true,
-				hir::Thing::NamedType(_, ty) => ty == ctx.prims.ty_type,
-				_ => unreachable!(),
-			};
-
-			match (is_expected_type, rec_id.kind()) {
-				(true, ast::id::NodeKind::Type) => {
-					let id = ast::TypeId::from_any(rec_id);
-					let ty = TypeLow::low(ctx, sum, id)?;
-					args.push(ty.to_any());
-				}
-
-				(true, ast::id::NodeKind::Expr) => {
-					let id = ast::ExprId::from_any(rec_id);
-					let pos = ctx.src.get(id).pos;
-					ret_err!(
-						sum,
-						Message::error(
-							EXPECTED_BUT_FOUND.args(&["type", "expr"]),
-							Label::new_pos(pos)
-						)
-					);
-				}
-
-				(false, ast::id::NodeKind::Type) => {
-					let id = ast::TypeId::from_any(rec_id);
-					let pos = ctx.src.get(id).pos;
-					ret_err!(
-						sum,
-						Message::error(
-							EXPECTED_BUT_FOUND.args(&["expr", "type"]),
-							Label::new_pos(pos)
-						)
-					);
-				}
-
-				(false, ast::id::NodeKind::Expr) => {
-					let hir::Thing::NamedType(_, expected_ty) = expected_thing else {
-						unreachable!()
-					};
-					let id = ast::ExprId::from_any(rec_id);
-					let expr = ExprLow::low(ctx, fctx, sum, id)?;
-					let expr_ty = ctx.cre.get(expr).ety;
-					TypeMatch::matches(ctx, sum, expected_ty, expr_ty, ctx.cre.get(expr).pos, None)?;
-					args.push(expr.to_any());
-				}
-
-				_ => unreachable!(),
-			}
-		}
-
-		let id = Specialization {
-			generic,
-			args: &args,
-		}
-		.sub_spec_expr(ctx, sum, expr);
-
-		Status::Success(id)
+	) -> hir::ExprId {
+		Specialization { generic, args }.sub_spec_expr(ctx, sum, expr)
 	}
 
 
@@ -634,13 +610,17 @@ impl<'a> Specialization<'a> {
 				rhs: e!(rhs),
 			},
 
-			K::Loop { blok, elsb } => K::Loop {
+			K::Loop { id, blok, elsb } => K::Loop {
+				id,
 				blok: e!(blok),
 				elsb: elsb.map(|x| e!(x)),
 			},
 			K::Return(x) => K::Return(e!(x)),
-			K::Break(x) => K::Break(x.map(|x| e!(x))),
-			K::Continue => K::Continue,
+			K::Break { target, val } => K::Break {
+				target,
+				val: val.map(|x| e!(x)),
+			},
+			K::Continue { target } => K::Continue { target },
 
 			K::If { cond, then, elsb } => K::If {
 				cond: e!(cond),

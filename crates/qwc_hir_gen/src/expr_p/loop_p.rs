@@ -31,8 +31,11 @@ pub fn low_loop(
 	blok: ast::ExprId,
 	elsb: Option<ast::ExprId>,
 ) -> Status<hir::ExprId> {
+	let id = new_loop_id(ctx);
+
 	let (blok, lctx) = {
 		let lctx = LoopCtx {
+			id,
 			ret_ty: None,
 			opt_ty: false,
 		};
@@ -84,7 +87,7 @@ pub fn low_loop(
 
 	// Post
 	let this = hir::Expr {
-		kind: hir::ExprKind::Loop { blok, elsb },
+		kind: hir::ExprKind::Loop { id, blok, elsb },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety,
@@ -117,7 +120,10 @@ pub fn low_while(
 		);
 	}
 
+	let id = new_loop_id(ctx);
+
 	fctx.loops.borrow_mut().push(LoopCtx {
+		id,
 		ret_ty: None,
 		opt_ty: false,
 	});
@@ -139,7 +145,10 @@ pub fn low_while(
 
 	// Desugar
 	let brk = hir::Expr {
-		kind: hir::ExprKind::Break(None),
+		kind: hir::ExprKind::Break {
+			target: id,
+			val: None,
+		},
 		category: hir::ExprCategory::RValue,
 		pos: it.pos,
 		ety: ctx.prims.ty_never,
@@ -162,6 +171,7 @@ pub fn low_while(
 	// Post
 	let this = hir::Expr {
 		kind: hir::ExprKind::Loop {
+			id,
 			blok: if_expr,
 			elsb,
 		},
@@ -171,4 +181,12 @@ pub fn low_while(
 	};
 
 	Success(ctx.cre.push(this))
+}
+
+
+/// Allocates a new `hir::LoopId`, unique in this crate
+fn new_loop_id(ctx: &mut Ctx) -> hir::LoopId {
+	let id = hir::LoopId(ctx.cmap.next_loop_id);
+	ctx.cmap.next_loop_id += 1;
+	id
 }

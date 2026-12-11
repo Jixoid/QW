@@ -30,7 +30,7 @@ pub fn route() {
 
 
 #[derive(Parser)]
-#[command(name = "qw", version, about = "QW package manager & CLI")]
+#[command(name = "qw", version, about = "QW compiler & package manager")]
 struct Cli {
 	#[command(subcommand)]
 	pub command: MainCommands,

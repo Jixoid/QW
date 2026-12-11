@@ -31,10 +31,26 @@ impl TypeLow {
 			return Success(id);
 		}
 
-		let it = ctx.get(id);
+		let kind = ctx.get(id).kind;
 
+		ctx.cmap.lowering_types.insert(id);
+		let ty = Self::low_uncached(ctx, sum, id, kind);
+		ctx.cmap.lowering_types.remove(&id);
+		let ty = ty?;
+
+		ctx.cmap.cache_type.insert(id, ty);
+
+		Success(ty)
+	}
+
+	fn low_uncached(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::TypeId,
+		kind: hir::TypeKind,
+	) -> Status<mir::TypeId> {
 		use hir::TypeKind::*;
-		let ty = match it.kind {
+		let ty = match kind {
 			// Primitive
 			Unit | Never => ctx.tin.ty_unit(),
 
@@ -74,6 +90,7 @@ impl TypeLow {
 
 			// Sequential
 			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
+			Vector(kind, ext) => Self::low_vector(ctx, sum, kind, ext)?,
 
 			// Callable
 			Fun {
@@ -89,8 +106,6 @@ impl TypeLow {
 
 			kind => todo!("{kind:#?}"),
 		};
-
-		ctx.cmap.cache_type.insert(id, ty);
 
 		Success(ty)
 	}
@@ -133,45 +148,19 @@ impl TypeLow {
 		id: hir::TypeId,
 		addrspace: Option<hir::ExprId>,
 	) -> Status<mir::TypeId> {
-		let addr = addrspace
-			.map(|id| Evaluator::new(ctx.get_krate(id.cid())).eval(sum, id))
-			.transpose()?
-			.map(|cs| cs.get_u16(sum))
-			.transpose()?;
-
-		let addr = match (
-			ctx
-				.dialect
-				.contains(DialectOption::SPECIFIED_ADDRESS_SPACES),
-			addr,
-		) {
-			(true, None) => ret_err!(
-				sum,
-				Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)
-			),
-			(false, Some(..)) => ret_err!(
-				sum,
-				Message::error_nopos(THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT)
-			),
-
-			(true, Some(v)) => v,
-			(false, None) => 0,
-		};
-
-
-		use hir::TypeKind::*;
-		let it = match ctx.get(id).kind {
-			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
-
-			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
-
-			_ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
-		};
-
-		Success(it)
+		Self::low_pointer(ctx, sum, id, addrspace)
 	}
 
 	fn low_ptr(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::TypeId,
+		addrspace: Option<hir::ExprId>,
+	) -> Status<mir::TypeId> {
+		Self::low_pointer(ctx, sum, id, addrspace)
+	}
+
+	fn low_pointer(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		id: hir::TypeId,
@@ -183,12 +172,11 @@ impl TypeLow {
 			.map(|cs| cs.get_u16(sum))
 			.transpose()?;
 
-		let addr = match (
-			ctx
-				.dialect
-				.contains(DialectOption::SPECIFIED_ADDRESS_SPACES),
-			addr,
-		) {
+		let specified = ctx
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
+
+		let addr = match (specified, addr) {
 			(true, None) => ret_err!(
 				sum,
 				Message::error_nopos(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED)
@@ -208,6 +196,11 @@ impl TypeLow {
 			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
 
 			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
+
+			_ if specified && !ctx.cmap.lowering_types.contains(&id) => {
+				let pointee = Self::low(ctx, sum, id)?;
+				ctx.tin.ty_ptr_to(ctx.cre, sum, addr, Some(pointee))?
+			}
 
 			_ => ctx.tin.ty_ptr(ctx.cre, sum, addr)?,
 		};
@@ -229,6 +222,26 @@ impl TypeLow {
 			.get_u64(sum)?;
 
 		let kind = mir::TypeKind::Array(elem_ty, count);
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
+
+
+	fn low_vector(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		kind: hir::TypeId,
+		ext: hir::ExprId,
+	) -> Status<mir::TypeId> {
+		let elem_ty = Self::low(ctx, sum, kind)?;
+		let count = Evaluator::new(ctx.get_krate(ext.cid()))
+			.eval(sum, ext)?
+			.get_u64(sum)? as u32;
+
+		let kind = mir::TypeKind::Vector(elem_ty, count);
 		mir::Type {
 			kind,
 			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,

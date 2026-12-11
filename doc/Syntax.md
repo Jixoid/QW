@@ -223,7 +223,8 @@ ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing StructFunc* '}' Spa
 ### Generics
 ```peg
 GenericDecl   <- Generic '<' Spacing GenericGroup ( ',' Spacing GenericGroup )* '>' Spacing GenericReqs? ( '{' Spacing Route* '}' Spacing / Route )
-GenericGroup  <- Identifier ( ',' Spacing Identifier )* ( ':' Spacing Type )?
+GenericGroup  <- GenericName ( ',' Spacing GenericName )* ( ':' Spacing Type )?
+GenericName   <- Identifier ( '=' Spacing Type )?
 GenericReqs   <- Requires ReqItem ( ';' Spacing ReqItem )* ';'? Spacing
 ReqItem       <- Identifier ':' Spacing Type ( '|' Spacing Type )*
 ```

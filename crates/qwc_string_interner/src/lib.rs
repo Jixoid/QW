@@ -54,7 +54,6 @@ pub struct StrInterner {
 	sid_shader: Sid,
 	sid_vertex: Sid,
 	sid_fragment: Sid,
-	sid_pixel: Sid,
 	sid_compute: Sid,
 
 	sid_self: Sid,
@@ -160,9 +159,6 @@ impl StrInterner {
 	}
 	pub fn sid_fragment(&self) -> Sid {
 		self.sid_fragment
-	}
-	pub fn sid_pixel(&self) -> Sid {
-		self.sid_pixel
 	}
 	pub fn sid_compute(&self) -> Sid {
 		self.sid_compute
@@ -287,7 +283,6 @@ impl Default for StrInterner {
 			sid_shader: Sid::from(rodeo.get_or_intern_static("shader").into_inner()),
 			sid_vertex: Sid::from(rodeo.get_or_intern_static("vertex").into_inner()),
 			sid_fragment: Sid::from(rodeo.get_or_intern_static("fragment").into_inner()),
-			sid_pixel: Sid::from(rodeo.get_or_intern_static("pixel").into_inner()),
 			sid_compute: Sid::from(rodeo.get_or_intern_static("compute").into_inner()),
 
 			sid_self: Sid::from(rodeo.get_or_intern_static("self").into_inner()),

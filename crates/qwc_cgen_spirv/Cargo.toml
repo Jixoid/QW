@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 qwc_mir = { path = "../qwc_mir" }
+qwc_target = { path = "../qwc_target" }
 qwc_cgen = { path = "../qwc_cgen" }
 qwc_string_interner = { path = "../qwc_string_interner" }
 rspirv = "0.13.0"

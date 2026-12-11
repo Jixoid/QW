@@ -708,6 +708,17 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		ptr: {
 			let mut map = FxHashMap::default();
 			map.insert(0, qwc_mir::Layout::new_sst(8, 8));
+			if info.triple.0.is_spirv() {
+				// Only `PhysicalStorageBuffer` pointers have a size in memory. Logical pointers can
+				// never be stored, so their nominal layout is never observed.
+				let bytes = u64::from(info.triple.0.pointer_bits() / 8);
+				for space in qwc_target::GpuAddrSpace::ALL {
+					map.insert(
+						space.as_u16(),
+						qwc_mir::Layout::new_sst(bytes, bytes as u32),
+					);
+				}
+			}
 			map
 		},
 		int: {

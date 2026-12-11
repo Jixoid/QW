@@ -802,6 +802,7 @@ mod tests {
 			cache_item: FxHashMap::default(),
 			cache_vmt: FxHashMap::default(),
 			cache_variant: FxHashMap::default(),
+			lowering_types: Default::default(),
 		};
 		let mut sum = Summary::new();
 		let mut ctx = Ctx {

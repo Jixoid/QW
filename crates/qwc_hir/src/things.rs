@@ -19,6 +19,7 @@ pub enum Thing {
 	Name(Sid),
 
 	NamedType(Sid, TypeId),
+	DefaultType(Sid, TypeId),
 	NamedExpr(Sid, ExprId),
 	NamedConst(Sid, Const),
 }

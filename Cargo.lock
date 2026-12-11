@@ -782,6 +782,7 @@ dependencies = [
  "qwc_cgen",
  "qwc_mir",
  "qwc_string_interner",
+ "qwc_target",
  "rspirv",
  "rustc-hash 2.1.3",
  "rustc_apfloat",

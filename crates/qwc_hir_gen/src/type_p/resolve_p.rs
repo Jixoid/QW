@@ -175,8 +175,27 @@ pub fn low_resolved_kind(
 				kind
 			}
 
-			resolve::ScopeKindAst::TypeParam(generic, idx, ..) => {
+			resolve::ScopeKindAst::TypeParam(generic, idx, thing) => {
 				let generic_hir = ItemLow::low(ctx, sum, generic)?.unwrap();
+				if let Some((limit_generic, limit)) = ctx.cmap.default_param_limit
+					&& limit_generic == generic_hir
+					&& idx >= limit
+				{
+					let thing = ctx.src.get(thing);
+					let (ast::ThingKind::Name(name)
+					| ast::ThingKind::DefaultType(name, _)
+					| ast::ThingKind::NamedType(name, _)) = thing.kind
+					else {
+						unreachable!()
+					};
+					ret_err!(
+						sum,
+						Message::error(
+							GENERIC_DEFAULT_REFERS_TO_LATER_PARAMETER_X.args(&[name.str(ctx.far)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
 				ctx.tin.ty_generic_type(ctx.cre, generic_hir, idx)
 			}
 

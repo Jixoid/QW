@@ -10,9 +10,11 @@
 
 use itertools::Itertools;
 use qwc_diagnostic::{
-	CollectOrErrors,
+	CollectOrErrors, Label, Message,
 	Status::{self, Success},
 	Summary,
+	msg::GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS,
+	send_err,
 };
 use qwc_ast as ast;
 use qwc_hir::{self as hir, PushOkApi};
@@ -116,16 +118,42 @@ pub fn low_generic(
 
 
 	// Args
+	let mut seen_default = false;
 	let args = &ctx
 		.src
 		.extra_get(args)
-		.filter_map(|id| match ctx.src.get(id).kind {
-			ast::ThingKind::Name(name) => Some(hir::Thing::Name(name.sid()).push(ctx.cre)),
+		.enumerate()
+		.filter_map(|(idx, id)| {
+			let thing = ctx.src.get(id);
+			match thing.kind {
+				ast::ThingKind::DefaultType(name, kind) => {
+					seen_default = true;
+					let prev = ctx.cmap.default_param_limit.replace((dummy_me, idx as u32));
+					let kind = TypeLow::low(ctx!(lscp -> ctx), sum, kind);
+					ctx.cmap.default_param_limit = prev;
+					kind
+						.map(|kind| hir::Thing::DefaultType(name.sid(), kind).push(ctx.cre))
+						.ok()
+				}
 
-			ast::ThingKind::NamedType(name, kind) => TypeLow::low(ctx, sum, kind)
-				.map(|kind| hir::Thing::NamedType(name.sid(), kind).push(ctx.cre))
-				.ok(),
-			_ => todo!(),
+				ast::ThingKind::Name(name) | ast::ThingKind::NamedType(name, _) if seen_default => {
+					send_err!(
+						sum,
+						Message::error(
+							GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS.args(&[name.str(ctx.far)]),
+							Label::new_pos(thing.pos)
+						)
+					);
+					None
+				}
+
+				ast::ThingKind::Name(name) => Some(hir::Thing::Name(name.sid()).push(ctx.cre)),
+
+				ast::ThingKind::NamedType(name, kind) => TypeLow::low(ctx, sum, kind)
+					.map(|kind| hir::Thing::NamedType(name.sid(), kind).push(ctx.cre))
+					.ok(),
+				_ => unreachable!(),
+			}
 		})
 		.collect_vec();
 	let args = ctx.cre.extra(args);

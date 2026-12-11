@@ -12,6 +12,7 @@ mod blok_p;
 mod cgen;
 mod fun_ctx;
 mod inst_p;
+mod math_p;
 mod symb_p;
 mod type_p;
 mod value_p;

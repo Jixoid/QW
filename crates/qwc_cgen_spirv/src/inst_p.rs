@@ -8,56 +8,158 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, Expr, Terminator};
-use rspirv::dr::Builder;
-use rspirv::spirv::{SelectionControl, StorageClass, Word};
-use rustc_hash::{FxHashMap, FxHashSet};
+use qwc_mir::{self as mir, Expr, Terminator, TypeKind, Value};
+use rspirv::dr::{Builder, Operand};
+use rspirv::spirv::{LoopControl, SelectionControl, StorageClass, Word};
+use rustc_hash::FxHashMap;
 
 use crate::{
 	type_p::TypeLow,
-	value_p::{FunCtx, ValueLow},
+	value_p::{FunCtx, ModCtx, PtrInfo, ValueLow},
 };
+
+
+/// `GLSL.std.450` instruction numbers
+mod glsl {
+	pub const ROUND: u32 = 1;
+	pub const F_ABS: u32 = 4;
+	pub const F_SIGN: u32 = 6;
+	pub const FLOOR: u32 = 8;
+	pub const FRACT: u32 = 10;
+	pub const SIN: u32 = 13;
+	pub const COS: u32 = 14;
+	pub const ACOS: u32 = 17;
+	pub const ATAN: u32 = 18;
+	pub const ATAN2: u32 = 25;
+	pub const POW: u32 = 26;
+	pub const EXP: u32 = 27;
+	pub const LOG: u32 = 28;
+	pub const LOG2: u32 = 30;
+	pub const SQRT: u32 = 31;
+	pub const F_MIN: u32 = 37;
+	pub const F_MAX: u32 = 40;
+	pub const F_CLAMP: u32 = 43;
+	pub const F_MIX: u32 = 46;
+	pub const STEP: u32 = 48;
+	pub const SMOOTH_STEP: u32 = 49;
+	pub const FMA: u32 = 50;
+	pub const LENGTH: u32 = 66;
+	pub const DISTANCE: u32 = 67;
+	pub const CROSS: u32 = 68;
+	pub const NORMALIZE: u32 = 69;
+	pub const REFLECT: u32 = 71;
+}
+
+
+/// The result of one instruction: its id, its SPIR-V type and, for pointers, what it points to
+struct Res {
+	word: Word,
+	ty: Word,
+	ptr: Option<PtrInfo>,
+}
+
+impl Res {
+	fn val(word: Word, ty: Word) -> Option<Self> {
+		Some(Self {
+			word,
+			ty,
+			ptr: None,
+		})
+	}
+}
 
 
 pub struct InstLow;
 
 impl InstLow {
-	pub fn low_inst(
+	/// Emits the `OpVariable` of a `StackAlloca`. SPIR-V requires every function variable at the
+	/// start of the first block, so these are emitted before anything else
+	pub fn low_alloca(
 		b: &mut Builder,
 		cre: &mir::Krate,
 		ty_low: &mut TypeLow,
-		symbols: &FxHashMap<mir::SymbId, Word>,
 		fctx: &mut FunCtx,
 		id: mir::InstId,
 	) -> Result<(), String> {
 		let it = cre.get(id);
+		let Expr::StackAlloca { kind } = it.kind else {
+			return Ok(());
+		};
+		let Some(dest) = it.dest else {
+			return Ok(());
+		};
 
-		let res_word = match it.kind {
-			Expr::StackAlloca { kind } => {
-				let ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function)?;
-				let var_id = b.variable(ptr_ty, None, StorageClass::Function, None);
-				Some(var_id)
+		match cre.get(kind).kind {
+			// `()` has no storage.
+			TypeKind::Unit => return Ok(()),
+			TypeKind::Ptr { .. } => {
+				return Err("SPIR-V: a variable cannot hold a pointer (logical addressing)".to_string());
 			}
+			_ => {}
+		}
+
+		let ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function)?;
+		let var_id = b.variable(ptr_ty, None, StorageClass::Function, None);
+		fctx.ssa_map.insert(dest, var_id);
+		fctx.ssa_ty.insert(dest, ptr_ty);
+		fctx.ssa_ptr.insert(
+			dest,
+			PtrInfo {
+				pointee: kind,
+				sc: StorageClass::Function,
+			},
+		);
+		Ok(())
+	}
+
+	pub fn low_inst(
+		b: &mut Builder,
+		cre: &mir::Krate,
+		ty_low: &mut TypeLow,
+		m: &mut ModCtx,
+		fctx: &mut FunCtx,
+		id: mir::InstId,
+	) -> Result<(), String> {
+		let it = cre.get(id);
+		let err = |e: rspirv::dr::Error| e.to_string();
+
+		macro_rules! val {
+			($v:expr, $hint:expr) => {
+				ValueLow::low(b, cre, ty_low, m, fctx, &$v, $hint)?
+			};
+		}
+
+		let res: Option<Res> = match it.kind {
+			// Emitted up front by `low_alloca`.
+			Expr::StackAlloca { .. } => None,
 
 			Expr::HeapStore {
 				target,
 				kind,
 				value,
 			} => {
-				let target_ptr = ValueLow::low(b, cre, ty_low, symbols, fctx, &target, None)?;
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &value, Some(kind))?;
-				b.store(target_ptr, val_w, None, vec![])
-					.map_err(|e| e.to_string())?;
+				if is_unit(cre, kind) {
+					return Ok(());
+				}
+				let target_ptr = val!(target, None);
+				let val_w = val!(value, Some(kind));
+				b.store(target_ptr, val_w, None, vec![]).map_err(err)?;
 				None
 			}
 
 			Expr::HeapLoad { target, kind } => {
-				let target_ptr = ValueLow::low(b, cre, ty_low, symbols, fctx, &target, None)?;
+				if is_unit(cre, kind) {
+					return Ok(());
+				}
+				if matches!(cre.get(kind).kind, TypeKind::Ptr { .. }) {
+					return Err("SPIR-V: loading a pointer from memory is not supported".to_string());
+				}
+				let target_ptr = val!(target, None);
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let loaded = b
 					.load(res_ty, None, target_ptr, None, vec![])
-					.map_err(|e| e.to_string())?;
-				Some(loaded)
+					.map_err(err)?;
+				Res::val(loaded, res_ty)
 			}
 
 			Expr::Syscall { .. } => {
@@ -73,60 +175,103 @@ impl InstLow {
 			}
 
 			Expr::Call { callee, args } => {
-				let callee_id = ValueLow::low(b, cre, ty_low, symbols, fctx, &callee, None)?;
-				let mut arg_words = Vec::new();
-				for arg_id in cre.extra_get(args) {
-					let arg_val = cre.get(arg_id);
-					let arg_w = ValueLow::low(b, cre, ty_low, symbols, fctx, arg_val, None)?;
-					arg_words.push(arg_w);
-				}
-
-				let ret_ty = match callee {
-					mir::Value::GlobalRef(sym_id) => {
-						let sym = cre.get(sym_id);
-						if let mir::TypeKind::Fun { ret, .. } = cre.get(sym.ety).kind {
-							ty_low.low(b, cre, ret)?
-						} else {
-							b.type_void()
-						}
-					}
-					_ => b.type_void(),
+				let Value::GlobalRef(sym_id) = callee else {
+					return Err("SPIR-V: only direct calls are supported".to_string());
+				};
+				let TypeKind::Fun { args: arg_tys, ret } = cre.get(cre.get(sym_id).ety).kind else {
+					return Err("SPIR-V: call to a non-function symbol".to_string());
 				};
 
+				let callee_id = val!(callee, None);
+				let arg_tys: Vec<_> = cre.extra_get(arg_tys).collect();
+				let mut arg_words = Vec::new();
+				for (arg_id, arg_ty) in cre.extra_get(args).zip(arg_tys) {
+					if is_unit(cre, arg_ty) {
+						continue;
+					}
+					let arg_val = *cre.get(arg_id);
+					arg_words.push(val!(arg_val, Some(arg_ty)));
+				}
+
+				let ret_ty = ty_low.low(b, cre, ret)?;
 				let call_res = b
 					.function_call(ret_ty, None, callee_id, arg_words)
-					.map_err(|e| e.to_string())?;
-				Some(call_res)
+					.map_err(err)?;
+
+				if is_unit(cre, ret) {
+					None
+				} else {
+					Some(Res {
+						word: call_res,
+						ty: ret_ty,
+						ptr: ptr_info_of_type(cre, ret)?,
+					})
+				}
 			}
 
 			Expr::Gep { target, kind, idx } => {
-				let base_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &target, None)?;
-				let it = cre.get(kind);
-				let field_ty = match it.kind {
-					mir::TypeKind::Struct(fields) => cre
+				let base = fctx
+					.ptr_info(m, &target)
+					.ok_or("SPIR-V: field access through a non-pointer value")?;
+				let field_ty = match cre.get(kind).kind {
+					TypeKind::Struct(fields) => cre
 						.extra_get(fields)
 						.nth(idx as usize)
 						.ok_or_else(|| format!("field index {} out of bounds for struct", idx))?,
-					_ => return Err(format!("GEP target kind is not a struct: {:?}", it.kind)),
+					TypeKind::Vector(elem, _) | TypeKind::Array(elem, _) => elem,
+					TypeKind::Matrix { col, .. } => col,
+					other => return Err(format!("GEP target kind is not an aggregate: {:?}", other)),
 				};
 
-				let u32_ty = b.type_int(32, 0);
-				let idx_w = b.constant_bit32(u32_ty, idx);
-				let field_ptr_ty = ty_low.pointer_type(b, cre, field_ty, StorageClass::Function)?;
+				let base_w = val!(target, None);
+				let u32_ty = ty_low.int_type(b, 32, false);
+				let idx_w = ty_low.constant(b, u32_ty, idx as u64, false);
+				let ptr_ty = ty_low.pointer_type(b, cre, field_ty, base.sc)?;
 				let res = b
-					.access_chain(field_ptr_ty, None, base_w, vec![idx_w])
-					.map_err(|e| e.to_string())?;
-				Some(res)
+					.access_chain(ptr_ty, None, base_w, vec![idx_w])
+					.map_err(err)?;
+				Some(Res {
+					word: res,
+					ty: ptr_ty,
+					ptr: Some(PtrInfo {
+						pointee: field_ty,
+						sc: base.sc,
+					}),
+				})
 			}
 
 			Expr::GepDyn { target, kind, idx } => {
-				let base_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &target, None)?;
-				let idx_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &idx, None)?;
-				let elem_ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function)?;
+				let base = fctx
+					.ptr_info(m, &target)
+					.ok_or("SPIR-V: indexing through a non-pointer value")?;
+				// MIR indexes from the first element; SPIR-V needs a pointer to the array itself.
+				let elem = match cre.get(base.pointee).kind {
+					TypeKind::Array(elem, _) | TypeKind::Vector(elem, _) => elem,
+					TypeKind::Matrix { col, .. } => col,
+					_ => {
+						return Err(
+							"SPIR-V: pointer arithmetic is not supported (only array indexing)".to_string(),
+						);
+					}
+				};
+				if elem != kind {
+					return Err("SPIR-V: indexed element type does not match the array".to_string());
+				}
+
+				let base_w = val!(target, None);
+				let idx_w = val!(idx, None);
+				let ptr_ty = ty_low.pointer_type(b, cre, elem, base.sc)?;
 				let res = b
-					.access_chain(elem_ptr_ty, None, base_w, vec![idx_w])
-					.map_err(|e| e.to_string())?;
-				Some(res)
+					.access_chain(ptr_ty, None, base_w, vec![idx_w])
+					.map_err(err)?;
+				Some(Res {
+					word: res,
+					ty: ptr_ty,
+					ptr: Some(PtrInfo {
+						pointee: elem,
+						sc: base.sc,
+					}),
+				})
 			}
 
 			Expr::Select {
@@ -135,14 +280,17 @@ impl InstLow {
 				else_val,
 				kind,
 			} => {
-				let cond_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &cond, None)?;
-				let then_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &then_val, Some(kind))?;
-				let else_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &else_val, Some(kind))?;
+				if is_unit(cre, kind) {
+					return Ok(());
+				}
+				let cond_w = val!(cond, None);
+				let then_w = val!(then_val, Some(kind));
+				let else_w = val!(else_val, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let sel = b
 					.select(res_ty, None, cond_w, then_w, else_w)
-					.map_err(|e| e.to_string())?;
-				Some(sel)
+					.map_err(err)?;
+				Res::val(sel, res_ty)
 			}
 
 			Expr::IntArithmetic {
@@ -153,8 +301,8 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
-				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
+				let lhs_w = val!(lhs, Some(kind));
+				let rhs_w = val!(rhs, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 
 				use mir::IntArithmeticOp::*;
@@ -171,9 +319,9 @@ impl InstLow {
 						mir::IntArithmeticFlg2::Unsigned => b.u_mod(res_ty, None, lhs_w, rhs_w),
 					},
 				}
-				.map_err(|e| e.to_string())?;
+				.map_err(err)?;
 
-				Some(res)
+				Res::val(res, res_ty)
 			}
 
 			Expr::IntCondition {
@@ -183,154 +331,108 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
-				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
+				let lhs_w = val!(lhs, Some(kind));
+				let rhs_w = val!(rhs, Some(kind));
 				let bool_ty = b.type_bool();
-				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
+				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
-				use mir::IntConditionOp::*;
-				let res = match op {
-					Eq => {
-						if is_bool {
-							b.logical_equal(bool_ty, None, lhs_w, rhs_w)
-						} else {
-							b.i_equal(bool_ty, None, lhs_w, rhs_w)
-						}
-					}
-					Ne => {
-						if is_bool {
-							b.logical_not_equal(bool_ty, None, lhs_w, rhs_w)
-						} else {
-							b.i_not_equal(bool_ty, None, lhs_w, rhs_w)
-						}
-					}
-					Gt => match flg2 {
-						mir::IntConditionFlg2::Signed => b.s_greater_than(bool_ty, None, lhs_w, rhs_w),
-						mir::IntConditionFlg2::Unsigned => b.u_greater_than(bool_ty, None, lhs_w, rhs_w),
-					},
-					GtEq => match flg2 {
-						mir::IntConditionFlg2::Signed => b.s_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
-						mir::IntConditionFlg2::Unsigned => b.u_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
-					},
-					Lt => match flg2 {
-						mir::IntConditionFlg2::Signed => b.s_less_than(bool_ty, None, lhs_w, rhs_w),
-						mir::IntConditionFlg2::Unsigned => b.u_less_than(bool_ty, None, lhs_w, rhs_w),
-					},
-					LtEq => match flg2 {
-						mir::IntConditionFlg2::Signed => b.s_less_than_equal(bool_ty, None, lhs_w, rhs_w),
-						mir::IntConditionFlg2::Unsigned => b.u_less_than_equal(bool_ty, None, lhs_w, rhs_w),
-					},
+				use mir::{IntConditionFlg2::*, IntConditionOp::*};
+				let res = match (op, flg2) {
+					(Eq, _) if is_bool => b.logical_equal(bool_ty, None, lhs_w, rhs_w),
+					(Ne, _) if is_bool => b.logical_not_equal(bool_ty, None, lhs_w, rhs_w),
+					(Eq, _) => b.i_equal(bool_ty, None, lhs_w, rhs_w),
+					(Ne, _) => b.i_not_equal(bool_ty, None, lhs_w, rhs_w),
+					(Gt, Signed) => b.s_greater_than(bool_ty, None, lhs_w, rhs_w),
+					(Gt, Unsigned) => b.u_greater_than(bool_ty, None, lhs_w, rhs_w),
+					(GtEq, Signed) => b.s_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(GtEq, Unsigned) => b.u_greater_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(Lt, Signed) => b.s_less_than(bool_ty, None, lhs_w, rhs_w),
+					(Lt, Unsigned) => b.u_less_than(bool_ty, None, lhs_w, rhs_w),
+					(LtEq, Signed) => b.s_less_than_equal(bool_ty, None, lhs_w, rhs_w),
+					(LtEq, Unsigned) => b.u_less_than_equal(bool_ty, None, lhs_w, rhs_w),
 				}
-				.map_err(|e| e.to_string())?;
+				.map_err(err)?;
 
-				Some(res)
+				Res::val(res, bool_ty)
 			}
 
 			Expr::IntLogic { op, kind, lhs, rhs } => {
-				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
-				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
+				let lhs_w = val!(lhs, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
+				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
+				use mir::IntLogicOp::*;
 				let res = match op {
-					mir::IntLogicOp::And => {
-						if is_bool {
-							b.logical_and(res_ty, None, lhs_w, rhs_w)
-						} else {
-							b.bitwise_and(res_ty, None, lhs_w, rhs_w)
+					And | Or | Xor => {
+						let rhs_w = val!(rhs, Some(kind));
+						match (op, is_bool) {
+							(And, true) => b.logical_and(res_ty, None, lhs_w, rhs_w),
+							(Or, true) => b.logical_or(res_ty, None, lhs_w, rhs_w),
+							(Xor, true) => b.logical_not_equal(res_ty, None, lhs_w, rhs_w),
+							(And, false) => b.bitwise_and(res_ty, None, lhs_w, rhs_w),
+							(Or, false) => b.bitwise_or(res_ty, None, lhs_w, rhs_w),
+							_ => b.bitwise_xor(res_ty, None, lhs_w, rhs_w),
 						}
 					}
-					mir::IntLogicOp::Or => {
-						if is_bool {
-							b.logical_or(res_ty, None, lhs_w, rhs_w)
-						} else {
-							b.bitwise_or(res_ty, None, lhs_w, rhs_w)
-						}
+					// The shift amount may have any integer type.
+					Shl => {
+						let rhs_w = val!(rhs, None);
+						b.shift_left_logical(res_ty, None, lhs_w, rhs_w)
 					}
-					mir::IntLogicOp::Xor => {
-						if is_bool {
-							b.logical_not_equal(res_ty, None, lhs_w, rhs_w)
-						} else {
-							b.bitwise_xor(res_ty, None, lhs_w, rhs_w)
-						}
-					}
-					mir::IntLogicOp::Shl => b.shift_left_logical(res_ty, None, lhs_w, rhs_w),
-					mir::IntLogicOp::Shr => {
-						let is_signed = matches!(cre.get(kind).kind, mir::TypeKind::Int(_, true));
-						if is_signed {
+					Shr => {
+						let rhs_w = val!(rhs, None);
+						if matches!(cre.get(kind).kind, TypeKind::Int(_, true)) {
 							b.shift_right_arithmetic(res_ty, None, lhs_w, rhs_w)
 						} else {
 							b.shift_right_logical(res_ty, None, lhs_w, rhs_w)
 						}
 					}
 				}
-				.map_err(|e| e.to_string())?;
+				.map_err(err)?;
 
-				Some(res)
+				Res::val(res, res_ty)
 			}
 
 			Expr::IntUnary { op, kind, val } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, Some(kind))?;
+				let val_w = val!(val, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let is_bool = matches!(cre.get(kind).kind, mir::TypeKind::Bool);
+				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
 				let res = match op {
-					mir::IntUnaryOp::Not => {
-						if is_bool {
-							b.logical_not(res_ty, None, val_w)
-						} else {
-							b.not(res_ty, None, val_w)
-						}
-					}
+					mir::IntUnaryOp::Not if is_bool => b.logical_not(res_ty, None, val_w),
+					mir::IntUnaryOp::Not => b.not(res_ty, None, val_w),
 					mir::IntUnaryOp::Neg => b.s_negate(res_ty, None, val_w),
 				}
-				.map_err(|e| e.to_string())?;
+				.map_err(err)?;
 
-				Some(res)
+				Res::val(res, res_ty)
 			}
 
 			Expr::IntCast { kind, val, signed } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = if signed {
-					b.s_convert(res_ty, None, val_w)
-				} else {
-					b.u_convert(res_ty, None, val_w)
-				}
-				.map_err(|e| e.to_string())?;
-				Some(res)
+				let src_ty = fctx.value_ty(&val);
+				let val_w = val!(val, None);
+				let res = Self::int_cast(b, ty_low, val_w, src_ty, res_ty, signed)?;
+				Res::val(res, res_ty)
 			}
 
 			Expr::FloatArithmetic { op, kind, lhs, rhs } => {
-				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
-				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
+				let lhs_w = val!(lhs, Some(kind));
+				let rhs_w = val!(rhs, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 
 				use mir::FloatArithmeticOp::*;
 				let res = match op {
-					Add => b.f_add(res_ty, None, lhs_w, rhs_w),
-					Sub => b.f_sub(res_ty, None, lhs_w, rhs_w),
-					Mul => b.f_mul(res_ty, None, lhs_w, rhs_w),
-					Div => b.f_div(res_ty, None, lhs_w, rhs_w),
-					Rem => b.f_rem(res_ty, None, lhs_w, rhs_w),
-					Min => {
-						let bool_ty = b.type_bool();
-						let cond = b
-							.f_ord_less_than(bool_ty, None, lhs_w, rhs_w)
-							.map_err(|e| e.to_string())?;
-						b.select(res_ty, None, cond, lhs_w, rhs_w)
-					}
-					Max => {
-						let bool_ty = b.type_bool();
-						let cond = b
-							.f_ord_greater_than(bool_ty, None, lhs_w, rhs_w)
-							.map_err(|e| e.to_string())?;
-						b.select(res_ty, None, cond, lhs_w, rhs_w)
-					}
-				}
-				.map_err(|e| e.to_string())?;
+					Add => b.f_add(res_ty, None, lhs_w, rhs_w).map_err(err)?,
+					Sub => b.f_sub(res_ty, None, lhs_w, rhs_w).map_err(err)?,
+					Mul => b.f_mul(res_ty, None, lhs_w, rhs_w).map_err(err)?,
+					Div => b.f_div(res_ty, None, lhs_w, rhs_w).map_err(err)?,
+					Rem => b.f_rem(res_ty, None, lhs_w, rhs_w).map_err(err)?,
+					Min => Self::glsl(b, m, res_ty, glsl::F_MIN, &[lhs_w, rhs_w])?,
+					Max => Self::glsl(b, m, res_ty, glsl::F_MAX, &[lhs_w, rhs_w])?,
+				};
 
-				Some(res)
+				Res::val(res, res_ty)
 			}
 
 			Expr::FloatCondition {
@@ -340,8 +442,8 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &lhs, Some(kind))?;
-				let rhs_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &rhs, Some(kind))?;
+				let lhs_w = val!(lhs, Some(kind));
+				let rhs_w = val!(rhs, Some(kind));
 				let bool_ty = b.type_bool();
 
 				use mir::{FloatConditionFlg::*, FloatConditionOp::*};
@@ -359,77 +461,289 @@ impl InstLow {
 					(Unordered, Lt) => b.f_unord_less_than(bool_ty, None, lhs_w, rhs_w),
 					(Unordered, LtEq) => b.f_unord_less_than_equal(bool_ty, None, lhs_w, rhs_w),
 				}
-				.map_err(|e| e.to_string())?;
+				.map_err(err)?;
 
-				Some(res)
+				Res::val(res, bool_ty)
 			}
 
-			Expr::FloatUnary { op: _, kind, val } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, Some(kind))?;
+			Expr::FloatUnary { op, kind, val } => {
+				let val_w = val!(val, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = b.f_negate(res_ty, None, val_w).map_err(|e| e.to_string())?;
-				Some(res)
+				let res = match op {
+					mir::FloatUnaryOp::Neg => b.f_negate(res_ty, None, val_w).map_err(err)?,
+					mir::FloatUnaryOp::Abs => Self::glsl(b, m, res_ty, glsl::F_ABS, &[val_w])?,
+					mir::FloatUnaryOp::Sqrt => Self::glsl(b, m, res_ty, glsl::SQRT, &[val_w])?,
+				};
+				Res::val(res, res_ty)
 			}
 
 			Expr::FloatCast { kind, val } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = b
-					.f_convert(res_ty, None, val_w)
-					.map_err(|e| e.to_string())?;
-				Some(res)
+				let src_ty = fctx.value_ty(&val);
+				let val_w = val!(val, None);
+				let res = if src_ty == Some(res_ty) {
+					val_w
+				} else {
+					b.f_convert(res_ty, None, val_w).map_err(err)?
+				};
+				Res::val(res, res_ty)
 			}
 
 			Expr::IntToFloatCast { kind, val, signed } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
+				let val_w = val!(val, None);
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let res = if signed {
 					b.convert_s_to_f(res_ty, None, val_w)
 				} else {
 					b.convert_u_to_f(res_ty, None, val_w)
 				}
-				.map_err(|e| e.to_string())?;
-				Some(res)
+				.map_err(err)?;
+				Res::val(res, res_ty)
+			}
+
+			Expr::Construct { kind, args } => {
+				let hint = match cre.get(kind).kind {
+					TypeKind::Vector(elem, _) => elem,
+					TypeKind::Matrix { col, .. } => col,
+					_ => return Err("SPIR-V: construct of a non-vector type".to_string()),
+				};
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let mut ws = Vec::new();
+				for id in cre.extra_get(args) {
+					ws.push(val!(*cre.get(id), Some(hint)));
+				}
+				let res = b.composite_construct(res_ty, None, ws).map_err(err)?;
+				Res::val(res, res_ty)
+			}
+
+			Expr::Extract { kind, val, idx } => {
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let val_w = val!(val, None);
+				let res = b
+					.composite_extract(res_ty, None, val_w, [idx])
+					.map_err(err)?;
+				Res::val(res, res_ty)
+			}
+
+			Expr::Shuffle {
+				kind,
+				lhs,
+				rhs,
+				mask,
+				len,
+			} => {
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let lhs_w = val!(lhs, None);
+				let rhs_w = val!(rhs, None);
+				let mask = mask[..len as usize].iter().map(|&m| m as u32);
+				let res = b
+					.vector_shuffle(res_ty, None, lhs_w, rhs_w, mask)
+					.map_err(err)?;
+				Res::val(res, res_ty)
+			}
+
+			Expr::Math { op, kind, args } => {
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let mut ws = Vec::new();
+				for id in cre.extra_get(args) {
+					ws.push(val!(*cre.get(id), Some(kind)));
+				}
+				let res = Self::math(b, m, res_ty, op, &ws)?;
+				Res::val(res, res_ty)
 			}
 
 			Expr::FloatToIntCast { kind, val, signed } => {
-				let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, &val, None)?;
+				let val_w = val!(val, None);
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let res = if signed {
 					b.convert_f_to_s(res_ty, None, val_w)
 				} else {
 					b.convert_f_to_u(res_ty, None, val_w)
 				}
-				.map_err(|e| e.to_string())?;
-				Some(res)
+				.map_err(err)?;
+				Res::val(res, res_ty)
 			}
 		};
 
-		if let (Some(dest), Some(word)) = (it.dest, res_word) {
-			fctx.ssa_map.insert(dest, word);
+		if let (Some(dest), Some(res)) = (it.dest, res) {
+			fctx.ssa_map.insert(dest, res.word);
+			fctx.ssa_ty.insert(dest, res.ty);
+			if let Some(ptr) = res.ptr {
+				fctx.ssa_ptr.insert(dest, ptr);
+			}
 		}
 
 		Ok(())
 	}
 
-	#[allow(clippy::too_many_arguments)]
+	fn math(
+		b: &mut Builder,
+		m: &mut ModCtx,
+		res_ty: Word,
+		op: mir::MathOp,
+		args: &[Word],
+	) -> Result<Word, String> {
+		let err = |e: rspirv::dr::Error| e.to_string();
+		use mir::MathOp::*;
+		let inst = match op {
+			Abs => glsl::F_ABS,
+			Sqrt => glsl::SQRT,
+			Floor => glsl::FLOOR,
+			Round => glsl::ROUND,
+			Fract => glsl::FRACT,
+			Sign => glsl::F_SIGN,
+			Exp => glsl::EXP,
+			Log => glsl::LOG,
+			Log2 => glsl::LOG2,
+			Sin => glsl::SIN,
+			Cos => glsl::COS,
+			Atan => glsl::ATAN,
+			Acos => glsl::ACOS,
+			Min => glsl::F_MIN,
+			Max => glsl::F_MAX,
+			Pow => glsl::POW,
+			Atan2 => glsl::ATAN2,
+			Step => glsl::STEP,
+			Clamp => glsl::F_CLAMP,
+			Mix => glsl::F_MIX,
+			Smoothstep => glsl::SMOOTH_STEP,
+			Fma => glsl::FMA,
+			Length => glsl::LENGTH,
+			Normalize => glsl::NORMALIZE,
+			Cross => glsl::CROSS,
+			Reflect => glsl::REFLECT,
+			Distance => glsl::DISTANCE,
+
+			Dot => return b.dot(res_ty, None, args[0], args[1]).map_err(err),
+			MatTimesVec => {
+				return b
+					.matrix_times_vector(res_ty, None, args[0], args[1])
+					.map_err(err);
+			}
+			VecTimesMat => {
+				return b
+					.vector_times_matrix(res_ty, None, args[0], args[1])
+					.map_err(err);
+			}
+			MatTimesMat => {
+				return b
+					.matrix_times_matrix(res_ty, None, args[0], args[1])
+					.map_err(err);
+			}
+			Transpose => return b.transpose(res_ty, None, args[0]).map_err(err),
+			Bitcast => return b.bitcast(res_ty, None, args[0]).map_err(err),
+		};
+		Self::glsl(b, m, res_ty, inst, args)
+	}
+
+	fn glsl(
+		b: &mut Builder,
+		m: &mut ModCtx,
+		res_ty: Word,
+		inst: u32,
+		args: &[Word],
+	) -> Result<Word, String> {
+		let set = m.glsl(b);
+		b.ext_inst(
+			res_ty,
+			None,
+			set,
+			inst,
+			args.iter().map(|&w| Operand::IdRef(w)),
+		)
+		.map_err(|e| e.to_string())
+	}
+
+	/// Integer conversion. SPIR-V rejects `OpSConvert`/`OpUConvert` between equal widths, and
+	/// treats `i32` and `u32` as different types
+	fn int_cast(
+		b: &mut Builder,
+		ty_low: &mut TypeLow,
+		val: Word,
+		src_ty: Option<Word>,
+		dst_ty: Word,
+		signed: bool,
+	) -> Result<Word, String> {
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let bool_ty = b.type_bool();
+
+		if src_ty == Some(dst_ty) {
+			return Ok(val);
+		}
+
+		if src_ty == Some(bool_ty) {
+			let (width, _) = ty_low
+				.int_info(dst_ty)
+				.ok_or("SPIR-V: bool cast to a non-integer")?;
+			let one = ty_low.constant(b, dst_ty, 1, width > 32);
+			let zero = ty_low.constant(b, dst_ty, 0, width > 32);
+			return b.select(dst_ty, None, val, one, zero).map_err(err);
+		}
+
+		let src = src_ty.and_then(|t| ty_low.int_info(t));
+		let (dst_width, dst_signed) = ty_low
+			.int_info(dst_ty)
+			.ok_or("SPIR-V: integer cast to a non-integer type")?;
+
+		if let Some((src_width, _)) = src
+			&& src_width == dst_width
+		{
+			return b.bitcast(dst_ty, None, val).map_err(err);
+		}
+
+		if signed {
+			// `OpSConvert` accepts a result of either signedness
+			b.s_convert(dst_ty, None, val).map_err(err)
+		} else if !dst_signed {
+			b.u_convert(dst_ty, None, val).map_err(err)
+		} else {
+			// `OpUConvert` needs an unsigned result: convert, then reinterpret
+			let unsigned_ty = ty_low.int_type(b, dst_width, false);
+			let wide = b.u_convert(unsigned_ty, None, val).map_err(err)?;
+			b.bitcast(dst_ty, None, wide).map_err(err)
+		}
+	}
+
 	pub fn low_term(
 		b: &mut Builder,
 		cre: &mir::Krate,
 		ty_low: &mut TypeLow,
-		symbols: &FxHashMap<mir::SymbId, Word>,
+		m: &ModCtx,
 		fctx: &FunCtx,
 		block_map: &FxHashMap<mir::BlokId, Word>,
-		term: &Terminator,
-		all_blocks: &[mir::BlokId],
+		blk: &mir::Block,
 	) -> Result<(), String> {
-		match term {
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let label = |bb: &mir::BlokId| {
+			block_map
+				.get(bb)
+				.copied()
+				.ok_or_else(|| format!("SPIR-V: undefined block {:?}", bb))
+		};
+
+		match blk.merge {
+			Some(mir::Merge::Selection { merge_bb }) => {
+				b.selection_merge(label(&merge_bb)?, SelectionControl::NONE)
+					.map_err(err)?;
+			}
+			Some(mir::Merge::Loop {
+				merge_bb,
+				continue_bb,
+			}) => {
+				b.loop_merge(
+					label(&merge_bb)?,
+					label(&continue_bb)?,
+					LoopControl::NONE,
+					vec![],
+				)
+				.map_err(err)?;
+			}
+			None => {}
+		}
+
+		match &blk.term {
 			Terminator::Jump(to) => {
-				let target_label = block_map
-					.get(to)
-					.copied()
-					.ok_or_else(|| format!("SPIR-V: undefined jump target block {:?}", to))?;
-				b.branch(target_label).map_err(|e| e.to_string())?;
+				b.branch(label(to)?).map_err(err)?;
 			}
 
 			Terminator::Branch {
@@ -437,95 +751,44 @@ impl InstLow {
 				then_bb,
 				else_bb,
 			} => {
-				let cond_w = ValueLow::low(b, cre, ty_low, symbols, fctx, cond, None)?;
-				let then_label = block_map
-					.get(then_bb)
-					.copied()
-					.ok_or_else(|| format!("SPIR-V: undefined then block {:?}", then_bb))?;
-				let else_label = block_map
-					.get(else_bb)
-					.copied()
-					.ok_or_else(|| format!("SPIR-V: undefined else block {:?}", else_bb))?;
-
-				if let Some(merge_bb) = Self::find_merge_block(cre, *then_bb, *else_bb, all_blocks)
-					&& let Some(&merge_label) = block_map.get(&merge_bb)
-				{
-					b.selection_merge(merge_label, SelectionControl::NONE)
-						.map_err(|e| e.to_string())?;
-				}
-
-				b.branch_conditional(cond_w, then_label, else_label, vec![])
-					.map_err(|e| e.to_string())?;
+				let cond_w = ValueLow::low(b, cre, ty_low, m, fctx, cond, None)?;
+				b.branch_conditional(cond_w, label(then_bb)?, label(else_bb)?, vec![])
+					.map_err(err)?;
 			}
 
-			Terminator::Return(ret_val) => match ret_val {
-				None => {
-					b.ret().map_err(|e| e.to_string())?;
+			Terminator::Return(ret_val) => match (fctx.ret_ty, ret_val) {
+				(Some(ret_ty), Some(v)) => {
+					let val_w = ValueLow::low(b, cre, ty_low, m, fctx, v, Some(ret_ty))?;
+					b.ret_value(val_w).map_err(err)?;
 				}
-				Some(v) => {
-					let val_w = ValueLow::low(b, cre, ty_low, symbols, fctx, v, None)?;
-					b.ret_value(val_w).map_err(|e| e.to_string())?;
-				}
+				_ => b.ret().map_err(err)?,
 			},
 
 			Terminator::Unreachable => {
-				b.unreachable().map_err(|e| e.to_string())?;
+				b.unreachable().map_err(err)?;
 			}
 		}
 
 		Ok(())
 	}
+}
 
-	fn reachable_blocks(cre: &mir::Krate, start: mir::BlokId) -> FxHashSet<mir::BlokId> {
-		let mut visited = FxHashSet::default();
-		let mut queue = std::collections::VecDeque::new();
-		visited.insert(start);
-		queue.push_back(start);
 
-		while let Some(blk_id) = queue.pop_front() {
-			let blk = cre.get(blk_id);
-			match &blk.term {
-				mir::Terminator::Jump(to) => {
-					if visited.insert(*to) {
-						queue.push_back(*to);
-					}
-				}
-				mir::Terminator::Branch {
-					then_bb, else_bb, ..
-				} => {
-					if visited.insert(*then_bb) {
-						queue.push_back(*then_bb);
-					}
-					if visited.insert(*else_bb) {
-						queue.push_back(*else_bb);
-					}
-				}
-				mir::Terminator::Return(..) | mir::Terminator::Unreachable => {}
-			}
+fn is_unit(cre: &mir::Krate, ty: mir::TypeId) -> bool {
+	matches!(cre.get(ty).kind, TypeKind::Unit)
+}
+
+/// Pointer info for a value of the given MIR type, when it is a pointer
+pub fn ptr_info_of_type(cre: &mir::Krate, ty: mir::TypeId) -> Result<Option<PtrInfo>, String> {
+	match cre.get(ty).kind {
+		TypeKind::Ptr { space, pointee } => {
+			let pointee = pointee
+				.ok_or("SPIR-V: pointer without a pointee type (untyped pointers are not supported)")?;
+			Ok(Some(PtrInfo {
+				pointee,
+				sc: crate::type_p::storage_class(space)?,
+			}))
 		}
-
-		visited
-	}
-
-	pub fn find_merge_block(
-		cre: &mir::Krate,
-		then_bb: mir::BlokId,
-		else_bb: mir::BlokId,
-		all_blocks: &[mir::BlokId],
-	) -> Option<mir::BlokId> {
-		if then_bb == else_bb {
-			return Some(then_bb);
-		}
-
-		let then_reach = Self::reachable_blocks(cre, then_bb);
-		if then_reach.contains(&else_bb) {
-			return Some(else_bb);
-		}
-
-		let else_reach = Self::reachable_blocks(cre, else_bb);
-		all_blocks
-			.iter()
-			.find(|&&blk| then_reach.contains(&blk) && else_reach.contains(&blk))
-			.copied()
+		_ => Ok(None),
 	}
 }

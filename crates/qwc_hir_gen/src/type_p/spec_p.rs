@@ -13,7 +13,7 @@ use qwc_ast as ast;
 use qwc_hir as hir;
 use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
 
-use crate::{Ctx, Specialization, TypeLow};
+use crate::{Ctx, FunCtx, Specialization, TypeLow};
 
 
 pub fn low_specialize(
@@ -23,7 +23,7 @@ pub fn low_specialize(
 	base: ast::TypeId,
 	args: ast::AnyRng,
 ) -> Status<hir::TypeId> {
-	let base = TypeLow::low(ctx, sum, base)?;
+	let base = TypeLow::low_allow_generic(ctx, sum, base)?;
 
 	let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(base).kind else {
 		ret_err!(
@@ -35,29 +35,10 @@ pub fn low_specialize(
 		)
 	};
 
-	let hir::ItemKind::GenericNS {
-		args: generic_trait,
-		..
-	} = ctx.get(generic).kind
-	else {
-		panic!()
-	};
-
-	let expected = ctx.extra_get(generic_trait).collect_vec();
 	let received = ctx.src.extra_any_get(args).collect_vec();
-
-	if expected.len() != received.len() {
-		ret_err!(
-			sum,
-			Message::error(
-				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-					.args(&[&expected.len().to_string(), &received.len().to_string(),]),
-				Label::new_pos(it.pos)
-			)
-		)
-	}
-
-	let spec = Specialization::spec_type(ctx, sum, &expected, &received, generic, kind)?;
+	let fctx = FunCtx::new_const(it.pos);
+	let args = Specialization::low_args(ctx, sum, &fctx, generic, &received, it.pos)?;
+	let spec = Specialization::spec_type(ctx, sum, generic, &args, kind);
 
 	Status::Success(spec)
 }

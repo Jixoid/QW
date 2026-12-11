@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+//! End-to-end tests for GPU shader targets.
+//!
+//! Each test compiles a QW source for `spirv64-unknown-vulkan` and checks the module with
+//! `spirv-val --target-env vulkan1.3`. When `spirv-val` is not installed the validation step is
+//! skipped with a warning, and only the compilation is checked.
+
+#![cfg(target_os = "linux")]
+
+
+use std::{
+	fs,
+	path::{Path, PathBuf},
+	process::{Command, Output},
+	sync::atomic::{AtomicU64, Ordering},
+};
+
+
+const VULKAN_TRIPLE: &str = "spirv64-unknown-vulkan";
+const VULKAN_ENV: &str = "vulkan1.3";
+
+static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+
+struct ShaderTestEnv {
+	dir: PathBuf,
+}
+
+impl ShaderTestEnv {
+	fn new(name: &str) -> Self {
+		let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+		let dir = std::env::temp_dir().join(format!(
+			"qw_shader_e2e_{}_{}_{}",
+			name,
+			std::process::id(),
+			id
+		));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(&dir).expect("failed to create temp test dir");
+		Self { dir }
+	}
+
+	fn qw_bin() -> &'static str {
+		env!("CARGO_BIN_EXE_qw")
+	}
+
+	fn run_compile(&self, src: &str, extra: &[&str]) -> (Output, PathBuf) {
+		let main_path = self.dir.join("main.qw");
+		fs::write(&main_path, src).expect("failed to write source file");
+		let outdir = self.dir.join("out");
+		fs::create_dir_all(&outdir).unwrap();
+		let spv_path = self.dir.join("main.spv");
+
+		let mut args = vec![
+			"compile",
+			"--path",
+			main_path.to_str().unwrap(),
+			"--outdir",
+			outdir.to_str().unwrap(),
+			"--target",
+			VULKAN_TRIPLE,
+			"-o",
+			spv_path.to_str().unwrap(),
+		];
+		args.extend_from_slice(extra);
+
+		let out = Command::new(Self::qw_bin())
+			.args(&args)
+			.output()
+			.expect("failed to execute QW compiler");
+
+		(out, spv_path)
+	}
+
+	/// Compiles `src` to SPIR-V and returns the path of the module.
+	fn compile_spirv(&self, src: &str) -> PathBuf {
+		let (out, spv_path) = self.run_compile(src, &[]);
+		assert!(
+			out.status.success(),
+			"SPIR-V compilation failed.\nstdout:\n{}\nstderr:\n{}",
+			String::from_utf8_lossy(&out.stdout),
+			String::from_utf8_lossy(&out.stderr)
+		);
+		assert!(
+			spv_path.exists(),
+			"compiler did not write {}",
+			spv_path.display()
+		);
+		spv_path
+	}
+
+	/// Compiles `src` to SPIR-V and returns the MIR dump printed by the compiler.
+	fn dump_mir(&self, src: &str) -> String {
+		let (out, _) = self.run_compile(src, &["--dump", "mir"]);
+		strip_ansi(&String::from_utf8_lossy(&out.stderr))
+	}
+
+	/// Compiles `src` to SPIR-V and validates the module.
+	fn compile_and_validate(&self, src: &str) {
+		let spv = self.compile_spirv(src);
+		assert_spirv_valid(&spv);
+	}
+
+	/// Compiles `src`, validates the module and returns its disassembly (`--dump lir`).
+	fn compile_validate_disasm(&self, src: &str) -> String {
+		let (out, spv_path) = self.run_compile(src, &["--dump", "lir"]);
+		assert!(
+			out.status.success(),
+			"SPIR-V compilation failed.\nstderr:\n{}",
+			String::from_utf8_lossy(&out.stderr)
+		);
+		assert_spirv_valid(&spv_path);
+		strip_ansi(&String::from_utf8_lossy(&out.stderr))
+	}
+
+	/// Compiles `src` and expects a diagnostic with the given code, without a compiler crash.
+	fn compile_err(&self, src: &str, code: &str) {
+		let (out, _) = self.run_compile(src, &[]);
+		let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+		assert!(!out.status.success(), "expected compilation to fail");
+		assert!(
+			!stderr.contains("panicked") && !stderr.contains("internal compiler error"),
+			"expected a diagnostic, got an internal error:\n{stderr}"
+		);
+		assert!(
+			stderr.contains(code),
+			"expected diagnostic `{code}`, got:\n{stderr}"
+		);
+	}
+}
+
+
+/// Validates a SPIR-V module with `spirv-val`. Skips (with a warning) when it is not installed.
+fn assert_spirv_valid(spv: &Path) {
+	let out = match Command::new("spirv-val")
+		.args(["--target-env", VULKAN_ENV])
+		.arg(spv)
+		.output()
+	{
+		Ok(out) => out,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+			eprintln!(
+				"warning: `spirv-val` not found, skipping validation of {}",
+				spv.display()
+			);
+			return;
+		}
+		Err(e) => panic!("failed to execute spirv-val: {e}"),
+	};
+
+	if !out.status.success() {
+		let disasm = Command::new("spirv-dis")
+			.arg(spv)
+			.output()
+			.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+			.unwrap_or_else(|_| "<spirv-dis not available>".to_string());
+
+		panic!(
+			"spirv-val rejected the module.\nstdout:\n{}\nstderr:\n{}\ndisassembly:\n{}",
+			String::from_utf8_lossy(&out.stdout),
+			String::from_utf8_lossy(&out.stderr),
+			disasm
+		);
+	}
+}
+
+fn strip_ansi(s: &str) -> String {
+	let mut out = String::with_capacity(s.len());
+	let mut chars = s.chars();
+	while let Some(c) = chars.next() {
+		if c == '\x1b' {
+			for c in chars.by_ref() {
+				if c.is_ascii_alphabetic() {
+					break;
+				}
+			}
+		} else {
+			out.push(c);
+		}
+	}
+	out
+}
+
+
+#[test]
+fn spirv_empty_compute_is_valid() {
+	let env = ShaderTestEnv::new("empty_compute");
+	env.compile_and_validate(
+		r#"
+![compute]
+pub fun cs_main() {
+}
+"#,
+	);
+}
+
+#[test]
+fn spirv_reference_carries_pointee_type() {
+	let env = ShaderTestEnv::new("typed_ptr");
+	let mir = env.dump_mir(
+		r#"
+fun read(p: &:0 i32) -> i32 {
+	p.^
+}
+
+![compute]
+pub fun cs_main() {
+	let x = 5;
+	let _y = read(x.&);
+}
+"#,
+	);
+	assert!(
+		mir.contains("ptr(0, i32)"),
+		"expected a typed pointer `ptr(0, i32)` in the MIR dump:\n{mir}"
+	);
+}
+
+#[test]
+fn spirv_address_space_must_fit_u16() {
+	let env = ShaderTestEnv::new("addrspace_u16");
+	let (out, _) = env.run_compile(
+		r#"
+fun read(p: &:70000 i32) -> i32 {
+	p.^
+}
+
+![compute]
+pub fun cs_main() {
+}
+"#,
+		&[],
+	);
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(
+		!out.status.success(),
+		"expected an error for address space 70000"
+	);
+	assert!(
+		!stderr.contains("panicked") && !stderr.contains("internal compiler error"),
+		"expected a diagnostic, got an internal error:\n{stderr}"
+	);
+}
+
+
+#[test]
+fn spirv_if_else_and_early_return() {
+	let env = ShaderTestEnv::new("if_else");
+	let asm = env.compile_validate_disasm(
+		r#"
+fun pick(a: i32, b: i32) -> i32 {
+	if a > b { a } else { b }
+}
+
+fun sign(x: f32) -> f32 {
+	if x < 0.0 {
+		ret -1.0;
+	}
+	if x == 0.0 { 0.0 } else { 1.0 }
+}
+
+![compute]
+pub fun cs_main() {
+	let _m = pick(3, 7);
+	let _s = sign(-2.5);
+}
+"#,
+	);
+	assert!(
+		asm.contains("OpSelectionMerge"),
+		"missing selection merge:\n{asm}"
+	);
+}
+
+#[test]
+fn spirv_loops_break_continue_return() {
+	let env = ShaderTestEnv::new("loops");
+	let asm = env.compile_validate_disasm(
+		r#"
+fun sum_odd(n: u32) -> u32 {
+	var total: u32 = 0;
+	var i: u32 = 0;
+	while i < n {
+		i = i + 1;
+		if i % 2 == 0 {
+			continue;
+		}
+		total = total + i;
+	}
+	total
+}
+
+fun first_over(limit: i32) -> i32 {
+	var x: i32 = 1;
+	loop {
+		x = x * 2;
+		if x > limit {
+			break x;
+		}
+	}
+}
+
+fun nested(n: i32) -> i32 {
+	var acc: i32 = 0;
+	var i: i32 = 0;
+	while i < n {
+		i = i + 1;
+		var j: i32 = 0;
+		while j < i {
+			j = j + 1;
+			if j == 3 {
+				break;
+			}
+			acc = acc + j;
+		}
+	}
+	acc
+}
+
+fun find(limit: i32) -> i32 {
+	var i: i32 = 0;
+	while i < 100 {
+		if i * i > limit {
+			ret i;
+		}
+		i = i + 1;
+	};
+	-1
+}
+
+![compute]
+pub fun cs_main() {
+	let _a = sum_odd(10);
+	let _b = first_over(100);
+	let _c = nested(5);
+	let _d = find(50);
+}
+"#,
+	);
+	assert!(asm.contains("OpLoopMerge"), "missing loop merge:\n{asm}");
+}
+
+#[test]
+fn spirv_structs_const_arrays_and_globals() {
+	let env = ShaderTestEnv::new("data");
+	let asm = env.compile_validate_disasm(
+		r#"
+struct Pair {
+	a: f32;
+	b: f32;
+}
+
+var g_scale: f32 = 2.0;
+
+fun lookup(i: usize) -> i32 {
+	let table = [10, 20, 30, 40];
+	table[i]
+}
+
+fun dot(p: Pair, q: Pair) -> f32 {
+	p.a * q.a + p.b * q.b
+}
+
+fun scaled(x: f32) -> f32 {
+	g_scale = g_scale + 1.0;
+	x * g_scale
+}
+
+![compute]
+pub fun cs_main() {
+	let _v = lookup(2);
+	let p = Pair { a: 1.0, b: 2.0 };
+	var q = Pair { a: 3.0, b: 4.0 };
+	q.b = 5.0;
+	let _d = dot(p, q);
+	let _s = scaled(3.0);
+}
+"#,
+	);
+	assert!(
+		asm.contains("OpConstantComposite"),
+		"missing constant array:\n{asm}"
+	);
+	assert!(
+		asm.contains("Private"),
+		"global should be a Private variable:\n{asm}"
+	);
+}
+
+#[test]
+fn spirv_scalar_math_and_casts() {
+	let env = ShaderTestEnv::new("math");
+	let asm = env.compile_validate_disasm(
+		r#"
+fun f(x: f32, y: f32) -> f32 {
+	let a = (-x).abs();
+	let b = (y * y).sqrt();
+	let c = a.min(b);
+	let d = a.max(b);
+	let e = (c + d).clamp(0.0, 10.0);
+	let i = (e as i32) + 3;
+	let u = (i as u32) / 2;
+	(u as f32) - e
+}
+
+fun ints(a: i64, b: u8) -> i64 {
+	let c = (b as i64) << 2;
+	a ^ c
+}
+
+![compute]
+pub fun cs_main() {
+	let _r = f(1.5, -2.0);
+	let _i = ints(5, 3);
+}
+"#,
+	);
+	assert!(
+		asm.contains("GLSL.std.450"),
+		"expected GLSL.std.450 import:\n{asm}"
+	);
+	assert!(
+		asm.contains("OpCapability Int64"),
+		"i64 needs Int64:\n{asm}"
+	);
+	assert!(asm.contains("OpCapability Int8"), "u8 needs Int8:\n{asm}");
+}
+
+#[test]
+fn spirv_capabilities_follow_usage() {
+	let env = ShaderTestEnv::new("caps");
+	let asm = env.compile_validate_disasm(
+		r#"
+fun add(a: i32, b: f32) -> f32 {
+	(a as f32) + b
+}
+
+![compute]
+pub fun cs_main() {
+	let _x = add(1, 2.0);
+}
+"#,
+	);
+	for cap in ["Int64", "Float64", "Int8", "Int16"] {
+		assert!(
+			!asm.contains(&format!("OpCapability {cap}")),
+			"unexpected capability {cap}:\n{asm}"
+		);
+	}
+}
+
+#[test]
+fn spirv_pointer_parameters() {
+	let env = ShaderTestEnv::new("ptr_param");
+	env.compile_and_validate(
+		r#"
+fun bump(p: &:0 mut i32) {
+	p.^ = p.^ + 1;
+}
+
+fun read(p: &:0 i32) -> i32 {
+	p.^
+}
+
+![compute]
+pub fun cs_main() {
+	var x = 5;
+	bump(x.&mut);
+	let _y = read(x.&);
+}
+"#,
+	);
+}
+
+#[test]
+fn spirv_vertex_and_fragment_entry_points() {
+	let env = ShaderTestEnv::new("stages");
+	let asm = env.compile_validate_disasm(
+		r#"
+![vertex]
+pub fun vs_main() {
+}
+
+![fragment]
+pub fun fs_main() {
+}
+"#,
+	);
+	assert!(asm.contains("OpEntryPoint Vertex"), "{asm}");
+	assert!(asm.contains("OpEntryPoint Fragment"), "{asm}");
+}
+
+#[test]
+fn spirv_rejects_recursive_calls() {
+	let env = ShaderTestEnv::new("rec_call");
+	env.compile_err(
+		r#"
+fun a(x: i32) -> i32 {
+	if x > 0 { b(x - 1) } else { 0 }
+}
+
+fun b(x: i32) -> i32 {
+	a(x)
+}
+
+![compute]
+pub fun cs_main() {
+	let _r = a(3);
+}
+"#,
+		"E0035",
+	);
+}
+
+#[test]
+fn spirv_rejects_mutable_reference_variables() {
+	let env = ShaderTestEnv::new("var_ref");
+	env.compile_err(
+		r#"
+![compute]
+pub fun cs_main() {
+	let x = 1;
+	var _p = x.&;
+}
+"#,
+		"E0037",
+	);
+}
+
+#[test]
+fn spirv_rejects_reference_to_reference() {
+	let env = ShaderTestEnv::new("ref_ref");
+	env.compile_err(
+		r#"
+![compute]
+pub fun cs_main() {
+	let x = 1;
+	let q = x.&;
+	let _r = q.&;
+}
+"#,
+		"E0038",
+	);
+}

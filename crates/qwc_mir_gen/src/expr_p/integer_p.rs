@@ -30,7 +30,10 @@ pub fn low_int_arithmetic(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-	let kind_ty = ctx.cre.get(kind);
+	let kind_ty = match ctx.cre.get(kind).kind {
+		mir::TypeKind::Vector(elem, _) => ctx.cre.get(elem),
+		_ => ctx.cre.get(kind),
+	};
 
 
 	let op = match op {

@@ -173,6 +173,48 @@ mod float_s {
 pub use float_s::*;
 
 
+/// Elementwise ops take scalars or vectors of floats; the rest follow GLSL
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum MathOp {
+	Abs,
+	Sqrt,
+	Floor,
+	Round,
+	Fract,
+	Sign,
+	Exp,
+	Log,
+	Log2,
+	Sin,
+	Cos,
+	Atan,
+	Acos,
+	Min,
+	Max,
+	Pow,
+	Atan2,
+	Step,
+	Clamp,
+	Mix,
+	Smoothstep,
+	Fma,
+
+	Length,
+	Normalize,
+	Dot,
+	Cross,
+	Reflect,
+	Distance,
+
+	MatTimesVec,
+	VecTimesMat,
+	MatTimesMat,
+	Transpose,
+
+	Bitcast,
+}
+
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Expr {
 	StackAlloca {
@@ -291,6 +333,30 @@ pub enum Expr {
 		val: Value,
 		signed: bool,
 	},
+
+	/// A vector from its scalar components, or a matrix from its columns
+	Construct {
+		kind: TypeId,
+		args: ValueRng,
+	},
+	Extract {
+		kind: TypeId,
+		val: Value,
+		idx: u32,
+	},
+	/// `mask` indexes the concatenation of `lhs` and `rhs`, which have the same type
+	Shuffle {
+		kind: TypeId,
+		lhs: Value,
+		rhs: Value,
+		mask: [u8; 4],
+		len: u8,
+	},
+	Math {
+		op: MathOp,
+		kind: TypeId,
+		args: ValueRng,
+	},
 }
 
 impl Expr {
@@ -321,6 +387,10 @@ impl Expr {
 
 			Expr::IntToFloatCast { .. } => true,
 			Expr::FloatToIntCast { .. } => true,
+
+			Expr::Construct { .. } | Expr::Extract { .. } | Expr::Shuffle { .. } | Expr::Math { .. } => {
+				true
+			}
 		}
 	}
 }

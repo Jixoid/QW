@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use qwc_hir as hir;
 use qwc_mir::{self as mir, PushOkApi, SSA, TypeId, Value};
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
@@ -32,16 +33,29 @@ pub enum RawTerminator {
 }
 
 
+#[derive(Debug, Clone, Copy)]
+pub enum RawMerge {
+	Selection {
+		merge_bb: BlockHandle,
+	},
+	Loop {
+		merge_bb: BlockHandle,
+		continue_bb: BlockHandle,
+	},
+}
+
+
 #[derive(Debug, Clone)]
 pub struct BasicBlockData {
 	pub insts: Vec<mir::Inst>,
 	pub pre_insts: Vec<mir::Inst>,
 	pub term: Option<RawTerminator>,
+	pub merge: Option<RawMerge>,
 }
 
 
 #[derive(Debug, Clone)]
-pub struct LoopFrame {
+pub struct LoopTargets {
 	pub continue_bb: BlockHandle,
 	pub exit_bb: BlockHandle,
 	pub result_slot: Option<SSA>,
@@ -61,7 +75,7 @@ pub struct FunBuilder {
 	pub blocks: Vec<BasicBlockData>,
 	pub current_bb: BlockHandle,
 	next_ssa: u32,
-	pub loop_stack: Vec<LoopFrame>,
+	loops: FxHashMap<hir::LoopId, LoopTargets>,
 	pub local_bindings: FxHashMap<u32, LocalBinding>,
 }
 
@@ -72,15 +86,24 @@ impl FunBuilder {
 			insts: vec![],
 			pre_insts: vec![],
 			term: None,
+			merge: None,
 		};
 		Self {
 			dialect: ctx.dialect,
 			blocks: vec![entry],
 			current_bb: BlockHandle(0),
 			next_ssa: 0,
-			loop_stack: vec![],
+			loops: FxHashMap::default(),
 			local_bindings: FxHashMap::default(),
 		}
+	}
+
+	/// Whether a local of this type is kept as an SSA value instead of a stack slot
+	pub fn binds_as_value(&self, ctx: &Ctx, ty: TypeId) -> bool {
+		self
+			.dialect
+			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+			&& matches!(ctx.cre.get(ty).kind, mir::TypeKind::Ptr { .. })
 	}
 
 	pub fn set_local_value(&mut self, local: u32, val: mir::Value) {
@@ -104,8 +127,15 @@ impl FunBuilder {
 			insts: vec![],
 			pre_insts: vec![],
 			term: None,
+			merge: None,
 		});
 		BlockHandle(idx)
+	}
+
+	pub fn set_merge(&mut self, merge: RawMerge) {
+		let block = &mut self.blocks[self.current_bb.0];
+		debug_assert!(block.merge.is_none(), "block already heads a construct");
+		block.merge = Some(merge);
 	}
 
 	pub fn switch_to(&mut self, bb: BlockHandle) {
@@ -148,16 +178,19 @@ impl FunBuilder {
 	}
 
 
-	pub fn push_loop(&mut self, frame: LoopFrame) {
-		self.loop_stack.push(frame);
+	pub fn enter_loop(&mut self, id: hir::LoopId, targets: LoopTargets) {
+		self.loops.insert(id, targets);
 	}
 
-	pub fn pop_loop(&mut self) -> Option<LoopFrame> {
-		self.loop_stack.pop()
+	pub fn leave_loop(&mut self, id: hir::LoopId) {
+		self.loops.remove(&id);
 	}
 
-	pub fn peek_loop(&self) -> Option<&LoopFrame> {
-		self.loop_stack.last()
+	pub fn loop_targets(&self, id: hir::LoopId) -> &LoopTargets {
+		self
+			.loops
+			.get(&id)
+			.expect("HIR names a loop that does not enclose this `break`/`continue`")
 	}
 
 
@@ -169,6 +202,7 @@ impl FunBuilder {
 			let id = mir::Block {
 				insts: mir::Rng::empty(),
 				term: mir::Terminator::Unreachable,
+				merge: None,
 			}
 			.push(cre);
 			block_ids.push(id);
@@ -207,7 +241,20 @@ impl FunBuilder {
 				}
 			};
 
-			*cre.get_mut(block_ids[i]) = mir::Block { insts, term };
+			let merge = block_data.merge.map(|merge| match merge {
+				RawMerge::Selection { merge_bb } => mir::Merge::Selection {
+					merge_bb: block_ids[merge_bb.0],
+				},
+				RawMerge::Loop {
+					merge_bb,
+					continue_bb,
+				} => mir::Merge::Loop {
+					merge_bb: block_ids[merge_bb.0],
+					continue_bb: block_ids[continue_bb.0],
+				},
+			});
+
+			*cre.get_mut(block_ids[i]) = mir::Block { insts, term, merge };
 		}
 
 		let blocks = if block_ids.is_empty() {

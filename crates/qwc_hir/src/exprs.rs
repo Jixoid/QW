@@ -13,7 +13,7 @@ use qwc_serial_macro::{Decode, Encode};
 use qwc_string_interner::Sid;
 use rustc_apfloat::ieee;
 
-use crate::{ExprId, ExprRng, ItemId, TypeId};
+use crate::{ExprId, ExprRng, ItemId, Krate, TypeId};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
@@ -48,6 +48,11 @@ pub enum Const {
 	// Array
 	Array(TypeId, ExprRng /* must be const */),
 }
+
+
+/// Identifies a loop inside a crate. `break` and `continue` name the loop they leave
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub struct LoopId(pub u32);
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
@@ -189,14 +194,20 @@ pub enum ExprKind {
 
 	// Loop
 	Loop {
+		id: LoopId,
 		blok: ExprId,
 		elsb: Option<ExprId>,
 	},
 
 	// Route
 	Return(ExprId),
-	Break(Option<ExprId>),
-	Continue,
+	Break {
+		target: LoopId,
+		val: Option<ExprId>,
+	},
+	Continue {
+		target: LoopId,
+	},
 
 	// Branch
 	If {
@@ -367,6 +378,127 @@ pub enum ExprCategory {
 	LValueMut,
 	LValueImm,
 }
+
+impl ExprKind {
+	/// Calls `f` for every expression this one directly contains. `cre` is the crate that owns
+	/// the expression (its ranges point into that crate).
+	pub fn for_each_child(&self, cre: &Krate, mut f: impl FnMut(ExprId)) {
+		use ExprKind::*;
+
+		let rng = |rng: ExprRng, f: &mut dyn FnMut(ExprId)| {
+			for id in cre.extra_get(rng) {
+				f(id);
+			}
+		};
+
+		match *self {
+			GenericExpr { .. }
+			| Error
+			| GlobalRef(..)
+			| LocalRef(..)
+			| TypeOf { .. }
+			| SizeOf(..)
+			| AlignOf(..)
+			| Continue { .. }
+			| BoundIfaceMethod { .. }
+			| BoundBuiltinStatic { .. } => {}
+
+			Const(self::Const::Array(_, items)) => rng(items, &mut f),
+			Const(..) => {}
+
+			GenericRaw { kind: x, .. }
+			| Ref(x, _)
+			| Deref(x)
+			| Let { init: x, .. }
+			| Return(x)
+			| BoundBuiltinMethod { this: x, .. }
+			| FatPtrLen(x)
+			| FatPtrData(x)
+			| StrAsBytes(x)
+			| Field { target: x, .. }
+			| IntNeg(x)
+			| IntNot(x)
+			| IntAbs(x)
+			| FloatNeg(x)
+			| FloatAbs(x)
+			| FloatSqrt(x)
+			| BoolNot(x)
+			| IntCast(x)
+			| FloatCast(x)
+			| IntToFloatCast(x)
+			| FloatToIntCast(x)
+			| CastToIfaceRef { ref_of_expr: x, .. }
+			| CastToTrait { expr: x, .. }
+			| CastToPtr { expr: x } => f(x),
+
+			Assign { lhs: a, rhs: b }
+			| BoundSelfMethod { callee: a, this: b }
+			| SliceFromRaw { ptr: a, len: b }
+			| Index {
+				target: a,
+				index: b,
+			}
+			| IntArithmetic { lhs: a, rhs: b, .. }
+			| AssignIntArithmetic { lhs: a, rhs: b, .. }
+			| IntCondition { lhs: a, rhs: b, .. }
+			| IntLogic { lhs: a, rhs: b, .. }
+			| AssignIntLogic { lhs: a, rhs: b, .. }
+			| IntMin(a, b)
+			| IntMax(a, b)
+			| FloatArithmetic { lhs: a, rhs: b, .. }
+			| AssignFloatArithmetic { lhs: a, rhs: b, .. }
+			| FloatCondition { lhs: a, rhs: b, .. }
+			| FloatMin(a, b)
+			| FloatMax(a, b)
+			| BoolCondition { lhs: a, rhs: b, .. }
+			| BoolLogic { lhs: a, rhs: b, .. } => {
+				f(a);
+				f(b);
+			}
+
+			Block { stmt, expr } => {
+				rng(stmt, &mut f);
+				if let Some(x) = expr {
+					f(x);
+				}
+			}
+
+			Loop { blok, elsb, .. } => {
+				f(blok);
+				if let Some(x) = elsb {
+					f(x);
+				}
+			}
+
+			Break { val, .. } => {
+				if let Some(x) = val {
+					f(x);
+				}
+			}
+
+			If { cond, then, elsb } => {
+				f(cond);
+				f(then);
+				if let Some(x) = elsb {
+					f(x);
+				}
+			}
+
+			Call { callee, args } => {
+				f(callee);
+				rng(args, &mut f);
+			}
+
+			IfaceCall { this, args, .. } => {
+				f(this);
+				rng(args, &mut f);
+			}
+
+			CombinatedInit { fields, .. } => rng(fields, &mut f),
+		}
+	}
+}
+
 
 impl ExprCategory {
 	pub fn lvalue(ism: bool) -> Self {
