@@ -10,6 +10,7 @@
 
 mod dialect_p;
 mod expr_p;
+mod generic_impl;
 mod hgen;
 mod hidden_space;
 mod infer_lit;
@@ -22,6 +23,7 @@ mod type_p;
 
 use specialize::Specialization;
 use hidden_space::HiddenSpace;
+use generic_impl::GenericImpl;
 use lang_op::LangOp;
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {

@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use qwc_diagnostic::{
+	Status::{self, Success},
+	Summary,
+};
+use qwc_hir as hir;
+use qwc_string_interner::Sid;
+
+use crate::{Ctx, ItemLow, Specialization, specialize::const_arg};
+
+
+/// Impls written in a `generic<...>` block: their type is a pattern over the block's parameters,
+/// and a method found through one is the instance for the arguments the receiver fixes.
+pub struct GenericImpl;
+
+impl GenericImpl {
+	/// The methods `sid` of the generic impls whose type matches `ty`, specialized for it; with
+	/// `of_trait`, only those of the impls of that trait.
+	pub fn find(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		sid: Sid,
+		of_trait: Option<hir::DefPathId>,
+	) -> Status<Vec<hir::ItemId>> {
+		let mut found = vec![];
+		let local: Vec<_> = ctx
+			.type_impls
+			.iter()
+			.filter_map(|(&pat, methods)| methods.methods.get(&sid).map(|items| (pat, items.clone())))
+			.collect();
+		for (pat, items) in local {
+			if Self::args(ctx, pat, ty).is_none() {
+				continue;
+			}
+			for item in items {
+				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item)
+					&& Self::is_of(ctx, impl_id, of_trait)
+					&& let Some(method) = Self::instance(ctx, sum, impl_id, sid, ty)
+				{
+					found.push(method);
+				}
+			}
+		}
+
+		let deps: Vec<_> = ctx
+			.imods
+			.iter()
+			.flat_map(|&cid| ctx.ideps.get(cid).impl_items())
+			.collect();
+		for impl_id in deps {
+			if Self::is_of(ctx, impl_id, of_trait)
+				&& let Some(method) = Self::instance(ctx, sum, impl_id, sid, ty)
+			{
+				found.push(method);
+			}
+		}
+
+		Success(found)
+	}
+
+	fn is_of(ctx: &Ctx, impl_id: hir::ItemId, of_trait: Option<hir::DefPathId>) -> bool {
+		let Some(of_trait) = of_trait else {
+			return true;
+		};
+		let hir::ItemKind::Impl {
+			trait_ty: Some(trait_ty),
+			..
+		} = ctx.get(impl_id).kind
+		else {
+			return false;
+		};
+		ctx.type_path(trait_ty).map(|path| ctx.base_path(path)) == Some(of_trait)
+	}
+
+	/// The method `sid` of `impl_id`, for the receiver type `ty`. A method of an impl that is not
+	/// generic is returned as is when the types are the same.
+	pub fn instance(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		impl_id: hir::ItemId,
+		sid: Sid,
+		ty: hir::TypeId,
+	) -> Option<hir::ItemId> {
+		let hir::ItemKind::Impl {
+			type_ty, methods, ..
+		} = ctx.get(impl_id).kind
+		else {
+			return None;
+		};
+		let method = ctx
+			.extra_get(methods)
+			.find(|&m| ctx.get(m).name == Some(sid))?;
+		let (generic, args) = Self::args(ctx, type_ty, ty)?;
+		Some(Specialization::spec_item(ctx, sum, generic, &args, method))
+	}
+
+	/// The generic and its arguments that make the pattern `pat` the type `ty`.
+	fn args(ctx: &Ctx, pat: hir::TypeId, ty: hir::TypeId) -> Option<(hir::ItemId, Vec<hir::AnyId>)> {
+		let generic = Self::generic_in(ctx, pat).or_else(|| {
+			let spec = ctx.spec_of_type(ty)?;
+			(spec.origin == hir::SpecOrigin::Type(pat)).then_some(spec.generic)
+		})?;
+		let hir::ItemKind::GenericNS { args, .. } = ctx.get(generic).kind else {
+			return None;
+		};
+
+		let mut binds = vec![None; args.count() as usize];
+		if !Self::unify(ctx, generic, pat, ty, &mut binds) {
+			return None;
+		}
+		let args = binds.into_iter().collect::<Option<Vec<_>>>()?;
+		Some((generic, args))
+	}
+
+	/// The generic whose parameter `ty` names.
+	pub(crate) fn generic_in(ctx: &Ctx, ty: hir::TypeId) -> Option<hir::ItemId> {
+		use hir::TypeKind as K;
+
+		match ctx.get(ty).kind {
+			K::GenericType { generic, .. } => Some(generic),
+			K::Ref { kind, .. }
+			| K::Ptr { kind, .. }
+			| K::Slice(kind)
+			| K::Array(kind, _)
+			| K::Vector(kind, _)
+			| K::Meta(kind) => Self::generic_in(ctx, kind),
+			K::Tuple(items) => ctx.extra_get(items).find_map(|t| Self::generic_in(ctx, t)),
+			_ => ctx.spec_of_type(ty).and_then(|spec| {
+				spec
+					.args
+					.iter()
+					.filter(|arg| arg.kind() == hir::id::NodeKind::Type)
+					.find_map(|&arg| Self::generic_in(ctx, hir::TypeId::from_any(arg)))
+			}),
+		}
+	}
+
+	fn bind(binds: &mut [Option<hir::AnyId>], idx: u32, arg: hir::AnyId) -> bool {
+		match binds.get_mut(idx as usize) {
+			Some(slot @ None) => {
+				*slot = Some(arg);
+				true
+			}
+			Some(Some(prev)) => *prev == arg,
+			None => false,
+		}
+	}
+
+	fn unify(
+		ctx: &Ctx,
+		generic: hir::ItemId,
+		pat: hir::TypeId,
+		ty: hir::TypeId,
+		binds: &mut [Option<hir::AnyId>],
+	) -> bool {
+		use hir::TypeKind as K;
+
+		if pat == ty {
+			return true;
+		}
+
+		match (ctx.get(pat).kind, ctx.get(ty).kind) {
+			(K::GenericType { generic: g, idx }, _) if g == generic => {
+				Self::bind(binds, idx, ty.to_any())
+			}
+
+			(
+				K::Ref {
+					kind: a, ism: m1, ..
+				},
+				K::Ref {
+					kind: b, ism: m2, ..
+				},
+			)
+			| (
+				K::Ptr {
+					kind: a, ism: m1, ..
+				},
+				K::Ptr {
+					kind: b, ism: m2, ..
+				},
+			) => m1 == m2 && Self::unify(ctx, generic, a, b, binds),
+
+			(K::Slice(a), K::Slice(b)) | (K::Meta(a), K::Meta(b)) => {
+				Self::unify(ctx, generic, a, b, binds)
+			}
+
+			(K::Array(a, n1), K::Array(b, n2)) | (K::Vector(a, n1), K::Vector(b, n2)) => {
+				Self::unify_expr(ctx, generic, n1, n2, binds) && Self::unify(ctx, generic, a, b, binds)
+			}
+
+			(K::Tuple(a), K::Tuple(b)) => {
+				a.count() == b.count()
+					&& ctx
+						.extra_get(a)
+						.zip(ctx.extra_get(b))
+						.collect::<Vec<_>>()
+						.into_iter()
+						.all(|(a, b)| Self::unify(ctx, generic, a, b, binds))
+			}
+
+			_ => {
+				let Some(spec) = ctx.spec_of_type(ty) else {
+					return false;
+				};
+
+				// The template itself, written in its own generic block.
+				if spec.origin == hir::SpecOrigin::Type(pat) && spec.generic == generic {
+					return spec
+						.args
+						.iter()
+						.enumerate()
+						.all(|(idx, &arg)| Self::bind(binds, idx as u32, arg));
+				}
+
+				// An instance of the same template whose arguments name the parameters.
+				let Some(pat_spec) = ctx.spec_of_type(pat) else {
+					return false;
+				};
+				pat_spec.origin == spec.origin
+					&& pat_spec.args.len() == spec.args.len()
+					&& pat_spec
+						.args
+						.iter()
+						.zip(&spec.args)
+						.all(|(&a, &b)| match a.kind() {
+							hir::id::NodeKind::Type if b.kind() == a.kind() => Self::unify(
+								ctx,
+								generic,
+								hir::TypeId::from_any(a),
+								hir::TypeId::from_any(b),
+								binds,
+							),
+							hir::id::NodeKind::Expr if b.kind() == a.kind() => Self::unify_expr(
+								ctx,
+								generic,
+								hir::ExprId::from_any(a),
+								hir::ExprId::from_any(b),
+								binds,
+							),
+							_ => a == b,
+						})
+			}
+		}
+	}
+
+	fn unify_expr(
+		ctx: &Ctx,
+		generic: hir::ItemId,
+		pat: hir::ExprId,
+		expr: hir::ExprId,
+		binds: &mut [Option<hir::AnyId>],
+	) -> bool {
+		if let hir::ExprKind::GenericExpr { generic: g, idx } = ctx.get(pat).kind
+			&& g == generic
+		{
+			return Self::bind(binds, idx, expr.to_any());
+		}
+		pat == expr
+			|| matches!((const_arg(ctx, pat), const_arg(ctx, expr)), (Some(a), Some(b)) if a == b)
+	}
+}

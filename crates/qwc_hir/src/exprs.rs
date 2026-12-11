@@ -125,25 +125,6 @@ pub enum BoolLogicOp {
 }
 
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Encode, Decode)]
-pub enum BuiltinMethod {
-	FatLen,
-	FatPtr,
-	FatMutPtr,
-	StrAsBytes,
-
-	FloatAbs,
-	FloatSqrt,
-	FloatMin,
-	FloatMax,
-	FloatClamp,
-
-	IntAbs,
-	IntMin,
-	IntMax,
-	IntClamp,
-}
-
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub enum ExprKind {
 	GenericExpr {
@@ -216,6 +197,11 @@ pub enum ExprKind {
 		elsb: Option<ExprId>,
 	},
 
+	/// A system call; `args[0]` is the call number.
+	Syscall {
+		args: ExprRng,
+	},
+
 	// Call
 	Call {
 		callee: ExprId,
@@ -239,19 +225,9 @@ pub enum ExprKind {
 		fn_ty: TypeId,
 		args: ExprRng,
 	},
-	BoundBuiltinMethod {
-		this: ExprId,
-		method: BuiltinMethod,
-		ret_ty: TypeId,
-	},
 	FatPtrLen(ExprId),
 	FatPtrData(ExprId),
 	StrAsBytes(ExprId),
-	BoundBuiltinStatic {
-		ret_ty: TypeId,
-		elem_ty: TypeId,
-		ism: bool,
-	},
 	SliceFromRaw {
 		ptr: ExprId,
 		len: ExprId,
@@ -400,8 +376,7 @@ impl ExprKind {
 			| SizeOf(..)
 			| AlignOf(..)
 			| Continue { .. }
-			| BoundIfaceMethod { .. }
-			| BoundBuiltinStatic { .. } => {}
+			| BoundIfaceMethod { .. } => {}
 
 			Const(self::Const::Array(_, items)) => rng(items, &mut f),
 			Const(..) => {}
@@ -411,7 +386,6 @@ impl ExprKind {
 			| Deref(x)
 			| Let { init: x, .. }
 			| Return(x)
-			| BoundBuiltinMethod { this: x, .. }
 			| FatPtrLen(x)
 			| FatPtrData(x)
 			| StrAsBytes(x)
@@ -488,6 +462,8 @@ impl ExprKind {
 				f(callee);
 				rng(args, &mut f);
 			}
+
+			Syscall { args } => rng(args, &mut f),
 
 			IfaceCall { this, args, .. } => {
 				f(this);

@@ -60,7 +60,7 @@ impl ValueLow {
 
 			Const::Str(s) => ictx
 				.ctx
-				.const_string(ictx.sin.str(s).as_bytes(), false)
+				.const_string(ictx.sin.str(s).as_bytes(), true)
 				.into(),
 
 			Const::I8(i) => ictx.ctx.i8_type().const_int(i as u64, true).into(),

@@ -698,6 +698,19 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			ExprKind::Syscall { args } => {
+				write!(f, "syscall{}", punct("("))?;
+				let mut first = true;
+				for id in ctx.extra_get(args) {
+					if !first {
+						write!(f, "{}", punct(", "))?;
+					}
+					first = false;
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
 			ExprKind::BoundSelfMethod { callee, this } => {
 				callee.dump(ctx, f, indent)?;
 				write!(f, "{}{}{} ", punct("("), tmpval("@self"), punct(":"))?;
@@ -729,10 +742,6 @@ impl DumpHandler for Expr {
 				write!(f, ")")?;
 			}
 
-			ExprKind::BoundBuiltinMethod { this, method, .. } => {
-				this.dump(ctx, f, indent)?;
-				write!(f, ".{method:?}")?;
-			}
 			ExprKind::FatPtrLen(expr) => {
 				expr.dump(ctx, f, indent)?;
 				write!(f, ".len()")?;
@@ -744,9 +753,6 @@ impl DumpHandler for Expr {
 			ExprKind::StrAsBytes(expr) => {
 				expr.dump(ctx, f, indent)?;
 				write!(f, ".as_bytes()")?;
-			}
-			ExprKind::BoundBuiltinStatic { .. } => {
-				write!(f, "&[T]::from_raw")?;
 			}
 			ExprKind::SliceFromRaw { ptr, len } => {
 				write!(f, "&[T]::from_raw(")?;

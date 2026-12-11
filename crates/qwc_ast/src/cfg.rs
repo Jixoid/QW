@@ -41,7 +41,7 @@ impl CfgCtx {
 fn extract_str_val<'a>(cre: &Krate, sin: &'a StrInterner, kind: &AttrKind) -> Option<&'a str> {
 	match kind {
 		AttrKind::Set(expr_id) => match cre.get(*expr_id).kind {
-			ExprKind::String(_, sid) => Some(sin.str(sid).trim_end_matches('\0')),
+			ExprKind::String(_, sid) => Some(sin.str(sid)),
 			ExprKind::Nick(ident) => Some(sin.str(ident.sid())),
 			_ => None,
 		},

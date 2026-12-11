@@ -183,7 +183,7 @@ pub const DERIVE_EXPECTS_A_LIST_OF_TRAITS: CodedMsg = CodedMsg::new(
 );
 pub const DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS: CodedMsg = CodedMsg::new(
 	0x0047,
-	"`derive` needs a type with built-in operations: an integer, float, `bool`, `char`, `enum` or `flags`",
+	"`derive` needs a type with built-in operations: an integer, float, `bool`, `char`, raw pointer, `enum` or `flags`",
 );
 pub const X_CANNOT_BE_DERIVED_FOR_X_NO_OPERATION_X: CodedMsg = CodedMsg::new(
 	0x0048,

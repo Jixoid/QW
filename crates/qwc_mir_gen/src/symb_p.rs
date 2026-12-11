@@ -88,6 +88,8 @@ impl SymbLow {
 
 			Variable { kind, expr, ism } => Some(Self::low_variable(ctx, sum, it, kind, expr, ism)?),
 			Function { .. } if it.attr.contains(hir::ItemAttr::Template) => None,
+			// Bound with `![lang]`: every call is emitted inline.
+			Function { expr: None, .. } if !it.attr.contains(hir::ItemAttr::C) => None,
 			Function { kind, expr } => Some(Self::low_function(ctx, sum, id, it, kind, expr)?),
 
 			Impl {

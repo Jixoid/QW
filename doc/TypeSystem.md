@@ -277,6 +277,18 @@ let v: Vec2 = Vec2 { x: 1.0, y: 2.0 };   // Vec2<f32>
 let t = Two::<i16> { a: 1, b: 2 };       // Two<i16, i16>
 ```
 
+- **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: the block's own struct (`impl Box`), another generic with the parameters as arguments (`impl Box<T>`), or a type built from them (`impl [T]`, `impl &T`). A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)` or `&[u8]::from_raw(p, n)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
+
+```qw
+generic<T> {
+  impl [T] {
+    pub fun first(&self) -> T { ret self[0]; }
+  }
+}
+
+let b: u8 = "abc".as_bytes().first();   // the instance for `[u8]`
+```
+
 - **Limitation:** requirement bounds on type parameters are not enforced yet, so a generic body cannot call trait methods or operators on values of type `T`. Bodies may move `T` values, store them in generic structs, take references to them, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
 
 ---

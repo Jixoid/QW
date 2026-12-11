@@ -19,7 +19,7 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_string_interner::Sid;
 
 use qwc_ast as ast;
-use crate::{Ctx, ItemLow, TypeMatch};
+use crate::{Ctx, GenericImpl, ItemLow, TypeMatch};
 
 
 pub struct Infer;
@@ -336,127 +336,58 @@ impl Infer {
 			_ => this_ty,
 		};
 
-		// Built-in methods on `&[T]` / `&mut [T]` and `&str`
-		if let hir::TypeKind::Ref {
-			kind: inner, ism, ..
-		} = ctx.get(this_ty).kind
-		{
-			let name = ctx.sin.str(sid);
-			match ctx.get(inner).kind {
-				hir::TypeKind::Slice(elem_ty) => {
-					let builtin = match name {
-						"len" => Some((hir::BuiltinMethod::FatLen, ctx.prims.ty_usize)),
-						"ptr" => Some((
-							hir::BuiltinMethod::FatPtr,
-							ctx.tin.ty_ptr(ctx.cre, elem_ty, false, None),
-						)),
-						"mut_ptr" if ism => Some((
-							hir::BuiltinMethod::FatMutPtr,
-							ctx.tin.ty_ptr(ctx.cre, elem_ty, true, None),
-						)),
-						_ => None,
-					};
-					if let Some((method, ret_ty)) = builtin {
-						return hir::Expr {
-							kind: hir::ExprKind::BoundBuiltinMethod {
-								this: current_id,
-								method,
-								ret_ty,
-							},
-							category: ExprCategory::RValue,
-							ety: ctx.prims.ty_unit,
-							pos: ctx.cre.get(current_id).pos,
-						}
-						.push_ok(ctx.cre);
-					}
-				}
-				hir::TypeKind::Str => {
-					let builtin = match name {
-						"len" => Some((hir::BuiltinMethod::FatLen, ctx.prims.ty_usize)),
-						"ptr" => Some((
-							hir::BuiltinMethod::FatPtr,
-							ctx.tin.ty_ptr(ctx.cre, ctx.prims.ty_u8, false, None),
-						)),
-						"as_bytes" => {
-							let slice_u8 = ctx.tin.ty_slice(ctx.cre, ctx.prims.ty_u8);
-							let ref_bytes = ctx.tin.ty_ref(ctx.cre, slice_u8, false, None);
-							Some((hir::BuiltinMethod::StrAsBytes, ref_bytes))
-						}
-						_ => None,
-					};
-					if let Some((method, ret_ty)) = builtin {
-						return hir::Expr {
-							kind: hir::ExprKind::BoundBuiltinMethod {
-								this: current_id,
-								method,
-								ret_ty,
-							},
-							category: ExprCategory::RValue,
-							ety: ctx.prims.ty_unit,
-							pos: ctx.cre.get(current_id).pos,
-						}
-						.push_ok(ctx.cre);
-					}
-				}
-				_ => {}
+		let recv = ctx.resolve_infer(this_unwrapped);
+
+		// A literal takes the methods of its default type; `LangOp::literal_method` keeps its type
+		// open.
+		let default = match ctx.get(recv).kind {
+			hir::TypeKind::InferInt(..) => Some(ctx.prims.ty_i32),
+			hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f64),
+			_ => None,
+		};
+		if let Some(default) = default
+			&& let Success(callee) = Self::lookup_static_method(
+				ctx,
+				&mut Summary::new(),
+				default,
+				sid,
+				ctx.cre.get(current_id).pos,
+			) {
+			return hir::Expr {
+				kind: hir::ExprKind::BoundSelfMethod {
+					callee,
+					this: current_id,
+				},
+				category: ExprCategory::RValue,
+				ety: ctx.prims.ty_unit,
+				pos: ctx.cre.get(current_id).pos,
 			}
+			.push_ok(ctx.cre);
 		}
 
-		// Built-in math methods on float and integer primitives
-		{
-			let name = ctx.sin.str(sid);
-			let resolved_unwrapped = ctx.resolve_infer(this_unwrapped);
-			let math_builtin = match ctx.get(resolved_unwrapped).kind {
-				hir::TypeKind::Float(_) | hir::TypeKind::InferFloat(_) => match name {
-					"abs" => Some(hir::BuiltinMethod::FloatAbs),
-					"sqrt" => Some(hir::BuiltinMethod::FloatSqrt),
-					"min" => Some(hir::BuiltinMethod::FloatMin),
-					"max" => Some(hir::BuiltinMethod::FloatMax),
-					"clamp" => Some(hir::BuiltinMethod::FloatClamp),
-					_ => None,
-				},
-				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => match name {
-					"abs" if signed => Some(hir::BuiltinMethod::IntAbs),
-					"min" => Some(hir::BuiltinMethod::IntMin),
-					"max" => Some(hir::BuiltinMethod::IntMax),
-					"clamp" => Some(hir::BuiltinMethod::IntClamp),
-					_ => None,
-				},
-				hir::TypeKind::InferInt(_) => match name {
-					"abs" => Some(hir::BuiltinMethod::IntAbs),
-					"min" => Some(hir::BuiltinMethod::IntMin),
-					"max" => Some(hir::BuiltinMethod::IntMax),
-					"clamp" => Some(hir::BuiltinMethod::IntClamp),
-					_ => None,
-				},
-				_ => None,
+		if let Some(&method) = GenericImpl::find(ctx, sum, recv, sid, None)?.first() {
+			let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
+				unreachable!()
 			};
-
-			if let Some(method) = math_builtin {
-				let this_expr = if matches!(ctx.get(this_ty).kind, hir::TypeKind::Ref { .. }) {
-					hir::Expr {
-						kind: hir::ExprKind::Deref(current_id),
-						category: ExprCategory::RValue,
-						ety: this_unwrapped,
-						pos: ctx.cre.get(current_id).pos,
-					}
-					.push(ctx.cre)
-				} else {
-					current_id
-				};
-
-				return hir::Expr {
-					kind: hir::ExprKind::BoundBuiltinMethod {
-						this: this_expr,
-						method,
-						ret_ty: this_unwrapped,
-					},
-					category: ExprCategory::RValue,
-					ety: ctx.prims.ty_unit,
-					pos: ctx.cre.get(current_id).pos,
-				}
-				.push_ok(ctx.cre);
+			let pos = ctx.cre.get(current_id).pos;
+			let callee = hir::Expr {
+				kind: hir::ExprKind::GlobalRef(method),
+				category: ExprCategory::RValue,
+				ety: kind,
+				pos,
 			}
+			.push(ctx.cre);
+
+			return hir::Expr {
+				kind: hir::ExprKind::BoundSelfMethod {
+					callee,
+					this: current_id,
+				},
+				category: ExprCategory::RValue,
+				ety: ctx.prims.ty_unit,
+				pos,
+			}
+			.push_ok(ctx.cre);
 		}
 
 		// Dynamic dispatch on `&Iface` / `&mut Iface`
@@ -561,25 +492,6 @@ impl Infer {
 			_ => target_ty,
 		};
 
-		// Built-in static method: `&[T]::from_raw(ptr, len)` / `&mut [T]::from_raw(ptr, len)`
-		if let hir::TypeKind::Ref {
-			kind: inner, ism, ..
-		} = ctx.get(target_unraw_ty).kind
-			&& let hir::TypeKind::Slice(elem_ty) = ctx.get(inner).kind
-			&& ctx.sin.str(sid) == "from_raw"
-		{
-			return hir::Expr {
-				kind: hir::ExprKind::BoundBuiltinStatic {
-					ret_ty: target_unraw_ty,
-					elem_ty,
-					ism,
-				},
-				category: ExprCategory::RValue,
-				pos,
-				ety: ctx.prims.ty_unit,
-			}
-			.push_ok(ctx.cre);
-		}
 		let found_const = {
 			let krate = ctx.get_krate(target_unraw_ty.cid());
 			if let hir::TypeKind::ItemEnum { values, .. } | hir::TypeKind::ItemFlag { values, .. } =
@@ -674,6 +586,7 @@ impl Infer {
 					else {
 						continue;
 					};
+					let method = GenericImpl::instance(ctx, sum, impl_id, sid, target_ty).unwrap_or(method);
 					let hir::ItemKind::Function { kind, .. } = ctx.cre.get(method).kind else {
 						unreachable!()
 					};
@@ -721,6 +634,19 @@ impl Infer {
 				}
 				.push_ok(ctx.cre);
 			}
+		}
+
+		if let Some(&method) = GenericImpl::find(ctx, sum, target_ty, sid, None)?.first() {
+			let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
+				unreachable!()
+			};
+			return hir::Expr {
+				kind: hir::ExprKind::GlobalRef(method),
+				category: ExprCategory::RValue,
+				ety: kind,
+				pos,
+			}
+			.push_ok(ctx.cre);
 		}
 
 		ret_err!(
@@ -779,50 +705,9 @@ impl Infer {
 					else {
 						continue;
 					};
-					let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.cre.get(method).kind else {
+					let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) else {
 						continue;
 					};
-					let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
-						continue;
-					};
-
-					if args.count() != 1 {
-						continue;
-					}
-					let arg_thing = ctx.extra_get(args).next().unwrap();
-
-					let hir::Thing::NamedType(_, param_ty) = *ctx.get(arg_thing) else {
-						continue;
-					};
-					let param_unref_ty = match ctx.get(param_ty).kind {
-						hir::TypeKind::Ref { kind: inner, .. } => inner,
-						_ => param_ty,
-					};
-					let rhs_unref_ty = match ctx.get(rhs_ty).kind {
-						hir::TypeKind::Ref { kind: inner, .. } => inner,
-						_ => rhs_ty,
-					};
-
-					let matched = param_ty == rhs_ty
-						|| param_unref_ty == rhs_unref_ty
-						|| matches!(
-							TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos_span, None),
-							Success(())
-						)
-						|| matches!(
-							TypeMatch::matches(
-								ctx,
-								&mut Summary::new(),
-								param_unref_ty,
-								rhs_unref_ty,
-								pos_span,
-								None
-							),
-							Success(())
-						);
-					if !matched {
-						continue;
-					}
 
 					return Success((
 						hir::Expr {
@@ -873,50 +758,9 @@ impl Infer {
 				else {
 					continue;
 				};
-				let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
+				let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) else {
 					continue;
 				};
-				let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
-					continue;
-				};
-
-				if args.count() != 1 {
-					continue;
-				}
-				let arg_thing = ctx.extra_get(args).next().unwrap();
-
-				let hir::Thing::NamedType(_, param_ty) = *ctx.get(arg_thing) else {
-					continue;
-				};
-				let param_unref_ty = match ctx.get(param_ty).kind {
-					hir::TypeKind::Ref { kind: inner, .. } => inner,
-					_ => param_ty,
-				};
-				let rhs_unref_ty = match ctx.get(rhs_ty).kind {
-					hir::TypeKind::Ref { kind: inner, .. } => inner,
-					_ => rhs_ty,
-				};
-
-				let matched = param_ty == rhs_ty
-					|| param_unref_ty == rhs_unref_ty
-					|| matches!(
-						TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos_span, None),
-						Success(())
-					)
-					|| matches!(
-						TypeMatch::matches(
-							ctx,
-							&mut Summary::new(),
-							param_unref_ty,
-							rhs_unref_ty,
-							pos_span,
-							None
-						),
-						Success(())
-					);
-				if !matched {
-					continue;
-				}
 
 				return Success((
 					hir::Expr {
@@ -931,7 +775,55 @@ impl Infer {
 			}
 		}
 
+		for method in GenericImpl::find(ctx, sum, this_ty, sid, target_path)? {
+			if let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) {
+				return Success((
+					hir::Expr {
+						kind: hir::ExprKind::GlobalRef(method),
+						category: ExprCategory::RValue,
+						ety: fn_ty,
+						pos: pos_span,
+					}
+					.push(ctx.cre),
+					ret,
+				));
+			}
+		}
+
 		Fail
+	}
+
+	/// The type and return type of `method` if it takes one argument that `rhs_ty` fits.
+	fn binary_ret(
+		ctx: &mut Ctx,
+		method: hir::ItemId,
+		rhs_ty: hir::TypeId,
+		pos: Span,
+	) -> Option<(hir::TypeId, hir::TypeId)> {
+		let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
+			return None;
+		};
+		let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
+			return None;
+		};
+		if args.count() != 1 {
+			return None;
+		}
+		let hir::Thing::NamedType(_, param_ty) = *ctx.get(ctx.extra_get(args).next().unwrap()) else {
+			return None;
+		};
+		let unref = |ctx: &Ctx, ty: hir::TypeId| match ctx.get(ty).kind {
+			hir::TypeKind::Ref { kind, .. } => kind,
+			_ => ty,
+		};
+		let (param_unref, rhs_unref) = (unref(ctx, param_ty), unref(ctx, rhs_ty));
+
+		let matched = param_ty == rhs_ty
+			|| param_unref == rhs_unref
+			|| TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos, None).is_success()
+			|| TypeMatch::matches(ctx, &mut Summary::new(), param_unref, rhs_unref, pos, None)
+				.is_success();
+		matched.then_some((fn_ty, ret))
 	}
 
 	pub fn lookup_method_with_trait_unary(
@@ -1050,6 +942,26 @@ impl Infer {
 					continue;
 				}
 
+				return Success((
+					hir::Expr {
+						kind: hir::ExprKind::GlobalRef(method),
+						category: ExprCategory::RValue,
+						ety: fn_ty,
+						pos: pos_span,
+					}
+					.push(ctx.cre),
+					ret,
+				));
+			}
+		}
+
+		for method in GenericImpl::find(ctx, sum, this_ty, sid, target_path)? {
+			let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
+				continue;
+			};
+			if let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind
+				&& args.count() == 0
+			{
 				return Success((
 					hir::Expr {
 						kind: hir::ExprKind::GlobalRef(method),

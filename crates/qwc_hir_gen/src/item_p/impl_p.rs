@@ -149,6 +149,16 @@ pub fn low_impl(
 		*m = methods;
 	}
 
+	if let Some(container) = ctx.scp.get(&id.to_any()).and_then(|scope| scope.parent)
+		&& let container = ast::ItemId::from_any(container)
+		&& let ast::ItemKind::Generic { .. } = ctx.src.get(container).kind
+	{
+		let generic = ItemLow::generic_header(ctx, sum, container)?;
+		for method in ctx.cre.extra_get(methods).collect_vec() {
+			ctx.cmap.generic_items.insert(method, generic);
+		}
+	}
+
 	// Phase 2: Lower method bodies
 	{
 		let ctx = ctx!(lscp, impl_path -> ctx);

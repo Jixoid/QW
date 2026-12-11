@@ -52,6 +52,86 @@ using Usize = usize;
 using Bool = bool;
 
 
+// Methods of the primitive types; the compiler emits each call inline.
+
+impl i8 {
+	![lang = "fn::int::abs"] pub fun abs(self) -> i8;
+	![lang = "fn::int::min"] pub fun min(self, other: i8) -> i8;
+	![lang = "fn::int::max"] pub fun max(self, other: i8) -> i8;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i8, hi: i8) -> i8;
+}
+
+impl i16 {
+	![lang = "fn::int::abs"] pub fun abs(self) -> i16;
+	![lang = "fn::int::min"] pub fun min(self, other: i16) -> i16;
+	![lang = "fn::int::max"] pub fun max(self, other: i16) -> i16;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i16, hi: i16) -> i16;
+}
+
+impl i32 {
+	![lang = "fn::int::abs"] pub fun abs(self) -> i32;
+	![lang = "fn::int::min"] pub fun min(self, other: i32) -> i32;
+	![lang = "fn::int::max"] pub fun max(self, other: i32) -> i32;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i32, hi: i32) -> i32;
+}
+
+impl i64 {
+	![lang = "fn::int::abs"] pub fun abs(self) -> i64;
+	![lang = "fn::int::min"] pub fun min(self, other: i64) -> i64;
+	![lang = "fn::int::max"] pub fun max(self, other: i64) -> i64;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i64, hi: i64) -> i64;
+}
+
+impl i128 {
+	![lang = "fn::int::abs"] pub fun abs(self) -> i128;
+	![lang = "fn::int::min"] pub fun min(self, other: i128) -> i128;
+	![lang = "fn::int::max"] pub fun max(self, other: i128) -> i128;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i128, hi: i128) -> i128;
+}
+
+impl isize {
+	![lang = "fn::int::abs"] pub fun abs(self) -> isize;
+	![lang = "fn::int::min"] pub fun min(self, other: isize) -> isize;
+	![lang = "fn::int::max"] pub fun max(self, other: isize) -> isize;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: isize, hi: isize) -> isize;
+}
+
+impl u8 {
+	![lang = "fn::int::min"] pub fun min(self, other: u8) -> u8;
+	![lang = "fn::int::max"] pub fun max(self, other: u8) -> u8;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u8, hi: u8) -> u8;
+}
+
+impl u16 {
+	![lang = "fn::int::min"] pub fun min(self, other: u16) -> u16;
+	![lang = "fn::int::max"] pub fun max(self, other: u16) -> u16;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u16, hi: u16) -> u16;
+}
+
+impl u32 {
+	![lang = "fn::int::min"] pub fun min(self, other: u32) -> u32;
+	![lang = "fn::int::max"] pub fun max(self, other: u32) -> u32;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u32, hi: u32) -> u32;
+}
+
+impl u64 {
+	![lang = "fn::int::min"] pub fun min(self, other: u64) -> u64;
+	![lang = "fn::int::max"] pub fun max(self, other: u64) -> u64;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u64, hi: u64) -> u64;
+}
+
+impl u128 {
+	![lang = "fn::int::min"] pub fun min(self, other: u128) -> u128;
+	![lang = "fn::int::max"] pub fun max(self, other: u128) -> u128;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u128, hi: u128) -> u128;
+}
+
+impl usize {
+	![lang = "fn::int::min"] pub fun min(self, other: usize) -> usize;
+	![lang = "fn::int::max"] pub fun max(self, other: usize) -> usize;
+	![lang = "fn::int::clamp"] pub fun clamp(self, lo: usize, hi: usize) -> usize;
+}
+
 // Floats are not available on CIRCT.
 ![cfg(not(arch = "circt"))]
 mod float {
@@ -70,6 +150,38 @@ mod float {
 
 	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
 	using F128 = f128;
+
+	impl f16 {
+		![lang = "fn::float::abs"] pub fun abs(self) -> f16;
+		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f16;
+		![lang = "fn::float::min"] pub fun min(self, other: f16) -> f16;
+		![lang = "fn::float::max"] pub fun max(self, other: f16) -> f16;
+		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f16, hi: f16) -> f16;
+	}
+
+	impl f32 {
+		![lang = "fn::float::abs"] pub fun abs(self) -> f32;
+		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f32;
+		![lang = "fn::float::min"] pub fun min(self, other: f32) -> f32;
+		![lang = "fn::float::max"] pub fun max(self, other: f32) -> f32;
+		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f32, hi: f32) -> f32;
+	}
+
+	impl f64 {
+		![lang = "fn::float::abs"] pub fun abs(self) -> f64;
+		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f64;
+		![lang = "fn::float::min"] pub fun min(self, other: f64) -> f64;
+		![lang = "fn::float::max"] pub fun max(self, other: f64) -> f64;
+		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f64, hi: f64) -> f64;
+	}
+
+	impl f128 {
+		![lang = "fn::float::abs"] pub fun abs(self) -> f128;
+		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f128;
+		![lang = "fn::float::min"] pub fun min(self, other: f128) -> f128;
+		![lang = "fn::float::max"] pub fun max(self, other: f128) -> f128;
+		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f128, hi: f128) -> f128;
+	}
 }
 
 // Operators that take references; CIRCT has none.
@@ -120,4 +232,41 @@ mod by_ref {
 
 	![derive(PartialEq, Eq, PartialOrd)]
 	using Char = char;
+
+	// Pointers need an explicit address space on SPIR-V, whose logical addressing cannot compare
+	// them.
+	![cfg(not(arch = "spirv"))]
+	generic<T> {
+		![derive(PartialEq, Eq, PartialOrd)]
+		using Ptr = ^T;
+
+		![derive(PartialEq, Eq, PartialOrd)]
+		using PtrMut = ^mut T;
+	}
+
+	// A reference without a reference to take its address space from needs one on SPIR-V.
+	![cfg(not(arch = "spirv"))]
+	generic<T> {
+		impl &[T] {
+			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^T, len: usize) -> &[T];
+		}
+
+		impl &mut [T] {
+			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^mut T, len: usize) -> &mut [T];
+		}
+	}
+
+	impl str {
+		![lang = "fn::str::len"] pub fun len(&self) -> usize;
+		![lang = "fn::str::ptr"] pub fun ptr(&self) -> ^u8;
+		![lang = "fn::str::as_bytes"] pub fun as_bytes(&self) -> &[u8];
+	}
+
+	generic<T> {
+		impl [T] {
+			![lang = "fn::slice::len"] pub fun len(&self) -> usize;
+			![lang = "fn::slice::ptr"] pub fun ptr(&self) -> ^T;
+			![lang = "fn::slice::mut_ptr"] pub fun mut_ptr(&mut self) -> ^mut T;
+		}
+	}
 }

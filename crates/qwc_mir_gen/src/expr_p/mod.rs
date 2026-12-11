@@ -109,6 +109,7 @@ impl ExprLow {
 
 			// Call
 			Call { callee, args } => Some(Self::low_call(ctx, sum, bbld, callee, args)?),
+			Syscall { args } => Some(Self::low_syscall(ctx, sum, bbld, args)?),
 			IfaceCall {
 				this,
 				iface_ty,
@@ -384,7 +385,8 @@ impl ExprLow {
 		let aint = ctx.tin.ty_arch_int();
 		let byte_len = ctx.sin.str(sid).len();
 
-		let arr_kind = mir::TypeKind::Array(ctx.tin.ty_u8(), byte_len as u64);
+		// The data ends with a NUL that the length does not count, for C functions.
+		let arr_kind = mir::TypeKind::Array(ctx.tin.ty_u8(), byte_len as u64 + 1);
 		let arr_ty = mir::Type {
 			kind: arr_kind,
 			layout: crate::layout::Layouter::layout(sum, &arr_kind, ctx.tin.layinfo, ctx.cre)?,
@@ -927,6 +929,30 @@ impl ExprLow {
 	}
 
 
+	fn low_syscall(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		args: hir::ExprRng,
+	) -> Status<Value> {
+		let mut vals = Vec::with_capacity(args.count() as usize);
+		for id in ctx.src.extra_get(args) {
+			vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap());
+		}
+		let nr = vals[0];
+		let rest: Vec<_> = vals.into_iter().skip(1).map(|v| v.push(ctx.cre)).collect();
+		let args = ctx.cre.extra(&rest);
+		let ret = ctx.tin.ty_arch_int();
+
+		Success(
+			mir::Expr::Syscall { nr, args, ret }
+				.emit(bbld)
+				.unwrap()
+				.into(),
+		)
+	}
+
+
 	// Call
 	fn low_call(
 		ctx: &mut Ctx,
@@ -935,72 +961,6 @@ impl ExprLow {
 		callee: hir::ExprId,
 		args: hir::ExprRng,
 	) -> Status<Value> {
-		// Inline `core::size_of::<T>()` and `core::align_of::<T>()` directly as constants
-		if let hir::ExprKind::GlobalRef(item_id) = ctx.src.get(callee).kind
-			&& let hir::ItemKind::Function {
-				expr: Some(body_id),
-				..
-			} = ctx.get(item_id).kind
-		{
-			match ctx.get(body_id).kind {
-				hir::ExprKind::SizeOf(ty) => {
-					let mty = TypeLow::low(ctx, sum, ty)?;
-					let sz = ctx.cre.get(mty).layout.aligned_size().unwrap_or(0);
-					return Success(arch_uint_const(ctx, sz));
-				}
-				hir::ExprKind::AlignOf(ty) => {
-					let mty = TypeLow::low(ctx, sum, ty)?;
-					let al = ctx.cre.get(mty).layout.align().unwrap_or(1) as u64;
-					return Success(arch_uint_const(ctx, al));
-				}
-				_ => {}
-			}
-		}
-
-		// Intercept `core::str_len` and `core::syscall0` .. `core::syscall6` intrinsics
-		if let hir::ExprKind::GlobalRef(item_id) = ctx.src.get(callee).kind {
-			let core_intrinsic: Option<&'static str> = {
-				let krate = ctx.get_krate(item_id.cid());
-				let item = krate.get(item_id);
-				if let Some(name_sid) = item.name
-					&& let hir::DefPath::Path { base, .. } = *krate.get(item.path)
-					&& let hir::DefPath::Root(root_sid) = *krate.get(base)
-					&& ctx.sin.str(root_sid) == "core"
-				{
-					match ctx.sin.str(name_sid) {
-						"syscall0" | "syscall1" | "syscall2" | "syscall3" | "syscall4" | "syscall5"
-						| "syscall6" => Some("syscall"),
-						_ => None,
-					}
-				} else {
-					None
-				}
-			};
-
-			if core_intrinsic == Some("syscall") {
-				let mut arg_vals = Vec::new();
-				for id in ctx.src.extra_get(args) {
-					let it = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
-					arg_vals.push(it);
-				}
-				let nr = arg_vals[0];
-				let mut rest = Vec::with_capacity(arg_vals.len().saturating_sub(1));
-				for v in arg_vals.into_iter().skip(1) {
-					rest.push(v.push(ctx.cre));
-				}
-				let args_rng = ctx.cre.extra(&rest);
-				let ret = ctx.tin.ty_arch_int();
-				let this = mir::Expr::Syscall {
-					nr,
-					args: args_rng,
-					ret,
-				}
-				.emit(bbld)
-				.unwrap();
-				return Success(this.into());
-			}
-		}
-
 		let callee = ExprLow::low(ctx, sum, bbld, callee)?.unwrap();
 
 		let args = {

@@ -148,7 +148,7 @@ pub fn low_int_condition(
 
 	let flg2 = match kind_ty.kind {
 		mir::TypeKind::Int(_, true) => mir::IntConditionFlg2::Signed,
-		mir::TypeKind::Int(_, false) => mir::IntConditionFlg2::Unsigned,
+		mir::TypeKind::Int(_, false) | mir::TypeKind::Ptr { .. } => mir::IntConditionFlg2::Unsigned,
 
 		_ => unreachable!(),
 	};

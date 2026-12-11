@@ -200,8 +200,8 @@ impl InstLow {
 				lhs,
 				rhs,
 			} => {
-				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_int_value();
-				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_int_value();
+				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
+				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
 
 				use mir::IntConditionFlg2::*;
 
@@ -228,14 +228,16 @@ impl InstLow {
 					mir::IntConditionOp::Ne => inkwell::IntPredicate::NE,
 				};
 
-				fctx.ssa_map.insert(
-					dest,
+				let cmp = if lhs.is_pointer_value() {
 					ictx
 						.builder
-						.build_int_compare(op, lhs, rhs, "")
-						.unwrap()
-						.into(),
-				);
+						.build_int_compare(op, lhs.into_pointer_value(), rhs.into_pointer_value(), "")
+				} else {
+					ictx
+						.builder
+						.build_int_compare(op, lhs.into_int_value(), rhs.into_int_value(), "")
+				};
+				fctx.ssa_map.insert(dest, cmp.unwrap().into());
 			}
 
 			Expr::IntLogic { op, kind, lhs, rhs } => {

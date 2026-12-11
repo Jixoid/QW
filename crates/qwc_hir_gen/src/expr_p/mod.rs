@@ -150,7 +150,7 @@ impl ExprLow {
 		let it = match it.kind {
 			// Resolve
 			Nick(ident) => resolve_p::low_nick(ctx, sum, it, ident)?,
-			Path(rng) => resolve_p::low_path(ctx, sum, it, rng)?,
+			Path(rng) => resolve_p::low_path(ctx, fctx, sum, it, rng)?,
 			SelfS() => resolve_p::low_self(ctx, sum, it)?,
 			SelfB() => resolve_p::low_self_big(ctx, sum, it)?,
 			TypeExpr(ty_id) => {

@@ -23,7 +23,8 @@ use crate::{Ctx, Infer, TypeMatch};
 
 /// An operator on literal operands whose trait is checked once inference fixes their type.
 pub(crate) struct OpCheck {
-	trait_ty: hir::TypeId,
+	/// `None` for an inherent method.
+	trait_ty: Option<hir::TypeId>,
 	method: Sid,
 	args: Vec<hir::ExprId>,
 	pos: Span,
@@ -34,8 +35,29 @@ pub struct LangOp;
 
 impl LangOp {
 	pub fn key_of(ctx: &Ctx, item: hir::ItemId) -> Option<LangKey> {
-		let key = ctx.get_krate(item.cid()).lang_key_of(item)?;
+		let key = Self::lang_key(ctx, item)?;
 		(key.ns() == LangNs::Op).then_some(key)
+	}
+
+	/// The key bound to `item`, or to the template it is an instance of.
+	fn lang_key(ctx: &Ctx, item: hir::ItemId) -> Option<LangKey> {
+		let origin = match ctx.spec_of_path(ctx.get(item).path) {
+			Some(crate::SpecInfo {
+				origin: hir::SpecOrigin::Item(origin),
+				..
+			}) => origin,
+			_ => item,
+		};
+		ctx.get_krate(origin.cid()).lang_key_of(origin)
+	}
+
+	/// Operations on the fat reference itself rather than on the value it points to.
+	fn on_ref(key: LangKey) -> bool {
+		use LangKey::*;
+		matches!(
+			key,
+			OpStrLen | OpStrPtr | OpStrAsBytes | OpSliceLen | OpSlicePtr | OpSliceMutPtr
+		)
 	}
 
 	/// The operation `key` on `args`, or `None` if it has no inline form.
@@ -123,12 +145,12 @@ impl LangOp {
 			OpBoolBitxor => bl(BL::Xor),
 			OpBoolNot => Some(K::BoolNot(lhs)),
 
-			OpCharEq | OpEnumEq | OpFlagsEq => ic(IC::Eq),
-			OpCharNe | OpEnumNe | OpFlagsNe => ic(IC::Ne),
-			OpCharLt => ic(IC::Lt),
-			OpCharLe => ic(IC::LtEq),
-			OpCharGt => ic(IC::Gt),
-			OpCharGe => ic(IC::GtEq),
+			OpCharEq | OpPtrEq | OpEnumEq | OpFlagsEq => ic(IC::Eq),
+			OpCharNe | OpPtrNe | OpEnumNe | OpFlagsNe => ic(IC::Ne),
+			OpCharLt | OpPtrLt => ic(IC::Lt),
+			OpCharLe | OpPtrLe => ic(IC::LtEq),
+			OpCharGt | OpPtrGt => ic(IC::Gt),
+			OpCharGe | OpPtrGe => ic(IC::GtEq),
 			OpFlagsBitand => il(IL::And),
 			OpFlagsBitor => il(IL::Or),
 			OpFlagsBitxor => il(IL::Xor),
@@ -136,6 +158,34 @@ impl LangOp {
 			OpFlagsBitorAssign => ila(IL::Or),
 			OpFlagsBitxorAssign => ila(IL::Xor),
 			OpFlagsNot => return Self::flags_not(ctx, lhs, ety, pos),
+
+			OpIntAbs => Some(K::IntAbs(lhs)),
+			OpIntMin => rhs.map(|rhs| K::IntMin(lhs, rhs)),
+			OpIntMax => rhs.map(|rhs| K::IntMax(lhs, rhs)),
+			OpFloatAbs => Some(K::FloatAbs(lhs)),
+			OpFloatSqrt => Some(K::FloatSqrt(lhs)),
+			OpFloatMin => rhs.map(|rhs| K::FloatMin(lhs, rhs)),
+			OpFloatMax => rhs.map(|rhs| K::FloatMax(lhs, rhs)),
+			OpIntClamp | OpFloatClamp => {
+				let (lo, hi) = (rhs?, *args.get(2)?);
+				let (max, min): (fn(_, _) -> _, fn(_, _) -> _) = match key {
+					OpIntClamp => (K::IntMax, K::IntMin),
+					_ => (K::FloatMax, K::FloatMin),
+				};
+				let at_least = hir::Expr {
+					kind: max(lhs, lo),
+					category: ExprCategory::RValue,
+					pos,
+					ety,
+				}
+				.push(ctx.cre);
+				Some(min(at_least, hi))
+			}
+
+			OpStrLen | OpSliceLen => Some(K::FatPtrLen(lhs)),
+			OpStrPtr | OpSlicePtr | OpSliceMutPtr => Some(K::FatPtrData(lhs)),
+			OpStrAsBytes => Some(K::StrAsBytes(lhs)),
+			OpSliceFromRaw => rhs.map(|len| K::SliceFromRaw { ptr: lhs, len }),
 
 			_ => None,
 		}?;
@@ -220,6 +270,16 @@ impl LangOp {
 		let Some(key) = Self::key_of(ctx, item) else {
 			return Success(None);
 		};
+		if matches!(
+			key,
+			LangKey::OpStrPtr | LangKey::OpSlicePtr | LangKey::OpSliceMutPtr | LangKey::OpSliceFromRaw
+		) && ctx.cmap.unsafe_level == 0
+		{
+			ret_err!(
+				sum,
+				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(pos))
+			);
+		}
 
 		match Self::build(ctx, key, args, ety, pos) {
 			Some(expr) => Success(Some(expr)),
@@ -246,8 +306,14 @@ impl LangOp {
 		let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind else {
 			return Success(None);
 		};
-		if Self::key_of(ctx, item).is_none() {
+		if let Some(expr) = Self::builtin_fn(ctx, item, args, ety, pos) {
+			return Success(Some(expr));
+		}
+		let Some(key) = Self::key_of(ctx, item) else {
 			return Success(None);
+		};
+		if Self::on_ref(key) {
+			return Self::inline(ctx, sum, callee, args, ety, pos);
 		}
 
 		let values: Vec<hir::ExprId> = args
@@ -272,6 +338,43 @@ impl LangOp {
 			.collect();
 
 		Self::inline(ctx, sum, callee, &values, ety, pos)
+	}
+
+	/// A call of a function bound to `fn::size_of`, `fn::align_of` or `fn::syscall0..6`, also
+	/// through one of its instances.
+	fn builtin_fn(
+		ctx: &mut Ctx,
+		item: hir::ItemId,
+		args: &[hir::ExprId],
+		ety: hir::TypeId,
+		pos: Span,
+	) -> Option<hir::ExprId> {
+		use LangKey::*;
+
+		let key = Self::lang_key(ctx, item)?;
+		let spec = ctx.spec_of_path(ctx.get(item).path);
+		let type_arg = || hir::TypeId::from_any(spec.as_ref().unwrap().args[0]);
+
+		let kind = match key {
+			FnSizeOf => hir::ExprKind::SizeOf(type_arg()),
+			FnAlignOf => hir::ExprKind::AlignOf(type_arg()),
+			FnSyscall0 | FnSyscall1 | FnSyscall2 | FnSyscall3 | FnSyscall4 | FnSyscall5 | FnSyscall6 => {
+				hir::ExprKind::Syscall {
+					args: ctx.cre.extra(args),
+				}
+			}
+			_ => return None,
+		};
+
+		Some(
+			hir::Expr {
+				kind,
+				category: ExprCategory::RValue,
+				pos,
+				ety,
+			}
+			.push(ctx.cre),
+		)
 	}
 
 	/// `trait_ty::method` on operands whose type is still a literal variable: the operation is
@@ -303,12 +406,89 @@ impl LangOp {
 		let expr = Self::build(ctx, key, args, ety, pos)?;
 
 		ctx.cmap.op_checks.push(OpCheck {
-			trait_ty,
+			trait_ty: Some(trait_ty),
 			method,
 			args: args.to_vec(),
 			pos,
 		});
 		Some(expr)
+	}
+
+	/// `this.method(args)` on a literal: the operation is emitted for the literal's variable and
+	/// the method is checked once inference fixes its type. `Self` in the method's signature is
+	/// the literal's type.
+	pub fn literal_method(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		callee: hir::ExprId,
+		this: hir::ExprId,
+		user_args: &[hir::ExprId],
+		pos: Span,
+	) -> Status<Option<hir::ExprId>> {
+		let lhs_ty = ctx.cre.get(this).ety;
+		if !matches!(
+			ctx.get(ctx.resolve_infer(lhs_ty)).kind,
+			hir::TypeKind::InferInt(..) | hir::TypeKind::InferFloat(..)
+		) {
+			return Success(None);
+		}
+		let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind else {
+			return Success(None);
+		};
+		let Some(key) = Self::key_of(ctx, item) else {
+			return Success(None);
+		};
+		let hir::TypeKind::Fun {
+			self_kind: Some(self_ty),
+			args: params,
+			ret,
+		} = ctx.get(ctx.get(item).symbol_kind().unwrap()).kind
+		else {
+			return Success(None);
+		};
+		if params.count() as usize != user_args.len() {
+			return Success(None);
+		}
+
+		let params: Vec<_> = ctx
+			.extra_get(params)
+			.map(|id| match *ctx.get(id) {
+				hir::Thing::NamedType(_, ty) => ty,
+				_ => unreachable!(),
+			})
+			.collect();
+		let of_self = |ty: hir::TypeId| if ty == self_ty { lhs_ty } else { ty };
+		for (&param, &arg) in params.iter().zip(user_args) {
+			let arg_pos = ctx.cre.get(arg).pos;
+			TypeMatch::matches(
+				ctx,
+				sum,
+				of_self(param),
+				ctx.cre.get(arg).ety,
+				arg_pos,
+				None,
+			)?;
+		}
+
+		let args: Vec<_> = std::iter::once(this)
+			.chain(user_args.iter().copied())
+			.collect();
+		let Some(expr) = Self::build(ctx, key, &args, of_self(ret), pos) else {
+			ret_err!(
+				sum,
+				Message::error(
+					LANG_OPERATION_X_CANNOT_BE_CALLED.args(&[key.name()]),
+					Label::new_pos(pos)
+				)
+			);
+		};
+		ctx.cmap.op_checks.push(OpCheck {
+			trait_ty: None,
+			method: ctx.get(item).name.unwrap(),
+			args,
+			pos,
+		});
+		Success(Some(expr))
 	}
 
 	/// Checks the operators on literal operands, now that inference fixed their types.
@@ -322,24 +502,26 @@ impl LangOp {
 			}
 			let lhs = check.args[0];
 
+			let Some(trait_ty) = check.trait_ty else {
+				if Infer::lookup_method(ctx, &mut Summary::new(), lhs, check.method).is_fail() {
+					send_err!(
+						sum,
+						Message::error(
+							HAS_NO_FIELD_NAMED_X.args(&[ctx.sin.str(check.method)]),
+							Label::new_pos(check.pos)
+						)
+					);
+				}
+				continue;
+			};
+
 			let found = match check.args.get(1) {
-				Some(&rhs) => Infer::lookup_method_with_trait(
-					ctx,
-					sum,
-					check.trait_ty,
-					lhs,
-					rhs,
-					check.method,
-					check.pos,
-				),
-				None => Infer::lookup_method_with_trait_unary(
-					ctx,
-					sum,
-					check.trait_ty,
-					lhs,
-					check.method,
-					check.pos,
-				),
+				Some(&rhs) => {
+					Infer::lookup_method_with_trait(ctx, sum, trait_ty, lhs, rhs, check.method, check.pos)
+				}
+				None => {
+					Infer::lookup_method_with_trait_unary(ctx, sum, trait_ty, lhs, check.method, check.pos)
+				}
 			};
 
 			if found.is_fail() {
@@ -348,7 +530,7 @@ impl LangOp {
 					Message::error(
 						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
 							"trait",
-							&ctx.type_name(sum, check.trait_ty),
+							&ctx.type_name(sum, trait_ty),
 							&ctx.type_name(sum, ctx.cre.get(lhs).ety),
 						]),
 						Label::new_pos(check.pos)

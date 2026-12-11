@@ -19,8 +19,6 @@ use qwc_resolve::{ExportMap, ScopeCollector};
 use qwc_string_interner::StrInterner;
 use qwc_target::DialectOption;
 
-use crate::Intrinsic;
-
 
 /// The `core` library, compiled from its QW source before every crate that uses it.
 pub struct CoreKrate {
@@ -68,9 +66,6 @@ impl CoreKrate {
 		let Some(cid) = cid.filter(|_| sum.sumerr() == 0) else {
 			return Err(sum);
 		};
-
-		let prims = *deps.prims().unwrap();
-		Intrinsic::extend(deps.get_mut(cid), sin, &prims, cfg.triple.0);
 
 		let exp = ExportMap::visit(deps.get(cid), deps, sin)?;
 

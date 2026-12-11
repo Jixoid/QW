@@ -196,11 +196,9 @@ impl IdentSave for Word {
 		let (off, len, fid, _) = self.to();
 
 		let str = {
-			let mut str = far.get(fid).map()[(off as usize)+1..((off as usize)+(len.get() as usize))/* -1 (replaced NULL) */].to_vec();
-
-			*str.last_mut().unwrap() = b'\0';
-
-			String::from_utf8(str).unwrap()
+			let bytes =
+				&far.get(fid).map()[(off as usize) + 1..(off as usize) + (len.get() as usize) - 1];
+			String::from_utf8(bytes.to_vec()).unwrap()
 		};
 
 		let sid = sin.sid(&str);

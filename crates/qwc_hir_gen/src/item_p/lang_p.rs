@@ -34,10 +34,7 @@ impl LangBind {
 
 		let (name, pos) = match attr.kind {
 			ast::AttrKind::Set(expr) => match ctx.src.get(expr).kind {
-				ast::ExprKind::String(_, sid) => {
-					let raw = ctx.sin.str(sid);
-					(raw.strip_suffix('\0').unwrap_or(raw), ctx.src.get(expr).pos)
-				}
+				ast::ExprKind::String(_, sid) => (ctx.sin.str(sid), ctx.src.get(expr).pos),
 				_ => ret_err!(
 					sum,
 					Message::error(LANG_EXPECTS_A_STRING, Label::new_pos(ctx.src.get(expr).pos))

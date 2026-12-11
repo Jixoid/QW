@@ -12,3 +12,45 @@ pub mod ops;
 pub mod cmp;
 pub mod convert;
 pub mod prim;
+
+use types::*;
+
+
+// The size and alignment of `T`.
+generic<T> {
+	![lang = "fn::size_of"]
+	pub fun size_of() -> usize;
+
+	![lang = "fn::align_of"]
+	pub fun align_of() -> usize;
+}
+
+
+// Direct system calls; `nr` is the call number.
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall0"]
+pub fun syscall0(nr: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall1"]
+pub fun syscall1(nr: usize, a1: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall2"]
+pub fun syscall2(nr: usize, a1: usize, a2: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall3"]
+pub fun syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall4"]
+pub fun syscall4(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall5"]
+pub fun syscall5(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> isize;
+
+![cfg(not(arch = "circt"))]
+![lang = "fn::syscall6"]
+pub fun syscall6(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize) -> isize;

@@ -2600,3 +2600,324 @@ fn e2e_derive_errors() {
 	);
 	env.check_err("![derive]\nenum C { A, B }\n", "E0046");
 }
+
+#[test]
+fn e2e_generic_impl_methods() {
+	let env = QwTestEnv::new("generic_impl_methods");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+generic<T> {
+	pub struct Box {
+		pub v: T;
+	}
+
+	impl Box {
+		pub fun get(&self) -> T { ret self.v; }
+		pub fun again(&self) -> T { ret self.get(); }
+	}
+}
+
+generic<T> {
+	impl Box<T> {
+		pub fun size(&self) -> usize { ret core::size_of::<T>(); }
+	}
+}
+
+generic<T> {
+	impl [T] {
+		pub fun count(&self) -> usize { ret self.len(); }
+		pub fun first(&self) -> T { ret self[0]; }
+	}
+}
+
+![entry]
+pub fun main() {
+	let b = Box::<i32> { v: 40 };
+	let c = Box::<i64> { v: 2 };
+	let s = "abc".as_bytes();
+
+	if b.again() + (c.get() as i32) == 42
+		&& b.size() == 4
+		&& c.size() == 8
+		&& s.count() == s.len()
+		&& s.first() == 97
+	{
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_generic_impl_operator_traits() {
+	let env = QwTestEnv::new("generic_impl_traits");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+use core::ops::*;
+use core::cmp::*;
+
+generic<T> {
+	pub struct V2 {
+		pub x: T;
+		pub y: T;
+	}
+
+	impl V2: Add<V2> {
+		type Output = V2;
+		pub fun add(self, rhs: V2) -> V2 { ret V2 { x: rhs.x, y: self.y }; }
+	}
+
+	impl V2: Neg {
+		type Output = V2;
+		pub fun neg(self) -> V2 { ret V2 { x: self.y, y: self.x }; }
+	}
+
+	impl V2: PartialEq<V2> {
+		pub fun eq(&self, rhs: &V2) -> bool { ret core::size_of::<T>() == 4; }
+		pub fun ne(&self, rhs: &V2) -> bool { ret !self.eq(rhs); }
+	}
+}
+
+![entry]
+pub fun main() {
+	let a = V2::<i32> { x: 1, y: 2 };
+	let b = V2::<i32> { x: 40, y: 3 };
+	let c = -(a + b);
+	let p = V2::<i64> { x: 1, y: 2 };
+	if c.x == 2 && c.y == 40 && a == b && !(a != b) && p != p {
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_generic_impl_cross_crate() {
+	let env = QwTestEnv::new("generic_impl_cross_crate");
+	let lib_src = env.write_src(
+		"lib/lib.qw",
+		r#"
+generic<T> {
+	pub struct Cell {
+		pub v: T;
+	}
+
+	impl Cell {
+		pub fun new(v: T) -> Cell { ret Cell { v: v }; }
+		pub fun get(&self) -> T { ret self.v; }
+	}
+}
+
+generic<T> {
+	impl [T] {
+		pub fun head(&self) -> T { ret self[0]; }
+	}
+}
+"#,
+	);
+	let lib_out = env.dir.join("lib_out");
+	let lib = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			lib_src.to_str().unwrap(),
+			"--outdir",
+			lib_out.to_str().unwrap(),
+			"--krate-name",
+			"lib",
+			"--no-link",
+		])
+		.output()
+		.expect("failed to compile lib crate");
+	assert!(
+		lib.status.success(),
+		"lib compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&lib.stderr)
+	);
+
+	let app_src = env.write_src(
+		"app/main.qw",
+		r#"
+use lib::*;
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let c = Cell::<i16>::new(2);
+	let s = "(".as_bytes();
+	exit((c.get() as i32) + (s.head() as i32));
+}
+"#,
+	);
+	let bin = env.dir.join("app_bin");
+	let app = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			app_src.to_str().unwrap(),
+			"--outdir",
+			env.dir.join("app_out").to_str().unwrap(),
+			"-o",
+			bin.to_str().unwrap(),
+			"--dep",
+			&format!("lib={}", lib_out.display()),
+			"--rtl",
+			QwTestEnv::rtl_dir().to_str().unwrap(),
+		])
+		.output()
+		.expect("failed to compile app crate");
+	assert!(
+		app.status.success(),
+		"app compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&app.stderr)
+	);
+
+	let run = Command::new(&bin).status().expect("failed to run app");
+	// 2 + '(' (40)
+	assert_eq!(run.code(), Some(42));
+}
+
+#[test]
+fn e2e_primitive_methods_from_core() {
+	let env = QwTestEnv::new("primitive_methods");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let x: i64 = -7;
+	let f: f64 = 16.0;
+	let s = "hey";
+	let b = s.as_bytes();
+	var n = 0;
+	if x.abs() == 7 { n = n + 1; }
+	if x.min(2) == -7 && x.max(2) == 2 { n = n + 2; }
+	if x.clamp(-3, 3) == -3 && 9.clamp(0, x.abs()) == 7 { n = n + 4; }
+	if (-5).abs() == 5 && 3.min(x) == -7 { n = n + 8; }
+	if f.sqrt() == 4.0 && (-2.5).abs() == 2.5 && f.clamp(0.0, 10.0) == 10.0 { n = n + 16; }
+	if b.len() == s.len() && unsafe { b.ptr() as usize == s.ptr() as usize } { n = n + 32; }
+	exit(n);
+}
+"#,
+	);
+	assert_eq!(code, 63);
+}
+
+#[test]
+fn e2e_primitive_method_errors() {
+	let env = QwTestEnv::new("primitive_method_errors");
+	env.check_err("fun f(x: u32) -> u32 { x.abs() }\n", "E0012");
+	env.check_err("fun f(x: u8) -> u8 { 3.abs() + x }\n", "E0012");
+	env.check_err("fun f(x: i32) -> i32 { x.min() }\n", "E000f");
+	env.check_err("fun f(s: &[u8]) -> ^u8 { s.ptr() }\n", "E002a");
+}
+
+#[test]
+fn e2e_string_literal_length_excludes_nul() {
+	let env = QwTestEnv::new("string_literal_length");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let s = "abc";
+	// The data still ends with a NUL for C functions.
+	let nul = unsafe { ((s.ptr() as usize + 3) as ^u8).^ };
+	if s.len() == 3 && s.as_bytes().len() == 3 && "".len() == 0 && nul == 0 {
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_raw_pointer_comparison() {
+	let env = QwTestEnv::new("raw_pointer_comparison");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let s = "abc";
+	let a = unsafe { s.ptr() };
+	let b = unsafe { (s.ptr() as usize + 1) as ^u8 };
+	var x: i32 = 5;
+	let m = unsafe { x.&mut as ^mut i32 };
+	if a == a && a != b && a < b && b >= a && m == m {
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_generic_impl_static_calls() {
+	let env = QwTestEnv::new("generic_impl_static");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+generic<T> {
+	pub struct Box {
+		pub v: T;
+	}
+
+	impl Box {
+		pub fun new(v: T) -> Box { ret Box { v: v }; }
+		pub fun size() -> usize { ret core::size_of::<T>(); }
+	}
+}
+
+generic<T> {
+	impl Box<T> {
+		pub fun wrap(v: T) -> Box<T> { ret Box::<T>::new(v); }
+	}
+}
+
+![entry]
+pub fun main() {
+	let a = Box::<i32>::new(40);
+	let b = Box::<i64>::wrap(2);
+	let s = "xyz";
+	let bytes = unsafe { &[u8]::from_raw(s.ptr(), s.len()) };
+	if a.v + (b.v as i32) == 42
+		&& Box::<i16>::size() == 2
+		&& Box::<i64>::size() == 8
+		&& bytes.len() == 3
+		&& bytes[2] == 122
+	{
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}

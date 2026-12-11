@@ -89,15 +89,17 @@ pub fn low_module(
 	.push_ok(ctx.cre)
 }
 
-pub fn low_generic(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	id: ast::ItemId,
-	it: &ast::Item,
-	rng: ast::ItemRng,
-	args: ast::ThingRng,
-	reqs: ast::ThingRng,
-) -> Status<hir::ItemId> {
+/// The generic item with its parameters but not its items: naming a parameter needs no more,
+/// and its items (an `impl` among them) may themselves name the parameters.
+pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Status<hir::ItemId> {
+	if let Some(&item) = ctx.cmap.generic_headers.get(&id) {
+		return Success(item);
+	}
+
+	let it = ctx.src.get(id);
+	let ast::ItemKind::Generic { params: args, .. } = it.kind else {
+		unreachable!()
+	};
 	let lscp = ctx.scp.get(&id.to_any()).unwrap();
 
 	let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
@@ -114,7 +116,7 @@ pub fn low_generic(
 	}
 	.push(ctx.cre);
 
-	ctx.cmap.cache_item.insert(id, Some(dummy_me));
+	ctx.cmap.generic_headers.insert(id, dummy_me);
 
 
 	// Args
@@ -164,6 +166,24 @@ pub fn low_generic(
 		unreachable!()
 	}
 
+	Success(dummy_me)
+}
+
+pub fn low_generic(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	id: ast::ItemId,
+	rng: ast::ItemRng,
+	reqs: ast::ThingRng,
+) -> Status<hir::ItemId> {
+	let lscp = ctx.scp.get(&id.to_any()).unwrap();
+	let dummy_me = generic_header(ctx, sum, id)?;
+	ctx.cmap.cache_item.insert(id, Some(dummy_me));
+	let hir::ItemKind::GenericNS { args, .. } = ctx.cre.get(dummy_me).kind else {
+		unreachable!()
+	};
+	let (vis, attr) = (ctx.cre.get(dummy_me).vis, ctx.cre.get(dummy_me).attr);
+
 	// Reqs
 	let _reqs = ctx
 		.src
@@ -185,11 +205,13 @@ pub fn low_generic(
 
 
 	// Rng
-	let ids = ctx
+	let derived = ctx.cmap.derived_impls.len();
+	let mut ids = ctx
 		.src
 		.extra_get(rng)
 		.filter_map(|id| ItemLow::low(ctx!(lscp -> ctx), sum, id).transpose())
 		.collect_or_errors()?;
+	ids.extend_from_slice(&ctx.cmap.derived_impls[derived..]);
 
 	let rng = ctx.cre.extra(&ids);
 

@@ -121,6 +121,11 @@ pub struct CacheMap {
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
 	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
 	pub(crate) derived_impls: Vec<hir::ItemId>,
+	pub(crate) generic_headers: FxHashMap<ast::ItemId, hir::ItemId>,
+	/// The generic block of an item or type written in one; the block's own list is filled only
+	/// once all its items are lowered.
+	pub(crate) generic_items: FxHashMap<hir::ItemId, hir::ItemId>,
+	pub(crate) generic_types: FxHashMap<hir::TypeId, hir::ItemId>,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
@@ -282,16 +287,16 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 		match it.kind {
 			// Generic
 			hir::TypeKind::GenericType { generic, idx } => {
-				let hir::ItemKind::GenericNS { args, .. } = self.cre.get(generic).kind else {
+				let hir::ItemKind::GenericNS { args, .. } = self.get(generic).kind else {
 					unreachable!()
 				};
-				let Some(thing) = self.cre.extra_get(args).nth(idx as usize) else {
+				let Some(thing) = self.extra_get(args).nth(idx as usize) else {
 					unreachable!()
 				};
 
 				let (hir::Thing::Name(name)
 				| hir::Thing::NamedType(name, _)
-				| hir::Thing::DefaultType(name, _)) = *self.cre.get(thing)
+				| hir::Thing::DefaultType(name, _)) = *self.get(thing)
 				else {
 					unreachable!()
 				};
@@ -594,6 +599,9 @@ impl<'ast, 'imod> HGen {
 			space_exprs: FxHashMap::default(),
 			op_checks: vec![],
 			derived_impls: vec![],
+			generic_headers: FxHashMap::default(),
+			generic_items: FxHashMap::default(),
+			generic_types: FxHashMap::default(),
 		};
 		let mut loc = LocalScopeManager::default();
 

@@ -58,6 +58,7 @@ impl Derive {
 			hir::TypeKind::Float(..) => "float",
 			hir::TypeKind::Bool => "bool",
 			hir::TypeKind::Char => "char",
+			hir::TypeKind::Ptr { .. } => "ptr",
 			hir::TypeKind::ItemEnum { .. } => "enum",
 			hir::TypeKind::ItemFlag { .. } => "flags",
 			_ => ret_err!(
@@ -163,6 +164,11 @@ impl Derive {
 		}
 		.push(ctx.cre);
 		ctx.cmap.derived_impls.push(impl_item);
+		if let Some(generic) = crate::GenericImpl::generic_in(ctx, self_ty) {
+			for method in method_ids {
+				ctx.cmap.generic_items.insert(method, generic);
+			}
+		}
 
 		Status::Success(())
 	}

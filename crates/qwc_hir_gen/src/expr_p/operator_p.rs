@@ -802,177 +802,6 @@ pub fn low_call(
 ) -> Status<hir::ExprId> {
 	let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
 
-	// Built-in methods on `&[T]` / `&mut [T]`, `&str`, and numeric primitives
-	if let hir::ExprKind::BoundBuiltinMethod {
-		this,
-		method,
-		ret_ty,
-	} = ctx.cre.get(callee).kind
-	{
-		err_bypass!(ctx, it.pos, this);
-
-		let expected_argc: usize = match method {
-			hir::BuiltinMethod::FatLen
-			| hir::BuiltinMethod::FatPtr
-			| hir::BuiltinMethod::FatMutPtr
-			| hir::BuiltinMethod::StrAsBytes
-			| hir::BuiltinMethod::FloatAbs
-			| hir::BuiltinMethod::FloatSqrt
-			| hir::BuiltinMethod::IntAbs => 0,
-
-			hir::BuiltinMethod::FloatMin
-			| hir::BuiltinMethod::FloatMax
-			| hir::BuiltinMethod::IntMin
-			| hir::BuiltinMethod::IntMax => 1,
-
-			hir::BuiltinMethod::FloatClamp | hir::BuiltinMethod::IntClamp => 2,
-		};
-
-		let mut user_args = Vec::with_capacity(args.count() as usize);
-		for id in ctx.src.extra_get(args) {
-			let id = ExprLow::low(ctx, fctx, sum, id)?;
-			err_bypass!(ctx, it.pos, id);
-			user_args.push(id);
-		}
-
-		if user_args.len() != expected_argc {
-			ret_err!(
-				sum,
-				Message::error(
-					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
-						.args(&[&expected_argc.to_string(), &user_args.len().to_string()]),
-					Label::new_pos(it.pos)
-				)
-			);
-		}
-
-		if matches!(
-			method,
-			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr
-		) && ctx.cmap.unsafe_level == 0
-		{
-			ret_err!(
-				sum,
-				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
-			);
-		}
-
-		for &arg in &user_args {
-			TypeMatch::matches(
-				ctx,
-				sum,
-				ret_ty,
-				ctx.cre.get(arg).ety,
-				ctx.cre.get(arg).pos,
-				None,
-			)?;
-		}
-
-		let kind = match method {
-			hir::BuiltinMethod::FatLen => hir::ExprKind::FatPtrLen(this),
-			hir::BuiltinMethod::FatPtr | hir::BuiltinMethod::FatMutPtr => hir::ExprKind::FatPtrData(this),
-			hir::BuiltinMethod::StrAsBytes => hir::ExprKind::StrAsBytes(this),
-			hir::BuiltinMethod::FloatAbs => hir::ExprKind::FloatAbs(this),
-			hir::BuiltinMethod::FloatSqrt => hir::ExprKind::FloatSqrt(this),
-			hir::BuiltinMethod::FloatMin => hir::ExprKind::FloatMin(this, user_args[0]),
-			hir::BuiltinMethod::FloatMax => hir::ExprKind::FloatMax(this, user_args[0]),
-			hir::BuiltinMethod::FloatClamp => {
-				let clamped_lo = hir::Expr {
-					kind: hir::ExprKind::FloatMax(this, user_args[0]),
-					category: ExprCategory::RValue,
-					pos: it.pos,
-					ety: ret_ty,
-				}
-				.push(ctx.cre);
-				hir::ExprKind::FloatMin(clamped_lo, user_args[1])
-			}
-			hir::BuiltinMethod::IntAbs => hir::ExprKind::IntAbs(this),
-			hir::BuiltinMethod::IntMin => hir::ExprKind::IntMin(this, user_args[0]),
-			hir::BuiltinMethod::IntMax => hir::ExprKind::IntMax(this, user_args[0]),
-			hir::BuiltinMethod::IntClamp => {
-				let clamped_lo = hir::Expr {
-					kind: hir::ExprKind::IntMax(this, user_args[0]),
-					category: ExprCategory::RValue,
-					pos: it.pos,
-					ety: ret_ty,
-				}
-				.push(ctx.cre);
-				hir::ExprKind::IntMin(clamped_lo, user_args[1])
-			}
-		};
-
-		return hir::Expr {
-			kind,
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: ret_ty,
-		}
-		.push_ok(ctx.cre);
-	}
-
-	// Built-in static method: `unsafe { &[T]::from_raw(ptr, len) }`
-	if let hir::ExprKind::BoundBuiltinStatic {
-		ret_ty,
-		elem_ty,
-		ism,
-	} = ctx.cre.get(callee).kind
-	{
-		if ctx.cmap.unsafe_level == 0 {
-			ret_err!(
-				sum,
-				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(it.pos))
-			);
-		}
-
-		let mut user_args = Vec::with_capacity(args.count() as usize);
-		for id in ctx.src.extra_get(args) {
-			let id = ExprLow::low(ctx, fctx, sum, id)?;
-			err_bypass!(ctx, it.pos, id);
-			user_args.push(id);
-		}
-
-		if user_args.len() != 2 {
-			ret_err!(
-				sum,
-				Message::error(
-					FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&["2", &user_args.len().to_string()]),
-					Label::new_pos(it.pos)
-				)
-			);
-		}
-
-		let expected_ptr_ty = ctx.tin.ty_ptr(ctx.cre, elem_ty, ism, None);
-		let ptr_arg = user_args[0];
-		let len_arg = user_args[1];
-		TypeMatch::matches(
-			ctx,
-			sum,
-			expected_ptr_ty,
-			ctx.cre.get(ptr_arg).ety,
-			ctx.cre.get(ptr_arg).pos,
-			None,
-		)?;
-		TypeMatch::matches(
-			ctx,
-			sum,
-			ctx.prims.ty_usize,
-			ctx.cre.get(len_arg).ety,
-			ctx.cre.get(len_arg).pos,
-			None,
-		)?;
-
-		return hir::Expr {
-			kind: hir::ExprKind::SliceFromRaw {
-				ptr: ptr_arg,
-				len: len_arg,
-			},
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: ret_ty,
-		}
-		.push_ok(ctx.cre);
-	}
-
 	// Dynamic dispatch on `&Iface` / `&mut Iface`
 	if let hir::ExprKind::BoundIfaceMethod {
 		this,
@@ -1096,11 +925,10 @@ pub fn low_call(
 	} else {
 		callee = Infer::resolve_static_method(ctx, sum, callee, &user_args, it.pos)?;
 	}
-	if let hir::TypeKind::Fun { ret, .. } = ctx.get(ctx.cre.get(callee).ety).kind {
-		let all_args = this.iter().chain(&user_args).copied().collect_vec();
-		if let Some(expr) = LangOp::inline_call(ctx, sum, callee, &all_args, ret, it.pos)? {
-			return Success(expr);
-		}
+	if let Some(this) = this
+		&& let Some(expr) = LangOp::literal_method(ctx, sum, callee, this, &user_args, it.pos)?
+	{
+		return Success(expr);
 	}
 	callee = HiddenSpace::instantiate(ctx, sum, callee, this, &user_args, it.pos)?;
 
@@ -1274,6 +1102,11 @@ pub fn low_call(
 		}
 	}
 
+
+	let all_args = ctx.cre.extra_get(args_hir).collect_vec();
+	if let Some(expr) = LangOp::inline_call(ctx, sum, callee, &all_args, trait_ret, it.pos)? {
+		return Success(expr);
+	}
 
 	// Post
 	let this = hir::Expr {

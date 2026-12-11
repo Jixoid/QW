@@ -176,7 +176,7 @@ pub fn low_resolved_kind(
 			}
 
 			resolve::ScopeKindAst::TypeParam(generic, idx, thing) => {
-				let generic_hir = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let generic_hir = ItemLow::generic_header(ctx, sum, generic)?;
 				if let Some((limit_generic, limit)) = ctx.cmap.default_param_limit
 					&& limit_generic == generic_hir
 					&& idx >= limit
@@ -264,11 +264,12 @@ pub fn low_resolved_kind(
 			}
 
 			resolve::ScopeKindAst::GenericType(generic, kind) => {
-				let generic_item = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let generic_item = ItemLow::generic_header(ctx, sum, generic)?;
 				let kind = match ctx.cmap.cache_type.get(&kind) {
 					Some(&cached) => cached,
 					None => TypeLow::low(ctx, sum, kind)?,
 				};
+				ctx.cmap.generic_types.insert(kind, generic_item);
 				hir::Type {
 					kind: hir::TypeKind::GenericRaw {
 						generic: generic_item,

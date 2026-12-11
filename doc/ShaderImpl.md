@@ -208,11 +208,30 @@ Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin ta
 | C.5 ✅ | Trait'ler QW'de yazılır ve `trait::…` ile bağlanır. hir_gen operatör ve dönüşüm dağıtımını `PrimOps` yerine lang tablosundan yapar | — |
 | C.6 ✅ | İlkel operatörler: `impl i32: Add<i32> { ![lang = "fn::int::add"] fun add(self, rhs: i32) -> i32; }` gibi. hir_gen'deki tipe bakan doğrudan aritmetik yolu (`low_binary_arithmetic`'in Int/Float kolları) kalkar; `+` her zaman trait üzerinden çözülür, lang metodu `LangCall` → `IntArithmetic` olur | Risk: `{integer}` / `{float}` literal çıkarımı trait çözümüyle çalışmalı |
 | C.6 kararları | (2026-12-11) C.6, Faz A'yı (adres uzayı genelleştirmesi) bekler. 1) `fn::` işlem anahtarları (`fn::int::add` …) birden çok metoda bağlanabilir; derleyicinin aradığı anahtarlar (`type::`, `trait::`, `fn::size_of` …) tek kalır. 2) İlkel tiplerin impl'leri `core`'da elle yazılır. 3) Literal işlenenlerde işlem tip değişkeniyle kurulur, literal çıkarımından sonra somut tipin trait'i uyguladığı denetlenir. 4) Bit işlemleri için `BitAnd`/`BitOr`/`BitXor`/`Shl`/`Shr` trait'leri eklenir; `char`, `bool`, işaretçi, enum ve flags işlemleri de trait üzerinden çözülür (enum/flags `==` artık `PartialEq` impl'i ister) | — |
-| C.7 | `size_of`, `align_of`, `syscall0..6`, `str_len` → `fn::…`. mir_gen'deki isimle yakalama (`expr_p/mod.rs`'deki `"syscall0" …` eşleşmesi) kalkar | — |
-| C.8 | `BuiltinMethod` (`FatLen`, `FloatAbs`, `FloatSqrt`, `IntMin` …) kalkar; yerine `core`'da `fn::…` ile bağlı metotlar | — |
+| C.7 ✅ | `size_of`, `align_of`, `syscall0..6`, `str_len` → `fn::…`. mir_gen'deki isimle yakalama (`expr_p/mod.rs`'deki `"syscall0" …` eşleşmesi) kalkar | — |
+| C.8 ✅ | `BuiltinMethod` (`FatLen`, `FloatAbs`, `FloatSqrt`, `IntMin` …) kalkar; yerine `core`'da `fn::…` ile bağlı metotlar | — |
 | C.9 | `std::math`'teki `impl f32 { floor … }` `core`'a taşınır (`fn::float::floor` …). Karar K10 | — |
 | C.10 | `qwc_intrinsic::new_core` kaldırılır; crate yalnızca anahtar listesini (enum) tutar ya da `qwc_hir`'a katılır | — |
 | C.11 | Belgeler: `Syntax.md` (lang, gövdesiz `using`), `TypeSystem.md`, `Architecture.md` | — |
+
+Generic impl (2026-12-11, C.8'in ön koşulu):
+- `generic<...>` bloğundaki `impl` generic: tipi bloğun parametreleri üzerinde bir desen (`impl Box`, `impl Box<T>`, `impl [T]`). Metot araması alıcı tipini desenle eşleyip argümanları çıkarıyor ve metodun örneğini kuruyor (`generic_impl.rs`, `GenericImpl::find`); trait impl'leri ve operatörler de aynı yoldan. Bağımlılıktaki generic impl'ler kullanan crate'te örnekleniyor.
+- Döngü düzeltmesi: bir tip parametresini adlandırmak artık generic bloğun tamamını değil yalnızca başlığını indiriyor (`ns_p::generic_header`). Blok listesi tamamlanmadan önce sahiplik `cmap.generic_items` / `generic_types` ile biliniyor.
+- Statik çağrı (2026-12-12): `Box::<i32>::new()` ayrıştırıcıda zaten vardı; HIR `Path`'in ilk parçası `Spec` olunca çözemiyordu. `low_path` artık ilk parçası tip olan yolları (`&[u8]`, `Box::<i32>`) aynı yoldan çözüyor; `lookup_static_method` generic impl metodunu örnekliyor (`GenericImpl::instance`/`find`).
+- Kısıt: `T` üzerinde trait sınırları yok (bilinen, eski kısıt).
+
+C.8 notları (2026-12-11):
+- `BuiltinMethod`, `ExprKind::BoundBuiltinMethod` ve `infer_p`'deki ad eşleşmeleri (`"len"`, `"abs"` …) kalktı. Metotlar `core/src/prim.qw`'de: tamsayılarda `abs`/`min`/`max`/`clamp`, kayan noktalılarda ayrıca `sqrt`, `str`'de `len`/`ptr`/`as_bytes`, `[T]`'de (generic impl) `len`/`ptr`/`mut_ptr`. Anahtarlar `LangNs::Op`'ta (`fn::int::min`, `fn::str::len`, `fn::slice::len` …). `str`/`[T]` impl'leri CIRCT'te kapalı (`by_ref` modülü).
+- Satır içi açma artık argüman denetiminden sonra (`low_call` sonunda): sayı ve tip hataları sıradan çağrı hatası. `ptr`/`mut_ptr` `unsafe` istiyor (E002a). Örneklerin anahtarı şablondan okunuyor (`LangOp::lang_key`).
+- Literal alıcı (`(-5).abs()`, `3.min(x)`): metot varsayılan tipten (`i32`/`f64`) bulunuyor ama işlem çıkarım değişkeniyle üretiliyor; metodun son tipte var olduğu çıkarımdan sonra denetleniyor (`LangOp::literal_method`, `OpCheck { trait_ty: None }`).
+- `&[T]::from_raw` da `core`'a taşındı (`impl &[T]` / `impl &mut [T]`, `fn::slice::from_raw`, SPIR-V'de kapalı); `BoundBuiltinStatic` ve `"from_raw"` ad eşleşmesi kalktı. Düzeltilenler (2026-12-12): string literal içeriği artık NUL içermiyor (`"abc".len()` 3); NUL yalnızca üretilen veride, C fonksiyonları için (`string_sid`, MIR dizi uzunluğu +1, LLVM `const_string(.., true)`). Ham işaretçiler `core`'da `![derive(PartialEq, Eq, PartialOrd)]` ile karşılaştırılabiliyor (`fn::ptr::*`, generic takma ad `using Ptr = ^T`; SPIR-V'de kapalı); derive generic bloktaki takma adlarda da çalışıyor (türetilmiş impl bloğun listesine giriyor). `Ctx::type_name` bağımlılıktaki generic parametrelerinde çöküyordu (`self.cre.get` → `self.get`).
+
+C.7 notları (2026-12-11):
+- `size_of`/`align_of` (gövdesiz generic) ve `syscall0..6` (CIRCT'te `cfg` ile kapalı) `core/src/lib.qw`'de `![lang = "fn::…"]` ile bildiriliyor. hir_gen çağrıyı anahtardan açıyor (`LangOp::builtin_fn`): `SizeOf(T)`/`AlignOf(T)`, ya da yeni HIR ifadesi `Syscall { args }`. Generic örneğin anahtarı şablonundan okunuyor (`SpecOrigin::Item`).
+- mir_gen'deki ad eşleşmesi (`"syscall0" …`) ve gövdeye bakarak `size_of` yakalama kalktı; MIR gövdesiz ve `![C]` olmayan fonksiyonları üretmiyor (çağrıları zaten satır içi).
+- `qwc_intrinsic::Intrinsic` kaldırıldı; crate'te yalnızca `CoreKrate` kaldı (C.10'un bir kısmı).
+- `str_len` diye bir öğe yoktu (yalnızca eski bir yorumda geçiyordu).
+- Kısıt: `pub use` crate dışına aktarılmıyor (`ExportMap` `use`'u görmüyor), bu yüzden öğeler alt modül yerine doğrudan `lib.qw`'de.
 
 C.1 notları (2026-12-11):
 - Anahtarlar `hir::LangKey` enum'unda (`qwc_hir/src/lang.rs`); şimdilik Rust `core`'unun içerdiği tipler, trait'ler ve `size_of`/`align_of`/`syscall0..6`. Sonraki adımlar listeyi genişletir.

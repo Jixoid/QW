@@ -155,6 +155,16 @@ impl<'a> Specialization<'a> {
 		Specialization { generic, args }.sub_spec_type(ctx, sum, kind)
 	}
 
+	pub fn spec_item(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+		item: hir::ItemId,
+	) -> hir::ItemId {
+		Specialization { generic, args }.sub_spec_item(ctx, sum, item)
+	}
+
 	pub fn spec_expr(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -419,6 +429,9 @@ impl<'a> Specialization<'a> {
 	}
 
 	fn owns_type(&self, ctx: &Ctx, ty: hir::TypeId) -> bool {
+		if ctx.cmap.generic_types.get(&ty) == Some(&self.generic) {
+			return true;
+		}
 		let hir::ItemKind::GenericNS { rng, .. } = ctx.get(self.generic).kind else {
 			return false;
 		};
@@ -632,6 +645,7 @@ impl<'a> Specialization<'a> {
 				callee: e!(callee),
 				args: r!(args),
 			},
+			K::Syscall { args } => K::Syscall { args: r!(args) },
 			K::BoundSelfMethod { callee, this } => K::BoundSelfMethod {
 				callee: e!(callee),
 				this: e!(this),
@@ -660,27 +674,9 @@ impl<'a> Specialization<'a> {
 				fn_ty: t!(fn_ty),
 				args: r!(args),
 			},
-			K::BoundBuiltinMethod {
-				this,
-				method,
-				ret_ty,
-			} => K::BoundBuiltinMethod {
-				this: e!(this),
-				method,
-				ret_ty: t!(ret_ty),
-			},
 			K::FatPtrLen(x) => K::FatPtrLen(e!(x)),
 			K::FatPtrData(x) => K::FatPtrData(e!(x)),
 			K::StrAsBytes(x) => K::StrAsBytes(e!(x)),
-			K::BoundBuiltinStatic {
-				ret_ty,
-				elem_ty,
-				ism,
-			} => K::BoundBuiltinStatic {
-				ret_ty: t!(ret_ty),
-				elem_ty: t!(elem_ty),
-				ism,
-			},
 			K::SliceFromRaw { ptr, len } => K::SliceFromRaw {
 				ptr: e!(ptr),
 				len: e!(len),
@@ -827,10 +823,17 @@ impl<'a> Specialization<'a> {
 	}
 
 	fn owns(&self, ctx: &Ctx, item: hir::ItemId) -> bool {
+		if ctx.cmap.generic_items.get(&item) == Some(&self.generic) {
+			return true;
+		}
 		let hir::ItemKind::GenericNS { rng, .. } = ctx.get(self.generic).kind else {
 			return false;
 		};
-		ctx.extra_get(rng).any(|id| id == item)
+		ctx.extra_get(rng).any(|id| {
+			id == item
+				|| matches!(ctx.get(id).kind, hir::ItemKind::Impl { methods, .. }
+					if ctx.extra_get(methods).any(|m| m == item))
+		})
 	}
 
 	fn sub_spec_item(&self, ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> hir::ItemId {

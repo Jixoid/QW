@@ -23,6 +23,14 @@ mod ns_p;
 pub struct ItemLow;
 
 impl ItemLow {
+	pub fn generic_header(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+	) -> Status<hir::ItemId> {
+		ns_p::generic_header(ctx, sum, id)
+	}
+
 	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Status<Option<hir::ItemId>> {
 		if let Some(&id) = ctx.cmap.cache_item.get(&id) {
 			return Status::Success(id);
@@ -38,11 +46,9 @@ impl ItemLow {
 				Some(ns_p::low_module(ctx, sum, id, it, rng)?)
 			}
 
-			ast::ItemKind::Generic {
-				ctn: rng,
-				params: args,
-				reqs,
-			} => Some(ns_p::low_generic(ctx, sum, id, it, rng, args, reqs)?),
+			ast::ItemKind::Generic { ctn: rng, reqs, .. } => {
+				Some(ns_p::low_generic(ctx, sum, id, rng, reqs)?)
+			}
 
 			// Symbols
 			ast::ItemKind::Fun { kind, blok } => Some(Self::low_fun(ctx, sum, id, it, kind, blok)?),

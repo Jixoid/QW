@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, PushOkApi, TypeAttr};
 use qwc_resolve::{self as resolve, Resolver};
 
-use crate::{ItemLow, TypeLow, ctx, Ctx};
+use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx};
 
 
 // Resolve
@@ -94,6 +94,7 @@ pub fn low_self_big(ctx: &mut Ctx, sum: &mut Summary, it: &ast::Expr) -> Status<
 
 pub fn low_path(
 	ctx: &mut Ctx,
+	fctx: &FunCtx,
 	sum: &mut Summary,
 	it: &ast::Expr,
 	rng: ast::ExprRng,
@@ -142,10 +143,25 @@ pub fn low_path(
 		);
 	}
 
-	// First element is TypeExpr(ty) -> e.g. `&[u8]::from_raw(...)`
-	if let ast::ExprKind::TypeExpr(ty_id) = ctx.src.get(ids[0]).kind {
-		let target_ty = crate::TypeLow::low(ctx, sum, ty_id)?;
-
+	// First element is a type: `&[u8]::from_raw(...)`, `Box::<i32>::new(...)`
+	let head_ty = match ctx.src.get(ids[0]).kind {
+		ast::ExprKind::TypeExpr(ty_id) => Some(crate::TypeLow::low(ctx, sum, ty_id)?),
+		ast::ExprKind::Spec { .. } => {
+			let head = ExprLow::low(ctx, fctx, sum, ids[0])?;
+			match ctx.cre.get(head).kind {
+				hir::ExprKind::TypeOf { kind } => Some(kind),
+				_ => ret_err!(
+					sum,
+					Message::error(
+						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
+						Label::new_pos(ctx.cre.get(head).pos)
+					)
+				),
+			}
+		}
+		_ => None,
+	};
+	if let Some(target_ty) = head_ty {
 		if ids.len() < 2 {
 			let this = hir::Expr {
 				kind: hir::ExprKind::TypeOf { kind: target_ty },
@@ -246,7 +262,7 @@ pub fn low_resolved(
 				};
 
 				let ty = TypeLow::low(ctx!(lscp -> ctx), sum, ty)?;
-				let generic_hir = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let generic_hir = ItemLow::generic_header(ctx, sum, generic)?;
 
 				// Post
 				let this = hir::Expr {
@@ -319,11 +335,12 @@ pub fn low_resolved(
 			}
 
 			resolve::ScopeKindAst::GenericType(generic, kind) => {
-				let generic_item = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let generic_item = ItemLow::generic_header(ctx, sum, generic)?;
 				let kind = match ctx.cmap.cache_type.get(&kind) {
 					Some(&cached) => cached,
 					None => TypeLow::low(ctx, sum, kind)?,
 				};
+				ctx.cmap.generic_types.insert(kind, generic_item);
 				let kind = hir::Type {
 					kind: hir::TypeKind::GenericRaw {
 						generic: generic_item,
@@ -345,8 +362,9 @@ pub fn low_resolved(
 			}
 
 			resolve::ScopeKindAst::GenericExpr(generic, expr) => {
-				let generic = ItemLow::low(ctx, sum, generic)?.unwrap();
+				let generic = ItemLow::generic_header(ctx, sum, generic)?;
 				let id = ItemLow::low(ctx!(lscp -> ctx), sum, expr)?.unwrap();
+				ctx.cmap.generic_items.insert(id, generic);
 				let item = ctx.cre.get(id);
 
 				let kind = item.symbol_kind().unwrap();

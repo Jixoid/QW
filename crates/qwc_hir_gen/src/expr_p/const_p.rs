@@ -378,7 +378,6 @@ pub fn low_char(
 	sid: Sid,
 ) -> Status<hir::ExprId> {
 	let str = ctx.sin.str(sid);
-	let str = &str[..str.len() - 1];
 
 	let c = match str.parse::<char>() {
 		Ok(c) => c,
