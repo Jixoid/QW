@@ -195,7 +195,7 @@ fn lang(name: &str) -> LangKey {
 mod tests {
 	use std::path::Path;
 	use qwc_arena::Files;
-	use qwc_hir::Deps;
+	use qwc_hir::{Deps, LangNs};
 	use qwc_target::{DialectOption, Triple};
 
 	use super::*;
@@ -214,13 +214,10 @@ mod tests {
 		)
 		.unwrap_or_else(|_| panic!("core does not compile"));
 		let cre = deps.get(core.cid);
-		for &key in LangKey::ALL {
-			assert!(
-				cre.lang_item(key).is_some(),
-				"`{}` is not bound",
-				key.name()
-			);
+		// Operations are bound by every impl that uses them, also outside `core` (enums, flags).
+		for &key in LangKey::ALL.iter().filter(|key| key.ns() != LangNs::Op) {
+			let count = cre.lang_items().iter().filter(|&&(k, _)| k == key).count();
+			assert_eq!(count, 1, "`{}` is bound {count} times", key.name());
 		}
-		assert_eq!(cre.lang_items().len(), LangKey::ALL.len());
 	}
 }

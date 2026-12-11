@@ -22,7 +22,7 @@ use qwc_hir::{self as hir, PushOkApi, Span, TypeAttr};
 
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
-use crate::{Ctx, ExprLow, FunCtx, Specialization};
+use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Specialization};
 
 mod combinated_p;
 mod enum_p;
@@ -194,11 +194,9 @@ impl TypeLow {
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
 			&& addr.is_none()
 		{
-			ret_err!(
-				sum,
-				Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos))
-			)
+			addr = HiddenSpace::hole(ctx, sum, it.pos)?;
 		}
+		HiddenSpace::note(ctx, addr);
 		if !ctx
 			.dialect
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
@@ -248,11 +246,9 @@ impl TypeLow {
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
 			&& addr.is_none()
 		{
-			ret_err!(
-				sum,
-				Message::error(THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, Label::new_pos(it.pos))
-			)
+			addr = HiddenSpace::hole(ctx, sum, it.pos)?;
 		}
+		HiddenSpace::note(ctx, addr);
 		if !ctx
 			.dialect
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
@@ -593,20 +589,7 @@ impl TypeMatch {
 					addrspace: as2,
 				},
 			) if t1_ism == t2_ism => {
-				let eval = Evaluator::new(ctx.cre);
-
-				let len1 = if let Some(id) = as1 {
-					eval.eval(sum, id)?.get_u64(sum)?
-				} else {
-					0
-				};
-				let len2 = if let Some(id) = as2 {
-					eval.eval(sum, id)?.get_u64(sum)?
-				} else {
-					0
-				};
-
-				if len1 == len2 {
+				if HiddenSpace::same(ctx, sum, as1, as2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
 					ret_err!(
@@ -631,20 +614,7 @@ impl TypeMatch {
 					addrspace: as2,
 				},
 			) if t1_ism == t2_ism => {
-				let eval = Evaluator::new(ctx.cre);
-
-				let len1 = if let Some(id) = as1 {
-					eval.eval(sum, id)?.get_u64(sum)?
-				} else {
-					0
-				};
-				let len2 = if let Some(id) = as2 {
-					eval.eval(sum, id)?.get_u64(sum)?
-				} else {
-					0
-				};
-
-				if len1 == len2 {
+				if HiddenSpace::same(ctx, sum, as1, as2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
 					ret_err!(
@@ -793,22 +763,7 @@ impl TypeMatch {
 							addrspace: as2,
 						},
 					) if ism_1 == ism_2 => {
-						let len1 = if let Some(id) = as1 {
-							Evaluator::new(ctx.get_krate(id.cid()))
-								.eval(sum, id)?
-								.get_u64(sum)?
-						} else {
-							0
-						};
-						let len2 = if let Some(id) = as2 {
-							Evaluator::new(ctx.get_krate(id.cid()))
-								.eval(sum, id)?
-								.get_u64(sum)?
-						} else {
-							0
-						};
-
-						if len1 != len2 {
+						if !HiddenSpace::same(ctx, sum, as1, as2)? {
 							ret_err!(
 								sum,
 								Message::error(

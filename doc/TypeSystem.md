@@ -118,6 +118,14 @@ impl Point: Equal {
     Execute = 4,
   }
   ```
+- Operators on enums and flags come from trait impls, like any other type. `![derive(...)]` writes them: for each listed trait it adds an impl whose methods are bound to the operations `fn::enum::<method>` or `fn::flags::<method>`, with `Self`, the trait's parameters and its associated types all being the type itself. The operations are `eq`/`ne` for enums and `eq`/`ne`/`bitand`/`bitor`/`bitxor`/`not` (and the `_assign` forms) for flags; a trait with any other method cannot be derived (`E0048`). `!` on flags clears the bits no value defines. The overlap test `a >< b` is built in.
+  ```qw
+  ![derive(BitOr, BitAnd, Not, PartialEq)]
+  flags Permissions { Read, Write, Execute }
+
+  ![derive(PartialEq)]
+  enum Status { Pending, Running }
+  ```
 
 ### Variants (`variant`)
 Variants represent tagged unions (sum types) capable of carrying tuple payloads:
@@ -163,6 +171,26 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
   }
   ```
   Raw pointers are **not** auto-dereferenced; use `p.^.field` inside `unsafe`.
+
+### Address Spaces (`&:S T`, `^:S T`)
+- A reference or pointer may name the address space it points into: `&:1 i32`, `^:0 mut f32`. The space is a `u16` constant. On CPU targets there are no address spaces; a written one is ignored with a warning.
+- On SPIR-V every reference has a space. `x.&` takes the space of the place `x` names: a local or temporary is `Function`, a global `Private`, and a path through a reference (`r.^`, `r.field`, `a[i]`) stays in that reference's space.
+- **Hidden spaces.** In a function or method signature, a reference written without a space is a hidden generic parameter. Each call fixes it from its argument and calls the instance for that space, so code written for the CPU runs on the GPU unchanged:
+  ```qw
+  fun read(p: &i32) -> i32 { p.^ }
+
+  var G: i32 = 7;
+
+  ![compute]
+  pub fun cs_main() {
+    var x = 5;
+    let a = read(x.&);          // instance for Function
+    let b = read(G.&);          // instance for Private
+  }
+  ```
+- An unwritten space in the return type takes the space of `&self`, or else of the only reference among the inputs; with none or several, it must be written (E002d).
+- The space must be written (E002d) in struct fields, globals, function types, entry points and `![C]` functions. Trait method signatures leave it open; each impl's method is instantiated for the spaces it is called with.
+- SPIR-V's logical addressing does not let a function return a reference.
 
 ### Raw Pointers (`^T`, `^mut T`)
 - **`^T`**: Constant raw pointer.

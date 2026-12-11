@@ -92,6 +92,20 @@ pub struct StrInterner {
 	sid_le: Sid,
 	sid_gt: Sid,
 	sid_ge: Sid,
+
+	sid_space: Sid,
+	sid_derive: Sid,
+
+	sid_bitand: Sid,
+	sid_bitor: Sid,
+	sid_bitxor: Sid,
+	sid_shl: Sid,
+	sid_shr: Sid,
+	sid_bitand_assign: Sid,
+	sid_bitor_assign: Sid,
+	sid_bitxor_assign: Sid,
+	sid_shl_assign: Sid,
+	sid_shr_assign: Sid,
 }
 
 impl StrInterner {
@@ -263,6 +277,43 @@ impl StrInterner {
 	pub fn sid_ge(&self) -> Sid {
 		self.sid_ge
 	}
+	/// The name of a hidden address-space parameter.
+	pub fn sid_space(&self) -> Sid {
+		self.sid_space
+	}
+	pub fn sid_derive(&self) -> Sid {
+		self.sid_derive
+	}
+	pub fn sid_bitand(&self) -> Sid {
+		self.sid_bitand
+	}
+	pub fn sid_bitor(&self) -> Sid {
+		self.sid_bitor
+	}
+	pub fn sid_bitxor(&self) -> Sid {
+		self.sid_bitxor
+	}
+	pub fn sid_shl(&self) -> Sid {
+		self.sid_shl
+	}
+	pub fn sid_shr(&self) -> Sid {
+		self.sid_shr
+	}
+	pub fn sid_bitand_assign(&self) -> Sid {
+		self.sid_bitand_assign
+	}
+	pub fn sid_bitor_assign(&self) -> Sid {
+		self.sid_bitor_assign
+	}
+	pub fn sid_bitxor_assign(&self) -> Sid {
+		self.sid_bitxor_assign
+	}
+	pub fn sid_shl_assign(&self) -> Sid {
+		self.sid_shl_assign
+	}
+	pub fn sid_shr_assign(&self) -> Sid {
+		self.sid_shr_assign
+	}
 }
 
 impl Default for StrInterner {
@@ -326,6 +377,20 @@ impl Default for StrInterner {
 			sid_le: Sid::from(rodeo.get_or_intern_static("le").into_inner()),
 			sid_gt: Sid::from(rodeo.get_or_intern_static("gt").into_inner()),
 			sid_ge: Sid::from(rodeo.get_or_intern_static("ge").into_inner()),
+
+			sid_space: Sid::from(rodeo.get_or_intern_static("'space").into_inner()),
+			sid_derive: Sid::from(rodeo.get_or_intern_static("derive").into_inner()),
+
+			sid_bitand: Sid::from(rodeo.get_or_intern_static("bitand").into_inner()),
+			sid_bitor: Sid::from(rodeo.get_or_intern_static("bitor").into_inner()),
+			sid_bitxor: Sid::from(rodeo.get_or_intern_static("bitxor").into_inner()),
+			sid_shl: Sid::from(rodeo.get_or_intern_static("shl").into_inner()),
+			sid_shr: Sid::from(rodeo.get_or_intern_static("shr").into_inner()),
+			sid_bitand_assign: Sid::from(rodeo.get_or_intern_static("bitand_assign").into_inner()),
+			sid_bitor_assign: Sid::from(rodeo.get_or_intern_static("bitor_assign").into_inner()),
+			sid_bitxor_assign: Sid::from(rodeo.get_or_intern_static("bitxor_assign").into_inner()),
+			sid_shl_assign: Sid::from(rodeo.get_or_intern_static("shl_assign").into_inner()),
+			sid_shr_assign: Sid::from(rodeo.get_or_intern_static("shr_assign").into_inner()),
 
 			rodeo,
 		}

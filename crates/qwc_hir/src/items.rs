@@ -79,6 +79,8 @@ bitflags! {
 		const ShaderVertex = 1 << 4;
 		const ShaderFragment = 1 << 5;
 		const ShaderCompute = 1 << 6;
+		/// Generic over hidden parameters; only its instances are emitted.
+		const Template = 1 << 7;
 	}
 }
 

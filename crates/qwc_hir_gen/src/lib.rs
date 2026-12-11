@@ -11,14 +11,18 @@
 mod dialect_p;
 mod expr_p;
 mod hgen;
+mod hidden_space;
 mod infer_lit;
 mod infer_p;
+mod lang_op;
 mod item_p;
 mod specialize;
 mod ty_interner;
 mod type_p;
 
 use specialize::Specialization;
+use hidden_space::HiddenSpace;
+use lang_op::LangOp;
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{TypeLow, TypeMatch},

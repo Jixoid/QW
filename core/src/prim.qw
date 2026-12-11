@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+use crate::ops::*;
+use crate::cmp::*;
+
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using I8 = i8;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using I16 = i16;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using I32 = i32;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using I64 = i64;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using I128 = i128;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+using Isize = isize;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using U8 = u8;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using U16 = u16;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using U32 = u32;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using U64 = u64;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using U128 = u128;
+
+![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+using Usize = usize;
+
+![derive(BitAnd, BitOr, BitXor, Not)]
+using Bool = bool;
+
+
+// Floats are not available on CIRCT.
+![cfg(not(arch = "circt"))]
+mod float {
+	use crate::types::*;
+	use crate::ops::*;
+	use crate::cmp::*;
+
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	using F16 = f16;
+
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	using F32 = f32;
+
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	using F64 = f64;
+
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	using F128 = f128;
+}
+
+// Operators that take references; CIRCT has none.
+![cfg(not(arch = "circt"))]
+mod by_ref {
+	use crate::types::*;
+	use crate::ops::*;
+	use crate::cmp::*;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using I8 = i8;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using I16 = i16;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using I32 = i32;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using I64 = i64;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using I128 = i128;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using Isize = isize;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using U8 = u8;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using U16 = u16;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using U32 = u32;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using U64 = u64;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using U128 = u128;
+
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	using Usize = usize;
+
+	![derive(PartialEq, Eq)]
+	using Bool = bool;
+
+	![derive(PartialEq, Eq, PartialOrd)]
+	using Char = char;
+}

@@ -17,8 +17,8 @@ use rustc_hash::FxHashMap;
 pub struct TypeInterner {
 	ty_meta: FxHashMap<TypeId, TypeId>,
 
-	ty_ref: FxHashMap<(TypeId, bool), TypeId>,
-	ty_ptr: FxHashMap<(TypeId, bool), TypeId>,
+	ty_ref: FxHashMap<(TypeId, bool, Option<ExprId>), TypeId>,
+	ty_ptr: FxHashMap<(TypeId, bool, Option<ExprId>), TypeId>,
 
 	ty_trait_from: FxHashMap<(TypeId, TypeId), TypeId>,
 
@@ -88,7 +88,7 @@ impl TypeInterner {
 	) -> TypeId {
 		use std::collections::hash_map::Entry;
 
-		match self.ty_ref.entry((id, ism)) {
+		match self.ty_ref.entry((id, ism, addrspace)) {
 			Entry::Occupied(entry) => *entry.get(),
 			Entry::Vacant(entry) => {
 				let this = Type {
@@ -118,7 +118,7 @@ impl TypeInterner {
 	) -> TypeId {
 		use std::collections::hash_map::Entry;
 
-		match self.ty_ptr.entry((id, ism)) {
+		match self.ty_ptr.entry((id, ism, addrspace)) {
 			Entry::Occupied(entry) => *entry.get(),
 			Entry::Vacant(entry) => {
 				let this = Type {

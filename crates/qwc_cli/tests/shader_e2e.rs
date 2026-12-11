@@ -550,3 +550,153 @@ pub fun cs_main() {
 		"E0038",
 	);
 }
+
+#[test]
+fn spirv_unwritten_space_is_hidden_generic() {
+	let env = ShaderTestEnv::new("hidden_space");
+	let asm = env.compile_validate_disasm(
+		r#"
+var G: i32 = 7;
+
+fun read(p: &i32) -> i32 {
+	p.^
+}
+
+fun bump(p: &mut i32) {
+	p.^ = p.^ + 1;
+}
+
+fun twice(p: &i32) -> i32 {
+	read(p) + read(p)
+}
+
+![compute]
+pub fun cs_main() {
+	var x = 5;
+	bump(x.&mut);
+	bump(G.&mut);
+	let _a = read(x.&);
+	let _b = read(G.&);
+	let _c = twice(x.&);
+}
+"#,
+	);
+	assert!(
+		asm.contains("OpTypePointer Function") && asm.contains("OpTypePointer Private"),
+		"expected instances for both the Function and the Private space:\n{asm}"
+	);
+	assert_eq!(
+		asm.matches("OpFunction ").count(),
+		6,
+		"expected the entry point plus one instance per function and space:\n{asm}"
+	);
+}
+
+#[test]
+fn spirv_operator_traits_take_references() {
+	let env = ShaderTestEnv::new("ref_operators");
+	env.compile_and_validate(
+		r#"
+use core::ops::*;
+use core::cmp::*;
+
+struct P {
+	x: i32;
+}
+
+impl P: AddAssign<P> {
+	fun add_assign(&mut self, rhs: P) {
+		self.x = self.x + rhs.x;
+	}
+}
+
+impl P: PartialEq<P> {
+	fun eq(&self, other: &P) -> bool {
+		self.x == other.x
+	}
+	fun ne(&self, other: &P) -> bool {
+		self.x != other.x
+	}
+}
+
+var G: P = P { x: 1 };
+
+![compute]
+pub fun cs_main() {
+	var a = P { x: 2 };
+	a += P { x: 3 };
+	G += P { x: 4 };
+	let _e = a == G;
+}
+"#,
+	);
+}
+
+#[test]
+fn spirv_return_space_follows_single_input() {
+	let env = ShaderTestEnv::new("ret_elision");
+	let mir = env.dump_mir(
+		r#"
+fun first(p: &:0 i32, n: i32) -> &i32 {
+	p
+}
+
+![compute]
+pub fun cs_main() {
+	let x = 1;
+	let _y = first(x.&, 2).^;
+}
+"#,
+	);
+	assert!(
+		!mir.contains("error") && mir.contains("ptr(0, i32)"),
+		"expected the return type to take the input's space:\n{mir}"
+	);
+}
+
+#[test]
+fn spirv_return_space_with_two_inputs_is_required() {
+	let env = ShaderTestEnv::new("ret_ambiguous");
+	env.compile_err(
+		r#"
+fun pick(a: &i32, b: &i32) -> &i32 {
+	a
+}
+
+![compute]
+pub fun cs_main() {
+}
+"#,
+		"E002d",
+	);
+}
+
+#[test]
+fn spirv_struct_field_space_is_required() {
+	let env = ShaderTestEnv::new("field_space");
+	env.compile_err(
+		r#"
+struct S {
+	r: &i32;
+}
+
+![compute]
+pub fun cs_main() {
+}
+"#,
+		"E002d",
+	);
+}
+
+#[test]
+fn spirv_entry_point_space_is_required() {
+	let env = ShaderTestEnv::new("entry_space");
+	env.compile_err(
+		r#"
+![compute]
+pub fun cs_main(p: &i32) {
+}
+"#,
+		"E002d",
+	);
+}

@@ -115,6 +115,12 @@ pub struct CacheMap {
 	/// Next free `hir::LoopId` in this crate
 	pub(crate) next_loop_id: u32,
 	pub(crate) default_param_limit: Option<(hir::ItemId, u32)>,
+
+	pub(crate) hidden_space: Option<crate::hidden_space::HiddenSig>,
+	pub(crate) space_exprs: FxHashMap<crate::hidden_space::SpaceKey, hir::ExprId>,
+	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
+	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
+	pub(crate) derived_impls: Vec<hir::ItemId>,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
@@ -256,6 +262,18 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 		format!("{base}<{}>", args.join(", "))
 	}
 
+	/// A hidden address space prints as if it were not written.
+	fn space_name(&self, sum: &mut Summary, addrspace: Option<hir::ExprId>) -> String {
+		let Some(addr) = addrspace else {
+			return String::new();
+		};
+		if let hir::ExprKind::GenericExpr { .. } = self.get(addr).kind {
+			return String::new();
+		}
+		let eval = Evaluator::new(self.get_krate(addr.cid()));
+		format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
+	}
+
 	pub fn type_name(&self, sum: &mut Summary, id: hir::TypeId) -> String {
 		let eval = Evaluator::new(self.cre);
 
@@ -336,11 +354,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				addrspace,
 			} => format!(
 				"&{}{}{}",
-				if let Some(addr) = addrspace {
-					format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
-				} else {
-					String::new()
-				},
+				self.space_name(sum, addrspace),
 				if ism { "mut " } else { "" },
 				self.type_name(sum, kind)
 			),
@@ -351,11 +365,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				addrspace,
 			} => format!(
 				"^{}{}{}",
-				if let Some(addr) = addrspace {
-					format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
-				} else {
-					String::new()
-				},
+				self.space_name(sum, addrspace),
 				if ism { "mut " } else { "" },
 				self.type_name(sum, kind)
 			),
@@ -580,6 +590,10 @@ impl<'ast, 'imod> HGen {
 			lit_infer: RefCell::new(crate::infer_lit::LitInferTable::default()),
 			next_loop_id: 0,
 			default_param_limit: None,
+			hidden_space: None,
+			space_exprs: FxHashMap::default(),
+			op_checks: vec![],
+			derived_impls: vec![],
 		};
 		let mut loc = LocalScopeManager::default();
 
@@ -654,6 +668,27 @@ impl<'ast, 'imod> HGen {
 			far,
 			&prims,
 			&mut cmap.lit_infer.borrow_mut(),
+			&mut sum,
+		);
+
+		crate::LangOp::check_literals(
+			&mut Ctx {
+				cre: &mut cre,
+				tin: &mut tin,
+				cmap: &mut cmap,
+				src,
+				sin,
+				far,
+				scp,
+				lscp,
+				imods,
+				ideps,
+				prims: &prims,
+				type_impls: &type_impls,
+				loc: &mut loc,
+				path: root_path,
+				dialect,
+			},
 			&mut sum,
 		);
 

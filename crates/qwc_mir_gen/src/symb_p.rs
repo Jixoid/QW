@@ -87,6 +87,7 @@ impl SymbLow {
 			Using { .. } => None,
 
 			Variable { kind, expr, ism } => Some(Self::low_variable(ctx, sum, it, kind, expr, ism)?),
+			Function { .. } if it.attr.contains(hir::ItemAttr::Template) => None,
 			Function { kind, expr } => Some(Self::low_function(ctx, sum, id, it, kind, expr)?),
 
 			Impl {
@@ -351,6 +352,7 @@ impl SymbLow {
 				kind,
 				expr: Some(expr),
 			} = it.kind
+				&& !it.attr.contains(hir::ItemAttr::Template)
 			{
 				let symb_id = Self::low_method_sym(ctx, sum, id, it, kind, expr, is_trait)?;
 				method_symbs.push(symb_id);

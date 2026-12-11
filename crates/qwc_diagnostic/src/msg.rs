@@ -169,6 +169,26 @@ pub const LANG_ITEM_X_IS_NOT_BOUND: CodedMsg = CodedMsg::new(
 	0x0043,
 	"lang item `{}` is not bound; `core` must declare it with `![lang]`",
 );
+pub const LANG_OPERATION_X_CANNOT_BE_CALLED: CodedMsg = CodedMsg::new(
+	0x0044,
+	"lang operation `{}` has no body and cannot be called directly",
+);
+pub const FUNCTION_WITHOUT_BODY_MUST_BE_C_OR_LANG: CodedMsg = CodedMsg::new(
+	0x0045,
+	"a function without a body must be `![C]` or bound with `![lang]`",
+);
+pub const DERIVE_EXPECTS_A_LIST_OF_TRAITS: CodedMsg = CodedMsg::new(
+	0x0046,
+	"`derive` expects a list of traits, e.g. `![derive(PartialEq)]`",
+);
+pub const DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS: CodedMsg = CodedMsg::new(
+	0x0047,
+	"`derive` needs a type with built-in operations: an integer, float, `bool`, `char`, `enum` or `flags`",
+);
+pub const X_CANNOT_BE_DERIVED_FOR_X_NO_OPERATION_X: CodedMsg = CodedMsg::new(
+	0x0048,
+	"`{}` cannot be derived for `{}`: there is no operation `{}`",
+);
 
 
 // Non Coded Messages

@@ -12,8 +12,9 @@ use qwc_diagnostic::{Label, Message, Status, StatusApi, Summary, msg::*, ret_err
 use qwc_ast::{self as ast, Attribute};
 use qwc_hir::{self as hir, ItemAttr, PushOkApi};
 
-use crate::{Ctx, ExprLow, TypeLow, TypeMatch, ctx, FunCtx};
+use crate::{Ctx, ExprLow, HiddenSpace, TypeLow, TypeMatch, ctx, FunCtx};
 
+mod derive_p;
 mod impl_p;
 mod lang_p;
 mod ns_p;
@@ -73,6 +74,7 @@ impl ItemLow {
 
 		if let Some(item) = it {
 			lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), item)?;
+			derive_p::Derive::apply(ctx, sum, ctx.src.get_attached(id), item)?;
 		}
 
 		Status::Success(it)
@@ -271,9 +273,22 @@ impl ItemLow {
 			name,
 		});
 
-		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
-
 		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		if expr.is_none()
+			&& !attr.contains(hir::ItemAttr::C)
+			&& lang_p::LangBind::key_of(ctx, sum, ctx.src.get_attached(id))?.is_none()
+		{
+			ret_err!(
+				sum,
+				Message::error(FUNCTION_WITHOUT_BODY_MUST_BE_C_OR_LANG, Label::new_pos(it.pos))
+			);
+		}
+
+		HiddenSpace::begin(ctx, attr);
+		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind);
+		let hidden = HiddenSpace::end(ctx);
+		let hir_kind = hir_kind?;
 
 		let item_id = hir::Item {
 			name: Some(name),
@@ -287,6 +302,7 @@ impl ItemLow {
 		}
 		.push(ctx.cre);
 		ctx.cmap.cache_item.insert(id, Some(item_id));
+		HiddenSpace::bind(ctx, hidden, item_id);
 
 		if let Some(expr) = expr {
 			let mut loc = qwc_resolve::LocalScopeManager::default();
@@ -393,7 +409,8 @@ impl ItemLow {
 		qwc_resolve::LocalScopeManager,
 		FunCtx,
 	)> {
-		if expr.is_none() {
+		let lang = lang_p::LangBind::key_of(ctx, sum, ctx.src.get_attached(id))?;
+		if expr.is_none() && lang.is_none() {
 			ret_err!(
 				sum,
 				Message::error(
@@ -409,7 +426,12 @@ impl ItemLow {
 			name,
 		});
 
-		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind)?;
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		HiddenSpace::begin(ctx, attr);
+		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind);
+		let hidden = HiddenSpace::end(ctx);
+		let hir_kind = hir_kind?;
 
 		let mut loc = qwc_resolve::LocalScopeManager::default();
 
@@ -449,7 +471,6 @@ impl ItemLow {
 		}
 
 		let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
-		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
 
 		let dummy_expr = hir::Expr {
 			kind: hir::ExprKind::Const(hir::Const::Unit),
@@ -462,7 +483,7 @@ impl ItemLow {
 		let method_item = hir::Item {
 			name: Some(name),
 			kind: hir::ItemKind::Function {
-				expr: Some(dummy_expr),
+				expr: expr.map(|_| dummy_expr),
 				kind: hir_kind,
 			},
 			path,
@@ -470,6 +491,8 @@ impl ItemLow {
 			attr,
 		}
 		.push(ctx.cre);
+		HiddenSpace::bind(ctx, hidden, method_item);
+		lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), method_item)?;
 
 		Status::Success((method_item, hir_kind, loc, fctx))
 	}
@@ -543,6 +566,7 @@ fn read_attrs(
 
 			match () {
 				_ if key.sid() == ctx.sin.sid_lang() => {}
+				_ if key.sid() == ctx.sin.sid_derive() => {}
 
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {

@@ -868,7 +868,7 @@ impl<'a> Specialization<'a> {
 
 				// Every crate emits its own private copy of an instance.
 				let mut attr = it.attr;
-				attr.remove(hir::ItemAttr::Entry);
+				attr.remove(hir::ItemAttr::Entry | hir::ItemAttr::Template);
 
 				let new_id = hir::Item {
 					kind: hir::ItemKind::Function { kind, expr: None },

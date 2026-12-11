@@ -490,9 +490,11 @@ impl Infer {
 			}
 		}
 
-		for &cid in ctx.imods {
-			let dep_krate = ctx.ideps.get(cid);
-			for impl_id in dep_krate.impl_items() {
+		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
+			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
+			.collect::<Vec<_>>();
+		for impls in impl_lists {
+			for impl_id in impls {
 				let hir::ItemKind::Impl {
 					type_ty, methods, ..
 				} = ctx.get(impl_id).kind
@@ -687,9 +689,11 @@ impl Infer {
 			}
 		}
 
-		for &cid in ctx.imods {
-			let dep_krate = ctx.ideps.get(cid);
-			for impl_id in dep_krate.impl_items() {
+		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
+			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
+			.collect::<Vec<_>>();
+		for impls in impl_lists {
+			for impl_id in impls {
 				let hir::ItemKind::Impl {
 					type_ty, methods, ..
 				} = ctx.get(impl_id).kind
@@ -737,8 +741,8 @@ impl Infer {
 		sid: Sid,
 		pos: impl Into<Span>,
 	) -> Status<(hir::ExprId, hir::TypeId)> {
-		let this_ty = ctx.cre.get(current_id).ety;
-		let rhs_ty = ctx.cre.get(rhs_id).ety;
+		let this_ty = ctx.resolve_infer(ctx.cre.get(current_id).ety);
+		let rhs_ty = ctx.resolve_infer(ctx.cre.get(rhs_id).ety);
 		let pos_span = pos.into();
 
 		let target_path = ctx.type_path(target_trait);
@@ -834,9 +838,11 @@ impl Infer {
 			}
 		}
 
-		for &cid in ctx.imods {
-			let dep_krate = ctx.ideps.get(cid);
-			for impl_id in dep_krate.impl_items() {
+		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
+			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
+			.collect::<Vec<_>>();
+		for impls in impl_lists {
+			for impl_id in impls {
 				let hir::ItemKind::Impl {
 					type_ty,
 					trait_ty,
@@ -936,7 +942,7 @@ impl Infer {
 		sid: Sid,
 		pos: impl Into<Span>,
 	) -> Status<(hir::ExprId, hir::TypeId)> {
-		let this_ty = ctx.cre.get(current_id).ety;
+		let this_ty = ctx.resolve_infer(ctx.cre.get(current_id).ety);
 		let pos_span = pos.into();
 
 		let target_path = ctx.type_path(target_trait);
@@ -998,9 +1004,11 @@ impl Infer {
 			}
 		}
 
-		for &cid in ctx.imods {
-			let dep_krate = ctx.ideps.get(cid);
-			for impl_id in dep_krate.impl_items() {
+		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
+			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
+			.collect::<Vec<_>>();
+		for impls in impl_lists {
+			for impl_id in impls {
 				let hir::ItemKind::Impl {
 					type_ty,
 					trait_ty,

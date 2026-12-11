@@ -70,11 +70,15 @@ impl LangBind {
 		};
 		let name = key.name();
 
-		if Self::ns_of(ctx, item) != Some(key.ns()) {
-			let expected = match key.ns() {
+		let ns = match key.ns() {
+			LangNs::Op => LangNs::Fn,
+			ns => ns,
+		};
+		if Self::ns_of(ctx, item) != Some(ns) {
+			let expected = match ns {
 				LangNs::Type => "a type",
 				LangNs::Trait => "a trait",
-				LangNs::Fn => "a function",
+				LangNs::Fn | LangNs::Op => "a function",
 			};
 			ret_err!(
 				sum,
@@ -85,7 +89,9 @@ impl LangBind {
 			);
 		}
 
-		if ctx.cre.lang_item(key).is_some() || ctx.ideps.lang_item(key).is_some() {
+		if key.ns() != LangNs::Op
+			&& (ctx.cre.lang_item(key).is_some() || ctx.ideps.lang_item(key).is_some())
+		{
 			ret_err!(
 				sum,
 				Message::error(

@@ -12,7 +12,7 @@ use qwc_hir::{self as hir, PushOkApi, TypeAttr};
 use qwc_diagnostic::{Label, Message, Status, StatusApi, Summary, msg::*, ret_err};
 use qwc_ast as ast;
 
-use crate::{Ctx, TypeLow};
+use crate::{Ctx, HiddenSpace, TypeLow};
 
 
 // Function
@@ -23,6 +23,8 @@ pub fn low_fun(
 	rng: ast::ThingRng,
 	ret: Option<ast::TypeId>,
 ) -> Status<hir::TypeId> {
+	let outer = HiddenSpace::claim(ctx);
+
 	let args = {
 		let mut ctn = vec![];
 
@@ -55,10 +57,13 @@ pub fn low_fun(
 
 	let self_kind = self_kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
 
+	HiddenSpace::enter_ret(ctx, self_kind);
 	let ret = match ret {
 		None => ctx.prims.ty_unit,
 		Some(kind) => TypeLow::low(ctx, sum, kind)?,
 	};
+
+	HiddenSpace::resume(ctx, outer);
 
 
 	// Post

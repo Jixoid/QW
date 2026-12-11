@@ -206,7 +206,8 @@ Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin ta
 | C.3 ✅ | `core/` QW kütüphanesi (`qw.conf`, `src/lib.qw`, `types`; `ops`, `cmp`, `convert`, `mem`, `sys` sonraki adımlarda). Derleyici `core`'u her crate'ten önce derler; her crate örtük olarak ona bağımlıdır. Release paketine eklenir | `qwc_intrinsic::CoreKrate`, `qwc_deps::DefaultDep` |
 | C.4 ✅ | İlkel tipler ve `Ordering` `type::…` ile. `Option` ve `Result` taşınmaz (karar 2026-12-11): `?T` / `!T` yerleşik tipler olarak kalır | Bugünkü `TypeKind` temsilleri korunur, yalnızca bildirim yeri değişir |
 | C.5 ✅ | Trait'ler QW'de yazılır ve `trait::…` ile bağlanır. hir_gen operatör ve dönüşüm dağıtımını `PrimOps` yerine lang tablosundan yapar | — |
-| C.6 | İlkel operatörler: `impl i32: Add<i32> { ![lang = "fn::int::add"] fun add(self, rhs: i32) -> i32; }` gibi. hir_gen'deki tipe bakan doğrudan aritmetik yolu (`low_binary_arithmetic`'in Int/Float kolları) kalkar; `+` her zaman trait üzerinden çözülür, lang metodu `LangCall` → `IntArithmetic` olur | Risk: `{integer}` / `{float}` literal çıkarımı trait çözümüyle çalışmalı |
+| C.6 ✅ | İlkel operatörler: `impl i32: Add<i32> { ![lang = "fn::int::add"] fun add(self, rhs: i32) -> i32; }` gibi. hir_gen'deki tipe bakan doğrudan aritmetik yolu (`low_binary_arithmetic`'in Int/Float kolları) kalkar; `+` her zaman trait üzerinden çözülür, lang metodu `LangCall` → `IntArithmetic` olur | Risk: `{integer}` / `{float}` literal çıkarımı trait çözümüyle çalışmalı |
+| C.6 kararları | (2026-12-11) C.6, Faz A'yı (adres uzayı genelleştirmesi) bekler. 1) `fn::` işlem anahtarları (`fn::int::add` …) birden çok metoda bağlanabilir; derleyicinin aradığı anahtarlar (`type::`, `trait::`, `fn::size_of` …) tek kalır. 2) İlkel tiplerin impl'leri `core`'da elle yazılır. 3) Literal işlenenlerde işlem tip değişkeniyle kurulur, literal çıkarımından sonra somut tipin trait'i uyguladığı denetlenir. 4) Bit işlemleri için `BitAnd`/`BitOr`/`BitXor`/`Shl`/`Shr` trait'leri eklenir; `char`, `bool`, işaretçi, enum ve flags işlemleri de trait üzerinden çözülür (enum/flags `==` artık `PartialEq` impl'i ister) | — |
 | C.7 | `size_of`, `align_of`, `syscall0..6`, `str_len` → `fn::…`. mir_gen'deki isimle yakalama (`expr_p/mod.rs`'deki `"syscall0" …` eşleşmesi) kalkar | — |
 | C.8 | `BuiltinMethod` (`FatLen`, `FloatAbs`, `FloatSqrt`, `IntMin` …) kalkar; yerine `core`'da `fn::…` ile bağlı metotlar | — |
 | C.9 | `std::math`'teki `impl f32 { floor … }` `core`'a taşınır (`fn::float::floor` …). Karar K10 | — |
@@ -243,7 +244,40 @@ C.4 + C.5 notları (2026-12-11):
 - `core` hedefin lehçesiyle derleniyor. Referans alan trait'ler (`*Assign`, `Index*`, `PartialEq`, `PartialOrd`, `Ord`) CIRCT'te (referans yok) ve SPIR-V'de (referans adres uzayı ister) `cfg` ile bildirilmiyor; `Deref` yalnızca CIRCT'te kapalı. Rust `core`'u bunları lehçe denetimine sokmadan tanımlıyordu, ama bu hedeflerde zaten uygulanamıyorlardı. GPU'da `Index`/`Deref` gerektiğinde (Faz 3/4, `BufPtr`) adres uzayı ile genel bir çözüm gerekecek.
 - Operatör metot adları (`add`, `eq` …) hâlâ hir_gen'de sabit; trait başına tek metot olduğundan C.6'da trait'in kendisinden okunabilir.
 
+C.6 notları (2026-12-11):
+- İşlem anahtarları yeni `LangNs::Op` ad alanında: `fn::int::*`, `fn::float::*`, `fn::bool::*`, `fn::enum::eq/ne`, `fn::flags::*`; adlar trait metotlarıyla aynı (`bitand`, `add_assign` …). İşlem anahtarları birden çok metoda bağlanabilir; diğer anahtarlar tek kalır.
+- `impl` içindeki metotlar artık `![lang]` ile bağlanabiliyor; lang'lı metot gövdesiz olabilir. Gövdesiz üst düzey fonksiyon ya `![C]` ya da `![lang]` olmalı (E0045).
+- İlkel impl'ler `core/src/prim.qw`'de `![derive(...)]` ile (önce ~2350 satır elle yazılmış impl idi, derive ile ~130 satıra indi). Referans alan trait'lerin derive'ları CIRCT için `cfg`'li `by_ref` modülündeki takma adlarda, kayan noktalılar `float` modülünde. `char` kendi işlemlerine bağlı (`fn::char::*`). Yeni trait'ler `BitAnd`/`BitOr`/`BitXor`/`Shl`/`Shr` ve atamalı biçimleri `core/src/ops.qw`'de.
+- hir_gen'de tipe bakan aritmetik/karşılaştırma/bit yolları kalktı: her operatör `low_trait_op` ile trait'in impl metodunu buluyor; metot bir işleme bağlıysa `LangOp::build` ifadeyi satır içi kuruyor (`IntArithmetic` …), değilse çağrı. Metodun doğrudan çağrısı (`a.add(b)`) da satır içi.
+- Literal işlenenler (`1 + 2`, `let x = 0; x < 10`): işlem tip değişkeniyle kuruluyor, zonk'tan sonra `LangOp::check_literals` somut tipin trait'i uyguladığını denetliyor.
+- enum ve flags operatörleri artık impl istiyor; bunları `![derive(PartialEq, BitOr, …)]` yazıyor; derive yerleşik işlemi olan her tipte çalışır (tamsayı, kayan nokta, `bool`, `char`, enum, flags) (karar 2026-12-11): her trait için metotları `fn::enum::<metot>` / `fn::flags::<metot>` işlemlerine bağlı gövdesiz bir impl kurulur, `Self`, trait parametreleri ve ilişkili tipler tipin kendisidir (`item_p/derive_p.rs`). Kod üreten (makro tabanlı) derive sonraya bırakıldı. Hatalar: E0046 liste değil, E0047 enum/flags değil, E0048 işlem yok. `sys`'teki flags'ler derive kullanıyor. Flags `!`'ı tanımsız bitleri temizlemeye devam ediyor (`fn::flags::not`); örtüşme `><` yerleşik.
+- Ertelenenler: `partial_cmp` (ve ilkel `Ord`) satır içi biçimi olmadığından doğrudan çağrılamıyor (E0044); `core` gövde taşıyabildiğinde (C.9) QW'de yazılacak. CIRCT'te referans alan trait'ler kapalı olduğundan karşılaştırma ve atamalı operatörler çalışmıyor (Faz A gibi CIRCT ayrıca ele alınacak). `bool` için atamalı bit operatörleri yok (önceden de yoktu).
+
 **Testler:** mevcut e2e ve shader testlerinin tamamı; lang hataları için `check_err` (bilinmeyen anahtar, iki kez bağlama, biçim/imza uyuşmazlığı, lang'sız gövdesiz `using`); bağımlı crate'in `core` lang öğelerini `.qwu` üzerinden görmesi.
+
+### Faz A — Adres uzayı genelleştirmesi (C.6'dan önce)
+
+**Sorun.** C.6'da `+`, `==`, `+=` her zaman trait üzerinden çözülecek. `PartialEq`/`PartialOrd` (`&self`, `&Rhs`) ve `*Assign` (`&mut self`) referans alıyor; SPIR-V referansta adres uzayı ister (E002d). Bugün bu trait'ler SPIR-V'de `cfg` ile kapalı, bu yüzden C.6'dan sonra GPU'da `i < n` ya da `x += 1` çalışmazdı.
+
+**Kural (karar 2026-12-11).** Adres uzayı isteyen lehçede yazılmamış adres uzayı, fonksiyonun gizli bir generic parametresidir. CPU için yazılmış kod GPU'da değişmeden derlenir; her çağrıda uzay çağıranın referansından belirlenir ve fonksiyon o uzay için özelleştirilir. Adres uzayı olmayan lehçede (CPU) hiçbir şey değişmez.
+
+- `x.&` / `x.&mut` yerin uzayını alır: yerel değişken → `Function`, `r.^` → `r`'nin uzayı, alan/indeks → üst yerin uzayı.
+- Dönüş tipindeki yazılmamış uzay `self`'in, `self` yoksa tek referans parametresinin uzayını alır (elision); belirlenemiyorsa E002d.
+- Açık uzay zorunlu kalır (E002d): struct alanları, global/static bildirimler, fonksiyon tipleri (`fun(&T)` değer olarak), giriş noktaları ve `![C]` dış fonksiyonları.
+- Trait metot imzalarında yazılmamış uzay serbesttir; özelleştirme impl metodunda olur. Gövdesiz lang işlem metotları (C.6) örnek üretmez.
+- CIRCT şimdilik kapsam dışı (referans yok); ayrıca ele alınacak.
+- Sınırlar: SPIR-V logical adreslemede fonksiyon referans döndüremez (`spirv-val` reddeder; HIR'da henüz denetlenmiyor). Açık bir `generic<...>` içindeki fonksiyonun gizli uzayları desteklenmiyor (dış örneklemede `Template` düşüyor).
+
+| # | İş | Not |
+|---|---|---|
+| A.1 ✅ | GPU lehçesinde `x.&`'in uzayı yerden belirlenir | `HiddenSpace::of_place`; operatörlerin otomatik `&`'ı da aynı kuralla |
+| A.2 ✅ | `ItemAttr::Template`: gizli generic şablonları mir_gen'de kod üretmez; örnekler bayrağı taşımaz | `qwc_hir`, `qwc_mir_gen/symb_p.rs` |
+| A.3 ✅ | Fonksiyon/impl metodu imzasında yazılmamış uzaylar için gizli `GenericNS` (her delik bir `u16` parametresi), dönüş için elision | `qwc_hir_gen/src/hidden_space.rs`; elision `&self`, yoksa girdilerdeki tek referans |
+| A.4 ✅ | Çağrı yerinde (düz çağrı, metot, operatör) gizli argümanları argüman tiplerinden çıkar ve `Specialization` ile örnekle | `HiddenSpace::instantiate` / `op_call`; uzay ifadeleri kanonik, tip interner'ı artık uzayı da anahtarlıyor |
+| A.5 ✅ | Trait imzalarında serbest uzay; impl ↔ trait eşleşmesi | `HiddenSpace::same`: açık bırakılan uzay her uzayla eşleşir |
+| A.6 ✅ | `core`'da referans alan trait'leri SPIR-V'de aç (`cfg`'den `spirv`'i çıkar) | `core/src/ops.qw`, `cmp.qw` |
+| A.7 ✅ | Testler: `fun read(p: &i32)` farklı uzaylarla, ayrı örnekler, `spirv-val`; E002d'nin kaldığı yerler | `shader_e2e.rs` (6 yeni test) |
+| A.8 ✅ | Belgeler | `TypeSystem.md` §4, `SysIntrinsic.md` |
 
 ### Faz P — Property (K11)
 

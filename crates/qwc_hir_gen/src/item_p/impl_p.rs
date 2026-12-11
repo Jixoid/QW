@@ -97,7 +97,9 @@ pub fn low_impl(
 					let (method_item, hir_kind, loc, fctx) = res?;
 
 					method_ids.push((fit.name.unwrap(), method_item, kind, fit.pos));
-					prep_methods.push((fit, blok.unwrap(), method_item, hir_kind, loc, fctx));
+					if let Some(blok) = blok {
+						prep_methods.push((fit, blok, method_item, hir_kind, loc, fctx));
+					}
 				}
 
 				ast::FieldKind::Type(kind) => {

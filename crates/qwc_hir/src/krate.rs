@@ -325,6 +325,14 @@ impl Krate {
 			.find_map(|&(k, id)| (k == key).then_some(id))
 	}
 
+	/// The key `item` is bound to, if any.
+	pub fn lang_key_of(&self, item: ItemId) -> Option<crate::LangKey> {
+		self
+			.lang_items()
+			.iter()
+			.find_map(|&(k, id)| (id == item).then_some(k))
+	}
+
 	pub fn push_lang(&mut self, key: crate::LangKey, item: ItemId) {
 		match &mut self.data {
 			KrateData::Eager(eager) => eager.lang_items.push((key, item)),

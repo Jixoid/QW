@@ -11,3 +11,4 @@ pub mod types;
 pub mod ops;
 pub mod cmp;
 pub mod convert;
+pub mod prim;

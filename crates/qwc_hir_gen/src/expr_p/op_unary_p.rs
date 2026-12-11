@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 
-use crate::{Ctx, FunCtx, ExprLow, Infer};
+use crate::{Ctx, FunCtx, ExprLow, HiddenSpace, Infer, LangOp};
 
 
 // Unary
@@ -107,6 +107,10 @@ fn low_unary_deref(
 			)
 		})?;
 
+	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
+		return Success(expr);
+	}
+
 	let op_fun_ty = ctx.cre.get(op_fun).ety;
 	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
 		self_kind
@@ -116,7 +120,7 @@ fn low_unary_deref(
 
 	let val_arg = match self_kind {
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, true, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, true),
 				category: ExprCategory::RValue,
@@ -126,7 +130,7 @@ fn low_unary_deref(
 			.push(ctx.cre)
 		}
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, false, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, false),
 				category: ExprCategory::RValue,
@@ -138,6 +142,7 @@ fn low_unary_deref(
 		_ => val,
 	};
 
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
 	let args = ctx.cre.extra(&[val_arg]);
 
 
@@ -216,7 +221,15 @@ fn low_unary_ref(
 		);
 	}
 
-	let ty = ctx.tin.ty_ref(ctx.cre, ty, ism, None);
+	let space = if ctx
+		.dialect
+		.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+	{
+		HiddenSpace::of_place(ctx, id)
+	} else {
+		None
+	};
+	let ty = ctx.tin.ty_ref(ctx.cre, ty, ism, space);
 
 	// Post
 	hir::Expr {
@@ -239,93 +252,14 @@ fn low_unary_not(
 	err_bypass!(ctx, it.pos, val);
 
 	let val_ety = ctx.cre.get(val).ety;
-	let val_ty = ctx.get(val_ety);
-
-	// Primitive bool not
-	if let hir::TypeKind::Bool = val_ty.kind {
-		return hir::Expr {
-			kind: hir::ExprKind::BoolNot(val),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push_ok(ctx.cre);
-	}
-
-	// Primitive integer bitwise not (`!int`)
-	if let hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..) | hir::TypeKind::InferInt(..) =
-		val_ty.kind
-	{
-		return hir::Expr {
-			kind: hir::ExprKind::IntNot(val),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push_ok(ctx.cre);
-	}
-
-	// Primitive flags bitwise not (`!flags`): invert and zero out undefined bits
-	if let hir::TypeKind::ItemFlag { repr, values, .. } = val_ty.kind {
-		let mask: u128 = {
-			let krate = ctx.get_krate(val_ety.cid());
-			let mut acc = 0u128;
-			for field_id in krate.extra_get(values) {
-				if let hir::Thing::NamedConst(_, cons) = *krate.get(field_id) {
-					let bits = match cons {
-						hir::Const::U8(v) => v as u128,
-						hir::Const::U16(v) => v as u128,
-						hir::Const::U32(v) => v as u128,
-						hir::Const::U64(v) => v as u128,
-						hir::Const::U128(v) => v,
-						_ => 0,
-					};
-					acc |= bits;
-				}
-			}
-			acc
-		};
-		let mask_const = match ctx.get(repr).kind {
-			hir::TypeKind::Int(8, false) => hir::Const::U8(mask as u8),
-			hir::TypeKind::Int(16, false) => hir::Const::U16(mask as u16),
-			hir::TypeKind::Int(32, false) => hir::Const::U32(mask as u32),
-			hir::TypeKind::Int(64, false) => hir::Const::U64(mask as u64),
-			hir::TypeKind::Int(128, false) => hir::Const::U128(mask),
-			_ => hir::Const::U32(mask as u32),
-		};
-
-		let not_expr = hir::Expr {
-			kind: hir::ExprKind::IntNot(val),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push(ctx.cre);
-
-		let mask_expr = hir::Expr {
-			kind: hir::ExprKind::Const(mask_const),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push(ctx.cre);
-
-		return hir::Expr {
-			kind: hir::ExprKind::IntLogic {
-				op: hir::IntLogicOp::And,
-				lhs: not_expr,
-				rhs: mask_expr,
-			},
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push_ok(ctx.cre);
-	}
 
 	// Trait lookup: Not
 	let op_trt = ctx.lang_trait(sum, LangKey::TraitNot, it.pos)?;
 	let op_sid = ctx.sin.sid_not();
+
+	if let Some(expr) = LangOp::literal(ctx, op_trt, op_sid, &[val], |_, ty| ty, it.pos) {
+		return Success(expr);
+	}
 
 	let (op_fun, op_ret) =
 		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
@@ -342,6 +276,10 @@ fn low_unary_not(
 			)
 		})?;
 
+	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
+		return Success(expr);
+	}
+
 	let op_fun_ty = ctx.cre.get(op_fun).ety;
 	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
 		self_kind
@@ -351,7 +289,7 @@ fn low_unary_not(
 
 	let val_arg = match self_kind {
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, true, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, true),
 				category: ExprCategory::RValue,
@@ -361,7 +299,7 @@ fn low_unary_not(
 			.push(ctx.cre)
 		}
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, false, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, false),
 				category: ExprCategory::RValue,
@@ -373,6 +311,7 @@ fn low_unary_not(
 		_ => val,
 	};
 
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
 	let args = ctx.cre.extra(&[val_arg]);
 
 
@@ -400,35 +339,14 @@ fn low_unary_neg(
 	err_bypass!(ctx, it.pos, val);
 
 	let val_ety = ctx.cre.get(val).ety;
-	let val_ty = ctx.get(val_ety);
-
-	// Primitive signed integer negation
-	if let hir::TypeKind::ArchInt(true) | hir::TypeKind::Int(_, true) | hir::TypeKind::InferInt(..) =
-		val_ty.kind
-	{
-		return hir::Expr {
-			kind: hir::ExprKind::IntNeg(val),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push_ok(ctx.cre);
-	}
-
-	// Primitive float negation
-	if let hir::TypeKind::Float(..) | hir::TypeKind::InferFloat(..) = val_ty.kind {
-		return hir::Expr {
-			kind: hir::ExprKind::FloatNeg(val),
-			category: ExprCategory::RValue,
-			pos: it.pos,
-			ety: val_ety,
-		}
-		.push_ok(ctx.cre);
-	}
 
 	// Trait lookup: Neg
 	let op_trt = ctx.lang_trait(sum, LangKey::TraitNeg, it.pos)?;
 	let op_sid = ctx.sin.sid_neg();
+
+	if let Some(expr) = LangOp::literal(ctx, op_trt, op_sid, &[val], |_, ty| ty, it.pos) {
+		return Success(expr);
+	}
 
 	let (op_fun, op_ret) =
 		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
@@ -445,6 +363,10 @@ fn low_unary_neg(
 			)
 		})?;
 
+	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
+		return Success(expr);
+	}
+
 	let op_fun_ty = ctx.cre.get(op_fun).ety;
 	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
 		self_kind
@@ -454,7 +376,7 @@ fn low_unary_neg(
 
 	let val_arg = match self_kind {
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, true, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, true),
 				category: ExprCategory::RValue,
@@ -464,7 +386,7 @@ fn low_unary_neg(
 			.push(ctx.cre)
 		}
 		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = ctx.tin.ty_ref(ctx.cre, val_ety, false, None);
+			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
 			hir::Expr {
 				kind: hir::ExprKind::Ref(val, false),
 				category: ExprCategory::RValue,
@@ -476,6 +398,7 @@ fn low_unary_neg(
 		_ => val,
 	};
 
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
 	let args = ctx.cre.extra(&[val_arg]);
 
 

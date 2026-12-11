@@ -51,7 +51,87 @@ generic<Rhs> {
 }
 
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+generic<Rhs> {
+	![lang = "trait::BitAnd"]
+	pub trait BitAnd {
+		type Output;
+		fun bitand(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::BitOr"]
+	pub trait BitOr {
+		type Output;
+		fun bitor(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::BitXor"]
+	pub trait BitXor {
+		type Output;
+		fun bitxor(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Shl"]
+	pub trait Shl {
+		type Output;
+		fun shl(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::Shr"]
+	pub trait Shr {
+		type Output;
+		fun shr(self, rhs: Rhs) -> Output;
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<Rhs> {
+	![lang = "trait::BitAndAssign"]
+	pub trait BitAndAssign {
+		fun bitand_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<Rhs> {
+	![lang = "trait::BitOrAssign"]
+	pub trait BitOrAssign {
+		fun bitor_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<Rhs> {
+	![lang = "trait::BitXorAssign"]
+	pub trait BitXorAssign {
+		fun bitxor_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<Rhs> {
+	![lang = "trait::ShlAssign"]
+	pub trait ShlAssign {
+		fun shl_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<Rhs> {
+	![lang = "trait::ShrAssign"]
+	pub trait ShrAssign {
+		fun shr_assign(&mut self, rhs: Rhs);
+	}
+}
+
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::AddAssign"]
 	pub trait AddAssign {
@@ -59,7 +139,7 @@ generic<Rhs> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::SubAssign"]
 	pub trait SubAssign {
@@ -67,7 +147,7 @@ generic<Rhs> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::MulAssign"]
 	pub trait MulAssign {
@@ -75,7 +155,7 @@ generic<Rhs> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::DivAssign"]
 	pub trait DivAssign {
@@ -83,7 +163,7 @@ generic<Rhs> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::RemAssign"]
 	pub trait RemAssign {
@@ -112,7 +192,7 @@ pub trait Deref {
 }
 
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Idx> {
 	![lang = "trait::Index"]
 	pub trait Index {
@@ -121,7 +201,7 @@ generic<Idx> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Idx> {
 	![lang = "trait::IndexMut"]
 	pub trait IndexMut {

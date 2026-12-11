@@ -7,9 +7,14 @@
 // Copyright Kadir Aydın
 
 
+use core::ops::*;
+use core::cmp::*;
+
+
 // types
 pub using FD = i32;
 
+![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags OpenFlags { Read, Write, Create }
 
 

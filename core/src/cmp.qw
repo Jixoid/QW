@@ -18,7 +18,7 @@ pub enum Ordering: i32 {
 }
 
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::PartialEq"]
 	pub trait PartialEq {
@@ -27,12 +27,13 @@ generic<Rhs> {
 	}
 }
 
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::Eq"]
 	pub trait Eq: PartialEq<Rhs> {}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::PartialOrd"]
 	pub trait PartialOrd: PartialEq<Rhs> {
@@ -44,7 +45,7 @@ generic<Rhs> {
 	}
 }
 
-![cfg(not(any(arch = "circt", arch = "spirv")))]
+![cfg(not(arch = "circt"))]
 generic<Rhs> {
 	![lang = "trait::Ord"]
 	pub trait Ord: PartialOrd<Rhs>, Eq<Rhs> {

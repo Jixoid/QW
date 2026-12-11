@@ -7,13 +7,19 @@
 // Copyright Kadir Aydın
 
 
+use core::ops::*;
+use core::cmp::*;
+
+
 // memory protection and mapping flags
+![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags ProtFlags: u32 {
   Read  = 1,
   Write = 2,
   Exec  = 4,
 }
 
+![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags MapFlags: u32 {
   Shared    = 1,
   Private   = 2,

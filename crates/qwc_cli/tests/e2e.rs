@@ -519,12 +519,17 @@ fn e2e_enum_auto_and_explicit_repr() {
 ![C]
 fun exit(code: i32);
 
+use core::ops::*;
+use core::cmp::*;
+
+![derive(PartialEq)]
 enum Color {
 	Red,
 	Green = 10,
 	Blue,
 }
 
+![derive(PartialEq)]
 enum Status: i16 {
 	Err = -2,
 	Ok = 20,
@@ -552,6 +557,10 @@ fn e2e_flags_auto_explicit_and_overlap() {
 ![C]
 fun exit(code: i32);
 
+use core::ops::*;
+use core::cmp::*;
+
+![derive(BitOr)]
 flags Perm: u8 {
 	Read,
 	Write,
@@ -633,6 +642,10 @@ fn e2e_flags_not_masks_undefined_bits() {
 ![C]
 fun exit(code: i32);
 
+use core::ops::*;
+use core::cmp::*;
+
+![derive(BitOr, Not, PartialEq)]
 flags Perm: u8 {
 	Read,
 	Write,
@@ -2472,4 +2485,118 @@ fn e2e_lang_item_not_bound_error() {
 	assert!(!out.status.success());
 	assert!(!stderr.contains("panicked at"), "{stderr}");
 	assert!(stderr.contains("E0043"), "{stderr}");
+}
+
+#[test]
+fn e2e_primitive_operators_from_core() {
+	let env = QwTestEnv::new("prim_ops_core");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+use core::ops::*;
+use core::cmp::*;
+
+![entry]
+pub fun main() {
+	var x: u8 = 5;
+	x += 3;
+	x <<= 1;
+	x ^= 1;
+	let y: i64 = -(7 - 10);
+	let a: i32 = 6;
+	let b = a.add(4);
+	let lt = a.lt(b.&);
+	let t = true & !false;
+	let f = 2.5 * 2.0;
+	if x == 17 && y == 3 && b == 10 && lt && t && f > 4.9 && 'b' > 'a' {
+		exit(42);
+	}
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_lang_operation_without_inline_form_error() {
+	let env = QwTestEnv::new("lang_op_call");
+	env.check_err(
+		r#"
+use core::cmp::*;
+
+fun f(a: i32, b: i32) {
+	let _c = a.partial_cmp(b.&);
+}
+"#,
+		"E0044",
+	);
+}
+
+#[test]
+fn e2e_enum_eq_requires_partial_eq() {
+	let env = QwTestEnv::new("enum_eq_impl");
+	env.check_err(
+		r#"
+enum Color {
+	Red,
+	Blue,
+}
+
+fun f(c: Color) -> bool {
+	c == Color::Red
+}
+"#,
+		"E0016",
+	);
+}
+
+#[test]
+fn e2e_bodiless_function_needs_c_or_lang() {
+	let env = QwTestEnv::new("bodiless_fun");
+	env.check_err("fun ext(code: i32);\n", "E0045");
+}
+
+#[test]
+fn e2e_literal_operator_checked_after_inference() {
+	let env = QwTestEnv::new("lit_op_check");
+	let core = env.dir.join("mycore");
+	env.write_src(
+		"mycore/qw.conf",
+		"name: \"core\"\ndesc: \"\"\nvers: \"0.1.0\"\n",
+	);
+	env.write_src(
+		"mycore/src/lib.qw",
+		"pub mod types {\n\t![lang = \"type::i32\"]\n\tpub using i32;\n}\n\
+		 pub mod ops {\n\tgeneric<Rhs> {\n\t\t![lang = \"trait::Add\"]\n\t\tpub trait Add {\n\t\t\ttype Output;\n\t\t\tfun add(self, rhs: Rhs) -> Output;\n\t\t}\n\t}\n}\n",
+	);
+
+	let out = env
+		.check_cmd("fun f() { let x = 1 + 2; }\n")
+		.env("QW_CORE", &core)
+		.output()
+		.unwrap();
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(!out.status.success());
+	assert!(!stderr.contains("panicked at"), "{stderr}");
+	assert!(
+		stderr.contains("E0016") && stderr.contains("i32"),
+		"expected the inferred `i32` to miss `Add`:\n{stderr}"
+	);
+}
+
+#[test]
+fn e2e_derive_errors() {
+	let env = QwTestEnv::new("derive_errors");
+	env.check_err(
+		"use core::cmp::*;\n![derive(PartialOrd)]\nenum C { A, B }\n",
+		"E0048",
+	);
+	env.check_err(
+		"use core::cmp::*;\n![derive(PartialEq)]\nstruct S { x: i32; }\n",
+		"E0047",
+	);
+	env.check_err("![derive]\nenum C { A, B }\n", "E0046");
 }
