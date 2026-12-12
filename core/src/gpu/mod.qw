@@ -749,3 +749,143 @@ generic<T> {
 		fun index_mut(&mut self, idx: usize) -> &:5 mut T { unsafe { self.^.raw.^[idx].&mut } }
 	}
 }
+
+
+// Textures and samplers, taken by value from `![group, binding]` parameters
+![cfg(arch = "spirv")]
+![lang = "type::Texture2D"] pub struct Texture2D {}
+![cfg(arch = "spirv")]
+![lang = "type::TextureCube"] pub struct TextureCube {}
+![cfg(arch = "spirv")]
+![lang = "type::Sampler"] pub struct Sampler {}
+![cfg(arch = "spirv")]
+![lang = "type::SampledTexture2D"] pub struct SampledTexture2D {}
+![cfg(arch = "spirv")]
+![lang = "type::SampledTextureCube"] pub struct SampledTextureCube {}
+
+// A storage image with texels in the format `F`
+generic<F> {
+	![cfg(arch = "spirv")]
+	![lang = "type::RWTexture2D"] pub struct RWTexture2D {}
+}
+
+
+// Sampling: `sample` and `sample_cmp` take the level of detail from the derivatives, so they are
+// for fragment shaders; the others work in every stage.
+![cfg(arch = "spirv")]
+impl SampledTexture2D {
+	![lang = "fn::tex::sample"] pub fun sample(self, uv: vec2) -> vec4;
+	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, uv: vec2, lod: f32) -> vec4;
+	/// `offset` is a constant, as `ivec2 { x: 1, y: 0 }`.
+	![lang = "fn::tex::sample_lod_offset"] pub fun sample_lod_offset(self, uv: vec2, lod: f32, offset: ivec2) -> vec4;
+	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, uv: vec2, ddx: vec2, ddy: vec2) -> vec4;
+	![lang = "fn::tex::sample_cmp"] pub fun sample_cmp(self, uv: vec2, reference: f32) -> f32;
+	/// The `component` (a constant) of the four texels around `uv`.
+	![lang = "fn::tex::gather"] pub fun gather(self, uv: vec2, component: u32) -> vec4;
+	![lang = "fn::tex::fetch"] pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
+	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl SampledTextureCube {
+	![lang = "fn::tex::sample"] pub fun sample(self, dir: vec3) -> vec4;
+	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, dir: vec3, lod: f32) -> vec4;
+	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, dir: vec3, ddx: vec3, ddy: vec3) -> vec4;
+	![lang = "fn::tex::gather"] pub fun gather(self, dir: vec3, component: u32) -> vec4;
+	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl Texture2D {
+	![lang = "fn::tex::fetch"] pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
+	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl TextureCube {
+	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::rgba8> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::rgba8_snorm> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::rgba16f> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::rgba32f> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::r32f> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::r32ui> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> uvec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: uvec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "spirv")]
+impl RWTexture2D<format::r32i> {
+	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> ivec4;
+	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: ivec4);
+	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+}
+
+// Texel formats of storage images
+pub mod format {
+	![cfg(arch = "spirv")]
+	![lang = "type::format::rgba8"] pub struct rgba8 {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::rgba8_snorm"] pub struct rgba8_snorm {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::rgba16f"] pub struct rgba16f {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::rgba32f"] pub struct rgba32f {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::r32f"] pub struct r32f {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::r32ui"] pub struct r32ui {}
+	![cfg(arch = "spirv")]
+	![lang = "type::format::r32i"] pub struct r32i {}
+}
+
+// The value, which may differ between the invocations of a draw or dispatch; arrays of textures
+// are indexed with it.
+![cfg(arch = "spirv")]
+impl u32 {
+	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> u32;
+}
+
+![cfg(arch = "spirv")]
+impl i32 {
+	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> i32;
+}
+
+![cfg(arch = "spirv")]
+impl usize {
+	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> usize;
+}

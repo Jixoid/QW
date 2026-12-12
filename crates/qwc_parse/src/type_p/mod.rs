@@ -12,7 +12,7 @@ use qwc_ast::{AnyRng, IdentSave, PushOkApi, ThingRng, Type, TypeId, TypeKind};
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
 
-use crate::{AttrParser, ExprParser, WordCheck, ctx, Ctx};
+use crate::{AttrParser, ExprParser, WordCheck, ctx, Ctx, expr_p::ExprRestriction};
 
 mod big_p;
 mod helper;
@@ -285,7 +285,10 @@ impl TypeParser {
 		let addrspace = if lex.peek(sum)?.kind() == WK::Colon {
 			let start = lex.get(sum)?;
 
-			let exp = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
+			let exp = ExprParser::rest_read_expr(
+				ctx!(cre, sin, far, lex, sum, side),
+				ExprRestriction::NO_INDEX,
+			)?;
 
 			Some((exp, lex.pos_extend(start)))
 		} else {
@@ -321,7 +324,10 @@ impl TypeParser {
 		let addrspace = if lex.peek(sum)?.kind() == WK::Colon {
 			let start = lex.get(sum)?;
 
-			let exp = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
+			let exp = ExprParser::rest_read_expr(
+				ctx!(cre, sin, far, lex, sum, side),
+				ExprRestriction::NO_INDEX,
+			)?;
 
 			Some((exp, lex.pos_extend(start)))
 		} else {

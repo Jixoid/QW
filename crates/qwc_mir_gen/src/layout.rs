@@ -69,6 +69,11 @@ impl Layouter {
 				}
 			}
 
+			// An opaque handle
+			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+				Success(Layout::new_sst(8, 8))
+			}
+
 			// Callable
 			TypeKind::Fun { .. } => {
 				if let Some(&addr) = layinfo.ptr.get(&layinfo.fun) {

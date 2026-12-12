@@ -44,6 +44,8 @@ pub struct ModCtx {
 	pub builtins: FxHashMap<mir::Builtin, Word>,
 	/// Capabilities the module needs besides the ones its types imply.
 	pub capabilities: Vec<Capability>,
+	/// Functions emitted in place of each call; see `InlineLow`.
+	pub inline: rustc_hash::FxHashSet<mir::SymbId>,
 	/// The pipeline variables of each entry point.
 	pub entries: FxHashMap<mir::SymbId, crate::entry_p::EntryIo>,
 	/// Struct types already decorated `Block`.
@@ -61,6 +63,7 @@ impl ModCtx {
 			capabilities: Vec::new(),
 			blocks: Default::default(),
 			entries: FxHashMap::default(),
+			inline: Default::default(),
 			glsl: None,
 		}
 	}
@@ -88,6 +91,12 @@ pub struct FunCtx {
 	pub param_ty: Vec<Word>,
 	pub param_ptr: Vec<Option<PtrInfo>>,
 	pub ret_ty: Option<mir::TypeId>,
+	/// Slots of textures and samplers, which cannot be in memory: the value stored in each.
+	pub opaque: FxHashMap<mir::SSA, Option<Word>>,
+	/// Values that may differ between invocations, and what they index or load.
+	pub nonuniform: rustc_hash::FxHashSet<Word>,
+	/// The variables of each function inlined here, while it is not being inlined.
+	pub inlined: FxHashMap<mir::SymbId, FunCtx>,
 	/// In an entry point: `return` writes its outputs and returns nothing.
 	pub entry: Option<mir::SymbId>,
 }
@@ -102,6 +111,9 @@ impl FunCtx {
 			param_ty: Vec::new(),
 			param_ptr: Vec::new(),
 			ret_ty,
+			opaque: FxHashMap::default(),
+			nonuniform: Default::default(),
+			inlined: FxHashMap::default(),
 			entry: None,
 		}
 	}

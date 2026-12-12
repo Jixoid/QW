@@ -76,6 +76,7 @@ impl TypeLow {
 			// Combinated
 			Struct(rng) => Self::low_struct(ctx, sum, id, rng, id.cid())?,
 			ItemStruct { fields: rng, .. } => match ctx.lang_type_of(id) {
+				Some(key) if key.is_resource() => Self::low_resource(ctx, sum, key, id)?,
 				Some(key) if key.vec_len().is_some() || key.mat_len().is_some() => {
 					match Self::low_vec_mat(ctx, sum, key, rng, id.cid())? {
 						Some(ty) => ty,
@@ -293,6 +294,60 @@ impl TypeLow {
 		Success(Some(ty))
 	}
 
+
+	/// A texture, sampler or storage image; a storage image's texel format is its type argument.
+	fn low_resource(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		key: hir::LangKey,
+		id: hir::TypeId,
+	) -> Status<mir::TypeId> {
+		use hir::LangKey::*;
+		use mir::{ImageDim, ImageFormat};
+
+		let f32 = ctx.tin.ty_f32();
+		let image = |dim, texel, format| mir::TypeKind::Image(mir::ImageDesc { dim, texel, format });
+		let kind = match key {
+			TypeTexture2D => image(ImageDim::D2, f32, None),
+			TypeTextureCube => image(ImageDim::Cube, f32, None),
+			TypeSampler => mir::TypeKind::Sampler,
+			TypeSampledTexture2D | TypeSampledTextureCube => {
+				let dim = if key == TypeSampledTexture2D {
+					ImageDim::D2
+				} else {
+					ImageDim::Cube
+				};
+				let kind = image(dim, f32, None);
+				let layout = Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?;
+				mir::TypeKind::SampledImage(mir::Type { kind, layout }.push(ctx.cre))
+			}
+			TypeRWTexture2D => {
+				let arg = ctx
+					.get(id)
+					.kind
+					.path()
+					.and_then(|path| match *ctx.get(path) {
+						hir::DefPath::Spec { args, .. } => ctx.get_krate(args.cid()).extra_any_get(args).next(),
+						_ => None,
+					});
+				let format = arg.and_then(|arg| ctx.lang_type_of(hir::TypeId::from_any(arg)));
+				let (format, texel) = match format {
+					Some(TypeFormatRgba8) => (ImageFormat::Rgba8, f32),
+					Some(TypeFormatRgba8Snorm) => (ImageFormat::Rgba8Snorm, f32),
+					Some(TypeFormatRgba16f) => (ImageFormat::Rgba16f, f32),
+					Some(TypeFormatRgba32f) => (ImageFormat::Rgba32f, f32),
+					Some(TypeFormatR32f) => (ImageFormat::R32f, f32),
+					Some(TypeFormatR32ui) => (ImageFormat::R32ui, ctx.tin.ty_u32()),
+					Some(TypeFormatR32i) => (ImageFormat::R32i, ctx.tin.ty_i32()),
+					_ => unreachable!("HIR checks the format of a storage image"),
+				};
+				image(ImageDim::D2, texel, Some(format))
+			}
+			_ => unreachable!(),
+		};
+		let layout = Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?;
+		Success(mir::Type { kind, layout }.push(ctx.cre))
+	}
 
 	fn low_struct(
 		ctx: &mut Ctx,

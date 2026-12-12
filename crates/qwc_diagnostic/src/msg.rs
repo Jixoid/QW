@@ -289,6 +289,10 @@ pub const TYPE_X_CANNOT_BE_X: CodedMsg = CodedMsg::new(0x006b, "type `{}` cannot
 pub const BUILTIN_X_IS_NOT_X_OF_X_SHADERS: CodedMsg =
 	CodedMsg::new(0x006c, "built-in `{}` is not {} of {} shaders");
 pub const BUILTIN_X_HAS_TYPE_X: CodedMsg = CodedMsg::new(0x006d, "built-in `{}` has type `{}`");
+pub const X_NEEDS_A_TEXEL_FORMAT_FOUND_X: CodedMsg = CodedMsg::new(
+	0x006e,
+	"`{}` needs a texel format of `core::gpu::format`, found `{}`",
+);
 
 
 // Non Coded Messages

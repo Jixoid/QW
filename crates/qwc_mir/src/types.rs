@@ -51,6 +51,39 @@ pub enum TypeKind {
 		args: TypeRng,
 		ret: TypeId,
 	},
+
+	// Resource
+	/// A texture or storage image; held in descriptor variables and passed as a value.
+	Image(ImageDesc),
+	Sampler,
+	/// An image together with a sampler.
+	SampledImage(TypeId),
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct ImageDesc {
+	pub dim: ImageDim,
+	/// The scalar a texel reads as.
+	pub texel: TypeId,
+	/// The texel format of a storage image; `None` for a sampled one.
+	pub format: Option<ImageFormat>,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum ImageDim {
+	D2,
+	Cube,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum ImageFormat {
+	Rgba8,
+	Rgba8Snorm,
+	Rgba16f,
+	Rgba32f,
+	R32f,
+	R32ui,
+	R32i,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

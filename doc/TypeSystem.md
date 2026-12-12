@@ -282,6 +282,13 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
   - The derivatives `fwidth()`, `dpdx()` and `dpdy()` on `f32` and on `vecN<f32>`.
 
   A call is rejected (E0069) when an entry point of another stage reaches it.
+- **Textures (`core::gpu`, SPIR-V only).**
+  - Types: `Texture2D`, `TextureCube`, `Sampler`, `SampledTexture2D`, `SampledTextureCube`, and the storage image `RWTexture2D<F>` with a format `F` from `core::gpu::format` (`rgba8`, `rgba8_snorm`, `rgba16f`, `rgba32f`, `r32f`, `r32ui`, `r32i`; E006e otherwise).
+  - A `![group, binding]` parameter takes one by value, or an array of them by reference (`&[SampledTexture2D]`, `&[Texture2D; 4]`). A runtime array has no `.len()`.
+  - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`).
+  - Methods: `sample`, `sample_lod`, `sample_lod_offset` (constant offset), `sample_grad`, `sample_cmp`, `gather` (constant component), `fetch` and `size`; `load`, `store` and `size` on storage images. `sample` and `sample_cmp` belong to fragment shaders (E0069).
+  - A local holding a texture is set once.
+- **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
 - **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`/`DerefMut`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
 
 ---

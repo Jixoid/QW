@@ -212,9 +212,17 @@ impl TypeLow {
 			&& addr.is_none()
 		{
 			addr = if ctx.cmap.resource_param {
-				// A read-only struct is a uniform buffer; anything else a storage buffer
+				// Textures are descriptors; a read-only struct is a uniform buffer; anything else a
+				// storage buffer
+				let elem = match ctx.get(kind).kind {
+					hir::TypeKind::Slice(elem) | hir::TypeKind::Array(elem, _) => elem,
+					_ => kind,
+				};
+				let texture = ctx.lang_type_of(elem).is_some_and(|key| key.is_resource());
 				let uniform = !ism && !matches!(ctx.get(kind).kind, hir::TypeKind::Slice(..));
-				let space = if uniform {
+				let space = if texture {
+					qwc_target::GpuAddrSpace::UniformConstant
+				} else if uniform {
 					qwc_target::GpuAddrSpace::Uniform
 				} else {
 					qwc_target::GpuAddrSpace::StorageBuffer

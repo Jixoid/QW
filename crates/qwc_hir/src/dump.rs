@@ -734,6 +734,11 @@ impl DumpHandler for Expr {
 			ExprKind::Trap => write!(f, "{}", kw("trap"))?,
 			ExprKind::GpuBuiltin(b) => write!(f, "{}{}{}", kw("builtin"), punct(":"), b.name())?,
 			ExprKind::GpuDiscard => write!(f, "{}", kw("discard"))?,
+			ExprKind::GpuNonUniform(x) => {
+				write!(f, "{}{}", kw("nonuniform"), punct("("))?;
+				x.dump(ctx, f, indent)?;
+				write!(f, "{}", punct(")"))?;
+			}
 			ExprKind::VariantNew { case, payload } => {
 				write!(f, "{}{case}{}", punct("case#"), punct("("))?;
 				payload.dump(ctx, f, indent)?;
@@ -997,6 +1002,16 @@ impl DumpHandler for Expr {
 				write!(f, ".sqrt()")?;
 			}
 
+			ExprKind::Texture { op, args } => {
+				write!(f, "{}{}(", kw("tex."), format!("{op:?}").to_lowercase())?;
+				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, "{}", punct(", "))?;
+					}
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
 			ExprKind::VecMath { op, args } => {
 				write!(f, "{}(", format!("{op:?}").to_lowercase())?;
 				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {

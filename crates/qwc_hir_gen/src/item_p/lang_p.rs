@@ -151,6 +151,9 @@ impl LangBind {
 		item: hir::ItemId,
 		pos: Span,
 	) -> Status<()> {
+		if key.is_resource() || key.is_format() {
+			return Self::check_opaque(ctx, sum, key, item, pos);
+		}
 		let (len, column) = match (key.vec_len(), key.mat_len()) {
 			(Some(len), _) => (len, None),
 			(_, Some(len)) => (len, key.mat_column()),
@@ -181,6 +184,34 @@ impl LangBind {
 				sum,
 				Message::error(
 					LANG_TYPE_X_MUST_BE_X.args(&[key.name(), &expected]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+		Status::Success(())
+	}
+
+	/// Textures, samplers and texel formats are structs without fields.
+	fn check_opaque(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		key: LangKey,
+		item: hir::ItemId,
+		pos: Span,
+	) -> Status<()> {
+		let hir::ItemKind::Using { kind } = ctx.cre.get(item).kind else {
+			unreachable!()
+		};
+		let kind = match ctx.get(kind).kind {
+			hir::TypeKind::GenericRaw { kind, .. } => kind,
+			_ => kind,
+		};
+		if !matches!(ctx.get(kind).kind, hir::TypeKind::ItemStruct { fields, .. } if fields.count() == 0)
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					LANG_TYPE_X_MUST_BE_X.args(&[key.name(), "a struct without fields"]),
 					Label::new_pos(pos)
 				)
 			);

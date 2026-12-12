@@ -75,7 +75,9 @@ impl EntryLow {
 		else {
 			return Err(format!("parameter {idx} is not a pipeline value"));
 		};
-		if let mir::IoKind::Resource { .. } = value.kind {
+		if let mir::IoKind::Resource { .. } = value.kind
+			&& matches!(cre.get(ty).kind, TypeKind::Ptr { .. })
+		{
 			return Ok(var);
 		}
 		let ty_w = ty_low.low(b, cre, ty)?;
@@ -207,17 +209,28 @@ impl EntryLow {
 					pointee: Some(pointee),
 				} = cre.get(io.ty).kind
 				else {
-					return Err("SPIR-V: a buffer resource must be a reference".to_string());
+					// A texture or sampler, read by value
+					let ty = ty_low.low(b, cre, io.ty)?;
+					let ptr = b.type_pointer(None, StorageClass::UniformConstant, ty);
+					let var = b.variable(ptr, None, StorageClass::UniformConstant, None);
+					b.decorate(var, Decoration::DescriptorSet, [group.into()]);
+					b.decorate(var, Decoration::Binding, [binding.into()]);
+					return Ok((var, None));
 				};
 				let sc = crate::type_p::storage_class(space)?;
 				let ptr = ty_low.pointer_type(b, cre, pointee, sc)?;
 				// A runtime array's block is decorated when it is made
-				if !matches!(cre.get(pointee).kind, TypeKind::RuntimeArray(_)) {
+				if TypeLow::is_explicit(sc) && !matches!(cre.get(pointee).kind, TypeKind::RuntimeArray(_)) {
 					let rule = TypeLow::root_rule(sc);
 					let block = ty_low.explicit(b, cre, pointee, rule.rule, rule.row_major)?;
 					if m.blocks.insert(block) {
 						b.decorate(block, Decoration::Block, []);
 					}
+				}
+				if sc == StorageClass::UniformConstant
+					&& matches!(cre.get(pointee).kind, TypeKind::RuntimeArray(_))
+				{
+					m.capability(Capability::RuntimeDescriptorArray);
 				}
 				let var = b.variable(ptr, None, sc, None);
 				b.decorate(var, Decoration::DescriptorSet, [group.into()]);

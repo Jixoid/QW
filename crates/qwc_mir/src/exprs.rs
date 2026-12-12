@@ -223,6 +223,22 @@ pub enum MathOp {
 }
 
 
+/// See `hir::TexOp`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum TexOp {
+	Sample,
+	SampleLod,
+	SampleLodOffset,
+	SampleGrad,
+	SampleCmp,
+	Gather,
+	Fetch,
+	Size,
+	Load,
+	Store,
+}
+
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Expr {
 	StackAlloca {
@@ -261,6 +277,17 @@ pub enum Expr {
 	},
 	/// Ends a fragment invocation without writing its outputs (`OpDemoteToHelperInvocation`).
 	Demote,
+	/// An operation on the texture or storage image `args[0]`, with the arguments of `op`.
+	Texture {
+		op: TexOp,
+		kind: TypeId,
+		args: ValueRng,
+	},
+	/// `val`, which may differ between invocations; marks what it indexes `NonUniform`.
+	NonUniform {
+		kind: TypeId,
+		val: Value,
+	},
 	/// The number of elements of the runtime array `target` points to.
 	ArrayLength {
 		target: Value,
@@ -392,6 +419,8 @@ impl Expr {
 			Expr::Syscall { .. } => true,
 			Expr::ReadBuiltin { .. } => true,
 			Expr::Demote => false,
+			Expr::NonUniform { .. } => true,
+			Expr::Texture { op, .. } => *op != TexOp::Store,
 			Expr::ArrayLength { .. } => true,
 
 			Expr::Gep { .. } | Expr::GepDyn { .. } => true,

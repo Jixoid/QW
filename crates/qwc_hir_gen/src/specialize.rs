@@ -594,6 +594,7 @@ impl<'a> Specialization<'a> {
 			K::Trap => K::Trap,
 			K::GpuBuiltin(b) => K::GpuBuiltin(b),
 			K::GpuDiscard => K::GpuDiscard,
+			K::GpuNonUniform(x) => K::GpuNonUniform(e!(x)),
 			K::VariantNew { case, payload } => K::VariantNew {
 				case,
 				payload: e!(payload),
@@ -701,6 +702,7 @@ impl<'a> Specialization<'a> {
 				fields: r!(fields),
 			},
 			K::VecMath { op, args } => K::VecMath { op, args: r!(args) },
+			K::Texture { op, args } => K::Texture { op, args: r!(args) },
 
 			K::IntArithmetic { op, flg, lhs, rhs } => K::IntArithmetic {
 				op,

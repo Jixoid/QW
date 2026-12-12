@@ -90,10 +90,10 @@ impl LangOp {
 		}
 		// An instance of a generic `impl` may not fit the operation
 		let class = Self::class(ctx, ctx.cre.get(args[0]).ety);
-		if ((key.name().starts_with("fn::float::") || key.name().starts_with("fn::gpu::"))
-			&& class != Scalar::Float)
-			|| (key.name().starts_with("fn::int::") && class != Scalar::Int)
-		{
+		let float =
+			key.name().starts_with("fn::float::") || matches!(key, OpGpuFwidth | OpGpuDpdx | OpGpuDpdy);
+		let int = key.name().starts_with("fn::int::") || key == OpGpuNonUniform;
+		if (float && class != Scalar::Float) || (int && class != Scalar::Int) {
 			return None;
 		}
 
@@ -193,6 +193,27 @@ impl LangOp {
 			OpGpuFwidth => Some(K::FloatFn(hir::FloatFn::Fwidth, lhs)),
 			OpGpuDpdx => Some(K::FloatFn(hir::FloatFn::Dpdx, lhs)),
 			OpGpuDpdy => Some(K::FloatFn(hir::FloatFn::Dpdy, lhs)),
+			OpGpuNonUniform => Some(K::GpuNonUniform(lhs)),
+			OpTexSample | OpTexSampleLod | OpTexSampleLodOffset | OpTexSampleGrad | OpTexSampleCmp
+			| OpTexGather | OpTexFetch | OpTexSize | OpTexLoad | OpTexStore => {
+				use hir::TexOp as T;
+				let op = match key {
+					OpTexSample => T::Sample,
+					OpTexSampleLod => T::SampleLod,
+					OpTexSampleLodOffset => T::SampleLodOffset,
+					OpTexSampleGrad => T::SampleGrad,
+					OpTexSampleCmp => T::SampleCmp,
+					OpTexGather => T::Gather,
+					OpTexFetch => T::Fetch,
+					OpTexSize => T::Size,
+					OpTexLoad => T::Load,
+					_ => T::Store,
+				};
+				Some(K::Texture {
+					op,
+					args: ctx.cre.extra(args),
+				})
+			}
 			OpFloatMin => rhs.map(|rhs| K::FloatMin(lhs, rhs)),
 			OpFloatMax => rhs.map(|rhs| K::FloatMax(lhs, rhs)),
 			OpIntClamp | OpFloatClamp => {

@@ -10,7 +10,7 @@
 
 use qwc_mir::{self as mir, Expr, Terminator, TypeKind, Value};
 use rspirv::dr::{Builder, Operand};
-use rspirv::spirv::{LoopControl, SelectionControl, StorageClass, Word};
+use rspirv::spirv::{Capability, LoopControl, SelectionControl, StorageClass, Word};
 use rustc_hash::FxHashMap;
 
 use crate::{
@@ -96,6 +96,10 @@ impl InstLow {
 			TypeKind::Ptr { .. } => {
 				return Err("SPIR-V: a variable cannot hold a pointer (logical addressing)".to_string());
 			}
+			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+				fctx.opaque.insert(dest, None);
+				return Ok(());
+			}
 			_ => {}
 		}
 
@@ -138,6 +142,17 @@ impl InstLow {
 				if is_unit(cre, kind) {
 					return Ok(());
 				}
+				if let Value::SSA(slot) = target
+					&& fctx.opaque.contains_key(&slot)
+				{
+					let val_w = val!(value, Some(kind));
+					match fctx.opaque.insert(slot, Some(val_w)) {
+						Some(Some(prev)) if prev != val_w => {
+							return Err("SPIR-V: a texture or sampler variable can be set only once".to_string());
+						}
+						_ => return Ok(()),
+					}
+				}
 				let mem = fctx.ptr_info(m, &target);
 				let target_ptr = val!(target, None);
 				let mut val_w = val!(value, Some(kind));
@@ -155,6 +170,14 @@ impl InstLow {
 			Expr::HeapLoad { target, kind } => {
 				if is_unit(cre, kind) {
 					return Ok(());
+				}
+				if let Value::SSA(slot) = target
+					&& let Some(&stored) = fctx.opaque.get(&slot)
+				{
+					let word =
+						stored.ok_or("SPIR-V: a texture or sampler variable is read before it is set")?;
+					let ty = ty_low.low(b, cre, kind)?;
+					return Self::bind(fctx, it.dest, Res::val(word, ty));
 				}
 				let loaded_ptr = ptr_info_of_type(cre, kind)?;
 				if loaded_ptr.is_some_and(|p| p.sc != StorageClass::PhysicalStorageBuffer) {
@@ -181,6 +204,9 @@ impl InstLow {
 					Some(_) => b.copy_logical(res_ty, None, loaded).map_err(err)?,
 					None => loaded,
 				};
+				if fctx.nonuniform.contains(&target_ptr) {
+					Self::mark_nonuniform(b, m, fctx, loaded);
+				}
 				Some(Res {
 					word: loaded,
 					ty: res_ty,
@@ -205,6 +231,11 @@ impl InstLow {
 				if !matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_)) {
 					return Err("SPIR-V: length of a value that is not a runtime array".to_string());
 				}
+				if !TypeLow::is_explicit(base.sc) {
+					return Err(
+						"SPIR-V: the length of an array of textures is not known to the shader".to_string(),
+					);
+				}
 				let ptr_w = val!(target, None);
 				let u32_ty = ty_low.int_type(b, 32, false);
 				let len = b.array_length(u32_ty, None, ptr_w, 0).map_err(err)?;
@@ -215,6 +246,25 @@ impl InstLow {
 					b.u_convert(res_ty, None, len).map_err(err)?
 				};
 				Res::val(len, res_ty)
+			}
+
+			Expr::Texture { op, kind, args } => {
+				let args: Vec<Value> = cre.extra_get(args).map(|id| *cre.get(id)).collect();
+				let mut ws = Vec::with_capacity(args.len());
+				for v in &args {
+					ws.push(val!(*v, None));
+				}
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let res = Self::texture(b, m, fctx, op, &args, &ws, res_ty)?;
+				res.map(|w| Res::val(w, res_ty)).unwrap_or(None)
+			}
+
+			Expr::NonUniform { kind, val } => {
+				let ty = ty_low.low(b, cre, kind)?;
+				let val_w = val!(val, Some(kind));
+				let res = b.copy_object(ty, None, val_w).map_err(err)?;
+				Self::mark_nonuniform(b, m, fctx, res);
+				Res::val(res, ty)
 			}
 
 			Expr::Demote => {
@@ -259,6 +309,23 @@ impl InstLow {
 				let TypeKind::Fun { args: arg_tys, ret } = cre.get(cre.get(sym_id).ety).kind else {
 					return Err("SPIR-V: call to a non-function symbol".to_string());
 				};
+				if m.inline.contains(&sym_id) {
+					let args: Vec<_> = cre
+						.extra_get(args)
+						.map(|id| *cre.get(id))
+						.zip(cre.extra_get(arg_tys))
+						.collect();
+					let res = crate::inline_p::InlineLow::call(b, cre, ty_low, m, fctx, sym_id, &args)?;
+					return Self::bind(
+						fctx,
+						it.dest,
+						res.map(|r| Res {
+							word: r.word,
+							ty: r.ty,
+							ptr: r.ptr,
+						}),
+					);
+				}
 
 				let callee_id = val!(callee, None);
 				let arg_tys: Vec<_> = cre.extra_get(arg_tys).collect();
@@ -345,11 +412,31 @@ impl InstLow {
 				let ptr_ty = ty_low.pointer_type_in(b, cre, elem, base.sc, base.rule)?;
 				// A runtime array is the only member of the block that holds it
 				let mut indices = vec![idx_w];
-				if matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_)) {
+				if matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_))
+					&& TypeLow::is_explicit(base.sc)
+				{
 					let u32_ty = ty_low.int_type(b, 32, false);
 					indices.insert(0, ty_low.constant(b, u32_ty, 0, false));
 				}
 				let res = b.access_chain(ptr_ty, None, base_w, indices).map_err(err)?;
+				if fctx.nonuniform.contains(&idx_w) || fctx.nonuniform.contains(&base_w) {
+					Self::mark_nonuniform(b, m, fctx, res);
+					let cap = match cre.get(elem).kind {
+						TypeKind::Image(mir::ImageDesc {
+							format: Some(_), ..
+						}) => Some(Capability::StorageImageArrayNonUniformIndexing),
+						TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+							Some(Capability::SampledImageArrayNonUniformIndexing)
+						}
+						_ if base.sc == StorageClass::StorageBuffer => {
+							Some(Capability::StorageBufferArrayNonUniformIndexing)
+						}
+						_ => None,
+					};
+					if let Some(cap) = cap {
+						m.capability(cap);
+					}
+				}
 				Some(Res {
 					word: res,
 					ty: ptr_ty,
@@ -511,6 +598,9 @@ impl InstLow {
 					}
 					None => Self::int_cast(b, ty_low, val_w, src_ty, res_ty, signed)?,
 				};
+				if fctx.nonuniform.contains(&val_w) {
+					Self::mark_nonuniform(b, m, fctx, res);
+				}
 				Res::val(res, res_ty)
 			}
 
@@ -617,7 +707,15 @@ impl InstLow {
 				for id in cre.extra_get(args) {
 					ws.push(val!(*cre.get(id), Some(hint)));
 				}
-				let res = b.composite_construct(res_ty, None, ws).map_err(err)?;
+				// Constant components make a constant, as image offsets must be
+				let res = if cre
+					.extra_get(args)
+					.all(|id| matches!(cre.get(id), Value::Const(_)))
+				{
+					b.constant_composite(res_ty, ws)
+				} else {
+					b.composite_construct(res_ty, None, ws).map_err(err)?
+				};
 				Res::val(res, res_ty)
 			}
 
@@ -670,14 +768,157 @@ impl InstLow {
 			}
 		};
 
-		if let (Some(dest), Some(res)) = (it.dest, res) {
+		Self::bind(fctx, it.dest, res)
+	}
+
+	/// An operation on the texture or storage image `ws[0]`.
+	fn texture(
+		b: &mut Builder,
+		m: &mut ModCtx,
+		fctx: &FunCtx,
+		op: mir::TexOp,
+		args: &[Value],
+		ws: &[Word],
+		res_ty: Word,
+	) -> Result<Option<Word>, String> {
+		use rspirv::spirv::ImageOperands as IO;
+		use mir::TexOp as T;
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let arg = |i: usize| {
+			ws.get(i)
+				.copied()
+				.ok_or_else(|| format!("SPIR-V: `{op:?}` needs {} arguments", i + 1))
+		};
+		let img = arg(0)?;
+		let img_ty = match args[0] {
+			Value::SSA(_) | Value::Param(_) => fctx.value_ty(&args[0]),
+			_ => None,
+		}
+		.ok_or("SPIR-V: a texture operation needs a texture value")?;
+		// The image of a sampled image, for the operations that read texels directly
+		let image_of = |b: &mut Builder| -> Result<Word, String> {
+			let module = b.module_ref();
+			let inst = module
+				.types_global_values
+				.iter()
+				.find(|i| i.result_id == Some(img_ty))
+				.ok_or("SPIR-V: unknown texture type")?;
+			match (inst.class.opcode, inst.operands.first()) {
+				(rspirv::spirv::Op::TypeSampledImage, Some(rspirv::dr::Operand::IdRef(image))) => {
+					let image = *image;
+					b.image(image, None, img).map_err(err)
+				}
+				_ => Ok(img),
+			}
+		};
+		let is_constant = |b: &Builder, w: Word| {
+			b.module_ref()
+				.types_global_values
+				.iter()
+				.any(|i| i.result_id == Some(w))
+		};
+
+		let res = match op {
+			T::Sample => b
+				.image_sample_implicit_lod(res_ty, None, img, arg(1)?, None, [])
+				.map_err(err)?,
+			T::SampleLod => b
+				.image_sample_explicit_lod(
+					res_ty,
+					None,
+					img,
+					arg(1)?,
+					IO::LOD,
+					[Operand::IdRef(arg(2)?)],
+				)
+				.map_err(err)?,
+			T::SampleLodOffset => {
+				let offset = arg(3)?;
+				if !is_constant(b, offset) {
+					return Err(
+						"SPIR-V: the offset of `sample_lod_offset` must be a constant, as `ivec2 { x: 1, y: 0 }`"
+							.to_string(),
+					);
+				}
+				b.image_sample_explicit_lod(
+					res_ty,
+					None,
+					img,
+					arg(1)?,
+					IO::LOD | IO::CONST_OFFSET,
+					[Operand::IdRef(arg(2)?), Operand::IdRef(offset)],
+				)
+				.map_err(err)?
+			}
+			T::SampleGrad => b
+				.image_sample_explicit_lod(
+					res_ty,
+					None,
+					img,
+					arg(1)?,
+					IO::GRAD,
+					[Operand::IdRef(arg(2)?), Operand::IdRef(arg(3)?)],
+				)
+				.map_err(err)?,
+			T::SampleCmp => b
+				.image_sample_dref_implicit_lod(res_ty, None, img, arg(1)?, arg(2)?, None, [])
+				.map_err(err)?,
+			T::Gather => {
+				let comp = arg(2)?;
+				if !is_constant(b, comp) {
+					return Err("SPIR-V: the component of `gather` must be a constant".to_string());
+				}
+				b.image_gather(res_ty, None, img, arg(1)?, comp, None, [])
+					.map_err(err)?
+			}
+			T::Fetch => {
+				let image = image_of(b)?;
+				b.image_fetch(
+					res_ty,
+					None,
+					image,
+					arg(1)?,
+					Some(IO::LOD),
+					[Operand::IdRef(arg(2)?)],
+				)
+				.map_err(err)?
+			}
+			T::Size => {
+				m.capability(Capability::ImageQuery);
+				let image = image_of(b)?;
+				match ws.get(1) {
+					Some(&lod) => b
+						.image_query_size_lod(res_ty, None, image, lod)
+						.map_err(err)?,
+					None => b.image_query_size(res_ty, None, image).map_err(err)?,
+				}
+			}
+			T::Load => b
+				.image_read(res_ty, None, img, arg(1)?, None, [])
+				.map_err(err)?,
+			T::Store => {
+				b.image_write(img, arg(1)?, arg(2)?, None, [])
+					.map_err(err)?;
+				return Ok(None);
+			}
+		};
+		Ok(Some(res))
+	}
+
+	fn mark_nonuniform(b: &mut Builder, m: &mut ModCtx, fctx: &mut FunCtx, word: Word) {
+		b.decorate(word, rspirv::spirv::Decoration::NonUniform, []);
+		m.capability(Capability::ShaderNonUniform);
+		fctx.nonuniform.insert(word);
+	}
+
+	fn bind(fctx: &mut FunCtx, dest: Option<mir::SSA>, res: Option<Res>) -> Result<(), String> {
+		if let (Some(dest), Some(res)) = (dest, res) {
 			fctx.ssa_map.insert(dest, res.word);
 			fctx.ssa_ty.insert(dest, res.ty);
 			if let Some(ptr) = res.ptr {
 				fctx.ssa_ptr.insert(dest, ptr);
 			}
 		}
-
 		Ok(())
 	}
 
@@ -836,6 +1077,7 @@ impl InstLow {
 		}
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub fn low_term(
 		b: &mut Builder,
 		cre: &mir::Krate,
@@ -844,6 +1086,7 @@ impl InstLow {
 		fctx: &FunCtx,
 		block_map: &FxHashMap<mir::BlokId, Word>,
 		blk: &mir::Block,
+		merge: bool,
 	) -> Result<(), String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let label = |bb: &mir::BlokId| {
@@ -853,7 +1096,7 @@ impl InstLow {
 				.ok_or_else(|| format!("SPIR-V: undefined block {:?}", bb))
 		};
 
-		match blk.merge {
+		match blk.merge.filter(|_| merge) {
 			Some(mir::Merge::Selection { merge_bb }) => {
 				b.selection_merge(label(&merge_bb)?, SelectionControl::NONE)
 					.map_err(err)?;

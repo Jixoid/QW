@@ -203,6 +203,22 @@ impl DumpHandler for Type {
 				write!(f, "{} {}{}", punct(";"), lit_num(cols), punct("]"))?;
 			}
 
+			TypeKind::Image(desc) => {
+				write!(f, "{}{}", ty("image"), punct("<"))?;
+				desc.texel.dump(cre, sin, f, indent)?;
+				write!(f, "{} {:?}", punct(","), desc.dim)?;
+				if let Some(format) = desc.format {
+					write!(f, "{} {format:?}", punct(","))?;
+				}
+				write!(f, "{}", punct(">"))?;
+			}
+			TypeKind::Sampler => write!(f, "{}", ty("sampler"))?,
+			TypeKind::SampledImage(image) => {
+				write!(f, "{}{}", ty("sampled"), punct("<"))?;
+				image.dump(cre, sin, f, indent)?;
+				write!(f, "{}", punct(">"))?;
+			}
+
 			TypeKind::Fun { args, ret } => {
 				write!(f, "{}{}", ty("fun"), punct("("))?;
 				let mut first = true;
@@ -436,6 +452,17 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			Expr::Texture { op, kind, args } => {
+				write!(f, "{}{} ", kw("tex."), kw(format!("{op:?}").to_lowercase()))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
 			Expr::Call { callee, args } => {
 				write!(f, "{} ", kw("call"))?;
 				callee.dump(cre, sin, f, indent)?;
@@ -481,6 +508,12 @@ impl DumpHandler for Expr {
 			}
 
 			Expr::Demote => write!(f, "{}", kw("demote"))?,
+			Expr::NonUniform { kind, val } => {
+				write!(f, "{} ", kw("nonuniform"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				val.dump(cre, sin, f, indent)?;
+			}
 
 			Expr::ArrayLength { target, kind } => {
 				write!(f, "{} ", kw("array_len"))?;

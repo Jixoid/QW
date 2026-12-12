@@ -253,13 +253,16 @@ impl ShaderIo {
 					"push_constant".to_string()
 				}
 				hir::IoKind::Resource { group, binding } => {
-					if !matches!(ctx.get(ty).kind, hir::TypeKind::Ref { .. }) {
+					let texture = ctx.lang_type_of(ty).is_some_and(|key| key.is_resource());
+					if !texture && !matches!(ctx.get(ty).kind, hir::TypeKind::Ref { .. }) {
 						let ty = ctx.type_name(sum, ty);
 						ret_err!(
 							sum,
 							Message::error(
-								TYPE_X_CANNOT_BE_X
-									.args(&[&ty, "a buffer: it must be a reference (`&T`, `&mut [T]`)"]),
+								TYPE_X_CANNOT_BE_X.args(&[
+									&ty,
+									"a resource: it must be a reference (`&T`, `&mut [T]`) or a texture"
+								]),
 								Label::new_pos(pos)
 							)
 						);

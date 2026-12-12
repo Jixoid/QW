@@ -135,6 +135,32 @@ pub enum VecOp {
 }
 
 
+/// An operation on a texture or storage image, its first argument.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum TexOp {
+	/// `(uv)`, with the level of detail from the derivatives; fragment shaders only.
+	Sample,
+	/// `(uv, lod)`
+	SampleLod,
+	/// `(uv, lod, offset)`, with a constant texel offset.
+	SampleLodOffset,
+	/// `(uv, ddx, ddy)`
+	SampleGrad,
+	/// `(uv, reference)`: the comparison of the texels with `reference`; fragment shaders only.
+	SampleCmp,
+	/// `(uv, component)`: one component of the four texels around `uv`.
+	Gather,
+	/// `(texel, lod)`
+	Fetch,
+	/// `(lod)` for a texture, `()` for a storage image.
+	Size,
+	/// `(texel)`
+	Load,
+	/// `(texel, value)`
+	Store,
+}
+
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum FloatFn {
 	Floor,
@@ -369,8 +395,15 @@ pub enum ExprKind {
 	GpuBuiltin(crate::Builtin),
 	/// Ends the invocation of a fragment shader without writing its outputs.
 	GpuDiscard,
+	/// A value that may differ between the invocations of a draw or dispatch, to index arrays
+	/// of descriptors with.
+	GpuNonUniform(ExprId),
 	VecMath {
 		op: VecOp,
+		args: ExprRng,
+	},
+	Texture {
+		op: TexOp,
 		args: ExprRng,
 	},
 	FloatMin(ExprId, ExprId),
@@ -469,6 +502,7 @@ impl ExprKind {
 			| FloatAbs(x)
 			| FloatSqrt(x)
 			| FloatFn(_, x)
+			| GpuNonUniform(x)
 			| VariantNew { payload: x, .. }
 			| VariantIs { val: x, .. }
 			| VariantPayload { val: x, .. }
@@ -546,7 +580,9 @@ impl ExprKind {
 				rng(args, &mut f);
 			}
 
-			CombinatedInit { fields, .. } | VecMath { args: fields, .. } => rng(fields, &mut f),
+			CombinatedInit { fields, .. }
+			| VecMath { args: fields, .. }
+			| Texture { args: fields, .. } => rng(fields, &mut f),
 		}
 	}
 }

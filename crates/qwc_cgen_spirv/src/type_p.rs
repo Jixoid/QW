@@ -152,7 +152,41 @@ impl TypeLow {
 			TypeKind::Slice(..) => {
 				return Err("SPIR-V: slices are not supported yet".to_string());
 			}
+			// An array of descriptors has no layout
+			TypeKind::RuntimeArray(elem) if Self::is_opaque(cre, elem) => {
+				let elem = self.low(b, cre, elem)?;
+				b.type_runtime_array(elem)
+			}
 			TypeKind::RuntimeArray(_) => self.explicit(b, cre, ty, mir::LayoutRule::Natural, false)?,
+			TypeKind::Image(desc) => {
+				use rspirv::spirv::{Dim, ImageFormat as F};
+				let texel = self.low(b, cre, desc.texel)?;
+				let dim = match desc.dim {
+					mir::ImageDim::D2 => Dim::Dim2D,
+					mir::ImageDim::Cube => Dim::DimCube,
+				};
+				let (sampled, format) = match desc.format {
+					None => (1, F::Unknown),
+					Some(format) => (
+						2,
+						match format {
+							mir::ImageFormat::Rgba8 => F::Rgba8,
+							mir::ImageFormat::Rgba8Snorm => F::Rgba8Snorm,
+							mir::ImageFormat::Rgba16f => F::Rgba16f,
+							mir::ImageFormat::Rgba32f => F::Rgba32f,
+							mir::ImageFormat::R32f => F::R32f,
+							mir::ImageFormat::R32ui => F::R32ui,
+							mir::ImageFormat::R32i => F::R32i,
+						},
+					),
+				};
+				b.type_image(texel, dim, 0, 0, 0, sampled, format, None)
+			}
+			TypeKind::Sampler => b.type_sampler(),
+			TypeKind::SampledImage(image) => {
+				let image = self.low(b, cre, image)?;
+				b.type_sampled_image(image)
+			}
 		};
 
 		self.type_cache.insert(ty, word);
@@ -241,6 +275,14 @@ impl TypeLow {
 	}
 
 	/// Whether memory in `sc` is laid out explicitly, shared with the host.
+	/// A texture or sampler, which only descriptors hold.
+	pub fn is_opaque(cre: &mir::Krate, ty: TypeId) -> bool {
+		matches!(
+			cre.get(ty).kind,
+			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..)
+		)
+	}
+
 	pub fn is_explicit(sc: StorageClass) -> bool {
 		matches!(
 			sc,
@@ -324,7 +366,7 @@ impl TypeLow {
 			return Ok(w);
 		}
 		let inner_w = match cre.get(elem_ty).kind {
-			TypeKind::RuntimeArray(_) => self.block(b, cre, elem_ty, rule)?,
+			TypeKind::RuntimeArray(_) if Self::is_explicit(sc) => self.block(b, cre, elem_ty, rule)?,
 			_ if Self::is_explicit(sc) => self.explicit(b, cre, elem_ty, rule.rule, rule.row_major)?,
 			_ => self.low(b, cre, elem_ty)?,
 		};

@@ -95,6 +95,17 @@ impl DialectCheck<'_> {
 							};
 							Some((name, hir::ShaderStage::Fragment))
 						}
+						hir::ExprKind::Texture {
+							op: op @ (hir::TexOp::Sample | hir::TexOp::SampleCmp),
+							..
+						} => {
+							let name = if op == hir::TexOp::Sample {
+								"sample"
+							} else {
+								"sample_cmp"
+							};
+							Some((name, hir::ShaderStage::Fragment))
+						}
 						_ => None,
 					};
 					if let Some((name, need)) = need

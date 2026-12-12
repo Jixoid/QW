@@ -1204,8 +1204,8 @@ pub fun cs_main(
 	}
 	assert_eq!(
 		dis.matches("OpFunction ").count(),
-		2,
-		"the entry point and `step`:\n{dis}"
+		1,
+		"`step` is inlined:\n{dis}"
 	);
 }
 
@@ -1216,14 +1216,57 @@ fn spirv_buffer_resource_errors() {
 		"![compute] pub fun a(![group = 0, binding = 0] x: f32) {}",
 		"E006b",
 	);
-	let (out, _) = env.run_compile(
-		"struct S { pub a: f32; }\nfun f(s: &:2 S) -> f32 { s.a }\n![compute] pub fun a(![group = 0, binding = 0] s: &S) { let _x = f(s); }",
-		&[],
+}
+
+#[test]
+fn spirv_functions_taking_buffers_are_inlined() {
+	let env = ShaderTestEnv::new("inline_buffers");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+struct Cam { pub scale: f32; pub bias: f32; }
+
+fun scale(c: &:2 Cam) -> f32 { c.scale }
+
+fun pick(c: &:2 Cam, x: f32) -> f32 {
+	if x > 1.0 { ret c.bias; }
+	if x < 0.0 { ret scale(c); }
+	x * scale(c)
+}
+
+fun count(parts: &:3 mut [f32]) -> usize { parts.len() }
+
+fun bump(parts: &:3 mut [f32], i: usize, c: &:2 Cam) {
+	parts[i] = pick(c, parts[i]);
+}
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] parts: &mut [f32],
+	![group = 0, binding = 1] cam: &Cam,
+) {
+	var i = gid.x as usize;
+	while i < count(parts) {
+		bump(parts, i, cam);
+		i = i + 64;
+	}
+}
+"#,
 	);
-	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+	assert_eq!(
+		dis.matches("OpFunction ").count(),
+		1,
+		"every helper is inlined:\n{dis}"
+	);
 	assert!(
-		!out.status.success() && stderr.contains("uniform buffer cannot be passed to a function"),
-		"expected the uniform buffer error:\n{stderr}"
+		dis.contains("OpPhi"),
+		"`pick` returns from three places:\n{dis}"
+	);
+	assert!(
+		!dis.contains("VariablePointers"),
+		"no variable pointers:\n{dis}"
 	);
 }
 
@@ -1277,5 +1320,210 @@ fn spirv_logical_pointer_from_integer_is_rejected() {
 	assert!(
 		!out.status.success() && stderr.contains("only a physical storage buffer pointer"),
 		"expected the pointer error:\n{stderr}"
+	);
+}
+
+#[test]
+fn spirv_texture_resources() {
+	let env = ShaderTestEnv::new("textures");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+fun pass(t: SampledTexture2D) -> SampledTexture2D { t }
+
+![fragment]
+pub fun fs_main(
+	![group = 0, binding = 0] tex: SampledTexture2D,
+	![group = 0, binding = 1] cube: SampledTextureCube,
+	![group = 0, binding = 2] img: Texture2D,
+	![group = 0, binding = 3] smp: Sampler,
+	![group = 0, binding = 4] out_img: RWTexture2D<format::rgba8>,
+	![group = 1, binding = 0] counts: RWTexture2D<format::r32ui>,
+) -> ![loc = 0] vec4 {
+	let _t = pass(tex);
+	vec4::new(1.0, 0.0, 0.0, 1.0)
+}
+"#,
+	);
+	for needle in [
+		" 2D 0 0 0 1 Unknown",
+		" Cube 0 0 0 1 Unknown",
+		" 2D 0 0 0 2 Rgba8",
+		" 2D 0 0 0 2 R32ui",
+		"OpTypeSampler",
+		"OpTypeSampledImage",
+		"UniformConstant",
+		"DescriptorSet 1",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_texture_resource_errors() {
+	let env = ShaderTestEnv::new("texture_errors");
+	env.compile_err(
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] i: RWTexture2D<f32>) {}",
+		"E006e",
+	);
+}
+
+#[test]
+fn spirv_bindless_texture_arrays() {
+	let env = ShaderTestEnv::new("bindless");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+fun pick(texs: &:8 [SampledTexture2D], i: usize) -> SampledTexture2D { texs[i] }
+
+![fragment]
+pub fun fs_main(
+	![loc = 0, flat] id: u32,
+	![group = 0, binding = 0] texs: &[SampledTexture2D],
+	![group = 1, binding = 0] four: &[Texture2D; 4],
+) -> ![loc = 0] vec4 {
+	let _t = texs[id as usize];
+	let _u = four[1];
+	let _v = pick(texs, 2);
+	vec4::new(1.0, 0.0, 0.0, 1.0)
+}
+"#,
+	);
+	for needle in [
+		"OpCapability RuntimeDescriptorArray",
+		"OpTypeRuntimeArray",
+		"OpTypeArray",
+		"OpTypePointer UniformConstant",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	assert!(
+		!dis.contains("ArrayStride"),
+		"descriptor arrays have no layout:\n{dis}"
+	);
+
+	let (out, _) = env.run_compile(
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: &[Texture2D]) { let _n = t.len(); }",
+		&[],
+	);
+	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+	assert!(
+		!out.status.success() && stderr.contains("length of an array of textures"),
+		"expected the length error:\n{stderr}"
+	);
+}
+
+#[test]
+fn spirv_nonuniform_indexing() {
+	let env = ShaderTestEnv::new("nonuniform");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![fragment]
+pub fun fs_main(
+	![loc = 0, flat] id: u32,
+	![group = 0, binding = 0] texs: &[SampledTexture2D],
+	![group = 0, binding = 1] imgs: &[RWTexture2D<format::rgba8>],
+	![group = 1, binding = 0] data: &[f32],
+) -> ![loc = 0] vec4 {
+	let _t = texs[id.nonuniform() as usize];
+	let _u = imgs[(id as usize).nonuniform()];
+	let x = data[(id as usize).nonuniform()];
+	vec4::new(x, 0.0, 0.0, 1.0)
+}
+"#,
+	);
+	for needle in [
+		"OpCapability ShaderNonUniform",
+		"OpCapability SampledImageArrayNonUniformIndexing",
+		"OpCapability StorageImageArrayNonUniformIndexing",
+		"OpCapability StorageBufferArrayNonUniformIndexing",
+		"NonUniform",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_texture_methods() {
+	let env = ShaderTestEnv::new("texture_methods");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![fragment]
+pub fun fs_main(
+	![loc = 0] uv: vec2,
+	![group = 0, binding = 0] tex: SampledTexture2D,
+	![group = 0, binding = 1] sky: SampledTextureCube,
+	![group = 0, binding = 2] raw: Texture2D,
+	![group = 0, binding = 3] shadow: SampledTexture2D,
+) -> ![loc = 0] vec4 {
+	let a = tex.sample(uv);
+	let b = tex.sample_lod(uv, 0.0);
+	let c = tex.sample_lod_offset(uv, 1.0, ivec2 { x: 1, y: 0 });
+	let d = tex.sample_grad(uv, uv.dpdx(), uv.dpdy());
+	let e = tex.gather(uv, 1);
+	let f = tex.fetch(ivec2 { x: 3, y: 4 }, 0);
+	let s = tex.size(0);
+	let g = sky.sample(vec3::new(0.0, 1.0, 0.0));
+	let h = raw.fetch(ivec2 { x: 0, y: 0 }, 0);
+	let k = shadow.sample_cmp(uv, 0.5);
+	let w = s.x as f32;
+	a + b + c + d + e + f + g + h + vec4::new(k, w, 0.0, 0.0)
+}
+
+![compute(8, 8)]
+pub fun cs_main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] src: SampledTexture2D,
+	![group = 0, binding = 1] dst: RWTexture2D<format::rgba8>,
+	![group = 0, binding = 2] counts: RWTexture2D<format::r32ui>,
+) {
+	let p = ivec2 { x: gid.x as i32, y: gid.y as i32 };
+	let size = dst.size();
+	let v = src.sample_lod(vec2::new(0.5, 0.5), 0.0);
+	dst.store(p, v + dst.load(p));
+	let n = counts.load(p);
+	counts.store(p, n + n);
+	let _w = size.x;
+}
+"#,
+	);
+	for needle in [
+		"OpImageSampleImplicitLod",
+		"Lod|ConstOffset",
+		"Grad",
+		"OpImageSampleDrefImplicitLod",
+		"OpImageGather",
+		"OpImageFetch",
+		"OpImageQuerySizeLod",
+		"OpImageQuerySize ",
+		"OpImageRead",
+		"OpImageWrite",
+		"OpCapability ImageQuery",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_texture_method_errors() {
+	let env = ShaderTestEnv::new("texture_method_errors");
+	env.compile_err(
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: SampledTexture2D) { let _c = t.sample(vec2::new(0.5, 0.5)); }",
+		"E0069",
+	);
+	let (out, _) = env.run_compile(
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: SampledTexture2D) { let o = ivec2 { x: 1, y: 0 }; let _c = t.sample_lod_offset(vec2::new(0.5, 0.5), 0.0, o); }",
+		&[],
+	);
+	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+	assert!(
+		!out.status.success() && stderr.contains("must be a constant"),
+		"expected the constant offset error:\n{stderr}"
 	);
 }

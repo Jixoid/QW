@@ -79,6 +79,19 @@ lang_keys! {
 	Type "type::mat2" => TypeMat2,
 	Type "type::mat3" => TypeMat3,
 	Type "type::mat4" => TypeMat4,
+	Type "type::Texture2D" => TypeTexture2D,
+	Type "type::TextureCube" => TypeTextureCube,
+	Type "type::Sampler" => TypeSampler,
+	Type "type::SampledTexture2D" => TypeSampledTexture2D,
+	Type "type::SampledTextureCube" => TypeSampledTextureCube,
+	Type "type::RWTexture2D" => TypeRWTexture2D,
+	Type "type::format::rgba8" => TypeFormatRgba8,
+	Type "type::format::rgba8_snorm" => TypeFormatRgba8Snorm,
+	Type "type::format::rgba16f" => TypeFormatRgba16f,
+	Type "type::format::rgba32f" => TypeFormatRgba32f,
+	Type "type::format::r32f" => TypeFormatR32f,
+	Type "type::format::r32ui" => TypeFormatR32ui,
+	Type "type::format::r32i" => TypeFormatR32i,
 
 	Trait "trait::Add" => TraitAdd,
 	Trait "trait::Sub" => TraitSub,
@@ -194,6 +207,17 @@ lang_keys! {
 	Op "fn::float::sin" => OpFloatSin,
 	Op "fn::float::cos" => OpFloatCos,
 	Op "fn::gpu::fwidth" => OpGpuFwidth,
+	Op "fn::gpu::nonuniform" => OpGpuNonUniform,
+	Op "fn::tex::sample" => OpTexSample,
+	Op "fn::tex::sample_lod" => OpTexSampleLod,
+	Op "fn::tex::sample_lod_offset" => OpTexSampleLodOffset,
+	Op "fn::tex::sample_grad" => OpTexSampleGrad,
+	Op "fn::tex::sample_cmp" => OpTexSampleCmp,
+	Op "fn::tex::gather" => OpTexGather,
+	Op "fn::tex::fetch" => OpTexFetch,
+	Op "fn::tex::size" => OpTexSize,
+	Op "fn::tex::load" => OpTexLoad,
+	Op "fn::tex::store" => OpTexStore,
 	Op "fn::gpu::dpdx" => OpGpuDpdx,
 	Op "fn::gpu::dpdy" => OpGpuDpdy,
 	Op "fn::float::min" => OpFloatMin,
@@ -263,6 +287,33 @@ lang_keys! {
 
 impl LangKey {
 	/// The number of components of a `type::vecN` or of columns of a `type::matN`.
+	/// A texture, sampler or storage image: bound to a descriptor and taken by value.
+	pub fn is_resource(self) -> bool {
+		matches!(
+			self,
+			Self::TypeTexture2D
+				| Self::TypeTextureCube
+				| Self::TypeSampler
+				| Self::TypeSampledTexture2D
+				| Self::TypeSampledTextureCube
+				| Self::TypeRWTexture2D
+		)
+	}
+
+	/// A texel format of a storage image.
+	pub fn is_format(self) -> bool {
+		matches!(
+			self,
+			Self::TypeFormatRgba8
+				| Self::TypeFormatRgba8Snorm
+				| Self::TypeFormatRgba16f
+				| Self::TypeFormatRgba32f
+				| Self::TypeFormatR32f
+				| Self::TypeFormatR32ui
+				| Self::TypeFormatR32i
+		)
+	}
+
 	pub fn vec_len(self) -> Option<u32> {
 		match self {
 			Self::TypeVec2 => Some(2),

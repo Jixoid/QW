@@ -14,6 +14,7 @@ use rspirv::spirv::{FunctionControl, StorageClass};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
+	inline_p::InlineLow,
 	inst_p::{InstLow, ptr_info_of_type},
 	type_p::TypeLow,
 	value_p::{FunCtx, ModCtx, PtrInfo, ValueLow},
@@ -99,6 +100,9 @@ impl SymbLow {
 			let SymbolKind::Function { entry, blocks } = sym.kind else {
 				continue;
 			};
+			if m.inline.contains(&sym_id) {
+				continue;
+			}
 			let name = cre.sym_str(sym.name);
 
 			if matches!(sym.stat, mir::SymbolStat::Import) {
@@ -166,18 +170,7 @@ impl SymbLow {
 			let param_w = b.function_parameter(arg_w).map_err(err)?;
 			fctx.param_map.push(param_w);
 			fctx.param_ty.push(arg_w);
-			let ptr = ptr_info_of_type(cre, arg_id)?;
-			if ptr.is_some_and(|p| p.sc == StorageClass::Uniform) {
-				return Err(
-					"SPIR-V: a uniform buffer cannot be passed to a function; pass its value (`buf.^`)"
-						.to_string(),
-				);
-			}
-			// A buffer passed to a function (until such functions are inlined)
-			if ptr.is_some_and(|p| p.sc == StorageClass::StorageBuffer) {
-				m.capability(rspirv::spirv::Capability::VariablePointersStorageBuffer);
-			}
-			fctx.param_ptr.push(ptr);
+			fctx.param_ptr.push(ptr_info_of_type(cre, arg_id)?);
 		}
 
 		// Labels
@@ -197,7 +190,10 @@ impl SymbLow {
 			.collect();
 
 		for (i, &blk_id) in reachable.iter().enumerate() {
-			b.begin_block(Some(block_map[&blk_id])).map_err(err)?;
+			let blk = cre.get(blk_id);
+			if i == 0 {
+				b.begin_block(Some(block_map[&blk_id])).map_err(err)?;
+			}
 
 			// All function variables go at the start of the first block.
 			if i == 0 {
@@ -206,6 +202,7 @@ impl SymbLow {
 						InstLow::low_alloca(b, cre, ty_low, &mut fctx, inst_id)?;
 					}
 				}
+				InlineLow::prepare(b, cre, ty_low, m, &mut fctx, &reachable)?;
 				if is_entry {
 					let io = &m.entries[&sym_id];
 					for (idx, arg_id) in cre.extra_get(args).enumerate() {
@@ -219,12 +216,22 @@ impl SymbLow {
 				}
 			}
 
-			let blk = cre.get(blk_id);
+			if i == 0 {
+				// The prologue stays in the first block; a loop starts after it
+				if InlineLow::splits(cre, m, blk) {
+					let header = b.id();
+					b.branch(header).map_err(err)?;
+					InlineLow::begin(b, cre, m, &block_map, header, blk)?;
+				}
+			} else {
+				InlineLow::begin(b, cre, m, &block_map, block_map[&blk_id], blk)?;
+			}
 			for inst_id in cre.extra_get(blk.insts) {
 				InstLow::low_inst(b, cre, ty_low, m, &mut fctx, inst_id)?;
 			}
 
-			InstLow::low_term(b, cre, ty_low, m, &fctx, &block_map, blk)?;
+			let merge = !InlineLow::splits(cre, m, blk);
+			InstLow::low_term(b, cre, ty_low, m, &fctx, &block_map, blk, merge)?;
 		}
 
 		for blk_id in unreachable {
@@ -237,7 +244,7 @@ impl SymbLow {
 	}
 }
 
-fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::BlokId> {
+pub(crate) fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::BlokId> {
 	// Iterative DFS, so deeply nested code does not overflow the stack.
 	let mut visited = FxHashSet::default();
 	let mut post_order = Vec::new();

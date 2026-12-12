@@ -491,7 +491,7 @@ Uygulama notları:
 
 **Testler:** Tek dosyada `vs_main` + `fs_main` + `cs_main` (iki farklı `PushConstants` tipiyle), fullscreen üçgen, prosedürel gökyüzü, `frag_depth`, `flat` + `invariant`. Hata testleri `check_err` ile.
 
-### Faz 4 — BDA ve bindless (4.1–4.3 ✅, 2026-12-12)
+### Faz 4 — BDA ve bindless — ✅ tamamlandı (2026-12-12)
 
 | # | İş | Not |
 |---|---|---|
@@ -510,7 +510,7 @@ Uygulama notları:
 
 - **Kaynak parametreleri.** `![group, binding]` taşıyan bir parametrede adres uzayı yazılmamışsa referans tipinden çıkarılır. `&T` (dilim değil) `Uniform` (std140) olur, `&mut T`, `&[T]` ve `&mut [T]` ise `StorageBuffer` (std430). Paylaşılan referans `NonWritable` alır. Referans olmayan kaynak parametresi E006b verir.
 - **Entry sarmalayıcısı kalktı.** Kaynak değişkenleri işaretçi olarak bir fonksiyon çağrısından geçemiyordu (`spirv-val`: "Invalid storage class for pointer operand"). Bu yüzden entry point'in kendisi `void()` olarak üretiliyor: prolog girdileri ve push constant'ı yükleyip parametrelere bağlıyor, her `return` çıktıları yazıyor. Değişkenler fonksiyonlardan önce kuruluyor (`EntryLow::declare_io`).
-- **Yardımcı fonksiyonlar (K5).** `StorageBuffer` işaretçisi alan bir fonksiyon `VariablePointersStorageBuffer` capability'si ile doğrulanıyor. `Uniform` işaretçisi alan fonksiyon için açık bir hata var ("pass its value"). Inline pass'i 4.8'e kaldı.
+- **Yardımcı fonksiyonlar (K5).** Bu adımda `StorageBuffer` işaretçisi alan fonksiyonlar `VariablePointersStorageBuffer` ile, `Uniform` işaretçisi alanlar ise bir hatayla ele alınmıştı. 4.8'deki inliner ikisinin de yerini aldı.
 - **Açık layout.** Düz tip, açık layout'lu kopyasından önce kuruluyor. Böylece rspirv'in tip tekilleştirmesi `Function` değişkenine `Offset` taşıyan bir tip vermiyor. İki tip aynı id'ye düşerse `OpCopyLogical` atlanıyor.
 - **`BufPtr<T>`** derleyicide hiç özel kod olmadan `core::gpu`'da yazıldı: `struct BufPtr { raw: ^:5 mut T; }`, `from_addr(u64)`, `addr()`, `Deref`/`DerefMut` ve `BufPtr<[T]>` için `Index`/`IndexMut`. Plandaki `type::BufPtr` / `fn::gpu::bufptr_*` lang anahtarlarına gerek kalmadı. Derleyiciye yalnızca genel kurallar eklendi:
   - SPIR-V'de tamsayı ↔ işaretçi dönüşümü yalnızca `PhysicalStorageBuffer` için var (`OpConvertUToPtr`/`OpConvertPtrToU`); bellekten PSB işaretçisi yüklenebiliyor.
@@ -524,7 +524,37 @@ Uygulama notları:
   - `p.^[i]` (bir `[T]` yeri) `p` üzerinden indeksleniyor; ham dilim işaretçileri de buna dahil.
 - **Bilinen sınırlar (bu adımda değiştirilmedi):**
   - Aynı `generic` bloğunda tanımlanan struct ile `impl X<T>` E002b veriyor; impl'ler ayrı bir blokta yazılıyor (`option.qw` düzeni).
-  - `let a: &:3 [f32] = p.^.&;` ayrıştırılamıyor; tip yazılmayan biçim çalışıyor.
+  - `let a: &:3 [f32] = p.^.&;` ayrıştırılamıyor; tip yazılmayan biçim çalışıyor. (4.5'te düzeltildi.)
+
+#### Uygulama notları: 4.4–4.8 (2026-12-12)
+
+- **Görüntü tipleri (4.4).** `core::gpu`'da alansız struct'lar, `type::` anahtarlarıyla bağlı:
+  - `Texture2D`, `TextureCube`, `Sampler`, `SampledTexture2D`, `SampledTextureCube` ve `RWTexture2D<F>`.
+  - `F`, `core::gpu::format`'taki işaretçi tiplerden biri: `rgba8`, `rgba8_snorm`, `rgba16f`, `rgba32f`, `r32f`, `r32ui`, `r32i` (`type::format::*`).
+  - Biçimleri lang bağlamada doğrulanıyor (alansız struct, E0060). `RWTexture2D`'nin argümanı bir format olmalı (E006e).
+  - MIR'da `TypeKind::Image(ImageDesc)`, `Sampler` ve `SampledImage`.
+  - Kaynak parametresi olarak değerle alınıyor: `UniformConstant` değişkeni olup prologda yükleniyor.
+  - Vulkan bu tipleri belleğe yazmayı yasakladığından, opak tipli bir `alloca` değişken olarak üretilmiyor. İçine tek kez yazılan değer doğrudan iletiliyor; ikinci yazma açık bir hata veriyor.
+- **Kaynak dizileri (4.5).**
+  - `&[SampledTexture2D]` ve `&[Texture2D; N]` kaynak parametreleri `UniformConstant` alanında.
+  - Runtime array blok sarmalayıcısı ve `ArrayStride` almıyor; `RuntimeDescriptorArray` capability'si ekleniyor.
+  - `.len()` texture dizisinde açık bir hata veriyor.
+  - Ayrıştırıcı düzeltmesi: adres alanı ifadesi artık `[`'yı indeksleme olarak okumuyor (`&:8 [T]`).
+- **`nonuniform` (4.6).** Bir Op anahtarı (`fn::gpu::nonuniform`): `u32`, `i32` ve `usize` üzerinde `x.nonuniform()`.
+  - Generic fonksiyonlarda argüman çıkarımı olmadığı için metod biçimi seçildi.
+  - HIR `GpuNonUniform`, MIR `Expr::NonUniform` olarak taşınıyor. SPIR-V'de `OpCopyObject` + `NonUniform` üretiliyor; dekorasyon dönüşümlere, erişim zincirlerine ve yüklemelere yayılıyor.
+  - Capability'ler: `ShaderNonUniform`, sonra eleman tipine göre `SampledImage`/`StorageImage`/`StorageBuffer` `ArrayNonUniformIndexing`.
+- **Texture metodları (4.7).** `fn::tex::*` Op anahtarları → HIR `ExprKind::Texture { op: TexOp, args }` → MIR `Expr::Texture`.
+  - Metodlar: `sample`, `sample_lod`, `sample_lod_offset`, `sample_grad`, `sample_cmp`, `gather`, `fetch`, `size` ve storage image için `load`/`store`.
+  - `sample` ile `sample_cmp` yalnızca fragment'ta (E0069).
+  - `sample_lod_offset`'in offset'i ve `gather`'ın bileşeni sabit olmalı. Sabit bileşenlerden kurulan vektör artık `OpConstantComposite`.
+  - Sampled texture'da `fetch` ve `size` `OpImage` ile görüntüyü çıkarıyor; `size` `ImageQuery` capability'si ekliyor.
+- **Inline (4.8).** `spirv-val`, `Uniform` işaretçisini bir çağrıya geçirmeyi reddediyor (`StorageBuffer` için de `VariablePointersStorageBuffer` gerekiyordu). Bu yüzden `Uniform`/`StorageBuffer` işaretçisi alan ya da döndüren her fonksiyon ayrı üretilmiyor; her çağrının yerine gövdesi yazılıyor (`inline_p.rs`):
+  - Değişkenleri çağıranın ilk bloğunda, gömülen fonksiyon başına bir kez açılıyor.
+  - Birden çok `return` tek turluk bir döngüden çıkış olur, sonuç `OpPhi` ile toplanır.
+  - Gömülen çağrı içeren bir döngü başlığı `OpLoopMerge`'ü kendi bloğunda tutar.
+  - Kendini çağıran böyle bir fonksiyon hata verir.
+  - Doku dizilerinin (`UniformConstant`) işaretçileri ise çağrıya geçebiliyor; onlar gömülmüyor.
 
 ### Faz 5 — Referans shader paketi
 

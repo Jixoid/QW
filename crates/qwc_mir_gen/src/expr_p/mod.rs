@@ -128,6 +128,16 @@ impl ExprLow {
 				mir::Expr::Demote.emit(bbld);
 				Some(Value::Const(mir::Const::Unit))
 			}
+			GpuNonUniform(x) => {
+				let kind = TypeLow::low(ctx, sum, it.ety)?;
+				let val = ExprLow::low(ctx, sum, bbld, x)?.unwrap();
+				Some(
+					mir::Expr::NonUniform { kind, val }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				)
+			}
 			IfaceCall {
 				this,
 				iface_ty,
@@ -282,6 +292,30 @@ impl ExprLow {
 				val,
 			)?),
 			VecMath { op, args } => Some(Self::low_vec_math(ctx, sum, bbld, it.ety, op, args)?),
+			Texture { op, args } => {
+				let kind = TypeLow::low(ctx, sum, it.ety)?;
+				let mut vals = vec![];
+				for id in ctx.src.extra_get(args) {
+					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+				}
+				use hir::TexOp as H;
+				use mir::TexOp as M;
+				let op = match op {
+					H::Sample => M::Sample,
+					H::SampleLod => M::SampleLod,
+					H::SampleLodOffset => M::SampleLodOffset,
+					H::SampleGrad => M::SampleGrad,
+					H::SampleCmp => M::SampleCmp,
+					H::Gather => M::Gather,
+					H::Fetch => M::Fetch,
+					H::Size => M::Size,
+					H::Load => M::Load,
+					H::Store => M::Store,
+				};
+				let args = ctx.cre.extra(&vals);
+				let res = mir::Expr::Texture { op, kind, args }.emit(bbld);
+				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
+			}
 			FloatFn(op, val) => {
 				let op = match op {
 					hir::FloatFn::Floor => mir::FloatUnaryOp::Floor,

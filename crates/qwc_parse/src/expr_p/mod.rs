@@ -33,6 +33,8 @@ bitflags! {
 	#[derive(Copy, Clone)]
 	pub struct ExprRestriction: u8 {
 		const NO_FIELD_INIT = 1;
+		/// A `[` after the expression starts what follows, as in `&:1 [T]`.
+		const NO_INDEX = 2;
 	}
 }
 
@@ -149,7 +151,9 @@ impl ExprParser {
 
 				// Call & Index
 				WK::ParenL => operator_p::post_call(ctx, start, lhs)?,
-				WK::BracketL => operator_p::post_index(ctx, start, lhs)?,
+				WK::BracketL if !rest.contains(ExprRestriction::NO_INDEX) => {
+					operator_p::post_index(ctx, start, lhs)?
+				}
 
 				// Cast
 				WK::As => postfix_p::post_cast(ctx, start, lhs)?,

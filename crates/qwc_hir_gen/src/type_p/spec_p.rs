@@ -56,13 +56,27 @@ impl TypeLow {
 		let Some(key) = ctx.lang_type_of(spec) else {
 			return Status::Success(());
 		};
-		if key.vec_len().is_none() && key.mat_len().is_none() {
-			return Status::Success(());
-		}
 		let Some(&elem) = args.first() else {
 			return Status::Success(());
 		};
 		let elem = hir::TypeId::from_any(elem);
+		if key.is_resource() {
+			let format = ctx.lang_type_of(elem).is_some_and(|k| k.is_format())
+				|| matches!(ctx.get(elem).kind, hir::TypeKind::GenericType { .. });
+			if !format {
+				ret_err!(
+					sum,
+					Message::error(
+						X_NEEDS_A_TEXEL_FORMAT_FOUND_X.args(&[key.name(), &ctx.type_name(sum, elem)]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+			return Status::Success(());
+		}
+		if key.vec_len().is_none() && key.mat_len().is_none() {
+			return Status::Success(());
+		}
 		let scalar = matches!(
 			ctx.get(elem).kind,
 			hir::TypeKind::Int(..)
