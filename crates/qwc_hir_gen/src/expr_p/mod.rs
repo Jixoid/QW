@@ -200,6 +200,12 @@ impl ExprLow {
 			// Loop
 			Loop { blok, elsb } => loop_p::low_loop(ctx, fctx, sum, it, blok, elsb)?,
 			While { cond, blok, elsb } => loop_p::low_while(ctx, fctx, sum, it, cond, blok, elsb)?,
+			ForIn {
+				vars,
+				iter,
+				blok,
+				elsb,
+			} => loop_p::low_for(ctx, fctx, sum, it, vars, iter, blok, elsb)?,
 
 			// Route
 			Return { val, .. } => route_p::low_return(ctx, fctx, sum, it, val)?,
@@ -263,7 +269,6 @@ impl ExprLow {
 
 			_ => {
 				let what = match it.kind {
-					ForIn { .. } => "`for` loop",
 					Exchange { .. } => "`<-`",
 					Die { .. } => "`die`",
 					_ => "this expression",

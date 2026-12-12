@@ -556,7 +556,7 @@ Uygulama notları:
   - Kendini çağıran böyle bir fonksiyon hata verir.
   - Doku dizilerinin (`UniformConstant`) işaretçileri ise çağrıya geçebiliyor; onlar gömülmüyor.
 
-### Faz 5 — Referans shader paketi
+### Faz 5 — Referans shader paketi — ✅ tamamlandı (2026-12-13)
 
 Yedi referans shader QW ile sıfırdan `tests/shaders/*.qw` altında yazılır; `shader_e2e.rs` bunları tek tek derleyip `spirv-val --target-env vulkan1.3` ile doğrular. Birbirinden bağımsız oldukları için önceki fazlar bitince sırayla eklenebilir.
 
@@ -567,6 +567,22 @@ Yedi referans shader QW ile sıfırdan `tests/shaders/*.qw` altında yazılır; 
 5. `pbr.vert`: birden çok BDA buffer, skinning döngüsü, `invariant`, `instance_id`.
 6. `pbr.frag`: cluster döngüleri, `gather`, `fetch`, `size`, `sample_lod`, `fwidth`, tam PBR matematiği.
 7. `smaa_edge.frag` / `smaa_blend.frag`: `sample_lod_offset`, `discard`, `for`/`break`.
+
+#### Uygulama notları (2026-12-13)
+
+- Dosyalar: `tests/shaders/{fullscreen, fullscreen_blit, debug_grid, skybox, pbr_vert, pbr_frag, smaa}.qw`.
+  - Vertex ve fragment aşaması aynı dosyada.
+  - `shader_e2e.rs`'deki `reference_*` testleri her birini `include_str!` ile derliyor, `spirv-val`'dan geçiriyor ve beklenen komutları arıyor.
+- Ortaya çıkan eksikler:
+  - Matris dizisi tutan runtime array blok sarmalayıcısı `ColMajor`/`MatrixStride` almıyordu (BDA ile `[mat4]`). `matrix_member` artık struct üyelerinde ve blok sarmalayıcısında ortak.
+  - `for` döngüsü yoktu (E005f). Eklenenler:
+    - `core::iter`'de `Range<T>` (`type::Range`) ve `Iterator` (`trait::Iterator`, `fun next(&mut self) -> ?Item`).
+    - Her tamsayı tipi için `Range` impl'i.
+    - `a..b` bir `Range` kurar.
+    - `for` HIR'da `loop` + `next()` + `Some` testi olarak açılır.
+    - `..=` hâlâ desteklenmiyor.
+  - Trait impl kontrolü, `?Item` gibi bir generic örneğinin içindeki associated type'ı eşleştiremiyordu. `TypeMatch::same_instance_with` artık bunları hesaba katıyor.
+- `for`'un `else` bloğu, `while`'daki gibi hâlâ tanımsız (bkz. Faz 0'daki açık soru).
 
 ### Faz 6 — Sonraki adımlar (bu planın kapsamı dışında)
 

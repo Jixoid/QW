@@ -14,12 +14,17 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	StatusApi, Summary,
 	msg::*,
-	ret_err,
+	ret_err, send_err,
 };
-use qwc_hir::{self as hir, ExprCategory};
+use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 
-use super::{helper, variant_p::VariantLow};
-use crate::{Ctx, ExprLow, FunCtx, LoopCtx, TypeMatch};
+use super::{
+	helper,
+	let_p::LetPattern,
+	match_p::{MatchLow, Place, Step},
+	variant_p::VariantLow,
+};
+use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, TypeMatch};
 
 
 // Loop
@@ -185,6 +190,202 @@ pub fn low_while(
 	};
 
 	Success(ctx.cre.push(this))
+}
+
+/// `for pattern in iter { body } else { elsb }`, lowered to
+/// `{ var it = iter; loop { let next = it.next(); if next is Some { let pattern = payload; body } else { break } } else { elsb } }`
+/// with `next` of `trait::Iterator`.
+#[allow(clippy::too_many_arguments)]
+pub fn low_for(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	vars: ast::PattId,
+	iter: ast::ExprId,
+	blok: ast::ExprId,
+	elsb: Option<ast::ExprId>,
+) -> Status<hir::ExprId> {
+	let pos = it.pos;
+	let iter = ExprLow::low(ctx, fctx, sum, iter)?;
+	let iter_ty = ctx.resolve_infer(ctx.cre.get(iter).ety);
+	let iter_local = ctx
+		.loc
+		.insert_hidden_as(ctx.sin.sid_core(), iter_ty, true, pos);
+	let init_iter = MatchLow::expr(
+		ctx,
+		hir::ExprKind::Let {
+			local: iter_local,
+			init: iter,
+		},
+		pos,
+		ctx.prims.ty_unit,
+	);
+
+	let place = hir::Expr {
+		kind: hir::ExprKind::LocalRef(iter_local),
+		category: ExprCategory::LValueMut,
+		pos,
+		ety: iter_ty,
+	}
+	.push(ctx.cre);
+	let trait_ty = ctx.lang_trait(sum, LangKey::TraitIterator, pos)?;
+	let sid = ctx.sin.sid_next();
+	let (next_fun, next_ret) =
+		Infer::lookup_method_with_trait_unary(ctx, sum, trait_ty, place, sid, pos).map_err(|| {
+			send_err!(
+				sum,
+				Message::error(
+					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+						"trait",
+						&ctx.type_name(sum, trait_ty),
+						&ctx.type_name(sum, iter_ty),
+					]),
+					Label::new_pos(pos)
+				)
+			)
+		})?;
+	let self_ty = HiddenSpace::ref_ty(ctx, place, iter_ty, true);
+	let self_ref = MatchLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
+	let (next_fun, next_ret) = HiddenSpace::op_call(ctx, sum, next_fun, next_ret, &[self_ref], pos)?;
+	let next_ret = ctx.resolve_infer(next_ret);
+	let (Some(item_ty), Some(some)) = (
+		VariantLow::option_inner(ctx, next_ret),
+		VariantLow::case_of(ctx, next_ret, LangKey::CaseSome),
+	) else {
+		let found = ctx.type_name(sum, next_ret);
+		ret_err!(
+			sum,
+			Message::error(
+				EXPECTED_BUT_FOUND.args(&["an option", &found]),
+				Label::new_pos(pos)
+			)
+		);
+	};
+	let args = ctx.cre.extra(&[self_ref]);
+	let call = MatchLow::expr(
+		ctx,
+		hir::ExprKind::Call {
+			callee: next_fun,
+			args,
+		},
+		pos,
+		next_ret,
+	);
+	let next_local = ctx.loc.insert_hidden(ctx.sin.sid_core(), next_ret, pos);
+	let init_next = MatchLow::expr(
+		ctx,
+		hir::ExprKind::Let {
+			local: next_local,
+			init: call,
+		},
+		pos,
+		ctx.prims.ty_unit,
+	);
+
+	let id = new_loop_id(ctx);
+	fctx.loops.borrow_mut().push(LoopCtx {
+		id,
+		ret_ty: None,
+		opt_ty: false,
+		breaks: Vec::new(),
+	});
+	ctx.loc.push_scope();
+	let body = (|| {
+		let root = Place {
+			local: next_local,
+			steps: vec![],
+		};
+		let item = MatchLow::place(ctx, &root.with(Step::Payload(some)), pos);
+		let bind = LetPattern::low(ctx, sum, vars, item, item_ty, false, pos)?;
+		let body = ExprLow::low(ctx, fctx, sum, blok)?;
+		let body_ty = ctx.cre.get(body).ety;
+		TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, body_ty, pos, None)?;
+		let stmt = ctx.cre.extra(&[bind]);
+		Success(MatchLow::expr(
+			ctx,
+			hir::ExprKind::Block {
+				stmt,
+				expr: Some(body),
+			},
+			pos,
+			ctx.prims.ty_unit,
+		))
+	})();
+	ctx.loc.pop_scope();
+	let lctx = fctx.loops.borrow_mut().pop().unwrap();
+	let body = body?;
+	let elsb = elsb
+		.map(|id| ExprLow::low(ctx, fctx, sum, id))
+		.transpose()?;
+	let ety = helper::find_duo_res_ty(
+		ctx,
+		sum,
+		pos,
+		ctx.prims.ty_unit,
+		elsb.map(|id| ctx.cre.get(id).ety),
+	)?;
+	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
+
+	let next = MatchLow::place(
+		ctx,
+		&Place {
+			local: next_local,
+			steps: vec![],
+		},
+		pos,
+	);
+	let cond = MatchLow::expr(
+		ctx,
+		hir::ExprKind::VariantIs {
+			val: next,
+			case: some,
+		},
+		pos,
+		ctx.prims.ty_bool,
+	);
+	let brk = MatchLow::expr(
+		ctx,
+		hir::ExprKind::Break {
+			target: id,
+			val: None,
+		},
+		pos,
+		ctx.prims.ty_never,
+	);
+	let step = MatchLow::expr(
+		ctx,
+		hir::ExprKind::If {
+			cond,
+			then: body,
+			elsb: Some(brk),
+		},
+		pos,
+		ctx.prims.ty_unit,
+	);
+	let stmt = ctx.cre.extra(&[init_next]);
+	let blok = MatchLow::expr(
+		ctx,
+		hir::ExprKind::Block {
+			stmt,
+			expr: Some(step),
+		},
+		pos,
+		ctx.prims.ty_unit,
+	);
+	let lop = MatchLow::expr(ctx, hir::ExprKind::Loop { id, blok, elsb }, pos, ety);
+
+	let stmt = ctx.cre.extra(&[init_iter]);
+	hir::Expr {
+		kind: hir::ExprKind::Block {
+			stmt,
+			expr: Some(lop),
+		},
+		category: ExprCategory::RValue,
+		pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
 }
 
 

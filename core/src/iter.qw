@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use super::option::*;
+
+
+// `start..end`: the values from `start` up to `end`, without `end`.
+generic<T> {
+	![lang = "type::Range"]
+	pub struct Range {
+		pub start: T;
+		pub end: T;
+	}
+}
+
+// What `for` walks over: each `next` gives the following item, or none at the end.
+![lang = "trait::Iterator"]
+pub trait Iterator {
+	type Item;
+	fun next(&mut self) -> ?Item;
+}
+
+impl Range<i8>: Iterator {
+	type Item = i8;
+	fun next(&mut self) -> ?i8 {
+		if self.start >= self.end { ret Option::<i8>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<i8>::Some(v)
+	}
+}
+
+impl Range<i16>: Iterator {
+	type Item = i16;
+	fun next(&mut self) -> ?i16 {
+		if self.start >= self.end { ret Option::<i16>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<i16>::Some(v)
+	}
+}
+
+impl Range<i32>: Iterator {
+	type Item = i32;
+	fun next(&mut self) -> ?i32 {
+		if self.start >= self.end { ret Option::<i32>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<i32>::Some(v)
+	}
+}
+
+impl Range<i64>: Iterator {
+	type Item = i64;
+	fun next(&mut self) -> ?i64 {
+		if self.start >= self.end { ret Option::<i64>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<i64>::Some(v)
+	}
+}
+
+impl Range<i128>: Iterator {
+	type Item = i128;
+	fun next(&mut self) -> ?i128 {
+		if self.start >= self.end { ret Option::<i128>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<i128>::Some(v)
+	}
+}
+
+impl Range<isize>: Iterator {
+	type Item = isize;
+	fun next(&mut self) -> ?isize {
+		if self.start >= self.end { ret Option::<isize>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<isize>::Some(v)
+	}
+}
+
+impl Range<u8>: Iterator {
+	type Item = u8;
+	fun next(&mut self) -> ?u8 {
+		if self.start >= self.end { ret Option::<u8>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<u8>::Some(v)
+	}
+}
+
+impl Range<u16>: Iterator {
+	type Item = u16;
+	fun next(&mut self) -> ?u16 {
+		if self.start >= self.end { ret Option::<u16>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<u16>::Some(v)
+	}
+}
+
+impl Range<u32>: Iterator {
+	type Item = u32;
+	fun next(&mut self) -> ?u32 {
+		if self.start >= self.end { ret Option::<u32>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<u32>::Some(v)
+	}
+}
+
+impl Range<u64>: Iterator {
+	type Item = u64;
+	fun next(&mut self) -> ?u64 {
+		if self.start >= self.end { ret Option::<u64>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<u64>::Some(v)
+	}
+}
+
+impl Range<u128>: Iterator {
+	type Item = u128;
+	fun next(&mut self) -> ?u128 {
+		if self.start >= self.end { ret Option::<u128>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<u128>::Some(v)
+	}
+}
+
+impl Range<usize>: Iterator {
+	type Item = usize;
+	fun next(&mut self) -> ?usize {
+		if self.start >= self.end { ret Option::<usize>::None; }
+		let v = self.start;
+		self.start = v + 1;
+		Option::<usize>::Some(v)
+	}
+}

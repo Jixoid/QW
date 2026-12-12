@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+
+// A triangle that covers the screen, drawn with three vertices and no vertex buffer.
+struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+}
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32) -> VsOut {
+	let corners = [vec2::new(-1.0, -1.0), vec2::new(3.0, -1.0), vec2::new(-1.0, 3.0)];
+	let p = corners[vid as usize];
+	VsOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: vec2::new(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5),
+	}
+}

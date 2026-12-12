@@ -438,6 +438,8 @@ UnsafeExpr    <- Unsafe CodeBlock
 RelaxedExpr   <- Relaxed CodeBlock
 ```
 
+`for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` (see `TypeSystem.md`).
+
 ---
 
 ## 9. Patterns

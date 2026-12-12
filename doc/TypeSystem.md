@@ -392,6 +392,12 @@ generic<T, E> {
 - **Methods** (`core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
 - **Layout:** `?&T` is one pointer, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
+### Ranges and iterators (`core::iter`)
+
+- `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `..=` is not supported yet (`E005f`).
+- `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&mut self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
+- `Range<T>` implements `Iterator` for every integer type.
+
 ---
 
 ## 8. Type Conversions & Casting (`as`)

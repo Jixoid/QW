@@ -143,7 +143,8 @@ impl LangBind {
 		Status::Success(())
 	}
 
-	/// `type::vecN` is a struct of N fields of one type; `type::matN` one of N `type::vecN` fields.
+	/// `type::vecN` is a struct of N fields of one type; `type::matN` one of N `type::vecN` fields;
+	/// `type::Range` one of its start and end.
 	fn check_shape(
 		ctx: &Ctx,
 		sum: &mut Summary,
@@ -157,10 +158,15 @@ impl LangBind {
 		let (len, column) = match (key.vec_len(), key.mat_len()) {
 			(Some(len), _) => (len, None),
 			(_, Some(len)) => (len, key.mat_column()),
+			_ if key == LangKey::TypeRange => (2, None),
 			_ => return Status::Success(()),
 		};
 		let hir::ItemKind::Using { kind } = ctx.cre.get(item).kind else {
 			unreachable!()
+		};
+		let kind = match ctx.get(kind).kind {
+			hir::TypeKind::GenericRaw { kind, .. } => kind,
+			_ => kind,
 		};
 		let fields: Vec<hir::TypeId> = match ctx.get(kind).kind {
 			hir::TypeKind::ItemStruct { fields, .. } => ctx

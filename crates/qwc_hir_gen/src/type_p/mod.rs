@@ -468,6 +468,16 @@ pub struct TypeMatch;
 
 impl TypeMatch {
 	pub(crate) fn same_instance(ctx: &Ctx, ty1: hir::TypeId, ty2: hir::TypeId) -> bool {
+		Self::same_instance_with(ctx, ty1, ty2, None)
+	}
+
+	/// As `same_instance`, reading the associated types of a trait impl as `assoc_types`.
+	fn same_instance_with(
+		ctx: &Ctx,
+		ty1: hir::TypeId,
+		ty2: hir::TypeId,
+		assoc_types: Option<&FxHashMap<u32, hir::TypeId>>,
+	) -> bool {
 		let (Some(s1), Some(s2)) = (ctx.spec_of_type(ty1), ctx.spec_of_type(ty2)) else {
 			return false;
 		};
@@ -484,7 +494,7 @@ impl TypeMatch {
 						let mut scratch = Summary::new();
 						let (t1, t2) = (hir::TypeId::from_any(a1), hir::TypeId::from_any(a2));
 						matches!(
-							Self::matches(ctx, &mut scratch, t1, t2, Span::BUILTIN, None),
+							Self::matches(ctx, &mut scratch, t1, t2, Span::BUILTIN, assoc_types),
 							Status::Success(())
 						)
 					}
@@ -511,7 +521,7 @@ impl TypeMatch {
 		let ty1 = ctx.resolve_infer(ty1);
 		let ty2 = ctx.resolve_infer(ty2);
 
-		if ty1 == ty2 || Self::same_instance(ctx, ty1, ty2) {
+		if ty1 == ty2 || Self::same_instance_with(ctx, ty1, ty2, assoc_types) {
 			return Status::Success(());
 		}
 

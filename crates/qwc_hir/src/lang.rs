@@ -73,6 +73,7 @@ lang_keys! {
 	Type "type::Ordering" => TypeOrdering,
 	Type "type::Option" => TypeOption,
 	Type "type::Result" => TypeResult,
+	Type "type::Range" => TypeRange,
 	Type "type::vec2" => TypeVec2,
 	Type "type::vec3" => TypeVec3,
 	Type "type::vec4" => TypeVec4,
@@ -125,6 +126,7 @@ lang_keys! {
 	Trait "trait::Ord" => TraitOrd,
 	Trait "trait::From" => TraitFrom,
 	Trait "trait::TryFrom" => TraitTryFrom,
+	Trait "trait::Iterator" => TraitIterator,
 
 	Case "case::none" => CaseNone,
 	Case "case::some" => CaseSome,
@@ -286,7 +288,6 @@ lang_keys! {
 }
 
 impl LangKey {
-	/// The number of components of a `type::vecN` or of columns of a `type::matN`.
 	/// A texture, sampler or storage image: bound to a descriptor and taken by value.
 	pub fn is_resource(self) -> bool {
 		matches!(
@@ -314,6 +315,7 @@ impl LangKey {
 		)
 	}
 
+	/// The number of components of a `type::vecN` or of columns of a `type::matN`.
 	pub fn vec_len(self) -> Option<u32> {
 		match self {
 			Self::TypeVec2 => Some(2),

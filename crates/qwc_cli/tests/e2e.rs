@@ -3344,8 +3344,85 @@ fn e2e_let_pattern_errors() {
 		("fun g() { let [a, b, c] = [1, 2]; }", "E005d"),
 		("fun g() { let (a, .., b, ..) = (1, 2, 3); }", "E005e"),
 		("fun g() { let .. = 1; }", "E005e"),
-		("fun g() { for i in 0..3 {} }", "E005f"),
+		("fun g() { for i in 0..=3 {} }", "E005f"),
 		("fun g() { var a = 1; var b = 2; a <- b; }", "E005f"),
+	] {
+		env.check_err(body, code);
+	}
+}
+
+#[test]
+fn e2e_for_loops() {
+	let env = QwTestEnv::new("for_loops");
+	let code = env.compile_and_run(
+		r#"
+use core::iter::*;
+use core::option::*;
+
+![C]
+fun exit(code: i32);
+
+struct Countdown { pub n: u8; }
+
+impl Countdown: Iterator {
+	type Item = u8;
+	fun next(&mut self) -> ?u8 {
+		if self.n == 0 { ret Option::<u8>::None; }
+		self.n = self.n - 1;
+		Option::<u8>::Some(self.n)
+	}
+}
+
+![entry]
+pub fun main() {
+	var sum = 0;
+	for i in 0..5 {
+		sum = sum + i;
+	}
+	if sum != 10 { exit(1); }
+
+	let limit: u32 = 10;
+	var evens: u32 = 0;
+	for j in 0..limit {
+		if j == 8 { break; }
+		if j % 2 == 1 { continue; }
+		evens = evens + 1;
+	}
+	if evens != 4 { exit(2); }
+
+	var down: u8 = 0;
+	let three = Countdown { n: 3 };
+	for k in three {
+		down = down * 10 + k;
+	}
+	if down != 210 { exit(3); }
+
+	var count = 0;
+	let r = 4..2;
+	for _ in r {
+		count = count + 1;
+	}
+	for _ in 2..4 {
+		count = count + 1;
+	}
+	if count != 2 { exit(4); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_for_loop_errors() {
+	let env = QwTestEnv::new("for_loop_errors");
+	for (body, code) in [
+		("fun g() { for i in 5 {} }", "E0016"),
+		(
+			"fun g() { let a: u8 = 1; let b: u32 = 2; for i in a..b {} }",
+			"E000c",
+		),
+		("fun g() { for i in 0..3 { i } }", "E000c"),
 	] {
 		env.check_err(body, code);
 	}

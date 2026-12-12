@@ -55,6 +55,8 @@ pub fn low_binary(
 
 		Overlap => low_binary_overlap(ctx, sum, it, lhs, rhs)?,
 
+		Range => low_binary_range(ctx, sum, it, lhs, rhs)?,
+
 		_ => ret_err!(
 			sum,
 			Message::error(
@@ -417,6 +419,39 @@ fn low_binary_bit(
 	};
 
 	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Value)
+}
+
+/// `start..end`, a `type::Range` of their type; two literals make a range of `i32` or `f32`.
+fn low_binary_range(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
+	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
+	let elem = ctx.resolve_infer(lhs_ety);
+	let fallback = match ctx.get(elem).kind {
+		hir::TypeKind::InferInt(..) => Some(ctx.prims.ty_i32),
+		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f32),
+		_ => None,
+	};
+	if let Some(ty) = fallback {
+		TypeMatch::matches(ctx, sum, ty, elem, it.pos, None)?;
+	}
+	let elem = ctx.resolve_infer(lhs_ety);
+	let kind = crate::LangVariant::range(ctx, sum, elem, it.pos)?;
+	let fields = ctx.cre.extra(&[lhs, rhs]);
+
+	hir::Expr {
+		kind: hir::ExprKind::CombinatedInit { kind, fields },
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: kind,
+	}
+	.push_ok(ctx.cre)
 }
 
 fn low_binary_overlap(

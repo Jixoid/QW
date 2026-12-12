@@ -57,11 +57,22 @@ impl LocalScopeManager {
 
 	/// A local no name can reach.
 	pub fn insert_hidden(&mut self, name: Sid, ty: hir::TypeId, span: impl Into<Span>) -> u32 {
+		self.insert_hidden_as(name, ty, false, span)
+	}
+
+	/// A local no name can reach, mutable when `ism`.
+	pub fn insert_hidden_as(
+		&mut self,
+		name: Sid,
+		ty: hir::TypeId,
+		ism: bool,
+		span: impl Into<Span>,
+	) -> u32 {
 		let id = self.locals.len() as u32;
 		self.locals.push(LocalVarInfo {
 			name,
 			ty,
-			ism: false,
+			ism,
 			span: span.into(),
 		});
 		id

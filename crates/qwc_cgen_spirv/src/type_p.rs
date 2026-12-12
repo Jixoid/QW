@@ -233,20 +233,7 @@ impl TypeLow {
 				for (idx, (&f, off)) in fields.iter().zip(lay.offsets(rng, own)).enumerate() {
 					let idx = idx as u32;
 					b.member_decorate(w, idx, Decoration::Offset, [(off as u32).into()]);
-					let mut inner = f;
-					while let TypeKind::Array(elem, _) = cre.get(inner).kind {
-						inner = elem;
-					}
-					if matches!(cre.get(inner).kind, TypeKind::Matrix { .. }) {
-						let major = if row_major {
-							Decoration::RowMajor
-						} else {
-							Decoration::ColMajor
-						};
-						b.member_decorate(w, idx, major, []);
-						let stride = lay.matrix_stride(inner, rule, row_major) as u32;
-						b.member_decorate(w, idx, Decoration::MatrixStride, [stride.into()]);
-					}
+					Self::matrix_member(b, cre, w, idx, f, rule, row_major);
 				}
 				w
 			}
@@ -376,6 +363,36 @@ impl TypeLow {
 	}
 
 	/// `struct { T[] }`, the block a buffer of the runtime array `arr` is.
+	/// The majorness and stride of the member `idx` of `w` when it holds matrices.
+	fn matrix_member(
+		b: &mut Builder,
+		cre: &mir::Krate,
+		w: Word,
+		idx: u32,
+		ty: TypeId,
+		rule: mir::LayoutRule,
+		row_major: bool,
+	) {
+		let mut inner = ty;
+		while let TypeKind::Array(elem, _) | TypeKind::RuntimeArray(elem) = cre.get(inner).kind {
+			inner = elem;
+		}
+		if matches!(cre.get(inner).kind, TypeKind::Matrix { .. }) {
+			let lay = mir::ExplicitLayout {
+				cre,
+				default: mir::LayoutRule::Std430,
+			};
+			let major = if row_major {
+				Decoration::RowMajor
+			} else {
+				Decoration::ColMajor
+			};
+			b.member_decorate(w, idx, major, []);
+			let stride = lay.matrix_stride(inner, rule, row_major) as u32;
+			b.member_decorate(w, idx, Decoration::MatrixStride, [stride.into()]);
+		}
+	}
+
 	fn block(
 		&mut self,
 		b: &mut Builder,
@@ -390,6 +407,7 @@ impl TypeLow {
 		let id = b.id();
 		let w = b.type_struct_id(Some(id), [arr_w]);
 		b.member_decorate(w, 0, Decoration::Offset, [0u32.into()]);
+		Self::matrix_member(b, cre, w, 0, arr, rule.rule, rule.row_major);
 		b.decorate(w, Decoration::Block, []);
 		self.block_cache.insert((arr, rule), w);
 		Ok(w)

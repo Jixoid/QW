@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+
+// An infinite grid on the ground plane: each pixel finds where its view ray meets `y = 0`, draws
+// anti-aliased lines there and writes the depth of the hit.
+![layout: std430, matrix: row_major]
+struct Scene {
+	pub view_proj: mat4;
+	pub inv_view_proj: mat4;
+	pub camera: vec4;
+}
+
+struct Push {
+	pub scene: BufPtr<Scene>;
+	pub cell: f32;
+	pub fade: f32;
+}
+
+struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub ndc: vec2;
+}
+
+struct FsOut {
+	![loc = 0] pub color: vec4;
+	![builtin: frag_depth] pub depth: f32;
+}
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32) -> VsOut {
+	let corners = [vec2::new(-1.0, -1.0), vec2::new(3.0, -1.0), vec2::new(-1.0, 3.0)];
+	let p = corners[vid as usize];
+	VsOut { pos: vec4::new(p.x, p.y, 0.0, 1.0), ndc: p }
+}
+
+fun unproject(inv: mat4, ndc: vec2, z: f32) -> vec3 {
+	let p = inv * vec4::new(ndc.x, ndc.y, z, 1.0);
+	p.:xyz * (1.0 / p.w)
+}
+
+fun line(coord: vec2) -> f32 {
+	let w = coord.fwidth();
+	let fx = coord.x - coord.x.floor();
+	let fy = coord.y - coord.y.floor();
+	let gx = fx.min(1.0 - fx) / w.x;
+	let gy = fy.min(1.0 - fy) / w.y;
+	1.0 - gx.min(gy).min(1.0)
+}
+
+![fragment]
+pub fun fs_main(![loc = 0] ndc: vec2, ![push_constant] push: Push) -> FsOut {
+	var scene_ptr = push.scene;
+	let scene = scene_ptr.^;
+	let near = unproject(scene.inv_view_proj, ndc, 0.0);
+	let far = unproject(scene.inv_view_proj, ndc, 1.0);
+	let t = -near.y / (far.y - near.y);
+	if t <= 0.0 {
+		discard();
+	}
+	let hit = near + (far - near) * t;
+
+	let coord = vec2::new(hit.x, hit.z) * (1.0 / push.cell);
+	let minor = line(coord);
+	let major = line(coord * 0.1);
+	let dist = (hit - scene.camera.:xyz).length();
+	let fade = (1.0 - dist / push.fade).max(0.0);
+	let alpha = minor.max(major) * fade;
+	if alpha <= 0.0 {
+		discard();
+	}
+
+	let clip = scene.view_proj * vec4::new(hit.x, hit.y, hit.z, 1.0);
+	FsOut {
+		color: vec4::new(0.6, 0.6, 0.6, alpha),
+		depth: clip.z / clip.w,
+	}
+}

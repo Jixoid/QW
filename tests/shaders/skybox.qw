@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+
+// A sky drawn behind the scene: the vertex shader turns each corner of a full-screen triangle into
+// a view direction; the fragment shader samples a cube map from a bindless array with it.
+struct Sky {
+	pub inv_view_proj: mat4;
+	pub tint: vec4;
+	pub cube: u32;
+	pub lod: f32;
+}
+
+struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub dir: vec3;
+}
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] sky: Sky) -> VsOut {
+	let corners = [vec2::new(-1.0, -1.0), vec2::new(3.0, -1.0), vec2::new(-1.0, 3.0)];
+	let p = corners[vid as usize];
+	// At the far plane, so the sky is behind everything
+	let pos = vec4::new(p.x, p.y, 1.0, 1.0);
+	let world = sky.inv_view_proj * pos;
+	VsOut { pos: pos, dir: world.:xyz * (1.0 / world.w) }
+}
+
+![fragment]
+pub fun fs_main(
+	![loc = 0] dir: vec3,
+	![push_constant] sky: Sky,
+	![group = 0, binding = 0] cubes: &[SampledTextureCube],
+) -> ![loc = 0] vec4 {
+	let cube = cubes[sky.cube as usize];
+	let c = if sky.lod > 0.0 {
+		cube.sample_lod(dir.normalize(), sky.lod)
+	} else {
+		cube.sample(dir.normalize())
+	};
+	vec4::new(c.x * sky.tint.x, c.y * sky.tint.y, c.z * sky.tint.z, 1.0)
+}

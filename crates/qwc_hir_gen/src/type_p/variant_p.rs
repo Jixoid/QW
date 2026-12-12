@@ -16,7 +16,7 @@ use rustc_hash::FxHashMap;
 use crate::{Ctx, Specialization, TypeLow, item_p::lang_p::LangBind, type_p::helper};
 
 
-/// The instances of the generic variants bound to `type::Option` and `type::Result`.
+/// The instances of the generic types bound to `type::Option`, `type::Result` and `type::Range`.
 pub struct LangVariant;
 
 impl LangVariant {
@@ -39,6 +39,16 @@ impl LangVariant {
 		pos: Span,
 	) -> Status<hir::TypeId> {
 		Self::spec(ctx, sum, LangKey::TypeResult, &[ok, err], pos)
+	}
+
+	/// `elem..elem`
+	pub fn range(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		elem: hir::TypeId,
+		pos: Span,
+	) -> Status<hir::TypeId> {
+		Self::spec(ctx, sum, LangKey::TypeRange, &[elem], pos)
 	}
 
 	fn spec(

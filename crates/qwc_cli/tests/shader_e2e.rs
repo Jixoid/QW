@@ -1527,3 +1527,123 @@ fn spirv_texture_method_errors() {
 		"expected the constant offset error:\n{stderr}"
 	);
 }
+
+
+// Reference shaders (`tests/shaders`)
+
+/// Compiles and validates the reference shader `name`, and checks its disassembly for `needles`.
+fn reference_shader(name: &str, src: &str, needles: &[&str]) {
+	let env = ShaderTestEnv::new(name);
+	let dis = env.compile_validate_disasm(src);
+	for needle in needles {
+		assert!(dis.contains(needle), "{name}: expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn reference_fullscreen() {
+	reference_shader(
+		"fullscreen",
+		include_str!("../../../tests/shaders/fullscreen.qw"),
+		&[
+			"OpEntryPoint Vertex",
+			"BuiltIn VertexIndex",
+			"BuiltIn Position",
+		],
+	);
+}
+
+#[test]
+fn reference_fullscreen_blit() {
+	reference_shader(
+		"fullscreen_blit",
+		include_str!("../../../tests/shaders/fullscreen_blit.qw"),
+		&[
+			"OpEntryPoint Fragment",
+			"OpCapability RuntimeDescriptorArray",
+			"NonUniform",
+			"OpImageSampleImplicitLod",
+			"PushConstant",
+		],
+	);
+}
+
+#[test]
+fn reference_debug_grid() {
+	reference_shader(
+		"debug_grid",
+		include_str!("../../../tests/shaders/debug_grid.qw"),
+		&[
+			"OpMemoryModel PhysicalStorageBuffer64",
+			"RowMajor",
+			"OpFwidth",
+			"OpDemoteToHelperInvocation",
+			"BuiltIn FragDepth",
+			"DepthReplacing",
+		],
+	);
+}
+
+#[test]
+fn reference_skybox() {
+	reference_shader(
+		"skybox",
+		include_str!("../../../tests/shaders/skybox.qw"),
+		&[
+			"OpEntryPoint Vertex",
+			"OpEntryPoint Fragment",
+			" Cube 0 0 0 1 Unknown",
+			"OpImageSampleExplicitLod",
+			"OpMatrixTimesVector",
+		],
+	);
+}
+
+#[test]
+fn reference_pbr_vert() {
+	reference_shader(
+		"pbr_vert",
+		include_str!("../../../tests/shaders/pbr_vert.qw"),
+		&[
+			"BuiltIn InstanceIndex",
+			"Invariant",
+			"OpLoopMerge",
+			"MatrixStride 16",
+			"ColMajor",
+			"OpTypePointer PhysicalStorageBuffer",
+		],
+	);
+}
+
+#[test]
+fn reference_pbr_frag() {
+	reference_shader(
+		"pbr_frag",
+		include_str!("../../../tests/shaders/pbr_frag.qw"),
+		&[
+			"BuiltIn FragCoord",
+			"OpImageGather",
+			"OpImageFetch",
+			"OpImageQuerySizeLod",
+			"OpImageSampleExplicitLod",
+			"OpFwidth",
+			"NonUniform",
+			"OpLoopMerge",
+			"OpCapability ImageQuery",
+		],
+	);
+}
+
+#[test]
+fn reference_smaa() {
+	reference_shader(
+		"smaa",
+		include_str!("../../../tests/shaders/smaa.qw"),
+		&[
+			"OpEntryPoint Fragment",
+			"ConstOffset",
+			"OpDemoteToHelperInvocation",
+			"OpLoopMerge",
+		],
+	);
+}
