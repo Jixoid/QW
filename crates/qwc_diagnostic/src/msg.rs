@@ -254,6 +254,13 @@ pub const REST_ONLY_ONCE_INSIDE_A_LIST: CodedMsg = CodedMsg::new(
 	0x005e,
 	"`..` is only allowed once, inside a tuple or array pattern",
 );
+pub const LANG_TYPE_X_MUST_BE_X: CodedMsg = CodedMsg::new(0x0060, "`{}` must be bound to {}");
+pub const X_NEEDS_A_SCALAR_ELEMENT_FOUND_X: CodedMsg = CodedMsg::new(
+	0x0061,
+	"`{}` needs an integer, float or `bool` element, found `{}`",
+);
+pub const LANG_OPERATION_X_DOES_NOT_APPLY_TO_X: CodedMsg =
+	CodedMsg::new(0x0062, "lang operation `{}` does not apply to `{}`");
 
 
 // Non Coded Messages

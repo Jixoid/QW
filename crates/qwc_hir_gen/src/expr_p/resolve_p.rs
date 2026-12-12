@@ -224,11 +224,14 @@ pub fn low_path(
 					resolve::ScopeKindAst::Type(..)
 						| resolve::ScopeKindAst::GenericType(..)
 						| resolve::ScopeKindAst::TypeParam(..)
-				) | resolve::ScopeKind::Hir(resolve::ScopeKindHir::Type(..))
+				) | resolve::ScopeKind::Hir(
+					resolve::ScopeKindHir::Type(..) | resolve::ScopeKindHir::GenericType(..)
+				)
 			);
 
 			if is_type {
 				let target_ty = crate::type_p::resolve_p::low_resolved_kind(ctx, sum, it.pos, kind, lscp)?;
+				let target_ty = TypeLow::apply_defaults(ctx, sum, target_ty);
 				return crate::infer_p::Infer::lookup_static_method(
 					ctx,
 					sum,

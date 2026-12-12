@@ -186,12 +186,7 @@ fn low_unary_ref(
 		);
 	}
 
-	let id = if let ast::ExprKind::Index { callee, args } = ctx.src.get(id).kind {
-		let idx_ast = ctx.src.get(id);
-		super::operator_p::low_index(ctx, fctx, sum, idx_ast, callee, args, ism)?
-	} else {
-		ExprLow::low(ctx, fctx, sum, id)?
-	};
+	let id = super::operator_p::low_place(ctx, fctx, sum, id, ism)?;
 	err_bypass!(ctx, ctx.cre.get(id).pos, id);
 
 	if ism {

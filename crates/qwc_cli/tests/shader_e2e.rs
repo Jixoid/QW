@@ -726,3 +726,115 @@ pub fun cs_main(p: &i32) {
 		"E002d",
 	);
 }
+
+
+#[test]
+fn spirv_gpu_vectors_and_matrices() {
+	let env = ShaderTestEnv::new("gpu_vectors");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+
+![compute]
+pub fun cs_main() {
+	let a = vec3::new(1.0, 2.0, 3.0);
+	let b = 2.0 * a + vec3::splat(1.0);             // 3 5 7
+	var c = b; c -= a; c *= 2.0;                     // 4 6 8
+	let m = mat4::new(vec4::new(1.0, 0.0, 0.0, 0.0), vec4::new(0.0, 1.0, 0.0, 0.0), vec4::new(0.0, 0.0, 1.0, 0.0), vec4::new(0.0, 0.0, 0.0, 1.0));
+	let p = m * vec4::new(1.0, 2.0, 3.0, 4.0);      // 1 2 3 4
+	let m3 = mat3::from(m);
+	let q = m3 * a;                                  // 1 2 3
+	var mm = m3;
+	mm.c1.y = 5.0;
+	let r = mm * a;                                  // 1 10 3
+	let n = vec3::new(0.0, 1.0, 0.0);
+	let refl = vec3::new(1.0, -1.0, 0.0).reflect(n); // 1 1 0
+	let fl = vec3::new(1.5, -1.5, 2.9).floor();      // 1 -2 2
+	let h = (vec2::new(3.0, 4.0).normalize() * 10.0).length();  // 10
+	let ab = vec3::new(-1.0, 4.0, -9.0).abs().sqrt();            // 1 2 3
+	let cl = vec3::new(-1.0, 0.5, 9.0).clamp(vec3::splat(0.0), vec3::splat(1.0)); // 0 .5 1
+	let bits = vec2::new(1.0, 0.0).to_bits();        // 0x3f800000, 0
+	let back = vec2::from_bits(bits);
+	let iv = ivec3 { x: 1, y: 2, z: 3 } * 3;         // 3 6 9
+	let mt = (m3 * m3).transpose();
+	let s = b.x + b.y + b.z                          // 15
+		+ c.x + c.y + c.z                              // 18 -> 33
+		+ p.w + q.z + r.y                              // 17 -> 50
+		+ refl.y + fl.y + h                            // 9 -> 59
+		+ ab.x + ab.y + ab.z + cl.y + cl.z             // 7.5 -> 66.5
+		+ back.x + mt.c2.z                             // 2 -> 68.5
+		+ a.cross(n).z + a.dot(n);                     // 1 + 2 -> 71.5
+	let _o = s as i32 + iv.z + (bits.x >> 24) as i32;
+}
+
+
+
+pub fun swizzle() {
+	var v = vec4::new(1.0, 2.0, 3.0, 4.0);
+	let a = v.:wzyx;                 // 4 3 2 1
+	let b = v.:xxy;                  // 1 1 2
+	let c = v.:rgb + v.:stp;         // 2 4 6
+	v.:zx = vec2::new(10.0, 20.0);   // v = 20 2 10 4
+	v.:a = 7.0;                      // v = 20 2 10 7
+	let s = a.x * 1000.0 + b.z * 100.0 + c.z * 10.0 + v.x + v.z + v.:q; // 4000+200+60+37
+	let _o = s;
+}
+"#,
+	);
+	for op in [
+		"OpTypeVector",
+		"OpTypeMatrix",
+		"OpMatrixTimesVector",
+		"OpMatrixTimesMatrix",
+		"OpTranspose",
+		"OpDot",
+		"Normalize",
+		"Reflect",
+		"Cross",
+	] {
+		assert!(
+			dis.contains(op),
+			"expected `{op}` in the disassembly:\n{dis}"
+		);
+	}
+}
+
+
+#[test]
+fn spirv_gpu_ggx_schlick() {
+	let env = ShaderTestEnv::new("gpu_ggx");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+// GGX normal distribution
+fun ggx(n: vec3, h: vec3, roughness: f32) -> f32 {
+	let a = roughness * roughness;
+	let a2 = a * a;
+	let nh = n.dot(h).max(0.0);
+	let d = nh * nh * (a2 - 1.0) + 1.0;
+	a2 / (3.14159265 * d * d)
+}
+
+// Schlick Fresnel
+fun schlick(f0: vec3, cos: f32) -> vec3 {
+	let k = 1.0 - cos.clamp(0.0, 1.0);
+	let k5 = k * k * k * k * k;
+	f0 + (vec3::splat(1.0) - f0) * k5
+}
+
+![compute]
+pub fun cs_main() {
+	let n = vec3::new(0.0, 1.0, 0.0);
+	let l = vec3::new(1.0, 1.0, 0.0).normalize();
+	let v = vec3::new(-1.0, 1.0, 0.0).normalize();
+	let h = (l + v).normalize();
+	let d = ggx(n, h, 0.5);                          // 5.093
+	let f = schlick(vec3::splat(0.04), v.dot(h));    // 0.0421
+	let _o = d + f.:g;
+}
+"#,
+	);
+	assert!(dis.contains("Normalize"), "expected `Normalize`:\n{dis}");
+}

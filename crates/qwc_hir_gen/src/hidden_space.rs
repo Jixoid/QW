@@ -456,6 +456,54 @@ impl HiddenSpace {
 		}
 	}
 
+	/// The hidden generic whose spaces the signature of the template function `item` leaves
+	/// open; an instance of a generic function keeps those of its template.
+	pub(crate) fn hidden_of(ctx: &Ctx, item: hir::ItemId) -> Option<hir::ItemId> {
+		let it = ctx.get(item);
+		if !it.attr.contains(hir::ItemAttr::Template) {
+			return None;
+		}
+		let hir::ItemKind::Function { kind, .. } = it.kind else {
+			return None;
+		};
+		let hir::TypeKind::Fun {
+			self_kind,
+			args,
+			ret,
+			..
+		} = ctx.get(kind).kind
+		else {
+			return None;
+		};
+		let params = ctx.extra_get(args).map(|id| match *ctx.get(id) {
+			hir::Thing::NamedType(_, ty) => ty,
+			_ => unreachable!(),
+		});
+		self_kind
+			.into_iter()
+			.chain(params)
+			.chain([ret])
+			.find_map(|ty| Self::space_generic(ctx, ty))
+	}
+
+	fn space_generic(ctx: &Ctx, ty: hir::TypeId) -> Option<hir::ItemId> {
+		match ctx.get(ty).kind {
+			hir::TypeKind::Ref {
+				kind, addrspace, ..
+			}
+			| hir::TypeKind::Ptr {
+				kind, addrspace, ..
+			} => addrspace
+				.and_then(|space| match ctx.get(space).kind {
+					hir::ExprKind::GenericExpr { generic, .. } => Some(generic),
+					_ => None,
+				})
+				.or_else(|| Self::space_generic(ctx, kind)),
+			hir::TypeKind::Slice(kind) => Self::space_generic(ctx, kind),
+			_ => None,
+		}
+	}
+
 	fn generic_in(ctx: &Ctx, ty: hir::TypeId, item: hir::ItemId) -> Option<hir::ItemId> {
 		match ctx.get(ty).kind {
 			hir::TypeKind::Ref {
@@ -467,7 +515,8 @@ impl HiddenSpace {
 				if let Some(space) = addrspace
 					&& let hir::ExprKind::GenericExpr { generic, .. } = ctx.get(space).kind
 					&& let hir::ItemKind::GenericNS { rng, .. } = ctx.get(generic).kind
-					&& ctx.extra_get(rng).any(|id| id == item)
+					&& (ctx.extra_get(rng).any(|id| id == item)
+						|| Self::hidden_of(ctx, item) == Some(generic))
 				{
 					return Some(generic);
 				}

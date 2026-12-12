@@ -196,10 +196,12 @@ impl ValueLow {
 			}
 
 			Const::Struct { kind, rng } => {
-				let TypeKind::Struct(fields) = cre.get(*kind).kind else {
-					return Err("SPIR-V: struct constant without a struct type".to_string());
+				let fields: Vec<_> = match cre.get(*kind).kind {
+					TypeKind::Struct(fields) => cre.extra_get(fields).collect(),
+					TypeKind::Vector(elem, len) => vec![elem; len as usize],
+					TypeKind::Matrix { col, cols } => vec![col; cols as usize],
+					_ => return Err("SPIR-V: struct constant without a struct type".to_string()),
 				};
-				let fields: Vec<_> = cre.extra_get(fields).collect();
 				let mut parts = Vec::new();
 				for (field, id) in fields.into_iter().zip(cre.extra_get(*rng)) {
 					let Value::Const(c) = cre.get(id) else {

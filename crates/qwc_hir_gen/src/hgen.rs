@@ -191,27 +191,36 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 	/// `?T` and `<T ! E>` for the instances of the types bound to `type::Option` and `type::Result`.
 	fn lang_type_name(&self, sum: &mut Summary, id: hir::TypeId) -> Option<String> {
 		let spec = self.spec_of_type(id)?;
-		let hir::SpecOrigin::Type(template) = spec.origin else {
-			return None;
-		};
-		let bound = |key| {
-			let item = self
-				.cre
-				.lang_item(key)
-				.or_else(|| self.ideps.lang_item(key))?;
-			match self.get(item).kind {
-				hir::ItemKind::Using { kind } => Some(kind == template),
-				_ => None,
-			}
-		};
 		let mut arg = |idx: usize| self.type_name(sum, hir::TypeId::from_any(spec.args[idx]));
-		if bound(hir::LangKey::TypeOption) == Some(true) {
-			Some(format!("?{}", arg(0)))
-		} else if bound(hir::LangKey::TypeResult) == Some(true) {
-			Some(format!("<{} ! {}>", arg(0), arg(1)))
-		} else {
-			None
+		match self.lang_type_of(id)? {
+			hir::LangKey::TypeOption => Some(format!("?{}", arg(0))),
+			hir::LangKey::TypeResult => Some(format!("<{} ! {}>", arg(0), arg(1))),
+			_ => None,
 		}
+	}
+
+	/// The `type::` key bound to `ty`, or to the generic type `ty` is an instance of.
+	pub fn lang_type_of(&self, ty: hir::TypeId) -> Option<hir::LangKey> {
+		let template = match self.spec_of_type(ty) {
+			Some(SpecInfo {
+				origin: hir::SpecOrigin::Type(template),
+				..
+			}) => template,
+			_ => ty,
+		};
+		hir::LangKey::ALL
+			.iter()
+			.copied()
+			.filter(|key| key.ns() == hir::LangNs::Type)
+			.find(|&key| {
+				let item = self
+					.cre
+					.lang_item(key)
+					.or_else(|| self.ideps.lang_item(key));
+				item.is_some_and(
+					|item| matches!(self.get(item).kind, hir::ItemKind::Using { kind } if kind == template),
+				)
+			})
 	}
 
 	pub fn spec_of_path(&self, path: hir::DefPathId) -> Option<SpecInfo> {

@@ -76,6 +76,7 @@ pub fn low_specialize(
 		KindTarget::Expr(expr) => Specialization::spec_expr(ctx, sum, generic, &args, expr),
 		KindTarget::Type(kind) => {
 			let spec = Specialization::spec_type(ctx, sum, generic, &args, kind);
+			crate::TypeLow::check_elements(ctx, sum, spec, &args, it.pos)?;
 
 			hir::Expr {
 				kind: hir::ExprKind::TypeOf { kind: spec },

@@ -257,6 +257,7 @@ impl ExprLow {
 				mir::FloatUnaryOp::Sqrt,
 				val,
 			)?),
+			VecMath { op, args } => Some(Self::low_vec_math(ctx, sum, bbld, it.ety, op, args)?),
 			FloatFn(op, val) => {
 				let op = match op {
 					hir::FloatFn::Floor => mir::FloatUnaryOp::Floor,
@@ -938,6 +939,59 @@ impl ExprLow {
 		}
 	}
 
+
+	/// `Splat` builds the vector from copies of its scalar; the rest are `Math`.
+	fn low_vec_math(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		ety: hir::TypeId,
+		op: hir::VecOp,
+		args: hir::ExprRng,
+	) -> Status<Value> {
+		let kind = TypeLow::low(ctx, sum, ety)?;
+		let mut vals = vec![];
+		for id in ctx.src.extra_get(args) {
+			vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+		}
+
+		use hir::VecOp as V;
+		let op = match op {
+			V::Splat => {
+				let mir::TypeKind::Vector(_, len) = ctx.cre.get(kind).kind else {
+					unreachable!()
+				};
+				let args = ctx.cre.extra(&vec![vals[0]; len as usize]);
+				return Success(
+					mir::Expr::Construct { kind, args }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				);
+			}
+			V::Dot => mir::MathOp::Dot,
+			V::Cross => mir::MathOp::Cross,
+			V::Length => mir::MathOp::Length,
+			V::Normalize => mir::MathOp::Normalize,
+			V::Distance => mir::MathOp::Distance,
+			V::Reflect => mir::MathOp::Reflect,
+			V::Min => mir::MathOp::Min,
+			V::Max => mir::MathOp::Max,
+			V::Clamp => mir::MathOp::Clamp,
+			V::MatTimesVec => mir::MathOp::MatTimesVec,
+			V::VecTimesMat => mir::MathOp::VecTimesMat,
+			V::MatTimesMat => mir::MathOp::MatTimesMat,
+			V::Transpose => mir::MathOp::Transpose,
+			V::Bitcast => mir::MathOp::Bitcast,
+		};
+		let args = ctx.cre.extra(&vals);
+		Success(
+			mir::Expr::Math { op, kind, args }
+				.emit(bbld)
+				.unwrap()
+				.into(),
+		)
+	}
 
 	fn low_syscall(
 		ctx: &mut Ctx,

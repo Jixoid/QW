@@ -442,7 +442,8 @@ impl Infer {
 							| hir::TypeKind::Bool
 							| hir::TypeKind::Char
 							| hir::TypeKind::Str
-					) && ctx.get(type_ty).kind == ctx.get(this_unwrapped).kind);
+					) && ctx.get(type_ty).kind == ctx.get(this_unwrapped).kind)
+					|| TypeMatch::same_instance(ctx, type_ty, this_unwrapped);
 				if !same_ty {
 					continue;
 				}
@@ -657,7 +658,10 @@ impl Infer {
 				else {
 					continue;
 				};
-				if type_ty != target_ty && type_ty != target_unraw_ty {
+				if type_ty != target_ty
+					&& type_ty != target_unraw_ty
+					&& !TypeMatch::same_instance(ctx, type_ty, target_ty)
+				{
 					continue;
 				}
 				let Some(method) = ctx
@@ -780,7 +784,7 @@ impl Infer {
 				else {
 					continue;
 				};
-				if type_ty != this_ty {
+				if type_ty != this_ty && !TypeMatch::same_instance(ctx, type_ty, this_ty) {
 					continue;
 				}
 				let Some(trait_ty) = trait_ty else {
@@ -953,7 +957,7 @@ impl Infer {
 				else {
 					continue;
 				};
-				if type_ty != this_ty {
+				if type_ty != this_ty && !TypeMatch::same_instance(ctx, type_ty, this_ty) {
 					continue;
 				}
 				let Some(trait_ty) = trait_ty else {

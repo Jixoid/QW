@@ -10,7 +10,7 @@
 
 use inkwell::{
 	llvm_sys::core::LLVMConstBitCast,
-	types::AsTypeRef,
+	types::{AsTypeRef, VectorType},
 	values::{
 		AnyValue, AnyValueEnum, ArrayValue, AsValueRef, BasicValue, BasicValueEnum, FloatValue,
 	},
@@ -159,7 +159,7 @@ impl ValueLow {
 				arr_val.as_basic_value_enum()
 			}
 
-			Const::Struct { kind: _, rng } => {
+			Const::Struct { kind, rng } => {
 				let vals = ictx
 					.cre
 					.extra_get(rng)
@@ -172,7 +172,14 @@ impl ValueLow {
 					})
 					.collect_vec();
 
-				ictx.ctx.const_struct(&vals, false).as_basic_value_enum()
+				match ictx.cre.get(kind).kind {
+					qwc_mir::TypeKind::Vector(..) => VectorType::const_vector(&vals).as_basic_value_enum(),
+					qwc_mir::TypeKind::Matrix { col, .. } => {
+						let col_ty = any_type_to_basic(TypeLow::low(ictx, ictx.cre.get(col)));
+						unsafe { ArrayValue::new_const_array(&col_ty, &vals) }.as_basic_value_enum()
+					}
+					_ => ictx.ctx.const_struct(&vals, false).as_basic_value_enum(),
+				}
 			}
 		}
 	}

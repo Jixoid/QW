@@ -73,6 +73,12 @@ lang_keys! {
 	Type "type::Ordering" => TypeOrdering,
 	Type "type::Option" => TypeOption,
 	Type "type::Result" => TypeResult,
+	Type "type::vec2" => TypeVec2,
+	Type "type::vec3" => TypeVec3,
+	Type "type::vec4" => TypeVec4,
+	Type "type::mat2" => TypeMat2,
+	Type "type::mat3" => TypeMat3,
+	Type "type::mat4" => TypeMat4,
 
 	Trait "trait::Add" => TraitAdd,
 	Trait "trait::Sub" => TraitSub,
@@ -179,6 +185,30 @@ lang_keys! {
 	Op "fn::float::min" => OpFloatMin,
 	Op "fn::float::max" => OpFloatMax,
 	Op "fn::float::clamp" => OpFloatClamp,
+	Op "fn::float::to_bits" => OpFloatToBits,
+	Op "fn::int::bits_to_float" => OpIntBitsToFloat,
+	Op "fn::vec::add" => OpVecAdd,
+	Op "fn::vec::sub" => OpVecSub,
+	Op "fn::vec::mul" => OpVecMul,
+	Op "fn::vec::div" => OpVecDiv,
+	Op "fn::vec::rem" => OpVecRem,
+	Op "fn::vec::add_assign" => OpVecAddAssign,
+	Op "fn::vec::sub_assign" => OpVecSubAssign,
+	Op "fn::vec::mul_assign" => OpVecMulAssign,
+	Op "fn::vec::div_assign" => OpVecDivAssign,
+	Op "fn::vec::rem_assign" => OpVecRemAssign,
+	Op "fn::vec::neg" => OpVecNeg,
+	Op "fn::vec::splat" => OpVecSplat,
+	Op "fn::vec::dot" => OpVecDot,
+	Op "fn::vec::cross" => OpVecCross,
+	Op "fn::vec::length" => OpVecLength,
+	Op "fn::vec::normalize" => OpVecNormalize,
+	Op "fn::vec::distance" => OpVecDistance,
+	Op "fn::vec::reflect" => OpVecReflect,
+	Op "fn::mat::mul_vec" => OpMatMulVec,
+	Op "fn::mat::vec_mul" => OpMatVecMul,
+	Op "fn::mat::mul" => OpMatMul,
+	Op "fn::mat::transpose" => OpMatTranspose,
 	Op "fn::bool::eq" => OpBoolEq,
 	Op "fn::bool::ne" => OpBoolNe,
 	Op "fn::bool::bitand" => OpBoolBitand,
@@ -218,6 +248,35 @@ lang_keys! {
 }
 
 impl LangKey {
+	/// The number of components of a `type::vecN` or of columns of a `type::matN`.
+	pub fn vec_len(self) -> Option<u32> {
+		match self {
+			Self::TypeVec2 => Some(2),
+			Self::TypeVec3 => Some(3),
+			Self::TypeVec4 => Some(4),
+			_ => None,
+		}
+	}
+
+	pub fn mat_len(self) -> Option<u32> {
+		match self {
+			Self::TypeMat2 => Some(2),
+			Self::TypeMat3 => Some(3),
+			Self::TypeMat4 => Some(4),
+			_ => None,
+		}
+	}
+
+	/// The `type::vecN` the columns of a `type::matN` are.
+	pub fn mat_column(self) -> Option<Self> {
+		match self {
+			Self::TypeMat2 => Some(Self::TypeVec2),
+			Self::TypeMat3 => Some(Self::TypeVec3),
+			Self::TypeMat4 => Some(Self::TypeVec4),
+			_ => None,
+		}
+	}
+
 	pub fn parse(name: &str) -> Option<Self> {
 		Self::ALL.iter().copied().find(|k| k.name() == name)
 	}

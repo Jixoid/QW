@@ -138,7 +138,53 @@ impl LangBind {
 			);
 		}
 
+		Self::check_shape(ctx, sum, key, item, pos)?;
 		ctx.cre.push_lang(key, item);
+		Status::Success(())
+	}
+
+	/// `type::vecN` is a struct of N fields of one type; `type::matN` one of N `type::vecN` fields.
+	fn check_shape(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		key: LangKey,
+		item: hir::ItemId,
+		pos: Span,
+	) -> Status<()> {
+		let (len, column) = match (key.vec_len(), key.mat_len()) {
+			(Some(len), _) => (len, None),
+			(_, Some(len)) => (len, key.mat_column()),
+			_ => return Status::Success(()),
+		};
+		let hir::ItemKind::Using { kind } = ctx.cre.get(item).kind else {
+			unreachable!()
+		};
+		let fields: Vec<hir::TypeId> = match ctx.get(kind).kind {
+			hir::TypeKind::ItemStruct { fields, .. } => ctx
+				.extra_get(fields)
+				.map(|id| match *ctx.get(id) {
+					hir::Thing::NamedType(_, ty) => ty,
+					_ => unreachable!(),
+				})
+				.collect(),
+			_ => vec![],
+		};
+		let fits = fields.len() == len as usize
+			&& fields.iter().all(|&ty| ty == fields[0])
+			&& column.is_none_or(|column| ctx.lang_type_of(fields[0]) == Some(column));
+		if !fits {
+			let expected = match column {
+				Some(column) => format!("a struct of {len} `{}` fields", column.name()),
+				None => format!("a struct of {len} fields of one type"),
+			};
+			ret_err!(
+				sum,
+				Message::error(
+					LANG_TYPE_X_MUST_BE_X.args(&[key.name(), &expected]),
+					Label::new_pos(pos)
+				)
+			);
+		}
 		Status::Success(())
 	}
 

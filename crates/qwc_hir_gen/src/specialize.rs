@@ -15,7 +15,7 @@ use qwc_hir::{self as hir, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
 
 use crate::{
-	Ctx, ExprLow, FunCtx, TypeLow,
+	Ctx, ExprLow, FunCtx, HiddenSpace, TypeLow,
 	infer_lit::{PendingFloatLit, PendingIntLit},
 	type_p::TypeMatch,
 };
@@ -698,6 +698,7 @@ impl<'a> Specialization<'a> {
 				kind: t!(kind),
 				fields: r!(fields),
 			},
+			K::VecMath { op, args } => K::VecMath { op, args: r!(args) },
 
 			K::IntArithmetic { op, flg, lhs, rhs } => K::IntArithmetic {
 				op,
@@ -828,7 +829,9 @@ impl<'a> Specialization<'a> {
 	}
 
 	fn owns(&self, ctx: &Ctx, item: hir::ItemId) -> bool {
-		if ctx.cmap.generic_items.get(&item) == Some(&self.generic) {
+		if ctx.cmap.generic_items.get(&item) == Some(&self.generic)
+			|| HiddenSpace::hidden_of(ctx, item) == Some(self.generic)
+		{
 			return true;
 		}
 		let hir::ItemKind::GenericNS { rng, .. } = ctx.get(self.generic).kind else {
@@ -874,9 +877,13 @@ impl<'a> Specialization<'a> {
 
 				let kind = self.sub_spec_type(ctx, sum, kind);
 
-				// Every crate emits its own private copy of an instance.
+				// Every crate emits its own private copy of an instance; one that fills only the
+				// type parameters still leaves the hidden spaces open.
 				let mut attr = it.attr;
-				attr.remove(hir::ItemAttr::Entry | hir::ItemAttr::Template);
+				attr.remove(hir::ItemAttr::Entry);
+				if HiddenSpace::hidden_of(ctx, id).is_none_or(|hidden| hidden == self.generic) {
+					attr.remove(hir::ItemAttr::Template);
+				}
 
 				let new_id = hir::Item {
 					kind: hir::ItemKind::Function { kind, expr: None },

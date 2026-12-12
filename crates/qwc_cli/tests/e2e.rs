@@ -3310,3 +3310,156 @@ pub fun main() {
 	);
 	assert_eq!(code, 136);
 }
+
+
+#[test]
+fn e2e_gpu_vectors_and_matrices() {
+	let env = QwTestEnv::new("gpu_vectors");
+	let code = env.compile_and_run(
+		r#"
+use core::gpu::*;
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let a = vec3::new(1.0, 2.0, 3.0);
+	let b = 2.0 * a + vec3::splat(1.0);             // 3 5 7
+	var c = b; c -= a; c *= 2.0;                     // 4 6 8
+	let m = mat4::<f32>::identity();
+	let p = m * vec4::new(1.0, 2.0, 3.0, 4.0);      // 1 2 3 4
+	let m3 = mat3::from(m);
+	let q = m3 * a;                                  // 1 2 3
+	var mm = m3;
+	mm[1].y = 5.0;
+	let r = mm * a;                                  // 1 10 3
+	let n = vec3::new(0.0, 1.0, 0.0);
+	let refl = vec3::new(1.0, -1.0, 0.0).reflect(n); // 1 1 0
+	let fl = vec3::new(1.5, -1.5, 2.9).floor();      // 1 -2 2
+	let h = (vec2::new(3.0, 4.0).normalize() * 10.0).length();  // 10
+	let ab = vec3::new(-1.0, 4.0, -9.0).abs().sqrt();            // 1 2 3
+	let cl = vec3::new(-1.0, 0.5, 9.0).clamp(vec3::splat(0.0), vec3::splat(1.0)); // 0 .5 1
+	let bits = vec2::new(1.0, 0.0).to_bits();        // 0x3f800000, 0
+	let back = vec2::from_bits(bits);
+	let iv = ivec3 { x: 1, y: 2, z: 3 } * 3;         // 3 6 9
+	let mt = (m3 * mat3::<f32>::identity()).transpose();
+	let s = b.x + b.y + b.z                          // 15
+		+ c.x + c.y + c.z                              // 18 -> 33
+		+ p.w + q.z + r.y                              // 17 -> 50
+		+ refl.y + fl.y + h                            // 9 -> 59
+		+ ab.x + ab.y + ab.z + cl.y + cl.z             // 7.5 -> 66.5
+		+ back.x + mt.c2.z                             // 2 -> 68.5
+		+ a.cross(n).z + a.dot(n);                     // 1 + 2 -> 71.5
+	exit(s as i32 + iv.z + (bits.x >> 24) as i32);   // 71 + 9 + 63 = 143
+}
+"#,
+	);
+	assert_eq!(code, 143);
+}
+
+#[test]
+fn e2e_gpu_swizzle() {
+	let env = QwTestEnv::new("gpu_swizzle");
+	let code = env.compile_and_run(
+		r#"
+use core::gpu::*;
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var v = vec4::new(1.0, 2.0, 3.0, 4.0);
+	let a = v.:wzyx;                 // 4 3 2 1
+	let b = v.:xxy;                  // 1 1 2
+	let c = v.:rgb + v.:stp;         // 2 4 6
+	v.:zx = vec2::new(10.0, 20.0);   // v = 20 2 10 4
+	v.:a = 7.0;                      // v = 20 2 10 7
+	let s = a.x * 1000.0 + b.z * 100.0 + c.z * 10.0 + v.x + v.z + v.:q; // 4000+200+60+37
+	exit((s as i32) % 256);          // 4297 % 256 = 201
+}
+"#,
+	);
+	assert_eq!(code, 201);
+}
+
+#[test]
+fn e2e_gpu_errors() {
+	let env = QwTestEnv::new("gpu_errors");
+	for (body, code) in [
+		(
+			"use core::gpu::*;\nstruct S { a: i32; }\nfun g() { let v: vec3<S> = vec3::<S> { x: S { a: 1 }, y: S { a: 1 }, z: S { a: 1 } }; }",
+			"E0061",
+		),
+		(
+			"use core::gpu::*;\nfun g() { let v = ivec3 { x: 1, y: 2, z: 3 }.normalize(); }",
+			"E0062",
+		),
+		(
+			"use core::gpu::*;\nfun g() { let v = vec2::new(1.0, 2.0); let w = v.:xyz; }",
+			"E0053",
+		),
+		(
+			"![lang = \"type::vec3\"]\npub struct V { pub x: f32; }",
+			"E003e",
+		),
+	] {
+		env.check_err(body, code);
+	}
+}
+
+
+#[test]
+fn e2e_gpu_ggx_schlick() {
+	let env = QwTestEnv::new("gpu_ggx");
+	let code = env.compile_and_run(
+		r#"
+use core::gpu::*;
+
+![C]
+fun exit(code: i32);
+
+// GGX normal distribution
+fun ggx(n: vec3, h: vec3, roughness: f32) -> f32 {
+	let a = roughness * roughness;
+	let a2 = a * a;
+	let nh = n.dot(h).max(0.0);
+	let d = nh * nh * (a2 - 1.0) + 1.0;
+	a2 / (3.14159265 * d * d)
+}
+
+// Schlick Fresnel
+fun schlick(f0: vec3, cos: f32) -> vec3 {
+	let k = 1.0 - cos.clamp(0.0, 1.0);
+	let k5 = k * k * k * k * k;
+	f0 + (vec3::splat(1.0) - f0) * k5
+}
+
+![entry]
+pub fun main() {
+	let n = vec3::new(0.0, 1.0, 0.0);
+	let l = vec3::new(1.0, 1.0, 0.0).normalize();
+	let v = vec3::new(-1.0, 1.0, 0.0).normalize();
+	let h = (l + v).normalize();
+	let d = ggx(n, h, 0.5);                          // 5.093
+	let f = schlick(vec3::splat(0.04), v.dot(h));    // 0.0421
+	exit((d * 10.0) as i32 + (f.:g * 1000.0) as i32);   // 50 + 42 = 92
+}
+"#,
+	);
+	assert_eq!(code, 92);
+}
+
+#[test]
+fn e2e_simd_vector_has_no_gpu_methods() {
+	let env = QwTestEnv::new("simd_no_gpu");
+	for (body, code) in [
+		("fun f(a: [f32 * 3]) -> [f32 * 2] { a.:xy }", "E0053"),
+		("fun f(a: [f32 * 3]) -> f32 { a.dot(a) }", "E0012"),
+		("fun f(a: [f32 * 3]) -> f32 { a.x }", "E0012"),
+		("fun f() -> [f32 * 3] { [f32 * 3](1.0, 2.0, 3.0) }", "E0016"),
+	] {
+		env.check_err(body, code);
+	}
+}

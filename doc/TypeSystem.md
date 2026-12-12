@@ -224,6 +224,24 @@ var buffer: [u8; 1024] = [0_u8; 1024];
 let pattern: [i32; 4] = [1, 2; 2];
 ```
 
+### GPU vectors and matrices (`core::gpu`)
+
+`vec2`..`vec4` and `mat2`..`mat4` are ordinary generic structs in `core::gpu` (`generic<T = f32>`, so a bare `vec3` is `vec3<f32>`), bound to `type::vecN` / `type::matN`. A `vecN` has `N` fields of one scalar type (`x y z w`); a `matN` has `N` `vecN` columns (`c0`..). Their instances lower to a hardware vector `<N x T>` and to `N` column vectors, so `vec3<f32>` takes 16 bytes and `mat3<f32>` 48. The aliases `dvecN`, `ivecN`, `uvecN`, `bvecN` and `dmatN` name the other element types. `[T * N]` gains none of this.
+
+```qw
+use core::gpu::*;
+
+let n = vec3::new(0.0, 1.0, 0.0);
+let v = 2.0 * vec3::splat(1.0) + n;      // operators through core::ops impls
+let m = mat3::new(n, n, n);
+let p = m * v;                           // fn::mat::mul_vec
+let l = v.reflect(n).normalize().dot(n);
+var c = vec4::new(1.0, 0.5, 0.25, 1.0);
+c.:rg = c.:gr;                           // swizzle properties: xyzw, rgba, stpq
+```
+
+Swizzles are generated properties (`core/gen/swizzle.py`); those without a repeated component can be assigned. On SPIR-V the column index `m[i]` and `matN::identity()` are not declared (functions cannot return references there, and `core`'s non-generic bodies are not part of a shader module); use `m.c0` ….
+
 ---
 
 ## 6. Generics

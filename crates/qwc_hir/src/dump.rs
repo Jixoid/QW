@@ -995,6 +995,17 @@ impl DumpHandler for Expr {
 				write!(f, ".sqrt()")?;
 			}
 
+			ExprKind::VecMath { op, args } => {
+				write!(f, "{}(", format!("{op:?}").to_lowercase())?;
+				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, "{}", punct(", "))?;
+					}
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
+
 			ExprKind::FloatFn(op, val) => {
 				val.dump(ctx, f, indent)?;
 				write!(f, ".{}()", format!("{op:?}").to_lowercase())?;

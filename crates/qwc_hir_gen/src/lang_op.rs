@@ -30,6 +30,14 @@ pub(crate) struct OpCheck {
 	pos: Span,
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Scalar {
+	Int,
+	Float,
+	Other,
+}
+
+
 /// Methods bound to a `fn::<class>::<op>` key: the compiler emits the operation inline.
 pub struct LangOp;
 
@@ -74,6 +82,17 @@ impl LangOp {
 			BoolConditionOp as BC, BoolLogicOp as BL, FloatArithmeticOp as FA, FloatConditionOp as FC,
 			IntArithmeticOp as IA, IntConditionOp as IC, IntLogicOp as IL,
 		};
+
+		if let Some(expr) = Self::build_vec(ctx, key, args, ety, pos) {
+			return expr;
+		}
+		// An instance of a generic `impl` may not fit the operation
+		let class = Self::class(ctx, ctx.cre.get(args[0]).ety);
+		if (key.name().starts_with("fn::float::") && class != Scalar::Float)
+			|| (key.name().starts_with("fn::int::") && class != Scalar::Int)
+		{
+			return None;
+		}
 
 		let lhs = args[0];
 		let rhs = args.get(1).copied();
@@ -205,6 +224,233 @@ impl LangOp {
 		)
 	}
 
+	/// Why `key` was not emitted for `args`: a vector or matrix of the wrong components, or an
+	/// operation without an inline form.
+	fn not_built(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		key: LangKey,
+		args: &[hir::ExprId],
+		pos: Span,
+	) -> Message {
+		if let Some(&first) = args.first() {
+			let ty = Self::unref(ctx, ctx.cre.get(first).ety);
+			if Self::is_vec(ctx, ty) {
+				return Message::error(
+					LANG_OPERATION_X_DOES_NOT_APPLY_TO_X.args(&[key.name(), &ctx.type_name(sum, ty)]),
+					Label::new_pos(pos),
+				);
+			}
+		}
+		Message::error(
+			LANG_OPERATION_X_CANNOT_BE_CALLED.args(&[key.name()]),
+			Label::new_pos(pos),
+		)
+	}
+
+	/// The operations on vectors and matrices; `None` for the other keys.
+	fn build_vec(
+		ctx: &mut Ctx,
+		key: LangKey,
+		args: &[hir::ExprId],
+		ety: hir::TypeId,
+		pos: Span,
+	) -> Option<Option<hir::ExprId>> {
+		use LangKey::*;
+		use hir::ExprKind as K;
+		use hir::{FloatArithmeticOp as FA, IntArithmeticOp as IA, VecOp as V};
+
+		let mut lhs = args[0];
+		let mut rhs = args.get(1).copied();
+		let lhs_ty = ctx.cre.get(lhs).ety;
+		let is_vec = Self::is_vec(ctx, lhs_ty);
+		let class = Self::class(ctx, lhs_ty);
+		let flg = hir::IntArithmeticFlg::Overflow;
+
+		// A scalar beside a vector is splatted to it
+		let arith_key = matches!(
+			key,
+			OpVecAdd
+				| OpVecSub
+				| OpVecMul
+				| OpVecDiv
+				| OpVecRem
+				| OpVecAddAssign
+				| OpVecSubAssign
+				| OpVecMulAssign
+				| OpVecDivAssign
+				| OpVecRemAssign
+		);
+		if arith_key && let Some(r) = rhs {
+			let rhs_ty = ctx.cre.get(r).ety;
+			match (is_vec, Self::is_vec(ctx, rhs_ty)) {
+				(true, false) => {
+					let vec_ty = Self::unref(ctx, lhs_ty);
+					rhs = Some(Self::vec_math(ctx, V::Splat, &[r], vec_ty, pos));
+				}
+				(false, true) => lhs = Self::vec_math(ctx, V::Splat, &[lhs], rhs_ty, pos),
+				_ => {}
+			}
+		}
+		let class = if is_vec {
+			class
+		} else {
+			Self::class(ctx, ctx.cre.get(lhs).ety)
+		};
+
+		let arith = |class, lhs, rhs, fa, ia| match class {
+			Scalar::Float => Some(K::FloatArithmetic { op: fa, lhs, rhs }),
+			Scalar::Int => Some(K::IntArithmetic {
+				op: ia,
+				flg,
+				lhs,
+				rhs,
+			}),
+			Scalar::Other => None,
+		};
+		let assign = |class, lhs, rhs, fa, ia| match class {
+			Scalar::Float => Some(K::AssignFloatArithmetic { op: fa, lhs, rhs }),
+			Scalar::Int => Some(K::AssignIntArithmetic {
+				op: ia,
+				flg,
+				lhs,
+				rhs,
+			}),
+			Scalar::Other => None,
+		};
+		let float = class == Scalar::Float;
+
+		let kind = match key {
+			OpVecAdd => arith(class, lhs, rhs?, FA::Add, IA::Add),
+			OpVecSub => arith(class, lhs, rhs?, FA::Sub, IA::Sub),
+			OpVecMul => arith(class, lhs, rhs?, FA::Mul, IA::Mul),
+			OpVecDiv => arith(class, lhs, rhs?, FA::Div, IA::Div),
+			OpVecRem => arith(class, lhs, rhs?, FA::Rem, IA::Rem),
+			OpVecAddAssign => assign(class, lhs, rhs?, FA::Add, IA::Add),
+			OpVecSubAssign => assign(class, lhs, rhs?, FA::Sub, IA::Sub),
+			OpVecMulAssign => assign(class, lhs, rhs?, FA::Mul, IA::Mul),
+			OpVecDivAssign => assign(class, lhs, rhs?, FA::Div, IA::Div),
+			OpVecRemAssign => assign(class, lhs, rhs?, FA::Rem, IA::Rem),
+			OpVecNeg => match class {
+				Scalar::Float => Some(K::FloatNeg(lhs)),
+				Scalar::Int => Some(K::IntNeg(lhs)),
+				Scalar::Other => None,
+			},
+			OpVecSplat => Some(K::VecMath {
+				op: V::Splat,
+				args: ctx.cre.extra(&[lhs]),
+			}),
+
+			OpVecDot | OpVecCross | OpVecLength | OpVecNormalize | OpVecDistance | OpVecReflect
+			| OpMatMulVec | OpMatVecMul | OpMatMul | OpMatTranspose => {
+				let op = match key {
+					OpVecDot => V::Dot,
+					OpVecCross => V::Cross,
+					OpVecLength => V::Length,
+					OpVecNormalize => V::Normalize,
+					OpVecDistance => V::Distance,
+					OpVecReflect => V::Reflect,
+					OpMatMulVec => V::MatTimesVec,
+					OpMatVecMul => V::VecTimesMat,
+					OpMatMul => V::MatTimesMat,
+					_ => V::Transpose,
+				};
+				float.then(|| K::VecMath {
+					op,
+					args: ctx.cre.extra(args),
+				})
+			}
+
+			OpFloatMin | OpFloatMax | OpFloatClamp if is_vec => {
+				let op = match key {
+					OpFloatMin => V::Min,
+					OpFloatMax => V::Max,
+					_ => V::Clamp,
+				};
+				float.then(|| K::VecMath {
+					op,
+					args: ctx.cre.extra(args),
+				})
+			}
+			OpFloatToBits | OpIntBitsToFloat => {
+				let from = if key == OpFloatToBits {
+					Scalar::Float
+				} else {
+					Scalar::Int
+				};
+				(class == from).then(|| K::VecMath {
+					op: V::Bitcast,
+					args: ctx.cre.extra(&[lhs]),
+				})
+			}
+
+			_ => return None,
+		};
+
+		Some(kind.map(|kind| {
+			hir::Expr {
+				kind,
+				category: ExprCategory::RValue,
+				pos,
+				ety,
+			}
+			.push(ctx.cre)
+		}))
+	}
+
+	fn vec_math(
+		ctx: &mut Ctx,
+		op: hir::VecOp,
+		args: &[hir::ExprId],
+		ety: hir::TypeId,
+		pos: Span,
+	) -> hir::ExprId {
+		hir::Expr {
+			kind: hir::ExprKind::VecMath {
+				op,
+				args: ctx.cre.extra(args),
+			},
+			category: ExprCategory::RValue,
+			pos,
+			ety,
+		}
+		.push(ctx.cre)
+	}
+
+	fn unref(ctx: &Ctx, ty: hir::TypeId) -> hir::TypeId {
+		let ty = ctx.resolve_infer(ty);
+		match ctx.get(ty).kind {
+			hir::TypeKind::Ref { kind, .. } => ctx.resolve_infer(kind),
+			_ => ty,
+		}
+	}
+
+	fn is_vec(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		let ty = Self::unref(ctx, ty);
+		ctx
+			.lang_type_of(ty)
+			.is_some_and(|key| key.vec_len().is_some() || key.mat_len().is_some())
+	}
+
+	/// Whether `ty`, or the components of the vector or matrix `ty`, are integers or floats.
+	fn class(ctx: &Ctx, ty: hir::TypeId) -> Scalar {
+		let ty = Self::unref(ctx, ty);
+		if Self::is_vec(ctx, ty)
+			&& let hir::TypeKind::ItemStruct { fields, .. } = ctx.get(ty).kind
+			&& let Some(first) = ctx.get_krate(ty.cid()).extra_get(fields).next()
+			&& let hir::Thing::NamedType(_, field) = *ctx.get(first)
+		{
+			return Self::class(ctx, field);
+		}
+		match ctx.get(ty).kind {
+			hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_) | hir::TypeKind::InferInt(_) => {
+				Scalar::Int
+			}
+			hir::TypeKind::Float(_) | hir::TypeKind::InferFloat(_) => Scalar::Float,
+			_ => Scalar::Other,
+		}
+	}
+
 	/// `!flags`: the bits are inverted and those no value defines are cleared.
 	fn flags_not(
 		ctx: &mut Ctx,
@@ -287,13 +533,7 @@ impl LangOp {
 
 		match Self::build(ctx, key, args, ety, pos) {
 			Some(expr) => Success(Some(expr)),
-			None => ret_err!(
-				sum,
-				Message::error(
-					LANG_OPERATION_X_CANNOT_BE_CALLED.args(&[key.name()]),
-					Label::new_pos(pos)
-				)
-			),
+			None => ret_err!(sum, Self::not_built(ctx, sum, key, args, pos)),
 		}
 	}
 

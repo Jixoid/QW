@@ -199,6 +199,7 @@ fn low_trait_op(
 	if let Some(expr) = LangOp::literal(ctx, op_trt, sid, &[lhs, rhs], lit_ety, pos) {
 		return Success(expr);
 	}
+	fix_literal_lhs(ctx, sum, op_trt, sid, lhs, rhs, pos)?;
 
 	let (op_fun, op_ret) =
 		Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, sid, pos).map_err(|| {
@@ -254,6 +255,51 @@ fn low_trait_op(
 		ety: op_ret,
 	}
 	.push_ok(ctx.cre)
+}
+
+/// A literal `lhs` beside a typed `rhs` takes the first type of its class whose impl of the
+/// operator accepts `rhs`, as in `2.0 * v`.
+fn fix_literal_lhs(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	op_trt: hir::TypeId,
+	sid: Sid,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+	pos: Span,
+) -> Status<()> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let is_literal = |ctx: &Ctx, ty| {
+		matches!(
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::InferInt(..) | hir::TypeKind::InferFloat(..)
+		)
+	};
+	if !is_literal(ctx, lhs_ety) || is_literal(ctx, ctx.cre.get(rhs).ety) {
+		return Success(());
+	}
+
+	let p = ctx.prims;
+	let candidates = match ctx.get(ctx.resolve_infer(lhs_ety)).kind {
+		hir::TypeKind::InferFloat(..) => vec![p.ty_f32, p.ty_f64, p.ty_f16, p.ty_f128],
+		_ => vec![
+			p.ty_i32, p.ty_i64, p.ty_u32, p.ty_u64, p.ty_isize, p.ty_usize, p.ty_i8, p.ty_i16, p.ty_i128,
+			p.ty_u8, p.ty_u16, p.ty_u128,
+		],
+	};
+	for ty in candidates {
+		let probe = hir::Expr {
+			ety: ty,
+			..*ctx.cre.get(lhs)
+		}
+		.push(ctx.cre);
+		let found =
+			Infer::lookup_method_with_trait(ctx, &mut Summary::new(), op_trt, probe, rhs, sid, pos);
+		if found.is_success() {
+			return TypeMatch::matches(ctx, sum, ty, lhs_ety, pos, None);
+		}
+	}
+	Success(())
 }
 
 /// `arg`, referenced if the parameter takes a reference.
@@ -472,12 +518,7 @@ pub fn low_assign(
 		);
 	}
 
-	let lhs_hir = if let ast::ExprKind::Index { callee, args } = ctx.src.get(lhs).kind {
-		let idx_ast = ctx.src.get(lhs);
-		low_index(ctx, fctx, sum, idx_ast, callee, args, true)?
-	} else {
-		ExprLow::low(ctx, fctx, sum, lhs)?
-	};
+	let lhs_hir = low_place(ctx, fctx, sum, lhs, true)?;
 	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
@@ -528,12 +569,7 @@ pub fn low_assign_op(
 		);
 	}
 
-	let lhs_hir = if let ast::ExprKind::Index { callee, args } = ctx.src.get(lhs).kind {
-		let idx_ast = ctx.src.get(lhs);
-		low_index(ctx, fctx, sum, idx_ast, callee, args, true)?
-	} else {
-		ExprLow::low(ctx, fctx, sum, lhs)?
-	};
+	let lhs_hir = low_place(ctx, fctx, sum, lhs, true)?;
 	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
@@ -613,7 +649,7 @@ pub fn low_index(
 	args: ast::ExprRng,
 	want_mut: bool,
 ) -> Status<hir::ExprId> {
-	let target = ExprLow::low(ctx, fctx, sum, callee)?;
+	let target = low_place(ctx, fctx, sum, callee, want_mut)?;
 	err_bypass!(ctx, it.pos, target);
 
 	let mut arg_ids = Vec::with_capacity(args.count() as usize);
@@ -1339,9 +1375,41 @@ pub fn low_member(
 	rng: ast::ExprRng,
 ) -> Status<hir::ExprId> {
 	let ids = ctx.src.extra_get(rng).collect_vec();
-	let mut current_id = ExprLow::low(ctx, fctx, sum, ids[0])?;
+	let head = ExprLow::low(ctx, fctx, sum, ids[0])?;
+	low_member_chain(ctx, sum, it, head, &ids[1..])
+}
 
-	for &id in &ids[1..] {
+/// `id` as a place; one to assign through takes `IndexMut` for the indexing that leads to it,
+/// as in `m[1].y = v` and `m[1][2] = v`.
+pub fn low_place(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	id: ast::ExprId,
+	want_mut: bool,
+) -> Status<hir::ExprId> {
+	let it = ctx.src.get(id);
+	match it.kind {
+		ast::ExprKind::Index { callee, args } => low_index(ctx, fctx, sum, it, callee, args, want_mut),
+		ast::ExprKind::Member(rng) if want_mut => {
+			let ids = ctx.src.extra_get(rng).collect_vec();
+			let head = low_place(ctx, fctx, sum, ids[0], true)?;
+			low_member_chain(ctx, sum, it, head, &ids[1..])
+		}
+		_ => ExprLow::low(ctx, fctx, sum, id),
+	}
+}
+
+fn low_member_chain(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	head: hir::ExprId,
+	ids: &[ast::ExprId],
+) -> Status<hir::ExprId> {
+	let mut current_id = head;
+
+	for &id in ids {
 		err_bypass!(ctx, it.pos, current_id);
 
 		let ast::ExprKind::Nick(ident) = ctx.src.get(id).kind else {

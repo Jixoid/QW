@@ -48,6 +48,27 @@ impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
 	pub fn get_symbol(&self, id: hir::ItemId) -> Option<&str> {
 		self.expmaps.get(&id.cid()).and_then(|exp| exp.symbol(&id))
 	}
+
+	/// The `type::` key bound to `ty`, or to the generic type `ty` is an instance of.
+	pub fn lang_type_of(&self, ty: hir::TypeId) -> Option<hir::LangKey> {
+		let template = match self.get(ty).kind.path().map(|path| *self.get(path)) {
+			Some(hir::DefPath::Spec {
+				origin: hir::SpecOrigin::Type(template),
+				..
+			}) => template,
+			_ => ty,
+		};
+		hir::LangKey::ALL
+			.iter()
+			.copied()
+			.filter(|key| key.ns() == hir::LangNs::Type)
+			.find(|&key| {
+				let item = self.src.lang_item(key).or_else(|| self.deps.lang_item(key));
+				item.is_some_and(
+					|item| matches!(self.get(item).kind, hir::ItemKind::Using { kind } if kind == template),
+				)
+			})
+	}
 }
 
 pub struct CacheMap {

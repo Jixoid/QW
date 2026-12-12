@@ -440,7 +440,7 @@ impl TypeLow {
 pub struct TypeMatch;
 
 impl TypeMatch {
-	fn same_instance(ctx: &Ctx, ty1: hir::TypeId, ty2: hir::TypeId) -> bool {
+	pub(crate) fn same_instance(ctx: &Ctx, ty1: hir::TypeId, ty2: hir::TypeId) -> bool {
 		let (Some(s1), Some(s2)) = (ctx.spec_of_type(ty1), ctx.spec_of_type(ty2)) else {
 			return false;
 		};

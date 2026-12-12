@@ -111,6 +111,30 @@ pub enum FloatConditionOp {
 }
 
 
+/// Vector and matrix operations; the operands are instances of the `type::vecN` / `type::matN`
+/// types and their scalars.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum VecOp {
+	/// A vector with every component set to one scalar.
+	Splat,
+	Dot,
+	Cross,
+	Length,
+	Normalize,
+	Distance,
+	Reflect,
+	Min,
+	Max,
+	Clamp,
+	MatTimesVec,
+	VecTimesMat,
+	MatTimesMat,
+	Transpose,
+	/// The same bits as another type of the same size.
+	Bitcast,
+}
+
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum FloatFn {
 	Floor,
@@ -337,6 +361,10 @@ pub enum ExprKind {
 	FloatAbs(ExprId),
 	FloatSqrt(ExprId),
 	FloatFn(FloatFn, ExprId),
+	VecMath {
+		op: VecOp,
+		args: ExprRng,
+	},
 	FloatMin(ExprId, ExprId),
 	FloatMax(ExprId, ExprId),
 
@@ -508,7 +536,7 @@ impl ExprKind {
 				rng(args, &mut f);
 			}
 
-			CombinatedInit { fields, .. } => rng(fields, &mut f),
+			CombinatedInit { fields, .. } | VecMath { args: fields, .. } => rng(fields, &mut f),
 		}
 	}
 }

@@ -75,7 +75,15 @@ impl TypeLow {
 
 			// Combinated
 			Struct(rng) => Self::low_struct(ctx, sum, id, rng, id.cid())?,
-			ItemStruct { fields: rng, .. } => Self::low_struct(ctx, sum, id, rng, id.cid())?,
+			ItemStruct { fields: rng, .. } => match ctx.lang_type_of(id) {
+				Some(key) if key.vec_len().is_some() || key.mat_len().is_some() => {
+					match Self::low_vec_mat(ctx, sum, key, rng, id.cid())? {
+						Some(ty) => ty,
+						None => Self::low_struct(ctx, sum, id, rng, id.cid())?,
+					}
+				}
+				_ => Self::low_struct(ctx, sum, id, rng, id.cid())?,
+			},
 			Tuple(rng) => Self::low_tuple(ctx, sum, rng, id.cid())?,
 			ItemTuple { fields: rng, .. } => Self::low_tuple(ctx, sum, rng, id.cid())?,
 
@@ -247,6 +255,36 @@ impl TypeLow {
 			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
 		}
 		.push_ok(ctx.cre)
+	}
+
+
+	/// `type::vecN` and `type::matN`: N fields of one scalar, or of one `type::vecN`. `None` for
+	/// other fields; HIR rejects those where the instance is written.
+	fn low_vec_mat(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		key: hir::LangKey,
+		rng: hir::ThingRng,
+		cid: hir::CID,
+	) -> Status<Option<mir::TypeId>> {
+		let first = ctx.get_krate(cid).extra_get(rng).next().unwrap();
+		let hir::Thing::NamedType(_, field) = *ctx.get(first) else {
+			unreachable!()
+		};
+		let field = Self::low(ctx, sum, field)?;
+		let kind = match (key.vec_len(), key.mat_len(), ctx.cre.get(field).kind) {
+			(Some(len), _, mir::TypeKind::Int(..) | mir::TypeKind::Float(_) | mir::TypeKind::Bool) => {
+				mir::TypeKind::Vector(field, len)
+			}
+			(_, Some(cols), mir::TypeKind::Vector(..)) => mir::TypeKind::Matrix { col: field, cols },
+			_ => return Success(None),
+		};
+		let ty = mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push(ctx.cre);
+		Success(Some(ty))
 	}
 
 

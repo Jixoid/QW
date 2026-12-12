@@ -341,7 +341,7 @@ let a = r.:area;       // get
 - Kodlar: `E004f` bilinmeyen erişimci, `E0050` iki kez tanımlı erişimci, `E0051` getter yalnız `self` alır, `E0052` setter `self` ve bir değer alır, `E0053` property yok, `E0054` setter yok, `E0055` getter yok, `E0056` yer değil.
 - Testler: `e2e_properties`, `e2e_property_errors`.
 
-Faz 2 için açık nokta: swizzle property'leri SPIR-V'de gövdesiz ve `![lang]` ile bir işleme bağlı olmalı. Öznitelikler bugün `prop`'un tamamına uygulanıyor (iki erişimci aynı özniteliği alır); erişimci başına öznitelik ve bileşen indislerini taşıyan tek bir işlem Faz 2.4'te karara bağlanır.
+Faz 2.4'te karar: swizzle property'leri gövdeli. Generic bir `impl`'in gövdeleri bağımlı crate'te yerelde özelleştirildiği için SPIR-V'de de çalışıyor, ayrı bir `![lang]` işlemi gerekmedi.
 
 ### Faz O — `Option` ve `Result`'ı `core`'a taşıma — ✅
 
@@ -355,7 +355,7 @@ Faz 2 için açık nokta: swizzle property'leri SPIR-V'de gövdesiz ve `![lang]`
 
 Açık: SPIR-V'de üç ve fazla durumlu varyantların birleşim düzeni (mantıksal adreslemede `union` yok) doğrulanmadı.
 
-### Faz 2 — Vektör, matris, swizzle, GLSL.std.450 — ⛔ yeniden yapılacak
+### Faz 2 — Vektör, matris, swizzle, GLSL.std.450 — ✅
 
 İlk uygulama (2026-12-11, commit edilmedi) reddedildi. Davranışı `core::gpu`'ya değil `[T * N]`'e bağladı ve derleyiciye istisnalar ekledi: tipi çağırarak kurulum, harf dizisine bakan swizzle, `[[T * R] * C]`'nin her yerde matris sayılması, `BuiltinMethod::Math`, `low_lval`'da rvalue kolu, ayrı `gpu` crate'i.
 
@@ -369,17 +369,20 @@ generic<T = f32> {
 	![lang = "type::vec3"]
 	pub struct vec3 { pub x: T; pub y: T; pub z: T; }
 
+	// Aynı generic bloğundaki kardeş tip çıplak yazılır: `vec3`, `vec3<T>` değil
 	![lang = "type::mat3"]
-	pub struct mat3 { pub c0: vec3<T>; pub c1: vec3<T>; pub c2: vec3<T>; }
+	pub struct mat3 { pub c0: vec3; pub c1: vec3; pub c2: vec3; }
+}
 
+generic<T> {
 	impl vec3<T>: Add<vec3<T>> {
-		![lang = "fn::vec::add"]
-		fun add(self, rhs: vec3<T>) -> vec3<T>;
+		type Output = vec3<T>;
+		![lang = "fn::vec::add"] fun add(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T> {
-		![lang = "fn::vec::dot"]
-		pub fun dot(self, o: vec3<T>) -> T;
+		pub fun new(x: T, y: T, z: T) -> vec3<T> { vec3::<T> { x: x, y: y, z: z } }
+		![lang = "fn::vec::dot"] pub fun dot(self, o: vec3<T>) -> T;
 	}
 }
 
@@ -397,11 +400,11 @@ pub using ivec3 = vec3<i32>;
 | # | İş | Not |
 |---|---|---|
 | 2.0 ✅ | **Geri alma** (2026-12-11 yapıldı; ayrıca `TypeLow`'daki `[[T * R] * C]` → `Matrix` tespiti kaldırıldı). hir_gen: `expr_p/vector_p.rs`, `ExprKind::{Construct, Swizzle, Math}`, HIR `MathOp`, `BuiltinMethod::Math`, `low_call`/`low_member`/`low_index`/operatör/`infer_p` kancaları, `low_lval` rvalue kolu, E003d–E003f. mir_gen: `expr_p/vector_p.rs`, `low_assign` swizzle kolu. `gpu/` dizini, `qwc_config`/`qwc_deps`'teki `gpu` varsayılan bağımlılığı, release paketindeki `gpu`, `compile.rs`'deki sabit `-lm`, testler, `TypeSystem.md` bölümü. | Kalanlar: MIR `Vector`/`Matrix` ve `Construct`/`Extract`/`Shuffle`/`Math` ifadeleri, LLVM `math_p.rs`, SPIR-V tip ve GLSL.std.450 kodu, vektör işaret/negatif düzeltmeleri. Bunlar `fn::` çağrılarının hedefi. Faz C'den önce yapılır |
-| 2.1 | `type::vec2..4`, `type::mat2..4` doğrulaması ve `TypeLow`'da `Vector`/`Matrix`'e düşürme | K9 |
-| 2.2 | `fn::vec::…`, `fn::mat::…` anahtarları, imza doğrulaması, mir_gen tablosu: `add sub mul div rem neg splat`, `mul_vec vec_mul mul transpose`, `dot cross length normalize distance reflect`, bileşen bazlı `fn::float::…` (vektör sürümleri), `fn::float::to_bits` / `fn::int::bits_to_float` | — |
-| 2.3 | `core::gpu` kaynağı: tipler, takma adlar (her tip bir kez), `init` kurucuları (`splat`, `from_xyz` …), `From` impl'leri (`mat3: From<mat4>`), operatör impl'leri (`Add`, `Mul<T>`, `Mul<vec4>` for `mat4`, `Neg`, `AddAssign` …, `Index<usize>` sütun) | Dilde aşırı yükleme yok: farklı isimli `init`'ler ve trait impl'leri |
-| 2.4 | Çok bileşenli swizzle ve `rgba`/`stpq` adları: `core::gpu`'da betikle üretilmiş property'ler (Faz P) | K11 |
-| 2.5 | Testler ve belgeler | — |
+| 2.1 ✅ | `type::vec2..4`, `type::mat2..4` doğrulaması ve `TypeLow`'da `Vector`/`Matrix`'e düşürme | K9 |
+| 2.2 ✅ | `fn::vec::…`, `fn::mat::…` anahtarları, imza doğrulaması, mir_gen tablosu: `add sub mul div rem neg splat`, `mul_vec vec_mul mul transpose`, `dot cross length normalize distance reflect`, bileşen bazlı `fn::float::…` (vektör sürümleri), `fn::float::to_bits` / `fn::int::bits_to_float` | — |
+| 2.3 ✅ | `core::gpu` kaynağı: tipler, takma adlar (her tip bir kez), `init` kurucuları (`splat`, `from_xyz` …), `From` impl'leri (`mat3: From<mat4>`), operatör impl'leri (`Add`, `Mul<T>`, `Mul<vec4>` for `mat4`, `Neg`, `AddAssign` …, `Index<usize>` sütun) | Dilde aşırı yükleme yok: farklı isimli `init`'ler ve trait impl'leri |
+| 2.4 ✅ | Çok bileşenli swizzle ve `rgba`/`stpq` adları: `core::gpu`'da betikle üretilmiş property'ler (Faz P) | K11 |
+| 2.5 ✅ | Testler ve belgeler | — |
 
 #### Kararlar (2026-12-11 onaylandı)
 
@@ -413,6 +416,15 @@ pub using ivec3 = vec3<i32>;
 - `check_err`: `[f32 * 3]` üzerinde `.xy`, `[f32 * 3](..)`, `.dot(..)` hata vermeli.
 - `compile_and_run` (LLVM): struct init, alanlar, `init`'ler, operatör impl'leri, `m * v`, `mat3::from(m4)`, matematik, GGX/Schlick.
 - `shader_e2e` (`spirv-val`): aynı program; `OpTypeVector`/`OpTypeMatrix`, `OpMatrixTimesVector`, GLSL.std.450.
+
+#### Uygulama notları (2026-12-12)
+
+- **2.1.** `![lang]` bağlarken biçim denetlenir: `vecN` N aynı tipte alan, `matN` N tane `vecN` sütun (`E0060`). `vec3::<S>` gibi skaler olmayan eleman tipte ve ifadede reddedilir (`E0061`). mir_gen bu tiplerin örneklerini `Vector`/`Matrix`'e indirir; LLVM ve SPIR-V sabit vektör/matris değerlerini de üretir.
+- **2.2.** HIR `ExprKind::VecMath { op: VecOp, args }`; `Splat` MIR'de `Construct`, diğerleri `Math` olur. Bileşen bazlı aritmetik mevcut `Int/FloatArithmetic`'e eleman tipine göre iner. Bir yanı skaler olan aritmetikte skaler vektöre yayılır; bu yüzden `fn::vec::mul` `v*v`, `v*s` ve `s*v` için tek anahtardır. `fn::float::min/max/clamp/abs/sqrt/floor…` vektörlerde de geçerlidir; eleman tipi uymazsa `E0062`.
+- **2.3.** `core/src/gpu/mod.qw`: tipler, `d/i/u/bvecN` ve `dmatN` takma adları, operatör impl'leri, `new`/`splat`/`extend`, `mat3: From<mat4>`, `transpose`, `identity`, sütun `Index`/`IndexMut`. Dilde `init` yerine `new` kullanıldı. Derleyicide genel düzeltmeler: varsayılan argümanlı yol (`vec3::new`), bağımlılıktaki generic tipin yol öneki, bağımlılıktaki somut impl'lerin örnek eşleşmesi (`TypeMatch::same_instance`), `2.0 * v` için literalin sınıfındaki tiplerden impl'i olanın seçilmesi, `m[1].y = x` için iç indeksin `IndexMut` alması (`low_place`).
+- **2.4.** `core/gen/swizzle.py` → `core/src/gpu/swizzle.qw`. Tekrarsız swizzle'lar yazılabilir (`v.:zx = ...`). SPIR-V'de generic `impl` metotlarının `&mut self` gizli uzayları artık örneklenir (`HiddenSpace::hidden_of`): tip parametrelerini dolduran örnek `Template` bayrağını korur.
+- **Sınırlar.** SPIR-V'de `m[i]` yok (fonksiyon referans döndüremez; sütunlar `.c0`…), `identity()` ve LLVM'deki `floor/ceil/sin/cos` gibi somut gövdeli `core` fonksiyonları SPIR-V'de `cfg` ile kapalı: bağımlılıktaki generic olmayan gövdeler SPIR-V modülüne alınmıyor. `[T * N]` hiçbir vektör işlemi kazanmaz.
+- **Testler:** `e2e_gpu_vectors_and_matrices`, `e2e_gpu_swizzle`, `e2e_gpu_ggx_schlick`, `e2e_gpu_errors`, `e2e_simd_vector_has_no_gpu_methods`, `spirv_gpu_vectors_and_matrices`, `spirv_gpu_ggx_schlick`.
 
 ### Faz 3 — Stage I/O, built-in'ler, push constant, layout
 
