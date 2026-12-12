@@ -10,7 +10,9 @@
 
 use qwc_diagnostic::{
 	Applicability, Label, Message, Status, Suggestion, Summary,
-	msg::{GENERIC_X_REQUIRES_TYPE_ARGUMENTS, USE_TURBOFISH_FOR_TYPE_ARGUMENTS},
+	msg::{
+		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
+	},
 	ret_err,
 };
 use qwc_ast as ast;
@@ -39,8 +41,10 @@ mod condition_p;
 mod const_p;
 mod helper;
 mod loop_p;
+mod named_p;
 mod op_unary_p;
 mod operator_p;
+mod prop_p;
 mod resolve_p;
 mod route_p;
 mod scope_p;
@@ -197,20 +201,36 @@ impl ExprLow {
 			Continue { .. } => route_p::low_continue(ctx, fctx, sum, it)?,
 
 			// Operator
+			Unary {
+				op: ast::UnaryOp::Ref { .. },
+				val,
+			} if matches!(ctx.src.get(val).kind, Prop { .. }) => ret_err!(
+				sum,
+				Message::error(PROPERTY_IS_NOT_A_PLACE, Label::new_pos(it.pos))
+			),
 			Unary { op, val } => op_unary_p::low_unary(ctx, fctx, sum, op, it, val)?,
 			Binary { op, lhs, rhs } => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs)?,
 
-			Assign { lhs, rhs, op_span } => {
-				operator_p::low_assign(ctx, fctx, sum, it, lhs, rhs, op_span)?
-			}
+			Assign { lhs, rhs, op_span } => match ctx.src.get(lhs).kind {
+				Prop { target, name } => prop_p::PropLow::set(ctx, fctx, sum, it, target, name, rhs)?,
+				_ => operator_p::low_assign(ctx, fctx, sum, it, lhs, rhs, op_span)?,
+			},
 			AssignOp {
 				op,
 				lhs,
 				rhs,
 				op_span,
-			} => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
+			} => match ctx.src.get(lhs).kind {
+				Prop { .. } => ret_err!(
+					sum,
+					Message::error(PROPERTY_IS_NOT_A_PLACE, Label::new_pos(op_span))
+				),
+				_ => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
+			},
+			Prop { target, name } => prop_p::PropLow::get(ctx, fctx, sum, it, target, name)?,
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
+			NamedArg { .. } => unreachable!("the parser makes these only among call arguments"),
 			Index { callee, args } => {
 				operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?
 			}

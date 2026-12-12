@@ -43,6 +43,9 @@ impl Ident {
 	pub fn sid(&self) -> Sid {
 		self.sid
 	}
+	pub fn with_sid(self, sid: Sid) -> Self {
+		Self { sid, ..self }
+	}
 }
 
 impl From<Ident> for Span {

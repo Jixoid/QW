@@ -97,6 +97,7 @@ impl TypeLow {
 				self_kind,
 				args,
 				ret,
+				..
 			} => Self::low_fun(ctx, sum, self_kind, args, ret, id.cid())?,
 
 			// Logic Error

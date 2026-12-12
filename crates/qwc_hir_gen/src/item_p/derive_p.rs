@@ -191,6 +191,7 @@ impl Derive {
 				self_kind,
 				args,
 				ret,
+				named,
 			} => {
 				let params: Vec<(_, _)> = ctx
 					.extra_get(args)
@@ -215,6 +216,7 @@ impl Derive {
 						self_kind,
 						args,
 						ret,
+						named,
 					},
 					layout: hir::Layout::DST,
 					attr: TypeAttr::empty(),

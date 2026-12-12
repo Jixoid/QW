@@ -489,6 +489,7 @@ impl DumpHandler for Type {
 				self_kind,
 				args,
 				ret,
+				named: _,
 			} => {
 				write!(f, "{}", punct("fun("))?;
 
@@ -742,6 +743,12 @@ impl DumpHandler for Expr {
 				write!(f, ")")?;
 			}
 
+			ExprKind::OptionSome(expr) => {
+				write!(f, "{}", punct("some("))?;
+				expr.dump(ctx, f, indent)?;
+				write!(f, "{}", punct(")"))?;
+			}
+			ExprKind::OptionNone => write!(f, "{}", punct("none"))?,
 			ExprKind::FatPtrLen(expr) => {
 				expr.dump(ctx, f, indent)?;
 				write!(f, ".len()")?;

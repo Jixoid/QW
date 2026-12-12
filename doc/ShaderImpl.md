@@ -306,16 +306,54 @@ C.6 notları (2026-12-11):
 | A.7 ✅ | Testler: `fun read(p: &i32)` farklı uzaylarla, ayrı örnekler, `spirv-val`; E002d'nin kaldığı yerler | `shader_e2e.rs` (6 yeni test) |
 | A.8 ✅ | Belgeler | `TypeSystem.md` §4, `SysIntrinsic.md` |
 
-### Faz P — Property (K11)
+### Faz N — İsimli argümanlar — ✅ tamamlandı (2026-12-12)
 
-Shader'dan bağımsız, genel bir dil özelliği. Faz C'den sonra, Faz 2'nin swizzle adımından (2.4) önce yapılır.
+- Parametre listesinde `?ad: T` isimli parametredir; isimli parametreler konumsalların arkasında gelir (`E0049`). Çağrıda `f(1, 2, ad: v)`; isimli argümanlar konumsalların arkasında, kendi aralarında istenen sırada.
+- Tipi `?T` olan isimli parametre yazılmazsa `None` geçer; yazılırsa değer `?T`'ye sarılır (HIR `OptionSome`, `OptionNone`). Tipi `?T` olmayan isimli parametre zorunludur.
+- HIR `TypeKind::Fun`'da `named: u16` (sondaki isimli parametre sayısı) var, `.qwu`'ya yazılır. hir_gen argümanları metot seçiminden önce bildirime göre sıralar (`expr_p/named_p.rs`, `NamedArgs`).
+- Kodlar: `E0049`–`E004e`. Testler: `e2e_named_arguments`, `e2e_named_argument_errors`, bağımlı crate üzerinden `e2e_generic_impl_cross_crate`.
 
-- Struct, `impl` ve trait içinde alan gibi okunup yazılan erişimciler: `v.p` okuması `get`, `v.p = x` ataması `set` çağrısına dönüşür. Sözdizimi ve anlam her tip için aynıdır; derleyicide tipe özel bir durum yoktur.
-- Kurallar: `get`'i olmayan property okunamaz, `set`'i olmayan property'ye atanamaz (yeni `CodedMsg` kodları); bileşik atama (`v.p += x`) `get` + `set` olarak açılır ve hedef ifade bir kez değerlendirilir; aynı isimde alan ve property olamaz.
-- `.qwu` serileştirmesi; bağımlı crate'ler property'leri görür.
-- Sözdizimi önerisi bu faz başlamadan ayrıca onaylanır; `doc/Syntax.md` güncellenir.
+### Faz P — Property (K11) — ✅ tamamlandı (2026-12-12)
 
-**Testler:** `check_ok` / `check_err` ile kurallar; `compile_and_run` ile okuma, atama, bileşik atama ve yan etkinin bir kez çalışması; bağımlı crate üzerinden kullanım.
+Shader'dan bağımsız, genel bir dil özelliği. Erişim `x.:ad` ile yazılır, alan erişiminden (`x.ad`) ayrıdır.
+
+```qw
+impl Rect {
+	pub prop width: i32 {
+		get(&self) { self.w }
+		set(&mut self, val: i32) { self.w = val; }
+	}
+	pub prop area: i32 => { self.w * self.h }   // yalnız getter, alıcı &self
+}
+
+trait Sized2 {
+	prop size: i32 { get(&self); }
+}
+
+r.:width = 4;          // set
+let a = r.:area;       // get
+```
+
+- `prop` anahtar sözcüktür; `get`/`set` yalnızca `prop` bloğunun içinde anlam taşır. `impl`, struct içi `impl` ve trait gövdelerinde kullanılabilir; generic impl'lerde de çalışır.
+- Ayrıştırıcı her erişimciyi sıradan bir metoda açar; metot adı `get:ad` / `set:ad` (`qwc_ast::PropAccessor`). `:` tanımlayıcıda bulunamadığından bu adlar hiçbir metotla çakışmaz. Bu yüzden `.qwu`, trait doğrulaması, generic özelleştirme ve mangling için ek iş yok.
+- hir_gen: `x.:ad` getter çağrısına, `x.:ad = v` setter çağrısına açılır (`expr_p/prop_p.rs`, `PropLow`). Çağrı metot çağrısıyla aynı yoldan geçer (`operator_p::call_with`): gizli adres uzayları, generic impl, satır içi işlem.
+- Property bir yer (place) değildir: `x.:ad += v`, `x.:ad.&` hatası (`E0056`). Bileşik atama referans alınamadığı için şimdilik yok.
+- Kodlar: `E004f` bilinmeyen erişimci, `E0050` iki kez tanımlı erişimci, `E0051` getter yalnız `self` alır, `E0052` setter `self` ve bir değer alır, `E0053` property yok, `E0054` setter yok, `E0055` getter yok, `E0056` yer değil.
+- Testler: `e2e_properties`, `e2e_property_errors`.
+
+Faz 2 için açık nokta: swizzle property'leri SPIR-V'de gövdesiz ve `![lang]` ile bir işleme bağlı olmalı. Öznitelikler bugün `prop`'un tamamına uygulanıyor (iki erişimci aynı özniteliği alır); erişimci başına öznitelik ve bileşen indislerini taşıyan tek bir işlem Faz 2.4'te karara bağlanır.
+
+### Faz O — `Option` ve `Result`'ı `core`'a taşıma (taslak, onay bekliyor)
+
+`?T` ve `<T ! E>` yazımı kalır; derleyici bu yazımları `type::Option` / `type::Result` ile `![lang]`'e bağlı `core` tiplerine çözer. Bugün ikisi de derleyicinin içinde ayrı `TypeKind`'lardır. Taşımanın önkoşulları sırasıyla:
+
+1. **HIR `variant`.** Veri taşıyan genel bir sum tipi `TypeKind`'ı (yükleri olan varyantlar), yapıcı ifadeleri, `.qwu` kaydı, generic özelleştirme (`TypeKind::path`/`with_path`, `instantiate_nominal`).
+2. **`match`.** Desen eşleşmesinin HIR'a indirilmesi: varyant desenleri, bağlama, kapsayıcılık denetimi. Karar hir_gen'de verilir; MIR'e dallanma olarak iner.
+3. **`?` ve `!!`.** Bugün HIR→MIR'de `todo!`. `match` üzerine açılımla tanımlanır, `core` trait'leri üzerinden (`![lang]`).
+4. **Genel niche.** `niche.rs`'deki `Option`'a özel kodlama genel `variant` düzenine taşınır; `?&T` ve `?bool` boyutları değişmez.
+5. **Taşıma.** `core/src/option.qw`, `core/src/result.qw`; `OptionSome` / `OptionNone` HIR ifadeleri ve örtük sarma `variant` yapıcılarına döner; derleyicideki `Option`/`Result` `TypeKind`'ları kaldırılır.
+
+Her adım ayrı bir commit; testler her adımda yeşil kalır. SPIR-V'de `variant` düzeni ayrıca doğrulanır (mantıksal adresleme altında birleşim yok).
 
 ### Faz 2 — Vektör, matris, swizzle, GLSL.std.450 — ⛔ yeniden yapılacak
 

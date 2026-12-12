@@ -351,6 +351,7 @@ impl<'a> Specialization<'a> {
 				self_kind,
 				args,
 				ret,
+				named,
 			} => {
 				let args = convert!(
 					ctx,
@@ -373,6 +374,7 @@ impl<'a> Specialization<'a> {
 						self_kind,
 						args,
 						ret: self.sub_spec_type(ctx, sum, ret),
+						named,
 					},
 					layout: Layout::DSAT,
 					attr: TypeAttr::empty(),
@@ -595,6 +597,8 @@ impl<'a> Specialization<'a> {
 				kind: e!(kind),
 			},
 			K::Error => K::Error,
+			K::OptionSome(x) => K::OptionSome(e!(x)),
+			K::OptionNone => K::OptionNone,
 
 			K::Const(hir::Const::Array(ty, rng)) => K::Const(hir::Const::Array(t!(ty), r!(rng))),
 			K::Const(c) => K::Const(c),

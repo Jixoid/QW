@@ -9,6 +9,7 @@
 
 
 use qwc_diagnostic::Span;
+use qwc_string_interner::{Sid, StrInterner};
 
 use crate::{ExprId, FieldRng, Ident, ThingRng, TypeId, Visibility};
 
@@ -78,4 +79,30 @@ pub struct Field {
 	pub vis: Visibility,
 	pub name: Option<Ident>,
 	pub kind: FieldKind,
+}
+
+
+/// A property is a pair of methods, named apart from every identifier.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum PropAccessor {
+	Get,
+	Set,
+}
+
+impl PropAccessor {
+	fn method_name(self, prop: &str) -> String {
+		match self {
+			Self::Get => format!("get:{prop}"),
+			Self::Set => format!("set:{prop}"),
+		}
+	}
+
+	pub fn intern(self, sin: &mut StrInterner, prop: Sid) -> Sid {
+		let name = self.method_name(sin.str(prop));
+		sin.sid(&name)
+	}
+
+	pub fn find(self, sin: &StrInterner, prop: Sid) -> Option<Sid> {
+		sin.get(&self.method_name(sin.str(prop)))
+	}
 }

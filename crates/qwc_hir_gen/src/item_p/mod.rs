@@ -344,6 +344,7 @@ impl ItemLow {
 				self_kind,
 				args,
 				ret,
+				named,
 			} = ctx.cre.get(hir_kind).kind
 			else {
 				unreachable!()
@@ -386,6 +387,7 @@ impl ItemLow {
 						self_kind,
 						args,
 						ret: expr_ty,
+						named,
 					};
 				}
 
@@ -472,6 +474,7 @@ impl ItemLow {
 			self_kind,
 			args,
 			ret,
+			..
 		} = ctx.cre.get(hir_kind).kind
 		else {
 			unreachable!()
@@ -546,13 +549,17 @@ impl ItemLow {
 			let fun_sign = ctx.cre.get_mut(hir_kind);
 
 			if let hir::TypeKind::Fun {
-				self_kind, args, ..
+				self_kind,
+				args,
+				named,
+				..
 			} = fun_sign.kind
 			{
 				fun_sign.kind = hir::TypeKind::Fun {
 					self_kind,
 					args,
 					ret: expr_ty,
+					named,
 				};
 			}
 

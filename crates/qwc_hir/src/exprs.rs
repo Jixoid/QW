@@ -234,6 +234,11 @@ pub enum ExprKind {
 		fn_ty: TypeId,
 		args: ExprRng,
 	},
+	/// The value wrapped as present, of type `?T`.
+	OptionSome(ExprId),
+	/// No value, of type `?T`.
+	OptionNone,
+
 	FatPtrLen(ExprId),
 	FatPtrData(ExprId),
 	StrAsBytes(ExprId),
@@ -380,6 +385,7 @@ impl ExprKind {
 		match *self {
 			GenericExpr { .. }
 			| Error
+			| OptionNone
 			| GlobalRef(..)
 			| LocalRef(..)
 			| TypeOf { .. }
@@ -407,6 +413,7 @@ impl ExprKind {
 			| FloatAbs(x)
 			| FloatSqrt(x)
 			| FloatFn(_, x)
+			| OptionSome(x)
 			| BoolNot(x)
 			| IntCast(x)
 			| FloatCast(x)

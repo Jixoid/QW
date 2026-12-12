@@ -43,12 +43,13 @@ pub fn read_bases(ctx: &mut Ctx) -> Status<TypeRng> {
 	}
 }
 
-pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng)> {
+pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?.expect_kind(sum, WK::ParenL)?;
 
 	let mut args = vec![];
 	let mut self_kind = None;
+	let mut named = 0u16;
 
 	if lex.peek(sum)?.kind() != WK::ParenR {
 		if lex.peek(sum)?.kind() == WK::Amp {
@@ -114,7 +115,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng)> {
 				}
 				(WK::ParenR, _) => {
 					lex.bump(sum)?;
-					return Success((self_kind, cre.extra(&args)));
+					return Success((self_kind, cre.extra(&args), 0));
 				}
 				(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
 			}
@@ -129,10 +130,25 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng)> {
 
 		let mut names = vec![];
 		loop {
+			let is_named = lex.peek(sum)?.kind() == WK::Question;
+			if is_named {
+				lex.bump(sum)?;
+			}
 			let name = match lex.get_k(sum)? {
 				(WK::Word, c) => c.ident(sum, sin, far)?,
 				(_, c) => ret_err!(sum, Message::error(EXPECTED_IDENTIFIER, Label::new_pos(c))),
 			};
+			if is_named {
+				named += 1;
+			} else if named > 0 {
+				ret_err!(
+					sum,
+					Message::error(
+						POSITIONAL_PARAMETER_X_AFTER_NAMED.args(&[name.str(far)]),
+						Label::new_pos(name)
+					)
+				);
+			}
 			names.push(name);
 
 			match lex.get_k(sum)? {
@@ -163,5 +179,5 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng)> {
 		}
 	}
 
-	Success((self_kind, cre.extra(&args)))
+	Success((self_kind, cre.extra(&args), named))
 }

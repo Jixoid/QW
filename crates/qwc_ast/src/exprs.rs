@@ -71,6 +71,12 @@ pub enum ExprKind {
 	Nick(Ident),
 	Path(ExprRng),
 	Member(ExprRng),
+	
+	/// A property access, `target.:name`.
+	Prop {
+		target: ExprId,
+		name: Ident,
+	},
 
 	// Lit
 	Unit,
@@ -164,6 +170,11 @@ pub enum ExprKind {
 	Call {
 		callee: ExprId,
 		args: ExprRng,
+	},
+	/// `name: value` among the arguments of a call.
+	NamedArg {
+		name: Ident,
+		value: ExprId,
 	},
 	Index {
 		callee: ExprId,

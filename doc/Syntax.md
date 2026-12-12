@@ -47,6 +47,7 @@ Let         <- "let" Spacing
 Var         <- "var" Spacing
 Using       <- "using" Spacing
 Fun         <- "fun" Spacing
+Prop        <- "prop" Spacing
 Task        <- "task" Spacing
 Struct      <- "struct" Spacing
 Iface       <- "iface" Spacing
@@ -180,7 +181,17 @@ TaskDecl    <- Task Identifier '(' Spacing ParamList? ')' Spacing ( "->" Spacing
 
 ParamList   <- ( SelfParam ','? Spacing )? ( ParamGroup ( ',' Spacing ParamGroup )* )?
 SelfParam   <- ( '&' Spacing Mut? Spacing / Mut? Spacing )? SelfS
-ParamGroup  <- Identifier ( ',' Spacing Identifier )* ':' Spacing Type
+ParamGroup  <- NamedMark? Identifier ( ',' Spacing NamedMark? Identifier )* ':' Spacing Type
+NamedMark   <- '?'
+```
+
+A parameter written `?name` is *named*: a call gives it as `name: value`. Named parameters come after the positional ones. A named parameter of type `?T` may be left out, and then it is `None`; a value given for it is wrapped as present. Any other named parameter must be given.
+
+```qw
+fun area(w, h: i32, ?scale: i32, ?label: ?u8) -> i32 { w * h * scale }
+
+area(2, 3, scale: 2);             // label is None
+area(2, 3, label: 7, scale: 2);   // named arguments in any order
 ```
 
 ### Structure Declarations (`struct`)
@@ -196,7 +207,7 @@ StructInit    <- Init Identifier '(' Spacing ParamList? ')' Spacing ( ':' Spacin
 InitList      <- InitItem ( ',' Spacing InitItem )*
 InitItem      <- Identifier '(' Spacing Expression ')' Spacing
 StructFini    <- Fini Identifier '(' Spacing ParamList? ')' Spacing ( CodeBlock / ';' Spacing )
-InlineImpl    <- Impl ':' Spacing Type '{' Spacing StructFunc* '}' Spacing
+InlineImpl    <- Impl ':' Spacing Type '{' Spacing ( StructFunc / PropDecl )* '}' Spacing
 ```
 
 ### Interfaces & Traits (`iface`, `trait`)
@@ -205,7 +216,7 @@ IfaceDecl     <- Iface Identifier ( ':' Spacing BaseList )? '{' Spacing IfaceMem
 IfaceMember   <- ( Visibility ':' Spacing )? Attributes? Visibility? ( MemberVar / StructFunc )
 
 TraitDecl     <- Trait Identifier ( ':' Spacing BaseList )? '{' Spacing TraitMember* '}' Spacing
-TraitMember   <- ( Visibility ':' Spacing )? Attributes? Visibility? StructFunc
+TraitMember   <- ( Visibility ':' Spacing )? Attributes? Visibility? ( StructFunc / PropDecl )
 ```
 
 ### Enums, Flags & Variants
@@ -223,10 +234,35 @@ VariantItem   <- Identifier ( '(' Spacing Type ( ',' Spacing Type )* ')' )?
 
 ### Implementations (`impl`)
 ```peg
-ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing StructFunc* '}' Spacing
+ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing ImplMember* '}' Spacing
+ImplMember    <- Attributes? Visibility? ( StructFunc / PropDecl )
 ```
 
 An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box`, `impl Box<T>`, `impl [T]`, `impl &[T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
+
+### Properties (`prop`)
+```peg
+PropDecl      <- Prop Identifier ':' Spacing Type ( PropBlock / "=>" Spacing CodeBlock )
+PropBlock     <- '{' Spacing Accessor* '}' Spacing
+Accessor      <- ( "get" / "set" ) '(' Spacing ParamList ')' Spacing ( CodeBlock / ';' Spacing )
+```
+
+A property is read with `x.:name` and assigned with `x.:name = value`; `x.name` stays a field access. `get` takes only `self` and returns the property's type; `set` takes `self` and one value. `prop name: T => { ... }` is a getter alone, with `&self`. A property is a value, not a place: `x.:name += v` and `x.:name.&` are errors.
+
+```qw
+impl Rect {
+	pub prop width: i32 {
+		get(&self) { self.w }
+		set(&mut self, val: i32) { self.w = val; }
+	}
+	pub prop area: i32 => { self.w * self.h }
+}
+
+r.:width = 4;
+let a = r.:area;
+```
+
+Each accessor is a method named `get:name` or `set:name`; no identifier can take such a name, so a trait declares a property the same way and an impl provides it.
 
 ### Generics
 ```peg
@@ -331,13 +367,14 @@ PostfixExpr   <- PrimaryExpr (
                    '.' Spacing Identifier                 # Member Access
                  / "::" Spacing Identifier                # Scope Access
                  / "::" '<' Spacing TypeArgs? '>' Spacing # Specialization
-                 / '(' Spacing Args? ')' Spacing          # Function Call
+                 / '(' Spacing CallArgs? ')' Spacing      # Function Call
                  / '[' Spacing Args? ']' Spacing          # Indexing
                  / As Spacing Type                        # Type Cast
                  / '?' Spacing                            # Try / Propagate
                  / "!!" Spacing                           # Force Unwrap
                  / '.' '&' Mut? Spacing                   # Address-of (`x.&`, `x.&mut`)
                  / '.' '^' Spacing                        # Dereference (`x.^`)
+                 / '.' ':' Spacing Identifier             # Property (`x.:name`)
                  / StructInitBlock                        # Struct Field Init
                  )*
 
@@ -355,7 +392,12 @@ PrimaryExpr   <- IntegerLiteral
                / ControlExpr
 
 Args          <- Expression ( ',' Spacing Expression )*
+CallArgs      <- CallArg ( ',' Spacing CallArg )*
+CallArg       <- NamedArg / Expression
+NamedArg      <- Identifier ':' Spacing Expression
 ```
+
+A function call takes `CallArgs`: positional arguments first, then `name: value` for named parameters.
 
 ---
 

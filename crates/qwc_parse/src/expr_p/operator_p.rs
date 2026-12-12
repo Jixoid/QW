@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{Expr, ExprId, ExprKind, PushOkApi, Rng};
+use qwc_ast::{Expr, ExprId, ExprKind, IdentSave, PushOkApi, Rng};
 use qwc_diagnostic::{Span, Status};
 use qwc_lexer::WK;
 
@@ -62,7 +62,20 @@ pub fn post_call(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 		let mut args = vec![];
 
 		loop {
-			args.push(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?);
+			let arg = if lex.peek(sum)?.kind() == WK::Word && lex.peek2(sum)?.kind() == WK::Colon {
+				let word = lex.get(sum)?;
+				let name = word.ident(sum, sin, far)?;
+				lex.bump(sum)?;
+				let value = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
+				Expr {
+					pos: lex.pos_extend(word),
+					kind: ExprKind::NamedArg { name, value },
+				}
+				.push(cre)
+			} else {
+				ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?
+			};
+			args.push(arg);
 
 			match lex.get_k(sum)? {
 				(WK::Comma, _) => {

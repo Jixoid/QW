@@ -203,6 +203,7 @@ pub enum WK {
 	Flags,
 	Variant,
 	Fun,
+	Prop,
 	Task,
 	Init,
 	Fini,

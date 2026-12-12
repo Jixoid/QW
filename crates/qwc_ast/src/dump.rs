@@ -532,6 +532,7 @@ impl DumpHandler for Type {
 				args,
 				ret,
 				attr,
+				named,
 			} => {
 				write!(f, "{}", punct("("))?;
 				let mut first = true;
@@ -550,11 +551,15 @@ impl DumpHandler for Type {
 					}
 					first = false;
 				}
-				for thing_id in cre.extra_get(args) {
+				let positional = args.count() as usize - named as usize;
+				for (i, thing_id) in cre.extra_get(args).enumerate() {
 					if !first {
 						write!(f, "{} ", punct(","))?;
 					}
 					first = false;
+					if i >= positional {
+						write!(f, "{}", punct("?"))?;
+					}
 					thing_id.dump(cre, sin, far, f, indent)?;
 				}
 				write!(f, "{}", punct(")"))?;
@@ -1026,6 +1031,16 @@ impl DumpHandler for Expr {
 					id.dump(cre, sin, far, f, indent)?;
 				}
 				write!(f, ")")?;
+			}
+
+			ExprKind::Prop { target, name } => {
+				target.dump(cre, sin, far, f, indent)?;
+				write!(f, "{}{}", punct(".:"), ident(name.str(far)))?;
+			}
+
+			ExprKind::NamedArg { name, value } => {
+				write!(f, "{}{} ", ident(name.str(far)), punct(":"))?;
+				value.dump(cre, sin, far, f, indent)?;
 			}
 
 			ExprKind::Index { callee, args } => {

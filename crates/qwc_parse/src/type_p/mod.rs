@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{AnyRng, IdentSave, PushOkApi, Type, TypeId, TypeKind};
+use qwc_ast::{AnyRng, IdentSave, PushOkApi, ThingRng, Type, TypeId, TypeKind};
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
 
@@ -67,6 +67,9 @@ impl TypeParser {
 		Success(lhs)
 	}
 
+	pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
+		helper::read_fun_args(ctx)
+	}
 	pub fn read_fun(ctx: &mut Ctx) -> Status<TypeId> {
 		Self::pre_fun(ctx, false)
 	}
@@ -356,7 +359,7 @@ impl TypeParser {
 			lex.peek(sum)?
 		};
 
-		let (self_kind, args) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
+		let (self_kind, args, named) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
 
 		let ret = if lex.peek(sum)?.kind() == WK::ArrowRight {
 			lex.bump(sum)?;
@@ -374,6 +377,7 @@ impl TypeParser {
 				args,
 				ret,
 				attr: 0,
+				named,
 			},
 		}
 		.push_ok(cre)
@@ -387,7 +391,7 @@ impl TypeParser {
 			lex.peek(sum)?
 		};
 
-		let (self_kind, args) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
+		let (self_kind, args, named) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
 
 		let ret = if lex.peek(sum)?.kind() == WK::ArrowRight {
 			lex.bump(sum)?;
@@ -405,6 +409,7 @@ impl TypeParser {
 				args,
 				ret,
 				attr: 0,
+				named,
 			},
 		}
 		.push_ok(cre)

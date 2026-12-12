@@ -120,6 +120,32 @@ impl ExprLow {
 				ctx, sum, bbld, this, iface_ty, method_idx, fn_ty, args,
 			)?),
 
+			OptionSome(val) => {
+				let ety = it.ety;
+				let opt_ty = TypeLow::low(ctx, sum, ety)?;
+				let hir::TypeKind::Option(inner) = ctx.get(ety).kind else {
+					unreachable!()
+				};
+				let inner_ty = TypeLow::low(ctx, sum, inner)?;
+				let enc = *ctx.cmap.cache_variant.get(&ety).expect("option encoding");
+				let val = ExprLow::low(ctx, sum, bbld, val)?;
+				let slot = bbld.build_alloca(opt_ty);
+				emit_store_option_some(ctx, bbld, slot, opt_ty, inner_ty, enc, val);
+				Some(bbld.build_load(slot, opt_ty))
+			}
+			OptionNone => {
+				let ety = it.ety;
+				let opt_ty = TypeLow::low(ctx, sum, ety)?;
+				let hir::TypeKind::Option(inner) = ctx.get(ety).kind else {
+					unreachable!()
+				};
+				let inner_ty = TypeLow::low(ctx, sum, inner)?;
+				let enc = *ctx.cmap.cache_variant.get(&ety).expect("option encoding");
+				let slot = bbld.build_alloca(opt_ty);
+				emit_store_option_none(ctx, bbld, slot, opt_ty, inner_ty, enc);
+				Some(bbld.build_load(slot, opt_ty))
+			}
+
 			FatPtrLen(expr) => {
 				let fat_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 				let fatptr = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;

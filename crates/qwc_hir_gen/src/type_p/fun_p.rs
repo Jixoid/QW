@@ -22,6 +22,7 @@ pub fn low_fun(
 	self_kind: Option<ast::TypeId>,
 	rng: ast::ThingRng,
 	ret: Option<ast::TypeId>,
+	named: u16,
 ) -> Status<hir::TypeId> {
 	let outer = HiddenSpace::claim(ctx);
 
@@ -72,6 +73,7 @@ pub fn low_fun(
 			self_kind,
 			args,
 			ret,
+			named,
 		},
 		layout: hir::Layout::DST,
 		attr: TypeAttr::empty(),

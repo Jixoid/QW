@@ -2740,6 +2740,8 @@ generic<T> {
 		pub fun head(&self) -> T { ret self[0]; }
 	}
 }
+
+pub fun mul(v: i32, ?by: i32, ?note: ?bool) -> i32 { v * by }
 "#,
 	);
 	let lib_out = env.dir.join("lib_out");
@@ -2774,7 +2776,7 @@ fun exit(code: i32);
 pub fun main() {
 	let c = Cell::<i16>::new(2);
 	let s = "(".as_bytes();
-	exit((c.get() as i32) + (s.head() as i32));
+	exit((c.get() as i32) * mul(1, by: 1) + (s.head() as i32));
 }
 "#,
 	);
@@ -2964,4 +2966,134 @@ pub fun main() {
 "#,
 	);
 	assert_eq!(code, 63);
+}
+
+#[test]
+fn e2e_named_arguments() {
+	let env = QwTestEnv::new("named_args");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+fun area(w, h: i32, ?scale: i32, ?bonus: ?i32, ?flag: ?bool) -> i32 {
+	w * h * scale
+}
+
+struct Rect {
+	pub w: i32;
+	pub h: i32;
+}
+
+impl Rect {
+	pub fun scaled(&self, ?by: i32, ?label: ?u8) -> i32 { self.w * self.h * by }
+}
+
+![entry]
+pub fun main() {
+	let a = area(2, 3, scale: 2);
+	let b = area(1, 1, flag: true, scale: 3, bonus: 5);
+	let r = Rect { w: 2, h: 3 };
+	let c = r.scaled(by: 2, label: 7);
+	exit(a + b + c);
+}
+"#,
+	);
+	assert_eq!(code, 27);
+}
+
+#[test]
+fn e2e_named_argument_errors() {
+	let env = QwTestEnv::new("named_arg_errors");
+	let decl = "fun f(a: i32, ?b: i32, ?c: ?i32) -> i32 { a + b }\n";
+	for (body, code) in [
+		("fun g(?a: i32, b: i32) {}", "E0049"),
+		("fun g() { let _x = f(1, d: 2); }", "E004a"),
+		("fun g() { let _x = f(1, b: 2, b: 3); }", "E004b"),
+		("fun g() { let _x = f(1); }", "E004c"),
+		("fun g() { let _x = f(1, 2); }", "E004d"),
+		("fun g() { let _x = f(b: 2, 1); }", "E004e"),
+	] {
+		env.check_err(&format!("{decl}{body}"), code);
+	}
+}
+
+#[test]
+fn e2e_properties() {
+	let env = QwTestEnv::new("properties");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Rect {
+	w: i32;
+	h: i32;
+}
+
+impl Rect {
+	pub prop width: i32 {
+		get(&self) { self.w }
+		set(&mut self, val: i32) { self.w = val; }
+	}
+	pub prop area: i32 => { self.w * self.h }
+}
+
+trait Sized2 {
+	prop size: i32 { get(&self); }
+}
+
+impl Rect: Sized2 {
+	prop size: i32 => { self.w + self.h }
+}
+
+generic<T> {
+	struct Boxed {
+		v: T;
+	}
+
+	impl Boxed {
+		pub prop value: T {
+			get(&self) { self.v }
+			set(&mut self, v: T) { self.v = v; }
+		}
+	}
+}
+
+![entry]
+pub fun main() {
+	var r = Rect { w: 2, h: 3 };
+	r.:width = 4;
+	var b = Boxed::<i32> { v: 1 };
+	b.:value = 30;
+	exit(r.:width + r.:area + r.:size + b.:value);
+}
+"#,
+	);
+	assert_eq!(code, 53);
+}
+
+#[test]
+fn e2e_property_errors() {
+	let env = QwTestEnv::new("property_errors");
+	let decl = "struct S { v: i32; }\nimpl S {\n\tprop ro: i32 => { self.v }\n\tprop wo: i32 { set(&mut self, x: i32) { self.v = x; } }\n}\n";
+	for (body, code) in [
+		("impl S { prop p: i32 { put(&self) {} } }", "E004f"),
+		(
+			"impl S { prop p: i32 { get(&self) { 1 } get(&self) { 2 } } }",
+			"E0050",
+		),
+		(
+			"impl S { prop p: i32 { get(&self, x: i32) { x } } }",
+			"E0051",
+		),
+		("impl S { prop p: i32 { set(&mut self) {} } }", "E0052"),
+		("fun g(s: S) -> i32 { s.:nope }", "E0053"),
+		("fun g() { var s = S { v: 1 }; s.:ro = 2; }", "E0054"),
+		("fun g(s: S) -> i32 { s.:wo }", "E0055"),
+		("fun g() { var s = S { v: 1 }; s.:ro += 2; }", "E0056"),
+		("fun g(s: S) { let _r = s.:ro.&; }", "E0056"),
+	] {
+		env.check_err(&format!("{decl}{body}"), code);
+	}
 }

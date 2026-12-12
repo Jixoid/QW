@@ -22,6 +22,7 @@ use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
 use super::helper;
+use super::named_p::NamedArgs;
 use crate::{Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer};
 
 
@@ -800,8 +801,19 @@ pub fn low_call(
 	callee: ast::ExprId,
 	args: ast::ExprRng,
 ) -> Status<hir::ExprId> {
-	let mut callee = ExprLow::low(ctx, fctx, sum, callee)?;
+	let callee = ExprLow::low(ctx, fctx, sum, callee)?;
+	let named = NamedArgs::low(ctx, fctx, sum, args)?;
+	call_with(ctx, sum, callee, named, it.pos)
+}
 
+/// A call of an already lowered callee.
+pub fn call_with(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	mut callee: hir::ExprId,
+	named: NamedArgs,
+	pos: Span,
+) -> Status<hir::ExprId> {
 	// Dynamic dispatch on `&Iface` / `&mut Iface`
 	if let hir::ExprKind::BoundIfaceMethod {
 		this,
@@ -810,19 +822,18 @@ pub fn low_call(
 		fn_ty,
 	} = ctx.cre.get(callee).kind
 	{
-		err_bypass!(ctx, it.pos, this);
+		err_bypass!(ctx, pos, this);
 
-		let mut user_args = Vec::with_capacity(args.count() as usize);
-		for id in ctx.src.extra_get(args) {
-			let id = ExprLow::low(ctx, fctx, sum, id)?;
-			err_bypass!(ctx, it.pos, id);
-			user_args.push(id);
+		for id in named.exprs() {
+			err_bypass!(ctx, pos, id);
 		}
+		let user_args = named.order(ctx, sum, fn_ty, pos)?;
 
 		let hir::TypeKind::Fun {
 			self_kind,
 			args: param_rng,
 			ret: ret_ty,
+			..
 		} = ctx.get(fn_ty).kind
 		else {
 			unreachable!()
@@ -868,7 +879,7 @@ pub fn low_call(
 						&expected_params.len().to_string(),
 						&user_args.len().to_string(),
 					]),
-					Label::new_pos(it.pos)
+					Label::new_pos(pos)
 				)
 			);
 		}
@@ -889,7 +900,7 @@ pub fn low_call(
 				args: args_rng,
 			},
 			category: ExprCategory::RValue,
-			pos: it.pos,
+			pos,
 			ety: ret_ty,
 		}
 		.push_ok(ctx.cre);
@@ -906,31 +917,29 @@ pub fn low_call(
 		None
 	};
 
-	err_bypass!(ctx, it.pos, callee);
+	err_bypass!(ctx, pos, callee);
 
 	if let Some(this) = this {
-		err_bypass!(ctx, it.pos, this);
+		err_bypass!(ctx, pos, this);
 	}
 
-	let mut user_args = Vec::with_capacity(args.count() as usize);
-	for id in ctx.src.extra_get(args) {
-		let id = ExprLow::low(ctx, fctx, sum, id)?;
-		err_bypass!(ctx, it.pos, id);
-		user_args.push(id);
+	for id in named.exprs() {
+		err_bypass!(ctx, pos, id);
 	}
+	let user_args = named.order(ctx, sum, ctx.cre.get(callee).ety, pos)?;
 
 	// Target Function Selection via Infer
 	if let Some(this) = this {
-		callee = Infer::resolve_method(ctx, sum, this, callee, &user_args, it.pos)?;
+		callee = Infer::resolve_method(ctx, sum, this, callee, &user_args, pos)?;
 	} else {
-		callee = Infer::resolve_static_method(ctx, sum, callee, &user_args, it.pos)?;
+		callee = Infer::resolve_static_method(ctx, sum, callee, &user_args, pos)?;
 	}
 	if let Some(this) = this
-		&& let Some(expr) = LangOp::literal_method(ctx, sum, callee, this, &user_args, it.pos)?
+		&& let Some(expr) = LangOp::literal_method(ctx, sum, callee, this, &user_args, pos)?
 	{
 		return Success(expr);
 	}
-	callee = HiddenSpace::instantiate(ctx, sum, callee, this, &user_args, it.pos)?;
+	callee = HiddenSpace::instantiate(ctx, sum, callee, this, &user_args, pos)?;
 
 	let callee_ety = ctx.cre.get(callee).ety;
 
@@ -938,6 +947,7 @@ pub fn low_call(
 		self_kind,
 		args: trait_args,
 		ret: trait_ret,
+		..
 	} = ctx.get(callee_ety).kind
 	else {
 		ret_err!(
@@ -948,7 +958,7 @@ pub fn low_call(
 					"core::ops::Call",
 					&ctx.type_name(sum, callee_ety)
 				]),
-				Label::new_pos(it.pos)
+				Label::new_pos(pos)
 			)
 		)
 	};
@@ -1022,7 +1032,7 @@ pub fn low_call(
 				sum,
 				Message::error(
 					USE_ASSOCIATED_FUNCTION_SYNTAX_INSTEAD.args(&[&fn_name]),
-					Label::new_pos(it.pos)
+					Label::new_pos(pos)
 				)
 			);
 		}
@@ -1064,7 +1074,7 @@ pub fn low_call(
 			Message::error(
 				FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
 					.args(&[&trait_ct.to_string(), &args_ct.to_string(),]),
-				Label::new_pos(it.pos)
+				Label::new_pos(pos)
 			) + extra1
 		)
 	}
@@ -1104,7 +1114,7 @@ pub fn low_call(
 
 
 	let all_args = ctx.cre.extra_get(args_hir).collect_vec();
-	if let Some(expr) = LangOp::inline_call(ctx, sum, callee, &all_args, trait_ret, it.pos)? {
+	if let Some(expr) = LangOp::inline_call(ctx, sum, callee, &all_args, trait_ret, pos)? {
 		return Success(expr);
 	}
 
@@ -1115,7 +1125,7 @@ pub fn low_call(
 			args: args_hir,
 		},
 		category: ExprCategory::RValue,
-		pos: it.pos,
+		pos,
 		ety: trait_ret,
 	};
 

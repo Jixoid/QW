@@ -127,6 +127,8 @@ pub enum TypeKind {
 		self_kind: Option<TypeId>,
 		args: ThingRng, /* NamedType => name: type */
 		ret: TypeId,
+		/// The last `named` parameters are given by name.
+		named: u16,
 	},
 }
 

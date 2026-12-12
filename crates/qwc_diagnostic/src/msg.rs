@@ -189,6 +189,44 @@ pub const X_CANNOT_BE_DERIVED_FOR_X_NO_OPERATION_X: CodedMsg = CodedMsg::new(
 	0x0048,
 	"`{}` cannot be derived for `{}`: there is no operation `{}`",
 );
+pub const POSITIONAL_PARAMETER_X_AFTER_NAMED: CodedMsg = CodedMsg::new(
+	0x0049,
+	"parameter `{}` comes after a named parameter; positional parameters come first",
+);
+pub const NO_NAMED_PARAMETER_X: CodedMsg =
+	CodedMsg::new(0x004a, "the function has no named parameter `{}`");
+pub const NAMED_ARGUMENT_X_GIVEN_TWICE: CodedMsg =
+	CodedMsg::new(0x004b, "named argument `{}` is given more than once");
+pub const MISSING_NAMED_ARGUMENT_X: CodedMsg = CodedMsg::new(
+	0x004c,
+	"missing named argument `{}`; only a parameter of type `?T` may be left out",
+);
+pub const PARAMETER_X_MUST_BE_GIVEN_BY_NAME: CodedMsg =
+	CodedMsg::new(0x004d, "parameter `{}` must be given by name: `{}: ...`");
+pub const POSITIONAL_ARGUMENT_AFTER_NAMED: CodedMsg = CodedMsg::new(
+	0x004e,
+	"a positional argument cannot come after named arguments",
+);
+pub const X_IS_NOT_A_PROPERTY_ACCESSOR: CodedMsg = CodedMsg::new(
+	0x004f,
+	"`{}` is not a property accessor; expected `get` or `set`",
+);
+pub const PROPERTY_ACCESSOR_X_DEFINED_TWICE: CodedMsg =
+	CodedMsg::new(0x0050, "property accessor `{}` is defined more than once");
+pub const GETTER_TAKES_ONLY_SELF: CodedMsg = CodedMsg::new(0x0051, "a getter takes only `self`");
+pub const SETTER_TAKES_SELF_AND_ONE_VALUE: CodedMsg =
+	CodedMsg::new(0x0052, "a setter takes `self` and one value");
+pub const NO_PROPERTY_X: CodedMsg = CodedMsg::new(0x0053, "no property named `{}`");
+pub const PROPERTY_X_HAS_NO_SETTER: CodedMsg =
+	CodedMsg::new(0x0054, "property `{}` has no setter; it can only be read");
+pub const PROPERTY_X_HAS_NO_GETTER: CodedMsg = CodedMsg::new(
+	0x0055,
+	"property `{}` has no getter; it can only be assigned",
+);
+pub const PROPERTY_IS_NOT_A_PLACE: CodedMsg = CodedMsg::new(
+	0x0056,
+	"a property is a value, not a place; only `x.:name` and `x.:name = value` are allowed",
+);
 
 
 // Non Coded Messages

@@ -73,6 +73,15 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 			}
 			.push_ok(cre);
 		}
+		WK::Colon => {
+			lex.bump(sum)?;
+			let name = lex.get(sum)?.ident(sum, sin, far)?;
+			return Expr {
+				pos: lex.pos_extend(start),
+				kind: ExprKind::Prop { target: lhs, name },
+			}
+			.push_ok(cre);
+		}
 		_ => {}
 	}
 

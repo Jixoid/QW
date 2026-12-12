@@ -62,6 +62,18 @@ impl<'a> Lexer<'a> {
 		Status::Success(t)
 	}
 
+	/// The word after the next one.
+	pub fn peek2(&mut self, sum: &mut Summary) -> Status<Word> {
+		self.peek(sum)?;
+		let Some((_, off)) = self.cache else {
+			unreachable!()
+		};
+		match self.lex(off).0 {
+			Some(w) => Status::Success(w),
+			None => ret_err!(sum, Message::fatal(FILE_FINISHED)),
+		}
+	}
+
 	pub fn peek_safe(&mut self) -> Option<Word> {
 		let t = match self.cache {
 			Some((w, ..)) => w,
@@ -564,6 +576,7 @@ impl<'a> Lexer<'a> {
 							b"let" => WK::Let,
 							b"var" => WK::Var,
 							b"fun" => WK::Fun,
+							b"prop" => WK::Prop,
 							b"task" => WK::Task,
 							b"init" => WK::Init,
 							b"fini" => WK::Fini,

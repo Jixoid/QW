@@ -342,10 +342,7 @@ impl TypeParser {
 					break;
 				}
 
-				ctn.push(FieldParser::read_field(
-					ctx!(cre, sin, far, lex, sum, side),
-					defvis,
-				)?);
+				FieldParser::read_fields(ctx!(cre, sin, far, lex, sum, side), defvis, &mut ctn)?;
 			}
 
 			cre.extra(&ctn)
@@ -382,10 +379,7 @@ impl TypeParser {
 					break;
 				}
 
-				ctn.push(FieldParser::read_field(
-					ctx!(cre, sin, far, lex, sum, side),
-					defvis,
-				)?);
+				FieldParser::read_fields(ctx!(cre, sin, far, lex, sum, side), defvis, &mut ctn)?;
 			}
 
 			cre.extra(&ctn)

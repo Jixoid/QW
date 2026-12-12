@@ -27,7 +27,7 @@ const tokenModifiers = ['declaration', 'definition', 'readonly', 'static'];
 const legend = new vscode.SemanticTokensLegend(tokenTypes, tokenModifiers);
 
 const DECLARATION_KEYWORDS = new Set([
-  'fun', 'task', 'init', 'fini', 'let', 'var', 'using', 'type',
+  'fun', 'prop', 'task', 'init', 'fini', 'let', 'var', 'using', 'type',
   'struct', 'iface', 'trait', 'enum', 'flags', 'impl', 'generic',
   'mod', 'use', 'requires', 'static', 'const', 'mut', 'imm',
   'pub', 'priv', 'prot', 'crate', 'super',
@@ -41,6 +41,7 @@ const DECLARATION_KEYWORDS = new Set([
 const WORD_MAP = new Map([
   // Declarations & Modifiers
   ['fun', 'keyword'],
+  ['prop', 'keyword'],
   ['task', 'keyword'],
   ['init', 'keyword'],
   ['fini', 'keyword'],

@@ -474,6 +474,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				self_kind,
 				args,
 				ret,
+				..
 			} => {
 				let krate = self.get_krate(id.cid());
 				let mut args_str = vec![];

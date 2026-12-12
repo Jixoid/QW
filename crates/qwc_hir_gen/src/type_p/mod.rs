@@ -152,8 +152,9 @@ impl TypeLow {
 				self_kind,
 				args,
 				ret,
+				named,
 				..
-			} => fun_p::low_fun(ctx, sum, self_kind, args, ret)?,
+			} => fun_p::low_fun(ctx, sum, self_kind, args, ret, named)?,
 
 			// Specialize
 			Spec { base, args } => spec_p::low_specialize(ctx, sum, it, base, args)?,
@@ -712,6 +713,7 @@ impl TypeMatch {
 			self_kind: self_1,
 			args: args_1,
 			ret: ret_1,
+			..
 		} = ctx.get(fun1).kind
 		else {
 			unreachable!()
@@ -720,6 +722,7 @@ impl TypeMatch {
 			self_kind: self_2,
 			args: args_2,
 			ret: ret_2,
+			..
 		} = ctx.get(fun2).kind
 		else {
 			unreachable!()

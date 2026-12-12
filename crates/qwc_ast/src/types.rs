@@ -105,6 +105,8 @@ pub enum TypeKind {
 		args: ThingRng, /* NamedType */
 		ret: Option<TypeId>,
 		attr: u8, /* FunAttrs */
+		/// The last `named` parameters are given by name (`?active: bool`).
+		named: u16,
 	},
 	Task {
 		self_kind: Option<TypeId>,

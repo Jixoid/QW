@@ -446,6 +446,7 @@ impl LangOp {
 			self_kind: Some(self_ty),
 			args: params,
 			ret,
+			..
 		} = ctx.get(ctx.get(item).symbol_kind().unwrap()).kind
 		else {
 			return Success(None);
