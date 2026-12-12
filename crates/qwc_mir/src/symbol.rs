@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use crate::{BlokId, BlokRng, SymbRng, TypeId, Value};
+use crate::{BlokId, BlokRng, SymbId, SymbRng, TypeId, Value};
 
 
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -43,6 +43,67 @@ pub enum ShaderStage {
 	Vertex,
 	Fragment,
 	Compute,
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Builtin {
+	Position,
+	PointSize,
+	VertexIndex,
+	InstanceIndex,
+	FragCoord,
+	FrontFacing,
+	FragDepth,
+	SampleIndex,
+	GlobalInvocationId,
+	LocalInvocationId,
+	LocalInvocationIndex,
+	WorkgroupId,
+	NumWorkgroups,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum IoKind {
+	Location(u32),
+	Builtin(Builtin),
+	PushConstant,
+	Resource { group: u32, binding: u32 },
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Interpolation {
+	Smooth,
+	Flat,
+	NoPerspective,
+}
+
+/// Where an entry point takes or puts a pipeline value.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum IoSlot {
+	Param(u32),
+	Ret,
+	/// A field of the struct the entry point returns.
+	RetField(u32),
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct IoValue {
+	pub slot: IoSlot,
+	pub ty: TypeId,
+	pub kind: IoKind,
+	pub interp: Interpolation,
+	pub invariant: bool,
+}
+
+/// A shader entry point: an ordinary function whose parameters and result are pipeline values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryPoint {
+	pub fun: SymbId,
+	pub stage: ShaderStage,
+	pub inputs: Vec<IoValue>,
+	pub outputs: Vec<IoValue>,
+	pub workgroup: [u32; 3],
 }
 
 

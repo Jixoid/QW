@@ -31,6 +31,8 @@ pub struct Krate {
 
 	// Symbol String
 	symbols: Vec<String>,
+
+	entries: Vec<crate::EntryPoint>,
 }
 
 
@@ -46,6 +48,14 @@ impl Krate {
 		I::get_mut(self, id)
 	}
 
+
+	pub fn entries(&self) -> &[crate::EntryPoint] {
+		&self.entries
+	}
+
+	pub fn push_entry(&mut self, entry: crate::EntryPoint) {
+		self.entries.push(entry);
+	}
 
 	// Extra
 	pub fn extra<T: MirKind>(&mut self, vec: &[MirId<T>]) -> Rng<T> {

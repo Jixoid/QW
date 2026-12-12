@@ -48,13 +48,17 @@ impl TypeParser {
 				let it = cre.get(id);
 
 				match it.kind {
-					FieldKind::MemberVar { kind } => ctn.push(
-						Thing {
+					FieldKind::MemberVar { kind } => {
+						let thing = Thing {
 							kind: ThingKind::NamedType(it.name.unwrap(), kind),
 							pos: it.name.unwrap().into(),
 						}
-						.push(cre),
-					),
+						.push(cre);
+						if let Some(attrs) = cre.get_attached::<Vec<qwc_ast::Attribute>>(id).cloned() {
+							cre.attach(thing, attrs);
+						}
+						ctn.push(thing)
+					}
 
 					FieldKind::ImplIn { trait_ty, ctn } => impin.push((trait_ty, ctn, it.pos, it.vis)),
 

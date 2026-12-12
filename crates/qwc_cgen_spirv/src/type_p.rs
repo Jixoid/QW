@@ -10,7 +10,7 @@
 
 use qwc_mir::{self as mir, FloatKind, TypeId, TypeKind};
 use rspirv::dr::Builder;
-use rspirv::spirv::{StorageClass, Word};
+use rspirv::spirv::{Decoration, StorageClass, Word};
 use qwc_target::GpuAddrSpace;
 use rustc_hash::FxHashMap;
 
@@ -23,6 +23,7 @@ pub struct TypeLow {
 	/// from them (array lengths) would differ.
 	const_cache: FxHashMap<(Word, u64), Word>,
 	bool_cache: FxHashMap<bool, Word>,
+	explicit_cache: FxHashMap<(TypeId, mir::LayoutRule, bool), Word>,
 }
 
 impl TypeLow {
@@ -33,6 +34,7 @@ impl TypeLow {
 			int_words: FxHashMap::default(),
 			const_cache: FxHashMap::default(),
 			bool_cache: FxHashMap::default(),
+			explicit_cache: FxHashMap::default(),
 		}
 	}
 
@@ -117,7 +119,7 @@ impl TypeLow {
 				}
 				b.type_function(ret_w, arg_ws)
 			}
-			TypeKind::Struct(fields) => {
+			TypeKind::Struct(fields, _) => {
 				let mut field_ws = Vec::new();
 				for field_id in cre.extra_get(fields) {
 					field_ws.push(self.low(b, cre, field_id)?);
@@ -151,6 +153,74 @@ impl TypeLow {
 		};
 
 		self.type_cache.insert(ty, word);
+		Ok(word)
+	}
+
+	/// `ty` with explicit `Offset`, `ArrayStride` and `MatrixStride` decorations under `rule`, for
+	/// memory the host shares. Structs and arrays get their own ids, apart from the plain ones.
+	pub fn explicit(
+		&mut self,
+		b: &mut Builder,
+		cre: &mir::Krate,
+		ty: TypeId,
+		rule: mir::LayoutRule,
+		row_major: bool,
+	) -> Result<Word, String> {
+		if let Some(&w) = self.explicit_cache.get(&(ty, rule, row_major)) {
+			return Ok(w);
+		}
+		let lay = mir::ExplicitLayout {
+			cre,
+			default: mir::LayoutRule::Std430,
+		};
+		let word = match cre.get(ty).kind {
+			TypeKind::Struct(rng, own) => {
+				let rule = match own.rule {
+					mir::LayoutRule::Natural => rule,
+					own => own,
+				};
+				let row_major = row_major || own.row_major;
+				let own = mir::StructRule { rule, row_major };
+				let fields: Vec<TypeId> = cre.extra_get(rng).collect();
+				let mut field_ws = Vec::with_capacity(fields.len());
+				for &f in &fields {
+					field_ws.push(self.explicit(b, cre, f, rule, row_major)?);
+				}
+				let id = b.id();
+				let w = b.type_struct_id(Some(id), field_ws);
+				for (idx, (&f, off)) in fields.iter().zip(lay.offsets(rng, own)).enumerate() {
+					let idx = idx as u32;
+					b.member_decorate(w, idx, Decoration::Offset, [(off as u32).into()]);
+					let mut inner = f;
+					while let TypeKind::Array(elem, _) = cre.get(inner).kind {
+						inner = elem;
+					}
+					if matches!(cre.get(inner).kind, TypeKind::Matrix { .. }) {
+						let major = if row_major {
+							Decoration::RowMajor
+						} else {
+							Decoration::ColMajor
+						};
+						b.member_decorate(w, idx, major, []);
+						let stride = lay.matrix_stride(inner, rule, row_major) as u32;
+						b.member_decorate(w, idx, Decoration::MatrixStride, [stride.into()]);
+					}
+				}
+				w
+			}
+			TypeKind::Array(elem, len) => {
+				let elem_w = self.explicit(b, cre, elem, rule, row_major)?;
+				let u32_ty = self.int_type(b, 32, false);
+				let len_id = self.constant(b, u32_ty, len, false);
+				let id = b.id();
+				let w = b.type_array_id(Some(id), elem_w, len_id);
+				let stride = lay.array_stride(elem, rule, row_major) as u32;
+				b.decorate(w, Decoration::ArrayStride, [stride.into()]);
+				w
+			}
+			_ => self.low(b, cre, ty)?,
+		};
+		self.explicit_cache.insert((ty, rule, row_major), word);
 		Ok(word)
 	}
 

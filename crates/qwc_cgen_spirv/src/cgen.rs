@@ -17,7 +17,7 @@ use rspirv::binary::{Assemble, Disassemble};
 use rspirv::dr::{self, Builder};
 use rspirv::spirv::{AddressingModel, Capability, MemoryModel, Op};
 
-use crate::{symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
+use crate::{entry_p::EntryLow, symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
 
 
 pub struct GenSpirV;
@@ -63,19 +63,24 @@ impl ICodeGen for GenSpirV {
 
 		let mut ty_low = TypeLow::new();
 		let mut m = ModCtx::new();
-		let mut entry_points = Vec::new();
 
 		// Pass 1: ids for every symbol, so functions can refer to each other in any order
-		SymbLow::declare_symbols(&mut b, mir, &mut m, &mut entry_points)?;
+		SymbLow::declare_symbols(&mut b, mir, &mut m)?;
 
 		// Pass 2: module-level variables, then function bodies
 		SymbLow::define_globals(&mut b, mir, &mut ty_low, &mut m)?;
+		EntryLow::declare_builtins(&mut b, mir, &mut ty_low, &mut m)?;
 		SymbLow::define_functions(&mut b, mir, &mut ty_low, &mut m)?;
 
-		SymbLow::register_entry_points(&mut b, mir, &m, &entry_points)?;
+		EntryLow::low_all(&mut b, mir, &mut ty_low, &mut m)?;
 
 		// Capabilities for the scalar types the module ended up using
-		for cap in used_capabilities(b.module_ref()) {
+		for cap in m
+			.capabilities
+			.iter()
+			.copied()
+			.chain(used_capabilities(b.module_ref()))
+		{
 			b.capability(cap);
 		}
 

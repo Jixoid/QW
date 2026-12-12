@@ -167,6 +167,26 @@ impl InstLow {
 				return Err("syscall is not supported on SPIR-V targets".to_string());
 			}
 
+			Expr::ReadBuiltin { builtin, kind } => {
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let var = m.builtins[&builtin];
+				Res::val(b.load(res_ty, None, var, None, []).map_err(err)?, res_ty)
+			}
+
+			Expr::Demote => {
+				m.capability(rspirv::spirv::Capability::DemoteToHelperInvocation);
+				// Not a terminator, though rspirv's `demote_to_helper_invocation` ends the block
+				let inst = rspirv::dr::Instruction::new(
+					rspirv::spirv::Op::DemoteToHelperInvocation,
+					None,
+					None,
+					vec![],
+				);
+				b.insert_into_block(rspirv::dr::InsertPoint::End, inst)
+					.map_err(err)?;
+				None
+			}
+
 			Expr::IntToPtr { .. } => {
 				return Err("int-to-ptr cast is not supported on SPIR-V targets".to_string());
 			}
@@ -215,7 +235,7 @@ impl InstLow {
 					.ptr_info(m, &target)
 					.ok_or("SPIR-V: field access through a non-pointer value")?;
 				let field_ty = match cre.get(kind).kind {
-					TypeKind::Struct(fields) => cre
+					TypeKind::Struct(fields, _) => cre
 						.extra_get(fields)
 						.nth(idx as usize)
 						.ok_or_else(|| format!("field index {} out of bounds for struct", idx))?,
@@ -478,6 +498,9 @@ impl InstLow {
 					mir::FloatUnaryOp::Ceil => Self::glsl(b, m, res_ty, glsl::CEIL, &[val_w])?,
 					mir::FloatUnaryOp::Sin => Self::glsl(b, m, res_ty, glsl::SIN, &[val_w])?,
 					mir::FloatUnaryOp::Cos => Self::glsl(b, m, res_ty, glsl::COS, &[val_w])?,
+					mir::FloatUnaryOp::Fwidth => b.fwidth(res_ty, None, val_w).map_err(err)?,
+					mir::FloatUnaryOp::Dpdx => b.d_pdx(res_ty, None, val_w).map_err(err)?,
+					mir::FloatUnaryOp::Dpdy => b.d_pdy(res_ty, None, val_w).map_err(err)?,
 				};
 				Res::val(res, res_ty)
 			}

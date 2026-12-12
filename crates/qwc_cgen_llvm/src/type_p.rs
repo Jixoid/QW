@@ -79,7 +79,7 @@ impl TypeLow {
 				ictx.ctx.struct_type(&[ptr_ty, len_ty], false).into()
 			}
 
-			TypeKind::Struct(rng) => {
+			TypeKind::Struct(rng, _) => {
 				let mut types: Vec<BasicTypeEnum> = Vec::new();
 				for id in ictx.cre.extra_get(rng) {
 					let param_ty = any_type_to_basic(Self::low(ictx, ictx.cre.get(id)));

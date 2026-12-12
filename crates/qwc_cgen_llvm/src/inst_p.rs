@@ -80,6 +80,9 @@ impl InstLow {
 				fctx.ssa_map.insert(dest, val);
 			}
 
+			// `core` declares them for SPIR-V only
+			Expr::ReadBuiltin { .. } | Expr::Demote => unreachable!("shader-only expression"),
+
 			Expr::CallIndirect {
 				callee,
 				fn_ty,
@@ -457,6 +460,9 @@ impl InstLow {
 					mir::FloatUnaryOp::Ceil => Some((mir::MathOp::Ceil, "llvm.ceil")),
 					mir::FloatUnaryOp::Sin => Some((mir::MathOp::Sin, "llvm.sin")),
 					mir::FloatUnaryOp::Cos => Some((mir::MathOp::Cos, "llvm.cos")),
+					mir::FloatUnaryOp::Fwidth | mir::FloatUnaryOp::Dpdx | mir::FloatUnaryOp::Dpdy => {
+						unreachable!("shader-only operation")
+					}
 				};
 				let res = match (val, math) {
 					(inkwell::values::BasicValueEnum::VectorValue(v), None) => {
@@ -609,6 +615,8 @@ impl InstLow {
 			Expr::Syscall { nr, args, ret } => {
 				let _ = emit_llvm_syscall(uctx, ictx, fctx, nr, args, ret);
 			}
+
+			Expr::ReadBuiltin { .. } | Expr::Demote => unreachable!("shader-only expression"),
 
 			Expr::CallIndirect {
 				callee,

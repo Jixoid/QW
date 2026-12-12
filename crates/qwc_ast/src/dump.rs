@@ -1554,6 +1554,17 @@ impl DumpHandler for Attribute {
 				}
 				write!(f, "{}", punct(")"))?;
 			}
+
+			AttrKind::Args(list) => {
+				write!(f, "{}{}", ident(key.str(far)), punct("("))?;
+				for (i, expr) in list.iter().enumerate() {
+					if i > 0 {
+						write!(f, "{} ", punct(","))?;
+					}
+					expr.dump(cre, sin, far, f, indent)?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
 		}
 		Ok(())
 	}

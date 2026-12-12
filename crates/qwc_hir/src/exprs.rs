@@ -141,6 +141,10 @@ pub enum FloatFn {
 	Ceil,
 	Sin,
 	Cos,
+	/// `|dpdx| + |dpdy|`; fragment shaders only, like the two below.
+	Fwidth,
+	Dpdx,
+	Dpdy,
 }
 
 
@@ -361,6 +365,10 @@ pub enum ExprKind {
 	FloatAbs(ExprId),
 	FloatSqrt(ExprId),
 	FloatFn(FloatFn, ExprId),
+	/// The value of a built-in input of the shader stage.
+	GpuBuiltin(crate::Builtin),
+	/// Ends the invocation of a fragment shader without writing its outputs.
+	GpuDiscard,
 	VecMath {
 		op: VecOp,
 		args: ExprRng,
@@ -437,6 +445,8 @@ impl ExprKind {
 			| TypeOf { .. }
 			| SizeOf(..)
 			| AlignOf(..)
+			| GpuBuiltin(..)
+			| GpuDiscard
 			| Continue { .. }
 			| BoundIfaceMethod { .. } => {}
 

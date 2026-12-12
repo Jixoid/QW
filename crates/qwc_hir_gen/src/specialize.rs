@@ -592,6 +592,8 @@ impl<'a> Specialization<'a> {
 			},
 			K::Error => K::Error,
 			K::Trap => K::Trap,
+			K::GpuBuiltin(b) => K::GpuBuiltin(b),
+			K::GpuDiscard => K::GpuDiscard,
 			K::VariantNew { case, payload } => K::VariantNew {
 				case,
 				payload: e!(payload),

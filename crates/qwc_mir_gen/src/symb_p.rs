@@ -246,8 +246,119 @@ impl SymbLow {
 		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, shader);
 		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
 		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+		if let Some(stage) = shader {
+			Self::entry_point(ctx, sum, id, kind, symb, stage)?;
+		}
 
 		Success(symb)
+	}
+
+	/// The pipeline values of the shader entry point `id`, from its attributes in HIR.
+	fn entry_point(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::ItemId,
+		kind: hir::TypeId,
+		fun: mir::SymbId,
+		stage: mir::ShaderStage,
+	) -> Status<()> {
+		let hir::TypeKind::Fun { args, ret, .. } = ctx.get(kind).kind else {
+			unreachable!()
+		};
+		let params: Vec<hir::TypeId> = ctx
+			.get_krate(kind.cid())
+			.extra_get(args)
+			.map(|t| match *ctx.get(t) {
+				hir::Thing::NamedType(_, ty) => ty,
+				_ => unreachable!(),
+			})
+			.collect();
+
+		let mut inputs = vec![];
+		for (idx, ty) in params.into_iter().enumerate() {
+			let idx = idx as u32;
+			if let Some(attr) = ctx.src.io_of(hir::IoOwner::Param(id, idx)) {
+				let ty = TypeLow::low(ctx, sum, ty)?;
+				inputs.push(Self::io_value(mir::IoSlot::Param(idx), ty, attr));
+			}
+		}
+
+		let mut outputs = vec![];
+		if let Some(attr) = ctx.src.io_of(hir::IoOwner::Ret(id)) {
+			let ty = TypeLow::low(ctx, sum, ret)?;
+			outputs.push(Self::io_value(mir::IoSlot::Ret, ty, attr));
+		} else if let hir::TypeKind::ItemStruct { fields, .. } = ctx.get(ret).kind {
+			let fields: Vec<hir::TypeId> = ctx
+				.get_krate(ret.cid())
+				.extra_get(fields)
+				.map(|t| match *ctx.get(t) {
+					hir::Thing::NamedType(_, ty) => ty,
+					_ => unreachable!(),
+				})
+				.collect();
+			for (idx, field) in fields.into_iter().enumerate() {
+				let idx = idx as u32;
+				let attr = ctx
+					.get_krate(ret.cid())
+					.io_of(hir::IoOwner::Field(ret, idx));
+				if let Some(attr) = attr {
+					let ty = TypeLow::low(ctx, sum, field)?;
+					outputs.push(Self::io_value(mir::IoSlot::RetField(idx), ty, attr));
+				}
+			}
+		}
+
+		let workgroup = ctx.src.workgroup_of(id).unwrap_or([1, 1, 1]);
+		ctx.cre.push_entry(mir::EntryPoint {
+			fun,
+			stage,
+			inputs,
+			outputs,
+			workgroup,
+		});
+		Success(())
+	}
+
+	fn io_value(slot: mir::IoSlot, ty: mir::TypeId, attr: hir::IoAttr) -> mir::IoValue {
+		let kind = match attr.kind {
+			hir::IoKind::Location(loc) => mir::IoKind::Location(loc),
+			hir::IoKind::PushConstant => mir::IoKind::PushConstant,
+			hir::IoKind::Resource { group, binding } => mir::IoKind::Resource { group, binding },
+			hir::IoKind::Builtin(b) => mir::IoKind::Builtin(Self::builtin(b)),
+		};
+
+		let interp = match attr.interp {
+			hir::Interpolation::Smooth => mir::Interpolation::Smooth,
+			hir::Interpolation::Flat => mir::Interpolation::Flat,
+			hir::Interpolation::NoPerspective => mir::Interpolation::NoPerspective,
+		};
+		mir::IoValue {
+			slot,
+			ty,
+			kind,
+			interp,
+			invariant: attr.invariant,
+		}
+	}
+
+	pub(crate) fn builtin(b: hir::Builtin) -> mir::Builtin {
+		use hir::Builtin as H;
+		use mir::Builtin as M;
+		match b {
+			H::Position => M::Position,
+			H::PointSize => M::PointSize,
+			H::VertexIndex => M::VertexIndex,
+			H::InstanceIndex => M::InstanceIndex,
+			H::FragCoord => M::FragCoord,
+			H::FrontFacing => M::FrontFacing,
+			H::FragDepth => M::FragDepth,
+			H::SampleIndex => M::SampleIndex,
+			H::GlobalInvocationId => M::GlobalInvocationId,
+			H::LocalInvocationId => M::LocalInvocationId,
+			H::LocalInvocationIndex => M::LocalInvocationIndex,
+			H::WorkgroupId => M::WorkgroupId,
+			H::NumWorkgroups => M::NumWorkgroups,
+		}
 	}
 
 	fn push_function_stub(
@@ -386,7 +497,7 @@ impl SymbLow {
 			}
 
 			let rng = ctx.cre.extra(&vmt_fields);
-			let struct_kind = mir::TypeKind::Struct(rng);
+			let struct_kind = mir::TypeKind::Struct(rng, mir::StructRule::NATURAL);
 			let ety = mir::Type {
 				kind: struct_kind,
 				layout: Layouter::layout(sum, &struct_kind, ctx.tin.layinfo, ctx.cre)?,
@@ -517,7 +628,7 @@ impl SymbLow {
 				}
 
 				let rng = ctx.cre.extra(&vmt_fields);
-				let struct_kind = mir::TypeKind::Struct(rng);
+				let struct_kind = mir::TypeKind::Struct(rng, mir::StructRule::NATURAL);
 				let ety = mir::Type {
 					kind: struct_kind,
 					layout: Layouter::layout(sum, &struct_kind, ctx.tin.layinfo, ctx.cre)?,

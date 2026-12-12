@@ -732,6 +732,8 @@ impl DumpHandler for Expr {
 			}
 
 			ExprKind::Trap => write!(f, "{}", kw("trap"))?,
+			ExprKind::GpuBuiltin(b) => write!(f, "{}{}{}", kw("builtin"), punct(":"), b.name())?,
+			ExprKind::GpuDiscard => write!(f, "{}", kw("discard"))?,
 			ExprKind::VariantNew { case, payload } => {
 				write!(f, "{}{case}{}", punct("case#"), punct("("))?;
 				payload.dump(ctx, f, indent)?;

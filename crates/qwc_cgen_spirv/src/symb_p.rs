@@ -10,7 +10,7 @@
 
 use qwc_mir::{self as mir, SymbolKind, TypeKind, Value};
 use rspirv::dr::Builder;
-use rspirv::spirv::{ExecutionMode, ExecutionModel, FunctionControl, StorageClass, Word};
+use rspirv::spirv::{FunctionControl, StorageClass};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
@@ -20,13 +20,6 @@ use crate::{
 };
 
 
-pub struct EntryPointInfo {
-	pub id: Word,
-	pub sym: mir::SymbId,
-	pub name: String,
-	pub model: ExecutionModel,
-}
-
 pub struct SymbLow;
 
 impl SymbLow {
@@ -35,33 +28,13 @@ impl SymbLow {
 			.map(|idx| mir::SymbId::from_any(mir::AnyId::new(idx as u32, mir::id::NodeKind::Symb)))
 	}
 
-	pub fn declare_symbols(
-		b: &mut Builder,
-		cre: &mir::Krate,
-		m: &mut ModCtx,
-		entry_points: &mut Vec<EntryPointInfo>,
-	) -> Result<(), String> {
+	pub fn declare_symbols(b: &mut Builder, cre: &mir::Krate, m: &mut ModCtx) -> Result<(), String> {
 		for sym_id in Self::symbol_ids(cre) {
 			let sym = cre.get(sym_id);
 
 			match sym.kind {
 				SymbolKind::Function { .. } => {
-					let fn_id = b.id();
-					m.symbols.insert(sym_id, fn_id);
-
-					if let Some(stage) = sym.shader {
-						let model = match stage {
-							mir::ShaderStage::Vertex => ExecutionModel::Vertex,
-							mir::ShaderStage::Fragment => ExecutionModel::Fragment,
-							mir::ShaderStage::Compute => ExecutionModel::GLCompute,
-						};
-						entry_points.push(EntryPointInfo {
-							id: fn_id,
-							sym: sym_id,
-							name: cre.sym_str(sym.name).to_string(),
-							model,
-						});
-					}
+					m.symbols.insert(sym_id, b.id());
 				}
 
 				SymbolKind::Variable { .. } => {
@@ -229,42 +202,6 @@ impl SymbLow {
 		}
 
 		b.end_function().map_err(err)?;
-		Ok(())
-	}
-
-	pub fn register_entry_points(
-		b: &mut Builder,
-		cre: &mir::Krate,
-		m: &ModCtx,
-		entry_points: &[EntryPointInfo],
-	) -> Result<(), String> {
-		for ep in entry_points {
-			let TypeKind::Fun { args, ret } = cre.get(cre.get(ep.sym).ety).kind else {
-				return Err(format!(
-					"SPIR-V: entry point `{}` is not a function",
-					ep.name
-				));
-			};
-			if args.count() != 0 || !matches!(cre.get(ret).kind, TypeKind::Unit) {
-				return Err(format!(
-					"SPIR-V: entry point `{}` must take no parameters and return nothing",
-					ep.name
-				));
-			}
-
-			// SPIR-V 1.4+ lists every module-level variable the entry point uses.
-			b.entry_point(ep.model, ep.id, &ep.name, m.interface.clone());
-			match ep.model {
-				ExecutionModel::Fragment => {
-					b.execution_mode(ep.id, ExecutionMode::OriginUpperLeft, vec![]);
-				}
-				ExecutionModel::GLCompute => {
-					b.execution_mode(ep.id, ExecutionMode::LocalSize, vec![1, 1, 1]);
-				}
-				_ => {}
-			}
-		}
-
 		Ok(())
 	}
 }

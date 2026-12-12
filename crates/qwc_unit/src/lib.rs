@@ -22,7 +22,7 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 
 struct UnitLoader {
@@ -174,6 +174,7 @@ impl Unit {
 			hir.lang_items().iter().copied().unzip();
 		lang_keys.encode(&mut enc)?;
 		lang_ids.encode(&mut enc)?;
+		hir.shader_meta().to_vec().encode(&mut enc)?;
 
 		// Drop enc so str_map can be accessed
 		let written_so_far = enc.written();
@@ -355,6 +356,7 @@ impl Unit {
 			return Err(String::from("corrupt qwu: lang table length mismatch"));
 		}
 		let lang_items = lang_keys.into_iter().zip(lang_ids).collect();
+		let shader_meta = Vec::<hir::ShaderMeta>::decode(&mut imp_dec)?;
 
 		// Wrap raw buffer and create Lazy Krate
 		let raw: Arc<[u8]> = Arc::from(buffer.into_boxed_slice());
@@ -382,8 +384,7 @@ impl Unit {
 				dpaths_count,
 			),
 			(extra_ids, extra_kinds),
-			impl_items,
-			lang_items,
+			(impl_items, lang_items, shader_meta),
 		);
 
 		// Decode ExportMap

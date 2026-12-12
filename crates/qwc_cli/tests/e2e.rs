@@ -3463,3 +3463,15 @@ fn e2e_simd_vector_has_no_gpu_methods() {
 		env.check_err(body, code);
 	}
 }
+
+#[test]
+fn e2e_shader_stage_functions_are_gpu_only() {
+	let env = QwTestEnv::new("stage_fns_gpu_only");
+	for (body, code) in [
+		("use core::gpu::*;\nfun f() -> u32 { vertex_id() }", "E0006"),
+		("use core::gpu::*;\nfun f() { discard(); }", "E0006"),
+		("fun f(v: f32) -> f32 { v.fwidth() }", "E0012"),
+	] {
+		env.check_err(body, code);
+	}
+}

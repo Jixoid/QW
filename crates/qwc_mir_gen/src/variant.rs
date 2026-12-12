@@ -166,12 +166,12 @@ impl VariantShape {
 
 
 	fn has_payload_field(&self, ctx: &Ctx) -> bool {
-		matches!(ctx.cre.get(self.ty).kind, mir::TypeKind::Struct(_))
+		matches!(ctx.cre.get(self.ty).kind, mir::TypeKind::Struct(..))
 	}
 
 	fn tag(&self, ctx: &Ctx, case: u32) -> (mir::TypeId, Value) {
 		let tag_ty = if self.has_payload_field(ctx) {
-			let mir::TypeKind::Struct(rng) = ctx.cre.get(self.ty).kind else {
+			let mir::TypeKind::Struct(rng, _) = ctx.cre.get(self.ty).kind else {
 				unreachable!()
 			};
 			ctx.cre.extra_get(rng).next().unwrap()

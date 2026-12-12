@@ -242,6 +242,46 @@ c.:rg = c.:gr;                           // swizzle properties: xyzw, rgba, stpq
 
 Swizzles are generated properties (`core/gen/swizzle.py`); those without a repeated component can be assigned. On SPIR-V the column index `m[i]` and `matN::identity()` are not declared (functions cannot return references there, and `core`'s non-generic bodies are not part of a shader module); use `m.c0` ….
 
+### Shader entry points and the pipeline interface
+A `![vertex]`, `![fragment]` or `![compute]` function is an entry point. It is an ordinary function: its parameters are the values the pipeline passes in, and its result is what it passes on. Each parameter carries one pipeline attribute, written before its name. A single result carries its attribute on the return type. Several results are the fields of a returned struct, each with its own attribute.
+
+```qw
+use core::gpu::*;
+
+![layout: std430]
+struct Params { pub tint: vec4; pub scale: f32; }
+
+struct VsOut {
+  ![builtin: position, invariant] pub pos: vec4;
+  ![loc = 0] pub uv: vec2;
+  ![loc = 1, flat] pub id: u32;
+}
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] p: Params) -> VsOut { … }
+
+![fragment]
+pub fun fs_main(![loc = 0] uv: vec2, ![loc = 1, flat] id: u32) -> ![loc = 0] vec4 { … }
+
+![compute(64, 1, 1)]                     // workgroup size; missing sizes are 1
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
+```
+
+- **Attributes.**
+  - `loc = N`: a user value. It is a scalar or vector of integers or floats, not `bool`. An integer fragment input needs `flat`.
+  - `builtin: name`: one of `position`, `point_size`, `vertex_index`, `instance_index`, `frag_coord`, `front_facing`, `frag_depth`, `sample_index`, `global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`. Each built-in has a fixed type and belongs to one stage, as an input or an output.
+  - `push_constant`: a struct.
+  - Modifiers: `flat`, `no_perspective` and `invariant`.
+  - `group = G, binding = B`: resources, not supported yet.
+- **Errors.** A location, built-in or push constant may appear once among the inputs and once among the outputs. Diagnostics: E0063–E0068 for the attributes themselves, E006a–E006d for the rules above.
+- **Struct layout.** `![layout: scalar | std430 | std140]` and `![matrix: row_major | column_major]` on a struct set the layout it has in memory shared with the host. A nested struct without its own rule takes the rule of the struct around it, and a push constant without one is std430. The CPU layout of the struct is not affected.
+- **Stage functions (`core::gpu`, SPIR-V only).**
+  - Built-in inputs: `vertex_id()`, `instance_id()`, `frag_coord()`, `front_facing()`, `global_invocation_id()`, `local_invocation_id()`, `local_invocation_index()`, `workgroup_id()`, `num_workgroups()`.
+  - `discard()`.
+  - The derivatives `fwidth()`, `dpdx()` and `dpdy()` on `f32` and on `vecN<f32>`.
+
+  A call is rejected (E0069) when an entry point of another stage reaches it.
+
 ---
 
 ## 6. Generics

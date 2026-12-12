@@ -318,13 +318,29 @@ impl TypeLow {
 
 
 		// Post
-		let kind = mir::TypeKind::Struct(rng);
+		let kind = mir::TypeKind::Struct(rng, Self::struct_rule(ctx.get(id).attr));
 
 		mir::Type {
 			kind,
 			layout: Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, is_c)?,
 		}
 		.push_ok(ctx.cre)
+	}
+
+	fn struct_rule(attr: hir::TypeAttr) -> mir::StructRule {
+		let rule = if attr.contains(hir::TypeAttr::LayoutScalar) {
+			mir::LayoutRule::Scalar
+		} else if attr.contains(hir::TypeAttr::LayoutStd430) {
+			mir::LayoutRule::Std430
+		} else if attr.contains(hir::TypeAttr::LayoutStd140) {
+			mir::LayoutRule::Std140
+		} else {
+			mir::LayoutRule::Natural
+		};
+		mir::StructRule {
+			rule,
+			row_major: attr.contains(hir::TypeAttr::RowMajor),
+		}
 	}
 
 	fn low_tuple(
@@ -345,7 +361,7 @@ impl TypeLow {
 		let rng = ctx.cre.extra(&sub);
 
 		// Post
-		let kind = mir::TypeKind::Struct(rng);
+		let kind = mir::TypeKind::Struct(rng, mir::StructRule::NATURAL);
 
 		mir::Type {
 			kind,
@@ -368,7 +384,7 @@ impl TypeLow {
 		let mir_rng = ctx.cre.extra(&fields);
 		let layout = Layouter::layout_struct(sum, mir_rng, ctx.tin.layinfo, ctx.cre, false)?;
 		mir::Type {
-			kind: mir::TypeKind::Struct(mir_rng),
+			kind: mir::TypeKind::Struct(mir_rng, mir::StructRule::NATURAL),
 			layout,
 		}
 		.push_ok(ctx.cre)

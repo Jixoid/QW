@@ -426,7 +426,56 @@ pub using ivec3 = vec3<i32>;
 - **Sınırlar.** SPIR-V'de `m[i]` yok (fonksiyon referans döndüremez; sütunlar `.c0`…), `identity()` ve LLVM'deki `floor/ceil/sin/cos` gibi somut gövdeli `core` fonksiyonları SPIR-V'de `cfg` ile kapalı: bağımlılıktaki generic olmayan gövdeler SPIR-V modülüne alınmıyor. `[T * N]` hiçbir vektör işlemi kazanmaz.
 - **Testler:** `e2e_gpu_vectors_and_matrices`, `e2e_gpu_swizzle`, `e2e_gpu_ggx_schlick`, `e2e_gpu_errors`, `e2e_simd_vector_has_no_gpu_methods`, `spirv_gpu_vectors_and_matrices`, `spirv_gpu_ggx_schlick`.
 
-### Faz 3 — Stage I/O, built-in'ler, push constant, layout
+### Faz 3 — Stage I/O, built-in'ler, push constant, layout — ✅ tamamlandı (2026-12-12)
+
+Uygulama notları:
+- Sözdizimi (karar 2026-12-12):
+  - Parametre attribute'u adın önünde: `fun fs_main(![loc = 0] uv: vec2, ![push_constant] pc: Params)`.
+  - Tek çıktının attribute'u dönüş tipinde: `-> ![loc = 0] vec4`. Birden çok çıktı için alanları attribute'lu bir struct döndürülür.
+  - İş grubu boyutu `![compute(64, 1, 1)]`; eksik boyutlar 1 sayılır.
+  - Attribute'lar `loc = N`, `builtin: ad`, `push_constant`, `group = N` + `binding = N`, `flat`, `no_perspective`, `invariant`. Parser'a bunun için `AttrKind::Args` (parantezli ifade listesi) eklendi.
+- HIR: değerler öğe tipine değil, `Krate`'teki `shader_meta` yan tablosuna yazılıyor (`IoOwner::{Param, Ret, Field}`, `ShaderMeta::Workgroup`). Tablo `.qwu`'ya serileşiyor (birim sürümü 3). Okuyan kod `qwc_hir_gen/src/item_p/shader_p.rs`.
+- Hata kodları:
+  - E0063: attribute'un argümanı yanlış.
+  - E0064: bilinmeyen built-in.
+  - E0065: pipeline attribute'u entry point dışında.
+  - E0066: birden çok tür, ör. `loc` + `push_constant`.
+  - E0067: shader parametresinde attribute yok.
+  - E0068: sonucun attribute'u yok, ya da struct'ın bütün alanlarında yok.
+- 3.2: `![layout: scalar|std430|std140]` ve `![matrix: row_major|column_major]` struct'ta `TypeAttr` bayrakları olarak tutuluyor. MIR'de `TypeKind::Struct(TypeRng, StructRule)`. Ofset ve adımları `mir::ExplicitLayout` hesaplıyor; iç içe struct kuralı kendisinde yoksa dıştakinden alıyor. Kural yazılmamışsa push constant'ta std430 kullanılıyor. Struct'ın CPU düzeni değişmedi (K7: açık düzen yalnızca host ile paylaşılan bellekte).
+- 3.3: `mir::EntryPoint { fun, stage, inputs, outputs, workgroup }`; her değer `IoValue { slot: Param(i) | Ret | RetField(i), ty, kind, interp, invariant }`.
+- 3.4: QW fonksiyonu olduğu gibi kalıyor. Entry point adını taşıyan `void()` bir sarmalayıcı (`qwc_cgen_spirv/src/entry_p.rs`) `Input` ve `PushConstant` değişkenlerini okuyor, fonksiyonu çağırıyor ve sonucu (struct ise alan alan `OpCompositeExtract` ile) `Output` değişkenlerine yazıyor. Push constant için açık düzenli ayrı bir struct tipi kuruluyor (`TypeLow::explicit`: `Offset`, `ArrayStride`, `MatrixStride`, `RowMajor`/`ColMajor`, `Block`). Bu tip düz tipe `OpCopyLogical` ile kopyalanıyor.
+- 3.5: Arayüz listesi, entry'nin kendi I/O değişkenleri ile çağrı grafiğinde ulaşılan `Private` global'lerden oluşuyor. Grafik üretilmiş SPIR-V modülünden çıkarılıyor.
+- 3.6: Fragment'ta `OriginUpperLeft`, `frag_depth` çıktısı varsa `DepthReplacing`; compute'ta `LocalSize` attribute'tan.
+- Henüz yok:
+  - `group`/`binding` kaynak parametreleri SPIR-V'de hata veriyor (Faz 4).
+  - Push constant içinde dizi indeksleme yok: `[T; N]` için GPU'da `Index` yok (Faz 2'deki kısıt).
+- 3.7: `core::gpu`'daki gövdesiz, yalnızca SPIR-V'de bildirilen fonksiyonlar `fn::gpu::*`'a bağlı. HIR'de `ExprKind::GpuBuiltin(Builtin)` oluyor, MIR'de `Expr::ReadBuiltin`. SPIR-V'de her built-in için tek bir `Input` değişkeni var (`EntryLow::declare_builtins`). Aynı built-in'i alan entry parametresi de bu değişkeni kullanıyor, bu yüzden arayüzde aynı built-in iki kez geçmiyor. Planda olmayan `front_facing`, `local_invocation_index` ve `num_workgroups` da eklendi.
+- 3.8:
+  - `discard()`: HIR `GpuDiscard`, MIR `Demote`, SPIR-V'de `OpDemoteToHelperInvocation` ve `DemoteToHelperInvocation` capability'si. rspirv bu komutu yanlışlıkla blok sonlandırıcı sayıyor; bu yüzden bloğa elle ekleniyor.
+  - `fwidth`, `dpdx`, `dpdy`: `f32` ve `vecN<f32>` metotları, `FloatFn`/`FloatUnaryOp`'a yeni kollar olarak eklendi.
+  - LLVM bunlara ulaşamaz, çünkü `core`'da `cfg(arch = "spirv")` altındalar.
+- 3.9, teşhisler:
+  - E0069: stage dışı kullanım. `dialect_p.rs` her entry'den çağrı grafiğinde (yalnız bu crate) ulaşılan ifadeleri tarıyor.
+  - E006a: aynı yönde aynı `loc`, built-in ya da push constant iki kez kullanılmış.
+  - E006b: tip olamaz. Örnekler: `bool` ya da vektör olmayan bir `loc` değeri, `flat`'sız tamsayı fragment girdisi, struct olmayan push constant.
+  - E006c: built-in bu stage'in girdisi ya da çıktısı değil.
+  - E006d: built-in'in tipi yanlış.
+
+  `qw explain` girdileri eklenmedi.
+- Testler:
+  - `shader_e2e.rs`:
+    - `spirv_stage_io_entry_points`
+    - `spirv_explicit_layouts`: std140 ofsetleri, dizi ve matris adımları, `DepthReplacing`, global'in arayüzde olması.
+    - `spirv_scalar_layout_and_invariant`
+    - `spirv_stage_io_errors`
+    - `spirv_stage_builtins_and_derivatives`
+    - `spirv_fullscreen_triangle_and_sky`: tam ekran üçgen ve prosedürel gökyüzü; `frag_depth`, `invariant`, `no_perspective`, `mat4`'lü push constant.
+    - `spirv_stage_rule_errors`
+  - `e2e.rs`: `e2e_shader_stage_functions_are_gpu_only`.
+- Kalan kısıtlar:
+  - Matris tipli `loc` değerleri, birden çok location kapladıkları için şimdilik reddediliyor (E006b).
+  - Stage denetimi bağımlı crate'lerdeki fonksiyonların içine bakmıyor.
 
 | # | İş | Not |
 |---|---|---|

@@ -653,3 +653,58 @@ impl vec4<f64> {
 	pub fun sin(self) -> vec4<f64> { vec4::<f64> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin(), w: self.w.sin() } }
 	pub fun cos(self) -> vec4<f64> { vec4::<f64> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos(), w: self.w.cos() } }
 }
+
+
+// Shader stage built-ins: each reads the built-in input of the stage it runs in; SPIR-V only
+
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::vertex_id"] pub fun vertex_id() -> u32;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::instance_id"] pub fun instance_id() -> u32;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::frag_coord"] pub fun frag_coord() -> vec4;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::front_facing"] pub fun front_facing() -> bool;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::global_invocation_id"] pub fun global_invocation_id() -> uvec3;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::local_invocation_id"] pub fun local_invocation_id() -> uvec3;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::local_invocation_index"] pub fun local_invocation_index() -> u32;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::workgroup_id"] pub fun workgroup_id() -> uvec3;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::num_workgroups"] pub fun num_workgroups() -> uvec3;
+
+![cfg(arch = "spirv")]
+/// Ends the fragment invocation without writing its outputs; derivatives stay defined.
+![lang = "fn::gpu::discard"] pub fun discard();
+
+// Screen-space derivatives, in fragment shaders
+![cfg(arch = "spirv")]
+impl f32 {
+	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> f32;
+	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> f32;
+	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> f32;
+}
+
+![cfg(arch = "spirv")]
+impl vec2<f32> {
+	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec2<f32>;
+	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec2<f32>;
+	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec2<f32>;
+}
+
+![cfg(arch = "spirv")]
+impl vec3<f32> {
+	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec3<f32>;
+	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec3<f32>;
+	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec3<f32>;
+}
+
+![cfg(arch = "spirv")]
+impl vec4<f32> {
+	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec4<f32>;
+	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec4<f32>;
+	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec4<f32>;
+}

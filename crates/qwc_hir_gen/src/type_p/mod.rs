@@ -44,6 +44,14 @@ impl TypeLow {
 		Status::Success(Self::apply_defaults(ctx, sum, ty))
 	}
 
+	pub fn read_layout(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		attrs: Option<&Vec<qwc_ast::Attribute>>,
+	) -> Status<hir::TypeAttr> {
+		helper::read_layout(ctx, sum, attrs)
+	}
+
 	pub fn apply_defaults(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> hir::TypeId {
 		let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(ty).kind else {
 			return ty;

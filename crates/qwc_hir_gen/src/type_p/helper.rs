@@ -28,6 +28,47 @@ pub fn low_defpath(ctx: &mut Ctx, path: ast::DefPathId) -> hir::DefPathId {
 	}
 }
 
+/// `![layout: scalar | std430 | std140]` and `![matrix: row_major | column_major]` of a struct;
+/// other attributes are left to the item.
+pub fn read_layout(
+	ctx: &Ctx,
+	sum: &mut Summary,
+	attrs: Option<&Vec<Attribute>>,
+) -> Status<TypeAttr> {
+	let mut attr = TypeAttr::empty();
+	for a in attrs.into_iter().flatten() {
+		let key = a.ident;
+		let name = ctx.sin.str(key.sid());
+		if !matches!(name, "layout" | "matrix") {
+			continue;
+		}
+		let ast::AttrKind::Bin(val) = a.kind else {
+			ret_err!(
+				sum,
+				Message::error(
+					ATTRIBUTE_X_EXPECTS_X.args(&[name, "a name: `![layout: std430]`"]),
+					Label::new_pos(key)
+				)
+			);
+		};
+		attr |= match (name, val.str(ctx.far)) {
+			("layout", "scalar") => TypeAttr::LayoutScalar,
+			("layout", "std430") => TypeAttr::LayoutStd430,
+			("layout", "std140") => TypeAttr::LayoutStd140,
+			("matrix", "row_major") => TypeAttr::RowMajor,
+			("matrix", "column_major") => TypeAttr::empty(),
+			(k, v) => ret_err!(
+				sum,
+				Message::error(
+					UNKNOWN_ATTRIBUTE.args(&[&format!("{k}: {v}")]),
+					Label::new_pos(val)
+				)
+			),
+		};
+	}
+	Status::Success(attr)
+}
+
 pub fn read_attrs(
 	ctx: &mut Ctx,
 	sum: &mut Summary,

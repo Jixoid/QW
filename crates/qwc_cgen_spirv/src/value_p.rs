@@ -10,7 +10,7 @@
 
 use qwc_mir::{self as mir, Const, TypeKind, Value};
 use rspirv::dr::Builder;
-use rspirv::spirv::{StorageClass, Word};
+use rspirv::spirv::{Capability, StorageClass, Word};
 use rustc_apfloat::Float;
 use rustc_hash::FxHashMap;
 
@@ -28,6 +28,10 @@ pub struct ModCtx {
 	pub symbols: FxHashMap<mir::SymbId, Word>,
 	pub globals: FxHashMap<mir::SymbId, PtrInfo>,
 	pub interface: Vec<Word>,
+	/// The `Input` variable of each built-in, shared by every function and entry point that reads it.
+	pub builtins: FxHashMap<mir::Builtin, Word>,
+	/// Capabilities the module needs besides the ones its types imply.
+	pub capabilities: Vec<Capability>,
 	glsl: Option<Word>,
 }
 
@@ -37,7 +41,15 @@ impl ModCtx {
 			symbols: FxHashMap::default(),
 			globals: FxHashMap::default(),
 			interface: Vec::new(),
+			builtins: FxHashMap::default(),
+			capabilities: Vec::new(),
 			glsl: None,
+		}
+	}
+
+	pub fn capability(&mut self, cap: Capability) {
+		if !self.capabilities.contains(&cap) {
+			self.capabilities.push(cap);
 		}
 	}
 
@@ -197,7 +209,7 @@ impl ValueLow {
 
 			Const::Struct { kind, rng } => {
 				let fields: Vec<_> = match cre.get(*kind).kind {
-					TypeKind::Struct(fields) => cre.extra_get(fields).collect(),
+					TypeKind::Struct(fields, _) => cre.extra_get(fields).collect(),
 					TypeKind::Vector(elem, len) => vec![elem; len as usize],
 					TypeKind::Matrix { col, cols } => vec![col; cols as usize],
 					_ => return Err("SPIR-V: struct constant without a struct type".to_string()),

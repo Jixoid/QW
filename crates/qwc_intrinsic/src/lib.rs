@@ -18,35 +18,52 @@ mod tests {
 	use std::path::Path;
 	use qwc_arena::Files;
 	use qwc_hir::{Deps, LangNs};
-	use qwc_target::{DialectOption, Triple};
+	use qwc_target::{Triple, get_dialect};
 
 	use qwc_hir::LangKey;
 	use qwc_string_interner::StrInterner;
 
 	use super::*;
 
-	#[test]
-	fn core_binds_every_lang_key() {
+	/// The keys `core` binds when built for `triple`, with how many times each is bound.
+	fn bound_keys(triple: &str) -> Vec<(LangKey, usize)> {
 		let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core");
+		let triple = Triple::parse(triple).unwrap();
 		let mut deps = Deps::default();
 		let core = CoreKrate::build_from(
 			&dir,
 			&mut deps,
 			&mut StrInterner::default(),
 			&mut Files::default(),
-			&qwc_ast::CfgCtx::new(Triple::parse("x86_64-linux-gnu").unwrap()),
-			DialectOption::empty(),
+			&qwc_ast::CfgCtx::new(triple),
+			get_dialect(triple),
 		)
 		.unwrap_or_else(|_| panic!("core does not compile"));
 		let cre = deps.get(core.cid);
-		// Operations are bound by every impl that uses them, also outside `core` (enums, flags);
-		// case keys are kept on the cases of the variants.
-		let items = LangKey::ALL
+		LangKey::ALL
 			.iter()
-			.filter(|key| !matches!(key.ns(), LangNs::Op | LangNs::Case));
-		for &key in items {
-			let count = cre.lang_items().iter().filter(|&&(k, _)| k == key).count();
-			assert_eq!(count, 1, "`{}` is bound {count} times", key.name());
+			.map(|&key| {
+				(
+					key,
+					cre.lang_items().iter().filter(|&&(k, _)| k == key).count(),
+				)
+			})
+			.collect()
+	}
+
+	#[test]
+	fn core_binds_every_lang_key() {
+		// Operations are bound by every impl that uses them, also outside `core` (enums, flags);
+		// case keys are kept on the cases of the variants. Some keys exist on one target only
+		// (`fn::gpu::*` on SPIR-V).
+		let native = bound_keys("x86_64-linux-gnu");
+		let gpu = bound_keys("spirv64-unknown-vulkan");
+		for ((key, n), (_, g)) in native.into_iter().zip(gpu) {
+			if matches!(key.ns(), LangNs::Op | LangNs::Case) {
+				continue;
+			}
+			assert!(n <= 1 && g <= 1, "`{}` is bound more than once", key.name());
+			assert!(n + g > 0, "`{}` is not bound", key.name());
 		}
 	}
 }

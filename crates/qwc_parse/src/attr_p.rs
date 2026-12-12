@@ -51,6 +51,32 @@ impl AttrParser {
 	}
 
 
+	/// `A(1, 2)`, after the `(`.
+	fn read_attr_args(ctx: &mut Ctx, key: qwc_lexer::Word) -> Status<Attribute> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		let mut args = ThinVec::new();
+
+		loop {
+			args.push(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?);
+
+			match lex.get_k(sum)? {
+				(WK::Comma, _) if lex.peek(sum)?.kind() == WK::ParenR => {
+					lex.bump(sum)?;
+					break;
+				}
+				(WK::Comma, _) => continue,
+				(WK::ParenR, _) => break,
+
+				(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
+			}
+		}
+
+		Success(Attribute {
+			ident: key.ident(sum, sin, far)?,
+			kind: AttrKind::Args(args),
+		})
+	}
+
 	fn read_attr_sub(ctx: &mut Ctx) -> Status<Attribute> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let key = lex.get(sum)?;
@@ -70,6 +96,9 @@ impl AttrParser {
 			WK::ParenL => {
 				// A(B,C)
 				lex.bump(sum)?;
+				if !matches!(lex.peek(sum)?.kind(), WK::Word | WK::ParenR) {
+					return Self::read_attr_args(ctx!(cre, sin, far, lex, sum, side), key);
+				}
 				let mut attrs = ThinVec::new();
 
 				loop {

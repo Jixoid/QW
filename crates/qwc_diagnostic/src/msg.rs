@@ -261,6 +261,34 @@ pub const X_NEEDS_A_SCALAR_ELEMENT_FOUND_X: CodedMsg = CodedMsg::new(
 );
 pub const LANG_OPERATION_X_DOES_NOT_APPLY_TO_X: CodedMsg =
 	CodedMsg::new(0x0062, "lang operation `{}` does not apply to `{}`");
+pub const ATTRIBUTE_X_EXPECTS_X: CodedMsg = CodedMsg::new(0x0063, "attribute `{}` expects {}");
+pub const UNKNOWN_BUILTIN_X: CodedMsg = CodedMsg::new(0x0064, "unknown built-in `{}`");
+pub const PIPELINE_ATTRIBUTES_ONLY_ON_SHADER_ENTRY_POINTS: CodedMsg = CodedMsg::new(
+	0x0065,
+	"pipeline attributes are only allowed on the parameters and result of a shader entry point",
+);
+pub const PIPELINE_VALUE_NEEDS_ONE_KIND: CodedMsg = CodedMsg::new(
+	0x0066,
+	"a pipeline value needs exactly one of `loc`, `builtin`, `push_constant` or `group` and `binding`",
+);
+pub const SHADER_PARAMETER_X_NEEDS_A_PIPELINE_ATTRIBUTE: CodedMsg = CodedMsg::new(
+	0x0067,
+	"parameter `{}` of a shader entry point needs `loc`, `builtin`, `push_constant` or `group` and `binding`",
+);
+pub const SHADER_RESULT_NEEDS_A_PIPELINE_ATTRIBUTE: CodedMsg = CodedMsg::new(
+	0x0068,
+	"the result of a shader entry point needs `loc` or `builtin`, or must be a struct whose fields have them",
+);
+pub const X_IS_NOT_AVAILABLE_IN_X_SHADERS: CodedMsg =
+	CodedMsg::new(0x0069, "`{}` is not available in {} shaders");
+pub const PIPELINE_VALUE_X_IS_USED_TWICE: CodedMsg = CodedMsg::new(
+	0x006a,
+	"`{}` is used twice among the {} of a shader entry point",
+);
+pub const TYPE_X_CANNOT_BE_X: CodedMsg = CodedMsg::new(0x006b, "type `{}` cannot be {}");
+pub const BUILTIN_X_IS_NOT_X_OF_X_SHADERS: CodedMsg =
+	CodedMsg::new(0x006c, "built-in `{}` is not {} of {} shaders");
+pub const BUILTIN_X_HAS_TYPE_X: CodedMsg = CodedMsg::new(0x006d, "built-in `{}` has type `{}`");
 
 
 // Non Coded Messages

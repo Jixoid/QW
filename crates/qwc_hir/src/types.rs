@@ -183,6 +183,14 @@ bitflags! {
 	#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 	pub struct TypeAttr: u16 {
 		const C = 1;
+		/// `![layout: scalar]`
+		const LayoutScalar = 1 << 1;
+		/// `![layout: std430]`
+		const LayoutStd430 = 1 << 2;
+		/// `![layout: std140]`
+		const LayoutStd140 = 1 << 3;
+		/// `![matrix: row_major]`
+		const RowMajor = 1 << 4;
 	}
 }
 

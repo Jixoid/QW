@@ -535,7 +535,7 @@ fn make_tagged_struct(
 	let rng = ctx.cre.extra(&[tag_ty, payload_ty]);
 	let layout = Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, false)?;
 	mir::Type {
-		kind: mir::TypeKind::Struct(rng),
+		kind: mir::TypeKind::Struct(rng, mir::StructRule::NATURAL),
 		layout,
 	}
 	.push_ok(ctx.cre)

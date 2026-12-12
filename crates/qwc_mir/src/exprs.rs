@@ -172,6 +172,9 @@ mod float_s {
 		Ceil,
 		Sin,
 		Cos,
+		Fwidth,
+		Dpdx,
+		Dpdy,
 	}
 }
 pub use float_s::*;
@@ -250,6 +253,14 @@ pub enum Expr {
 		args: ValueRng,
 		ret: TypeId,
 	},
+
+	/// The value of a built-in input of the shader stage.
+	ReadBuiltin {
+		builtin: crate::Builtin,
+		kind: TypeId,
+	},
+	/// Ends a fragment invocation without writing its outputs (`OpDemoteToHelperInvocation`).
+	Demote,
 
 	Gep {
 		target: Value,
@@ -374,6 +385,8 @@ impl Expr {
 			Expr::Call { .. } => true,
 			Expr::CallIndirect { .. } => true,
 			Expr::Syscall { .. } => true,
+			Expr::ReadBuiltin { .. } => true,
+			Expr::Demote => false,
 
 			Expr::Gep { .. } | Expr::GepDyn { .. } => true,
 			Expr::Select { .. } => true,

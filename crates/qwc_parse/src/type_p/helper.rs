@@ -128,6 +128,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 			break;
 		}
 
+		let attrs = crate::AttrParser::read_attr(ctx!(cre, sin, far, lex, sum, side))?;
 		let mut names = vec![];
 		loop {
 			let is_named = lex.peek(sum)?.kind() == WK::Question;
@@ -162,13 +163,15 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 		let kind = TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?;
 
 		for x in names {
-			args.push(
-				Thing {
-					kind: ThingKind::NamedType(x, kind),
-					pos: x.into(),
-				}
-				.push(cre),
-			);
+			let id = Thing {
+				kind: ThingKind::NamedType(x, kind),
+				pos: x.into(),
+			}
+			.push(cre);
+			if let Some(attrs) = &attrs {
+				cre.attach(id, attrs.clone());
+			}
+			args.push(id);
 		}
 
 		match lex.get_k(sum)? {

@@ -40,7 +40,7 @@ impl Layouter {
 	) -> Status<Layout> {
 		match *it {
 			// Combinated
-			TypeKind::Struct(rng) => lay_struct(cre, rng, is_c),
+			TypeKind::Struct(rng, _) => lay_struct(cre, rng, is_c),
 
 			// Sequential
 			TypeKind::Array(ty, count) => lay_array(cre, ty, count),

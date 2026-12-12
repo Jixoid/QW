@@ -88,7 +88,8 @@ impl LangOp {
 		}
 		// An instance of a generic `impl` may not fit the operation
 		let class = Self::class(ctx, ctx.cre.get(args[0]).ety);
-		if (key.name().starts_with("fn::float::") && class != Scalar::Float)
+		if ((key.name().starts_with("fn::float::") || key.name().starts_with("fn::gpu::"))
+			&& class != Scalar::Float)
 			|| (key.name().starts_with("fn::int::") && class != Scalar::Int)
 		{
 			return None;
@@ -187,6 +188,9 @@ impl LangOp {
 			OpFloatCeil => Some(K::FloatFn(hir::FloatFn::Ceil, lhs)),
 			OpFloatSin => Some(K::FloatFn(hir::FloatFn::Sin, lhs)),
 			OpFloatCos => Some(K::FloatFn(hir::FloatFn::Cos, lhs)),
+			OpGpuFwidth => Some(K::FloatFn(hir::FloatFn::Fwidth, lhs)),
+			OpGpuDpdx => Some(K::FloatFn(hir::FloatFn::Dpdx, lhs)),
+			OpGpuDpdy => Some(K::FloatFn(hir::FloatFn::Dpdy, lhs)),
 			OpFloatMin => rhs.map(|rhs| K::FloatMin(lhs, rhs)),
 			OpFloatMax => rhs.map(|rhs| K::FloatMax(lhs, rhs)),
 			OpIntClamp | OpFloatClamp => {
@@ -602,6 +606,8 @@ impl LangOp {
 		let kind = match key {
 			FnSizeOf => hir::ExprKind::SizeOf(type_arg()),
 			FnAlignOf => hir::ExprKind::AlignOf(type_arg()),
+			FnGpuDiscard => hir::ExprKind::GpuDiscard,
+			_ if Self::gpu_builtin(key).is_some() => hir::ExprKind::GpuBuiltin(Self::gpu_builtin(key)?),
 			FnSyscall0 | FnSyscall1 | FnSyscall2 | FnSyscall3 | FnSyscall4 | FnSyscall5 | FnSyscall6 => {
 				hir::ExprKind::Syscall {
 					args: ctx.cre.extra(args),
@@ -619,6 +625,24 @@ impl LangOp {
 			}
 			.push(ctx.cre),
 		)
+	}
+
+	/// The built-in input a `fn::gpu::` function reads.
+	pub fn gpu_builtin(key: LangKey) -> Option<hir::Builtin> {
+		use LangKey::*;
+		use hir::Builtin as B;
+		Some(match key {
+			FnGpuVertexId => B::VertexIndex,
+			FnGpuInstanceId => B::InstanceIndex,
+			FnGpuFragCoord => B::FragCoord,
+			FnGpuFrontFacing => B::FrontFacing,
+			FnGpuGlobalInvocationId => B::GlobalInvocationId,
+			FnGpuLocalInvocationId => B::LocalInvocationId,
+			FnGpuLocalInvocationIndex => B::LocalInvocationIndex,
+			FnGpuWorkgroupId => B::WorkgroupId,
+			FnGpuNumWorkgroups => B::NumWorkgroups,
+			_ => return None,
+		})
 	}
 
 	/// `trait_ty::method` on operands whose type is still a literal variable: the operation is

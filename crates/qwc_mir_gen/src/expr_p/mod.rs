@@ -114,6 +114,20 @@ impl ExprLow {
 			// Call
 			Call { callee, args } => Some(Self::low_call(ctx, sum, bbld, callee, args)?),
 			Syscall { args } => Some(Self::low_syscall(ctx, sum, bbld, args)?),
+			GpuBuiltin(builtin) => {
+				let kind = TypeLow::low(ctx, sum, it.ety)?;
+				let builtin = SymbLow::builtin(builtin);
+				Some(
+					mir::Expr::ReadBuiltin { builtin, kind }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				)
+			}
+			GpuDiscard => {
+				mir::Expr::Demote.emit(bbld);
+				Some(Value::Const(mir::Const::Unit))
+			}
 			IfaceCall {
 				this,
 				iface_ty,
@@ -264,6 +278,9 @@ impl ExprLow {
 					hir::FloatFn::Ceil => mir::FloatUnaryOp::Ceil,
 					hir::FloatFn::Sin => mir::FloatUnaryOp::Sin,
 					hir::FloatFn::Cos => mir::FloatUnaryOp::Cos,
+					hir::FloatFn::Fwidth => mir::FloatUnaryOp::Fwidth,
+					hir::FloatFn::Dpdx => mir::FloatUnaryOp::Dpdx,
+					hir::FloatFn::Dpdy => mir::FloatUnaryOp::Dpdy,
 				};
 				Some(float_p::low_float_unary(ctx, sum, bbld, op, val)?)
 			}

@@ -218,7 +218,7 @@ impl DumpHandler for Type {
 				ret.dump(cre, sin, f, indent)?;
 			}
 
-			TypeKind::Struct(rng) => {
+			TypeKind::Struct(rng, _) => {
 				write!(f, "{} {{ ", kw("struct"))?;
 				let mut first = true;
 				for id in cre.extra_get(rng) {
@@ -475,6 +475,13 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			Expr::ReadBuiltin { builtin, kind } => {
+				write!(f, "{} {builtin:?} ", kw("builtin"))?;
+				kind.dump(cre, sin, f, indent)?;
+			}
+
+			Expr::Demote => write!(f, "{}", kw("demote"))?,
+
 			Expr::Gep { target, kind, idx } => {
 				write!(f, "{} ", kw("gep"))?;
 				kind.dump(cre, sin, f, indent)?;
@@ -686,6 +693,9 @@ impl DumpHandler for Expr {
 					Ceil => "ceil",
 					Sin => "sin",
 					Cos => "cos",
+					Fwidth => "fwidth",
+					Dpdx => "dpdx",
+					Dpdy => "dpdy",
 				};
 				write!(f, "{}{} ", kw(op), kw(".f"))?;
 				kind.dump(cre, sin, f, indent)?;

@@ -23,6 +23,7 @@ pub fn low_struct(
 	path: ast::DefPathId,
 	vars: ast::ThingRng,
 ) -> Status<hir::TypeId> {
+	let vars_ast = vars;
 	let vars = {
 		let mut ctn = vec![];
 
@@ -64,12 +65,14 @@ pub fn low_struct(
 
 
 	// Post
-	hir::Type {
+	let ty = hir::Type {
 		kind: hir::TypeKind::ItemStruct { fields: vars, path },
 		layout: hir::Layout::STATIC,
 		attr,
 	}
-	.push_ok(ctx.cre)
+	.push(ctx.cre);
+	crate::item_p::shader_p::ShaderIo::fields(ctx, sum, vars_ast, ty)?;
+	Status::Success(ty)
 }
 
 pub fn low_tuple(

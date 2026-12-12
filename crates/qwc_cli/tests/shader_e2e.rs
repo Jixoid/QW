@@ -111,13 +111,18 @@ impl ShaderTestEnv {
 
 	/// Compiles `src`, validates the module and returns its disassembly (`--dump lir`).
 	fn compile_validate_disasm(&self, src: &str) -> String {
+		self.compile_validate_disasm_with(src, &[])
+	}
+
+	/// As `compile_validate_disasm`, passing `val_args` to `spirv-val`.
+	fn compile_validate_disasm_with(&self, src: &str, val_args: &[&str]) -> String {
 		let (out, spv_path) = self.run_compile(src, &["--dump", "lir"]);
 		assert!(
 			out.status.success(),
 			"SPIR-V compilation failed.\nstderr:\n{}",
 			String::from_utf8_lossy(&out.stderr)
 		);
-		assert_spirv_valid(&spv_path);
+		assert_spirv_valid_with(&spv_path, val_args);
 		strip_ansi(&String::from_utf8_lossy(&out.stderr))
 	}
 
@@ -140,8 +145,13 @@ impl ShaderTestEnv {
 
 /// Validates a SPIR-V module with `spirv-val`. Skips (with a warning) when it is not installed.
 fn assert_spirv_valid(spv: &Path) {
+	assert_spirv_valid_with(spv, &[]);
+}
+
+fn assert_spirv_valid_with(spv: &Path, extra: &[&str]) {
 	let out = match Command::new("spirv-val")
 		.args(["--target-env", VULKAN_ENV])
+		.args(extra)
 		.arg(spv)
 		.output()
 	{
@@ -613,8 +623,8 @@ pub fun cs_main() {
 	);
 	assert_eq!(
 		asm.matches("OpFunction ").count(),
-		6,
-		"expected the entry point plus one instance per function and space:\n{asm}"
+		7,
+		"expected the entry point, its wrapper and one instance per function and space:\n{asm}"
 	);
 }
 
@@ -837,4 +847,309 @@ pub fun cs_main() {
 "#,
 	);
 	assert!(dis.contains("Normalize"), "expected `Normalize`:\n{dis}");
+}
+
+#[test]
+fn spirv_stage_io_entry_points() {
+	let env = ShaderTestEnv::new("stage_io");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![layout: std430]
+struct Push { pub tint: vec4; pub scale: f32; }
+
+![layout: std430]
+struct Other { pub offset: vec2; }
+
+struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1, flat] pub id: u32;
+}
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] pc: Push) -> VsOut {
+	let x = (vid & 1) as f32;
+	VsOut { pos: vec4::new(x, 0.0, 0.0, 1.0) * pc.scale, uv: vec2::new(x, 0.0), id: vid }
+}
+
+![fragment]
+pub fun fs_main(![loc = 0] uv: vec2, ![loc = 1, flat] id: u32, ![push_constant] pc: Other) -> ![loc = 0] vec4 {
+	vec4::new(uv.x + pc.offset.x, uv.y, id as f32, 1.0)
+}
+
+![compute(64, 2)]
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { }
+"#,
+	);
+	for needle in [
+		"OpEntryPoint Vertex",
+		"OpEntryPoint Fragment",
+		"OpEntryPoint GLCompute",
+		"LocalSize 64 2 1",
+		"OriginUpperLeft",
+		"BuiltIn VertexIndex",
+		"BuiltIn Position",
+		"BuiltIn GlobalInvocationId",
+		"Location 1",
+		"Flat",
+		"Block",
+		"OpCopyLogical",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	assert!(
+		dis.matches(" Block").count() == 2,
+		"one Block type per push constant struct:\n{dis}"
+	);
+}
+
+#[test]
+fn spirv_explicit_layouts() {
+	let env = ShaderTestEnv::new("explicit_layouts");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+struct Inner { pub a: f32; pub b: vec3; }
+
+![layout: std140]
+![matrix: row_major]
+struct P140 { pub s: f32; pub v: vec3; pub arr: [f32; 2]; pub ms: [mat2; 2]; pub m: mat3; pub i: Inner; pub w: vec2; }
+
+struct FsOut {
+	![loc = 0] pub color: vec4;
+	![builtin: frag_depth] pub depth: f32;
+}
+
+var COUNT: u32 = 3;
+
+![fragment]
+pub fun fs_main(![builtin: frag_coord] fc: vec4, ![push_constant] pc: P140) -> FsOut {
+	FsOut { color: vec4::new(fc.x * pc.s, pc.w.y, pc.i.a, COUNT as f32), depth: 0.5 }
+}
+"#,
+	);
+	let offsets: Vec<&str> = dis
+		.lines()
+		.filter(|l| l.contains("OpMemberDecorate") && l.contains("Offset"))
+		.map(|l| l.rsplit(' ').next().unwrap())
+		.collect();
+	// Inner (0, 16), then P140
+	assert_eq!(
+		offsets,
+		["0", "16", "0", "16", "32", "64", "128", "176", "208"],
+		"std140 offsets:\n{dis}"
+	);
+	for needle in [
+		"ArrayStride 16",
+		"ArrayStride 32",
+		"RowMajor",
+		"MatrixStride 16",
+		"DepthReplacing",
+		"BuiltIn FragDepth",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	let entry = dis.lines().find(|l| l.contains("OpEntryPoint")).unwrap();
+	assert_eq!(
+		entry.split_whitespace().count(),
+		9,
+		"the interface lists the four pipeline variables and the global:\n{entry}"
+	);
+}
+
+#[test]
+fn spirv_scalar_layout_and_invariant() {
+	let env = ShaderTestEnv::new("scalar_layout");
+	let dis = env.compile_validate_disasm_with(
+		r#"
+use core::gpu::*;
+
+![layout: scalar]
+struct PS { pub a: f32; pub v: vec3; pub b: f32; }
+
+![vertex]
+pub fun vs_main(![push_constant] pc: PS) -> ![builtin: position, invariant] vec4 {
+	vec4::new(pc.v.x, pc.a, pc.b, 1.0)
+}
+"#,
+		&["--scalar-block-layout"],
+	);
+	let offsets: Vec<&str> = dis
+		.lines()
+		.filter(|l| l.contains("OpMemberDecorate") && l.contains("Offset"))
+		.map(|l| l.rsplit(' ').next().unwrap())
+		.collect();
+	assert_eq!(offsets, ["0", "4", "16"], "scalar offsets:\n{dis}");
+	assert!(dis.contains("Invariant"), "expected `Invariant`:\n{dis}");
+}
+
+#[test]
+fn spirv_stage_io_errors() {
+	let env = ShaderTestEnv::new("stage_io_errors");
+	env.compile_err("![compute] pub fun a(x: u32) {}", "E0067");
+	env.compile_err("pub fun a(![loc = 0] x: u32) -> u32 { x }", "E0065");
+	env.compile_err(
+		"![fragment] pub fun a(![loc = 0] x: f32) -> f32 { x }",
+		"E0068",
+	);
+	env.compile_err(
+		"struct O { ![loc = 0] pub a: f32; pub b: f32; }\n![fragment] pub fun a() -> O { O { a: 1.0, b: 2.0 } }",
+		"E0068",
+	);
+	env.compile_err("![compute] pub fun a(![builtin: nope] x: u32) {}", "E0064");
+	env.compile_err("![compute(1, 2, 3, 4)] pub fun a() {}", "E0063");
+	env.compile_err("![compute] pub fun a(![loc] x: u32) {}", "E0063");
+	env.compile_err(
+		"![fragment] pub fun a(![loc = 0, push_constant] x: f32) {}",
+		"E0066",
+	);
+	env.compile_err("![layout: std999] struct S { pub a: f32; }", "E0003");
+}
+
+#[test]
+fn spirv_stage_builtins_and_derivatives() {
+	let env = ShaderTestEnv::new("stage_builtins");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+fun helper() -> f32 { (vertex_id() + instance_id()) as f32 }
+
+![vertex]
+pub fun vs_main(![builtin: vertex_index] vid: u32) -> ![builtin: position] vec4 {
+	vec4::new(vid as f32, helper(), 0.0, 1.0)
+}
+
+![fragment]
+pub fun fs_main(![loc = 0] uv: vec2) -> ![loc = 0] vec4 {
+	let fc = frag_coord();
+	let w = uv.fwidth();
+	if fc.x.dpdx() + uv.y.dpdy() > 1.0 { discard(); }
+	if front_facing() { discard(); }
+	vec4::new(w.x, w.y, fc.z, 1.0)
+}
+
+![compute(8, 8)]
+pub fun cs_main() {
+	let g = global_invocation_id();
+	let l = local_invocation_id();
+	let _i = local_invocation_index() + workgroup_id().x + num_workgroups().y + g.x + l.y;
+}
+"#,
+	);
+	for needle in [
+		"OpCapability DemoteToHelperInvocation",
+		"OpDemoteToHelperInvocation",
+		"OpFwidth",
+		"OpDPdx",
+		"OpDPdy",
+		"BuiltIn InstanceIndex",
+		"BuiltIn FragCoord",
+		"BuiltIn FrontFacing",
+		"BuiltIn GlobalInvocationId",
+		"BuiltIn LocalInvocationId",
+		"BuiltIn LocalInvocationIndex",
+		"BuiltIn WorkgroupId",
+		"BuiltIn NumWorkgroups",
+		"LocalSize 8 8 1",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	assert_eq!(
+		dis.matches("BuiltIn VertexIndex").count(),
+		1,
+		"the parameter and `vertex_id()` share one variable:\n{dis}"
+	);
+}
+
+#[test]
+fn spirv_fullscreen_triangle_and_sky() {
+	let env = ShaderTestEnv::new("fullscreen_sky");
+	env.compile_and_validate(
+		r#"
+use core::gpu::*;
+
+![layout: std430]
+struct Sky { pub sun: vec4; pub zenith: vec4; pub horizon: vec4; pub inv_view_proj: mat4; }
+
+struct VsOut {
+	![builtin: position, invariant] pub pos: vec4;
+	![loc = 0, no_perspective] pub uv: vec2;
+}
+
+![vertex]
+pub fun fullscreen() -> VsOut {
+	let id = vertex_id();
+	let uv = vec2::new(((id << 1) & 2) as f32, (id & 2) as f32);
+	VsOut { pos: vec4::new(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0, 0.0, 1.0), uv: uv }
+}
+
+struct FsOut {
+	![loc = 0] pub color: vec4;
+	![builtin: frag_depth] pub depth: f32;
+}
+
+![fragment]
+pub fun sky(![loc = 0, no_perspective] uv: vec2, ![push_constant] p: Sky) -> FsOut {
+	let ndc = vec4::new(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0, 1.0, 1.0);
+	let world = p.inv_view_proj * ndc;
+	let dir = vec3::new(world.x, world.y, world.z).normalize();
+	let t = dir.y.max(0.0);
+	let sun = vec3::new(p.sun.x, p.sun.y, p.sun.z).normalize();
+	let glow = dir.dot(sun).max(0.0);
+	let c = p.horizon * (1.0 - t) + p.zenith * t + vec4::splat(glow * glow * glow);
+	FsOut { color: c, depth: 1.0 }
+}
+"#,
+	);
+}
+
+#[test]
+fn spirv_stage_rule_errors() {
+	let env = ShaderTestEnv::new("stage_rule_errors");
+	let p = "use core::gpu::*;\n";
+	let cases = [
+		(
+			"fun h() -> u32 { vertex_id() }\n![fragment] pub fun a() -> ![loc = 0] vec4 { let _x = h(); vec4::splat(1.0) }",
+			"E0069",
+		),
+		(
+			"![vertex] pub fun a() -> ![builtin: position] vec4 { discard(); vec4::splat(1.0) }",
+			"E0069",
+		),
+		(
+			"![compute] pub fun a() { let v: f32 = 1.0; let _x = v.fwidth(); }",
+			"E0069",
+		),
+		(
+			"![fragment] pub fun a(![loc = 0] x: vec2, ![loc = 0] y: vec2) -> ![loc = 0] vec4 { vec4::splat(1.0) }",
+			"E006a",
+		),
+		(
+			"![fragment] pub fun a(![loc = 0] x: bool) -> ![loc = 0] vec4 { vec4::splat(1.0) }",
+			"E006b",
+		),
+		(
+			"![fragment] pub fun a(![loc = 0] x: u32) -> ![loc = 0] vec4 { vec4::splat(1.0) }",
+			"E006b",
+		),
+		(
+			"![vertex] pub fun a(![push_constant] x: f32) -> ![builtin: position] vec4 { vec4::splat(1.0) }",
+			"E006b",
+		),
+		(
+			"![fragment] pub fun a(![builtin: vertex_index] x: u32) -> ![loc = 0] vec4 { vec4::splat(1.0) }",
+			"E006c",
+		),
+		(
+			"![vertex] pub fun a(![builtin: vertex_index] x: i32) -> ![builtin: position] vec4 { vec4::splat(1.0) }",
+			"E006d",
+		),
+	];
+	for (src, code) in cases {
+		env.compile_err(&format!("{p}{src}"), code);
+	}
 }

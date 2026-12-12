@@ -19,6 +19,8 @@ pub enum AttrKind {
 	Bin(Ident),
 	Set(ExprId),
 	List(ThinVec<Attribute>),
+	/// `A(1, 2)`: a list of expressions
+	Args(ThinVec<ExprId>),
 }
 
 #[derive(Clone)]

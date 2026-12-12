@@ -101,6 +101,7 @@ pub struct LazyKrateData {
 	pub extra_kinds: Vec<NodeKind>,
 	pub impl_items: Vec<ItemId>,
 	pub lang_items: Vec<(crate::LangKey, ItemId)>,
+	pub shader_meta: Vec<crate::ShaderMeta>,
 }
 
 #[derive(Clone)]
@@ -112,6 +113,7 @@ pub struct EagerData {
 	list_dpath: Arena<DefPath>,
 	extra_data: (Arena<HirId<SpecAny>>, Arena<NodeKind>),
 	lang_items: Vec<(crate::LangKey, ItemId)>,
+	shader_meta: Vec<crate::ShaderMeta>,
 }
 
 #[derive(Clone)]
@@ -145,6 +147,7 @@ impl Krate {
 				list_dpath: Arena::new(),
 				extra_data: (Arena::new(), Arena::new()),
 				lang_items: Vec::new(),
+				shader_meta: Vec::new(),
 			})),
 		}
 	}
@@ -156,10 +159,14 @@ impl Krate {
 		loader: std::sync::Arc<dyn LazyLoader>,
 		counts: (usize, usize, usize, usize, usize),
 		extra_data: (Vec<HirId<SpecAny>>, Vec<NodeKind>),
-		impl_items: Vec<ItemId>,
-		lang_items: Vec<(crate::LangKey, ItemId)>,
+		tables: (
+			Vec<ItemId>,
+			Vec<(crate::LangKey, ItemId)>,
+			Vec<crate::ShaderMeta>,
+		),
 	) -> Self {
 		let (t_cnt, e_cnt, i_cnt, th_cnt, d_cnt) = counts;
+		let (impl_items, lang_items, shader_meta) = tables;
 		Self {
 			root,
 			cid,
@@ -174,6 +181,7 @@ impl Krate {
 				extra_kinds: extra_data.1,
 				impl_items,
 				lang_items,
+				shader_meta,
 			})),
 		}
 	}
@@ -331,6 +339,35 @@ impl Krate {
 			.lang_items()
 			.iter()
 			.find_map(|&(k, id)| (id == item).then_some(k))
+	}
+
+	pub fn shader_meta(&self) -> &[crate::ShaderMeta] {
+		match &self.data {
+			KrateData::Eager(eager) => &eager.shader_meta,
+			KrateData::Lazy(lazy) => &lazy.shader_meta,
+		}
+	}
+
+	pub fn io_of(&self, owner: crate::IoOwner) -> Option<crate::IoAttr> {
+		self.shader_meta().iter().find_map(|m| match *m {
+			crate::ShaderMeta::Io { owner: o, attr } if o == owner => Some(attr),
+			_ => None,
+		})
+	}
+
+	/// The workgroup size of the compute entry point `item`.
+	pub fn workgroup_of(&self, item: ItemId) -> Option<[u32; 3]> {
+		self.shader_meta().iter().find_map(|m| match *m {
+			crate::ShaderMeta::Workgroup { item: i, x, y, z } if i == item => Some([x, y, z]),
+			_ => None,
+		})
+	}
+
+	pub fn push_shader_meta(&mut self, meta: crate::ShaderMeta) {
+		match &mut self.data {
+			KrateData::Eager(eager) => eager.shader_meta.push(meta),
+			KrateData::Lazy(_) => panic!("cannot add shader metadata to a loaded crate"),
+		}
 	}
 
 	pub fn push_lang(&mut self, key: crate::LangKey, item: ItemId) {

@@ -18,6 +18,7 @@ mod derive_p;
 mod impl_p;
 pub(crate) mod lang_p;
 mod ns_p;
+pub(crate) mod shader_p;
 
 
 pub struct ItemLow;
@@ -186,6 +187,8 @@ impl ItemLow {
 		if attr.contains(ItemAttr::C) {
 			ctx.cre.get_mut(kind).attr |= hir::TypeAttr::C;
 		}
+		let layout = TypeLow::read_layout(ctx, sum, ctx.src.get_attached(id))?;
+		ctx.cre.get_mut(kind).attr |= layout;
 
 		// Post
 		hir::Item {
@@ -327,6 +330,7 @@ impl ItemLow {
 		.push(ctx.cre);
 		ctx.cmap.cache_item.insert(id, Some(item_id));
 		HiddenSpace::bind(ctx, hidden, item_id);
+		shader_p::ShaderIo::entry(ctx, sum, id, kind, item_id)?;
 
 		if let Some(expr) = expr {
 			let mut loc = qwc_resolve::LocalScopeManager::default();
@@ -604,6 +608,7 @@ fn read_attrs(
 			match () {
 				_ if key.sid() == ctx.sin.sid_lang() => {}
 				_ if key.sid() == ctx.sin.sid_derive() => {}
+				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix") => {}
 
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {

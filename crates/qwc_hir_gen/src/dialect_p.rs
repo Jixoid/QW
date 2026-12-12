@@ -14,7 +14,10 @@
 use qwc_ast as ast;
 use qwc_diagnostic::{
 	Label, Message, Summary,
-	msg::{RECURSIVE_CALLS_NOT_ALLOWED_IN_DIALECT, RECURSIVE_TYPES_NOT_ALLOWED_IN_DIALECT},
+	msg::{
+		RECURSIVE_CALLS_NOT_ALLOWED_IN_DIALECT, RECURSIVE_TYPES_NOT_ALLOWED_IN_DIALECT,
+		X_IS_NOT_AVAILABLE_IN_X_SHADERS,
+	},
 	send_err,
 };
 use qwc_hir::{self as hir, Deps};
@@ -49,6 +52,68 @@ impl DialectCheck<'_> {
 		}
 		if dialect.contains(DialectOption::DENY_RECURSIVE_TYPES) {
 			self.check_recursive_types(sum);
+		}
+		self.check_stages(sum);
+	}
+
+	/// Built-in inputs, `discard` and derivatives are reported where an entry point of another
+	/// stage reaches them.
+	fn check_stages(&self, sum: &mut Summary) {
+		let mut reported = FxHashSet::default();
+		for entry in self.cre.ids::<hir::Item>() {
+			let Some(stage) = hir::ShaderStage::of(self.cre.get(entry).attr) else {
+				continue;
+			};
+			let mut seen = FxHashSet::default();
+			let mut funs = vec![entry];
+			while let Some(fun) = funs.pop() {
+				if !seen.insert(fun) {
+					continue;
+				}
+				let hir::ItemKind::Function {
+					expr: Some(body), ..
+				} = self.cre.get(fun).kind
+				else {
+					continue;
+				};
+				funs.extend(self.callees(body));
+
+				let mut stack = vec![body];
+				while let Some(id) = stack.pop() {
+					let expr = self.cre.get(id);
+					let need = match expr.kind {
+						hir::ExprKind::GpuBuiltin(b) => b.input_stage().map(|s| (b.name(), s)),
+						hir::ExprKind::GpuDiscard => Some(("discard", hir::ShaderStage::Fragment)),
+						hir::ExprKind::FloatFn(
+							op @ (hir::FloatFn::Fwidth | hir::FloatFn::Dpdx | hir::FloatFn::Dpdy),
+							_,
+						) => {
+							let name = match op {
+								hir::FloatFn::Fwidth => "fwidth",
+								hir::FloatFn::Dpdx => "dpdx",
+								_ => "dpdy",
+							};
+							Some((name, hir::ShaderStage::Fragment))
+						}
+						_ => None,
+					};
+					if let Some((name, need)) = need
+						&& need != stage
+						&& reported.insert(id)
+					{
+						send_err!(
+							sum,
+							Message::error(
+								X_IS_NOT_AVAILABLE_IN_X_SHADERS.args(&[name, stage.name()]),
+								Label::new_pos(expr.pos)
+							)
+						);
+					}
+					expr
+						.kind
+						.for_each_child(self.cre, |child| stack.push(child));
+				}
+			}
 		}
 	}
 

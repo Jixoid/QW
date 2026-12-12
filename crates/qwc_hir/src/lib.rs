@@ -17,6 +17,7 @@ mod krate;
 mod lang;
 mod layout;
 mod poit;
+mod shader;
 mod things;
 mod types;
 
@@ -28,6 +29,7 @@ pub use id::{
 };
 pub use {items::*, types::*, exprs::*, things::*};
 pub use layout::*;
+pub use shader::*;
 pub use lang::{LangKey, LangNs};
 pub use poit::HPoit;
 pub use dump::{Dump, DumpHandler, DumpCtx};

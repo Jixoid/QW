@@ -27,7 +27,7 @@ pub enum TypeKind {
 	Ptr { space: u16, pointee: Option<TypeId> },
 
 	// Combinated
-	Struct(TypeRng),
+	Struct(TypeRng, crate::StructRule),
 
 	// Sequential
 	Array(TypeId, u64),

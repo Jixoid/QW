@@ -225,7 +225,7 @@ impl<'a> TypeInterner<'a> {
 
 			Vacant(entry) => {
 				let id = {
-					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_ptr]));
+					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_ptr]), qwc_mir::StructRule::NATURAL);
 					let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
 
 					Type { kind, layout }.push(cre)
@@ -252,7 +252,7 @@ impl<'a> TypeInterner<'a> {
 
 			Vacant(entry) => {
 				let id = {
-					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_int]));
+					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_int]), qwc_mir::StructRule::NATURAL);
 					let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
 
 					Type { kind, layout }.push(cre)
