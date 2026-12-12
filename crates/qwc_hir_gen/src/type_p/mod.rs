@@ -161,7 +161,13 @@ impl TypeLow {
 			// Specialize
 			Spec { base, args } => spec_p::low_specialize(ctx, sum, it, base, args)?,
 
-			_ => todo!("{:#?}", it),
+			_ => ret_err!(
+				sum,
+				Message::error(
+					X_IS_NOT_SUPPORTED_YET.args(&["this type"]),
+					Label::new_pos(it.pos)
+				)
+			),
 		};
 
 		ctx.cmap.cache_type.insert(id, it);

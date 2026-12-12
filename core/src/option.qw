@@ -16,6 +16,21 @@ generic<T> {
 	}
 }
 
+generic<T> {
+	impl Option<T> {
+		pub fun is_some(&self) -> bool {
+			match self.^ { Some(_) => true, None => false }
+		}
+
+		pub fun is_none(&self) -> bool { !self.is_some() }
+
+		// The value, or `default` when there is none.
+		pub fun unwrap_or(self, default: T) -> T {
+			match self { Some(v) => v, None => default }
+		}
+	}
+}
+
 
 // `<T ! E>`: a value of `T`, or an error of `E`.
 generic<T, E> {
@@ -23,5 +38,28 @@ generic<T, E> {
 	pub variant Result {
 		![lang = "case::ok"] Ok(T),
 		![lang = "case::err"] Err(E),
+	}
+}
+
+generic<T, E> {
+	impl Result<T, E> {
+		pub fun is_ok(&self) -> bool {
+			match self.^ { Ok(_) => true, Err(_) => false }
+		}
+
+		pub fun is_err(&self) -> bool { !self.is_ok() }
+
+		// The value, or `default` when this is an error.
+		pub fun unwrap_or(self, default: T) -> T {
+			match self { Ok(v) => v, Err(_) => default }
+		}
+
+		pub fun ok(self) -> ?T {
+			match self { Ok(v) => Option::<T>::Some(v), Err(_) => Option::<T>::None }
+		}
+
+		pub fun err(self) -> ?E {
+			match self { Ok(_) => Option::<E>::None, Err(e) => Option::<E>::Some(e) }
+		}
 	}
 }

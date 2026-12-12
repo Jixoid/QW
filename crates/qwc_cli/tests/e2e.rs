@@ -3226,3 +3226,87 @@ fn e2e_variant_and_match_errors() {
 		env.check_err(&format!("{decl}{body}"), code);
 	}
 }
+
+#[test]
+fn e2e_let_patterns() {
+	let env = QwTestEnv::new("let_patterns");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+fun pair() -> (i32, i32) { (3, 4) }
+
+![entry]
+pub fun main() {
+	let (a, b) = pair();
+	let (x, _, z) = (10, 20, 30);
+	let [p, .., q] = [1, 2, 3, 4, 5];
+	let [first, ..] = [7, 8];
+	let ((m, n), k) = ((1, 2), 3);
+	var (u, v) = (5, 6);
+	u += v;
+	let (s, t): (i64, u8) = (40, 2);
+	let _ = pair();
+	// 7 + 40 + 6 + 7 + 6 + 11 + 42 = 119
+	exit(a + b + x + z + p + q + first + m + n + k + u + s as i32 + t as i32);
+}
+"#,
+	);
+	assert_eq!(code, 119);
+}
+
+#[test]
+fn e2e_let_pattern_errors() {
+	let env = QwTestEnv::new("let_pattern_errors");
+	for (body, code) in [
+		("fun g() { let (a, b) = 5; }", "E005c"),
+		("fun g() { let [a] = (1, 2); }", "E005c"),
+		("fun g() { let (a, b) = (1, 2, 3); }", "E005d"),
+		("fun g() { let [a, b, c] = [1, 2]; }", "E005d"),
+		("fun g() { let (a, .., b, ..) = (1, 2, 3); }", "E005e"),
+		("fun g() { let .. = 1; }", "E005e"),
+		("fun g() { for i in 0..3 {} }", "E005f"),
+		("fun g() { var a = 1; var b = 2; a <- b; }", "E005f"),
+	] {
+		env.check_err(body, code);
+	}
+}
+
+#[test]
+fn e2e_option_and_result_methods() {
+	let env = QwTestEnv::new("option_methods");
+	let code = env.compile_and_run(
+		r#"
+use core::option::*;
+
+![C]
+fun exit(code: i32);
+
+fun half(v: i32) -> ?i32 {
+	if v % 2 == 0 { v / 2 }
+}
+
+fun check(v: i32) -> <i32 ! u8> {
+	if v > 0 { Result::<i32, u8>::Ok(v) } else { Result::<i32, u8>::Err(7) }
+}
+
+![entry]
+pub fun main() {
+	let a = half(4);
+	let b = half(3);
+	var n = 0;
+	if a.is_some() { n += 1; }
+	if b.is_none() { n += 2; }
+	n += a.unwrap_or(100) + b.unwrap_or(100);   // 2 + 100
+	let r = check(5);
+	let e = check(-1);
+	if r.is_ok() && e.is_err() { n += 4; }
+	n += r.unwrap_or(0) + e.unwrap_or(10);      // 5 + 10
+	n += r.ok().unwrap_or(0) + e.err().unwrap_or(0) as i32;   // 5 + 7
+	exit(n);   // 3 + 102 + 4 + 15 + 12 = 136
+}
+"#,
+	);
+	assert_eq!(code, 136);
+}

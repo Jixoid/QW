@@ -413,13 +413,19 @@ impl ItemLow {
 
 	fn low_task(
 		_ctx: &mut Ctx,
-		_sum: &mut Summary,
+		sum: &mut Summary,
 		_id: ast::ItemId,
-		_it: &ast::Item,
+		it: &ast::Item,
 		_kind: ast::TypeId,
 		_expr: Option<ast::ExprId>,
 	) -> Status<hir::ItemId> {
-		todo!()
+		ret_err!(
+			sum,
+			Message::error(
+				X_IS_NOT_SUPPORTED_YET.args(&["`task`"]),
+				Label::new_pos(it.pos)
+			)
+		)
 	}
 
 	pub(crate) fn prep_fun_field(

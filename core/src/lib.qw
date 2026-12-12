@@ -8,11 +8,11 @@
 
 
 pub mod types;
-pub mod option;
 pub mod ops;
 pub mod cmp;
 pub mod convert;
 pub mod prim;
+pub mod option;
 
 use types::*;
 

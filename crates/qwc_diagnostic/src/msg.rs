@@ -245,6 +245,15 @@ pub const CANNOT_RETURN_CASE_X_FROM_X: CodedMsg = CodedMsg::new(
 	0x005b,
 	"`?` cannot return `{}` from a function that returns `{}`",
 );
+pub const X_PATTERN_CANNOT_DESTRUCTURE_X: CodedMsg =
+	CodedMsg::new(0x005c, "{} pattern cannot destructure `{}`");
+pub const X_HAS_X_VALUES_PATTERN_HAS_X: CodedMsg =
+	CodedMsg::new(0x005d, "`{}` has {} values, but the pattern has {}");
+pub const X_IS_NOT_SUPPORTED_YET: CodedMsg = CodedMsg::new(0x005f, "{} is not supported yet");
+pub const REST_ONLY_ONCE_INSIDE_A_LIST: CodedMsg = CodedMsg::new(
+	0x005e,
+	"`..` is only allowed once, inside a tuple or array pattern",
+);
 
 
 // Non Coded Messages

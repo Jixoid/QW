@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Applicability, Label, Message, Status, Suggestion, Summary,
 	msg::{
 		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
-		WILDCARD_OUTSIDE_PATTERN,
+		WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_SUPPORTED_YET,
 	},
 	ret_err,
 };
@@ -41,6 +41,7 @@ mod cast_p;
 mod condition_p;
 mod const_p;
 mod helper;
+mod let_p;
 mod loop_p;
 mod match_p;
 mod named_p;
@@ -181,6 +182,7 @@ impl ExprLow {
 			Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,
 
 			Array(args) => const_p::low_array(ctx, sum, fctx, it, args)?,
+			Tuple(args) => const_p::low_tuple(ctx, sum, fctx, it, args)?,
 			Propagate(args, count) => const_p::low_propagate(ctx, sum, fctx, it, args, count)?,
 
 			// Block
@@ -259,7 +261,18 @@ impl ExprLow {
 			Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok)?,
 			Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok)?,
 
-			_ => todo!("{:#?}", it),
+			_ => {
+				let what = match it.kind {
+					ForIn { .. } => "`for` loop",
+					Exchange { .. } => "`<-`",
+					Die { .. } => "`die`",
+					_ => "this expression",
+				};
+				ret_err!(
+					sum,
+					Message::error(X_IS_NOT_SUPPORTED_YET.args(&[what]), Label::new_pos(it.pos))
+				)
+			}
 		};
 
 		ctx.cmap.cache_expr.insert(id, it);

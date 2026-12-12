@@ -12,6 +12,7 @@ use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
+use super::let_p::LetPattern;
 use crate::{Ctx, ExprLow, TypeLow, TypeMatch, FunCtx};
 
 
@@ -129,17 +130,11 @@ pub fn low_let(
 		);
 	}
 
-	let (name, span) = match *ctx.src.get(item) {
-		ast::Patt::One(ident) => (ident.sid(), ident),
-
-		_ => todo!("patterns in let bindings not implemented yet"),
-	};
-
 	let Some(init) = init else {
 		ret_err!(
 			sum,
 			Message::error(
-				VARIABLE_REQUIRES_INITIALIZER.args(&[ctx.sin.str(name)]),
+				VARIABLE_REQUIRES_INITIALIZER.args(&[&patt_text(ctx, item)]),
 				Label::new_pos(it.pos)
 			)
 		);
@@ -182,8 +177,12 @@ pub fn low_let(
 		);
 	}
 
+	let ast::Patt::One(span) = *ctx.src.get(item) else {
+		return LetPattern::low(ctx, sum, item, init_hir, kind, ism, it.pos);
+	};
+
 	// Local Push
-	let local_id = ctx.loc.insert(name, kind, ism, span);
+	let local_id = ctx.loc.insert(span.sid(), kind, ism, span);
 
 	// is DST
 	if ctx.get(kind).layout.is_dynamic() {
@@ -218,4 +217,24 @@ pub fn low_let(
 		ety: ctx.prims.ty_unit,
 	}
 	.push_ok(ctx.cre)
+}
+
+
+/// The source form of a pattern, for messages.
+fn patt_text(ctx: &Ctx, id: ast::PattId) -> String {
+	let list = |rng| {
+		ctx
+			.src
+			.extra_get(rng)
+			.map(|sub| patt_text(ctx, sub))
+			.collect::<Vec<_>>()
+			.join(", ")
+	};
+	match *ctx.src.get(id) {
+		ast::Patt::One(name) => name.str(ctx.far).to_string(),
+		ast::Patt::Under => "_".to_string(),
+		ast::Patt::Rest => "..".to_string(),
+		ast::Patt::Tuple(rng) => format!("({})", list(rng)),
+		ast::Patt::Array(rng) => format!("[{}]", list(rng)),
+	}
 }

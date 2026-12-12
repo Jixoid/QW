@@ -125,7 +125,13 @@ pub fn low_trait(
 					types.push(id);
 				}
 
-				_ => todo!("{it:#?}"),
+				_ => ret_err!(
+					sum,
+					Message::error(
+						X_IS_NOT_SUPPORTED_YET.args(&["this item in a trait"]),
+						Label::new_pos(it.pos)
+					)
+				),
 			}
 		}
 

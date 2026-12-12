@@ -456,6 +456,8 @@ Pattern       <- Identifier                               # Variable Bind
 PatternList   <- Pattern ( ',' Spacing Pattern )* ','? Spacing
 ```
 
+A `let` or `var` pattern must take every value apart: a tuple pattern needs a tuple (`let (a, b) = (1, 2);`), an array pattern an array of known length (`let [first, .., last] = arr;`), otherwise `E005c`. The pattern needs one sub-pattern per value (`E005d`), unless one `..` stands for the ones left out; `..` is only allowed once, inside a list (`E005e`). `_` ignores a value, and with `var` every name is mutable. Case and value patterns are only for `match`.
+
 In a `match` arm, a name that is a case of the matched variant is that case; any other name binds the value. A case pattern is written by its name alone (`Some(x)`) or with the variant's path (`Shape::Rect(w, h)`), and it must give a pattern for every value the case carries (`E0059`). Any other expression is a value pattern, compared with the type's `PartialEq`. `_` is only allowed in a pattern (`E0057`).
 
 ---

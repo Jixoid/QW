@@ -45,7 +45,13 @@ pub fn low_unary(
 		Unwrap => super::try_p::TryLow::unwrap(ctx, fctx, sum, it, id),
 		Try => super::try_p::TryLow::try_(ctx, fctx, sum, it, id),
 
-		_ => todo!("{op:#?}"),
+		_ => ret_err!(
+			sum,
+			Message::error(
+				X_IS_NOT_SUPPORTED_YET.args(&["this operator"]),
+				Label::new_pos(it.pos)
+			)
+		),
 	}
 }
 

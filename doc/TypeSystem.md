@@ -322,6 +322,7 @@ generic<T, E> {
   - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
   - **`!!` (Force Unwrap):** the present value; traps if absent.
   - A type without a present case cannot use either (`E005a`).
+- **Methods** (`core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
 - **Layout:** `?&T` is one pointer, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ---

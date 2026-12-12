@@ -452,6 +452,40 @@ pub fn low_array(
 	.push_ok(ctx.cre)
 }
 
+pub fn low_tuple(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fctx: &FunCtx,
+	it: &ast::Expr,
+	args: ast::ExprRng,
+) -> Status<hir::ExprId> {
+	let mut items = vec![];
+	for id in ctx.src.extra_get(args) {
+		items.push(ExprLow::low(ctx, fctx, sum, id)?);
+	}
+	let tys: Vec<hir::TypeId> = items.iter().map(|&id| ctx.cre.get(id).ety).collect();
+
+	let ety = hir::Type {
+		kind: hir::TypeKind::Tuple(ctx.cre.extra(&tys)),
+		attr: TypeAttr::empty(),
+		layout: Layout::STATIC,
+	}
+	.push(ctx.cre);
+
+
+	// Post
+	hir::Expr {
+		kind: hir::ExprKind::CombinatedInit {
+			kind: ety,
+			fields: ctx.cre.extra(&items),
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
+}
+
 pub fn low_propagate(
 	ctx: &mut Ctx,
 	sum: &mut Summary,

@@ -55,7 +55,13 @@ pub fn low_binary(
 
 		Overlap => low_binary_overlap(ctx, sum, it, lhs, rhs)?,
 
-		_ => todo!("{op:#?}"),
+		_ => ret_err!(
+			sum,
+			Message::error(
+				X_IS_NOT_SUPPORTED_YET.args(&["this operator"]),
+				Label::new_pos(it.pos)
+			)
+		),
 	};
 
 	Success(ex)
@@ -543,7 +549,13 @@ pub fn low_assign_op(
 		// Bitwise & Shift
 		BitAnd | BitOr | BitXor | Shl | Shr => low_assign_bit(ctx, sum, it, op, lhs_hir, rhs_hir)?,
 
-		_ => todo!("{op:#?}"),
+		_ => ret_err!(
+			sum,
+			Message::error(
+				X_IS_NOT_SUPPORTED_YET.args(&["this operator"]),
+				Label::new_pos(it.pos)
+			)
+		),
 	};
 
 	Success(ex)

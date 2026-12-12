@@ -36,17 +36,18 @@ impl Pat {
 	}
 }
 
-/// A place inside the matched value: the hidden local, then payloads and tuple fields.
+/// A place inside a value kept in a hidden local: payloads, tuple fields and array elements.
 #[derive(Clone)]
-struct Place {
-	local: u32,
-	steps: Vec<Step>,
+pub struct Place {
+	pub local: u32,
+	pub steps: Vec<Step>,
 }
 
 #[derive(Copy, Clone)]
-enum Step {
+pub enum Step {
 	Payload(u32),
 	Field(u32),
+	Elem(u32),
 }
 
 
@@ -405,7 +406,7 @@ impl MatchLow {
 		}
 	}
 
-	fn place(ctx: &mut Ctx, place: &Place, pos: Span) -> hir::ExprId {
+	pub fn place(ctx: &mut Ctx, place: &Place, pos: Span) -> hir::ExprId {
 		let local_ty = ctx.loc.get_local(place.local).ty;
 		let mut cur = hir::Expr {
 			kind: hir::ExprKind::LocalRef(place.local),
@@ -423,7 +424,9 @@ impl MatchLow {
 					VariantLow::payload(ctx, cur_ty, case),
 				),
 				Step::Field(idx) => {
-					let hir::TypeKind::Tuple(rng) = ctx.get(cur_ty).kind else {
+					let (hir::TypeKind::Tuple(rng) | hir::TypeKind::ItemTuple { fields: rng, .. }) =
+						ctx.get(cur_ty).kind
+					else {
 						unreachable!()
 					};
 					let field = ctx
@@ -433,13 +436,25 @@ impl MatchLow {
 						.unwrap();
 					(hir::ExprKind::Field { target: cur, idx }, field)
 				}
+				Step::Elem(idx) => {
+					let hir::TypeKind::Array(elem, _) = ctx.get(cur_ty).kind else {
+						unreachable!()
+					};
+					let index = Self::expr(
+						ctx,
+						hir::ExprKind::Const(hir::Const::U64(idx as u64)),
+						pos,
+						ctx.prims.ty_usize,
+					);
+					(hir::ExprKind::Index { target: cur, index }, elem)
+				}
 			};
 			cur = Self::expr(ctx, kind, pos, ety);
 		}
 		cur
 	}
 
-	fn expr(ctx: &mut Ctx, kind: hir::ExprKind, pos: Span, ety: hir::TypeId) -> hir::ExprId {
+	pub fn expr(ctx: &mut Ctx, kind: hir::ExprKind, pos: Span, ety: hir::TypeId) -> hir::ExprId {
 		hir::Expr {
 			kind,
 			category: ExprCategory::RValue,
@@ -451,13 +466,18 @@ impl MatchLow {
 }
 
 impl Place {
-	fn then(&self, case: u32, field: Option<Step>) -> Self {
+	pub fn with(&self, step: Step) -> Self {
 		let mut steps = self.steps.clone();
-		steps.push(Step::Payload(case));
-		steps.extend(field);
+		steps.push(step);
 		Self {
 			local: self.local,
 			steps,
 		}
+	}
+
+	fn then(&self, case: u32, field: Option<Step>) -> Self {
+		let mut place = self.with(Step::Payload(case));
+		place.steps.extend(field);
+		place
 	}
 }
