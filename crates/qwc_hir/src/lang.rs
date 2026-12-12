@@ -18,6 +18,8 @@ pub enum LangNs {
 	Type,
 	Trait,
 	Fn,
+	/// A case of a variant bound to a `type::` key.
+	Case,
 	/// A primitive operation; bound to any number of methods, the compiler emits it inline.
 	Op,
 }
@@ -69,6 +71,8 @@ lang_keys! {
 	Type "type::f64" => TypeF64,
 	Type "type::f128" => TypeF128,
 	Type "type::Ordering" => TypeOrdering,
+	Type "type::Option" => TypeOption,
+	Type "type::Result" => TypeResult,
 
 	Trait "trait::Add" => TraitAdd,
 	Trait "trait::Sub" => TraitSub,
@@ -101,6 +105,11 @@ lang_keys! {
 	Trait "trait::Ord" => TraitOrd,
 	Trait "trait::From" => TraitFrom,
 	Trait "trait::TryFrom" => TraitTryFrom,
+
+	Case "case::none" => CaseNone,
+	Case "case::some" => CaseSome,
+	Case "case::ok" => CaseOk,
+	Case "case::err" => CaseErr,
 
 	Fn "fn::size_of" => FnSizeOf,
 	Fn "fn::align_of" => FnAlignOf,

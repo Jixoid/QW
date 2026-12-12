@@ -85,8 +85,7 @@ impl TypeLow {
 
 			ItemEnum { repr, .. } | ItemFlag { repr, .. } => Self::low(ctx, sum, repr)?,
 
-			Option(inner) => crate::niche::low_option_type(ctx, sum, id, inner)?,
-			Result { sub, err } => crate::niche::low_result_type(ctx, sum, id, sub, err)?,
+			ItemVariant { .. } => crate::niche::low_variant_type(ctx, sum, id)?,
 
 			// Sequential
 			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,

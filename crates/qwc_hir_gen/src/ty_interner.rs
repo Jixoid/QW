@@ -8,9 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_hir::{
-	Deps, ExprId, GetApi, HirId, HirKind, ItemId, Krate, Layout, Type, TypeAttr, TypeId, TypeKind,
-};
+use qwc_hir::{ExprId, ItemId, Krate, Layout, Type, TypeAttr, TypeId, TypeKind};
 use rustc_hash::FxHashMap;
 
 
@@ -27,9 +25,6 @@ pub struct TypeInterner {
 
 	ty_range: FxHashMap<TypeId, TypeId>,
 
-	ty_option: FxHashMap<TypeId, TypeId>,
-	ty_result: FxHashMap<(TypeId, TypeId), TypeId>,
-
 	ty_generic_type: FxHashMap<(ItemId, u32), TypeId>,
 }
 
@@ -44,20 +39,9 @@ impl TypeInterner {
 			ty_slice: FxHashMap::default(),
 			ty_vscale: FxHashMap::default(),
 			ty_range: FxHashMap::default(),
-			ty_option: FxHashMap::default(),
-			ty_result: FxHashMap::default(),
 			ty_generic_type: FxHashMap::default(),
 		}
 	}
-
-	fn get<'a, T: HirKind + GetApi<T>>(cre: &'a Krate, ideps: &'a Deps, id: HirId<T>) -> &'a T {
-		if id.cid() == cre.cid() {
-			cre.get(id)
-		} else {
-			ideps.get(id.cid()).get(id)
-		}
-	}
-
 
 	pub fn ty_meta(&mut self, cre: &mut Krate, id: TypeId) -> TypeId {
 		use std::collections::hash_map::Entry;
@@ -211,54 +195,6 @@ impl TypeInterner {
 				let this = Type {
 					kind: TypeKind::Range(id),
 					layout: Layout::STATIC,
-					attr: TypeAttr::empty(),
-				};
-
-				let id = cre.push(this);
-
-				entry.insert(id);
-				id
-			}
-		}
-	}
-
-	pub fn ty_option(&mut self, cre: &mut Krate, ideps: &Deps, id: TypeId) -> TypeId {
-		use std::collections::hash_map::Entry;
-
-		match self.ty_option.entry(id) {
-			Entry::Occupied(entry) => *entry.get(),
-			Entry::Vacant(entry) => {
-				let it = Self::get(cre, ideps, id);
-				let this = Type {
-					kind: TypeKind::Option(id),
-					layout: it.layout,
-					attr: TypeAttr::empty(),
-				};
-
-				let id = cre.push(this);
-
-				entry.insert(id);
-				id
-			}
-		}
-	}
-
-	pub fn ty_result(&mut self, cre: &mut Krate, ideps: &Deps, sub: TypeId, err: TypeId) -> TypeId {
-		use std::collections::hash_map::Entry;
-
-		match self.ty_result.entry((sub, err)) {
-			Entry::Occupied(entry) => *entry.get(),
-			Entry::Vacant(entry) => {
-				let sub_lay = Self::get(cre, ideps, sub).layout;
-				let err_lay = Self::get(cre, ideps, err).layout;
-				let layout = if sub_lay.is_inhabited() || err_lay.is_inhabited() {
-					Layout::new_inhabited()
-				} else {
-					Layout::STATIC
-				};
-				let this = Type {
-					kind: TypeKind::Result { sub, err },
-					layout,
 					attr: TypeAttr::empty(),
 				};
 

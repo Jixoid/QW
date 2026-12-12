@@ -480,6 +480,46 @@ impl Infer {
 		Status::Fail
 	}
 
+	/// `V::Case`: the value of a case without payload, or the constructor of one with a payload.
+	fn variant_case(ctx: &mut Ctx, ty: hir::TypeId, sid: Sid, pos: Span) -> Option<hir::ExprId> {
+		let (case, payload) = {
+			let krate = ctx.get_krate(ty.cid());
+			let hir::TypeKind::ItemVariant { cases, .. } = krate.get(ty).kind else {
+				return None;
+			};
+			krate
+				.extra_get(cases)
+				.enumerate()
+				.find_map(|(idx, id)| match *krate.get(id) {
+					hir::Thing::Case(name, payload, _) if name == sid => Some((idx as u32, payload)),
+					_ => None,
+				})?
+		};
+
+		let kind = if payload == ctx.prims.ty_unit {
+			let payload = hir::Expr {
+				kind: hir::ExprKind::Const(hir::Const::Unit),
+				category: ExprCategory::RValue,
+				pos,
+				ety: payload,
+			}
+			.push(ctx.cre);
+			hir::ExprKind::VariantNew { case, payload }
+		} else {
+			hir::ExprKind::VariantCtor { case }
+		};
+
+		Some(
+			hir::Expr {
+				kind,
+				category: ExprCategory::RValue,
+				pos,
+				ety: ty,
+			}
+			.push(ctx.cre),
+		)
+	}
+
 	pub fn lookup_static_method(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -509,6 +549,10 @@ impl Infer {
 				None
 			}
 		};
+
+		if let Some(expr) = Self::variant_case(ctx, target_unraw_ty, sid, pos) {
+			return Success(expr);
+		}
 
 		if let Some(cons) = found_const {
 			return hir::Expr {

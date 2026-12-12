@@ -316,19 +316,6 @@ impl<'a> Specialization<'a> {
 				ctx.tin.ty_trait_from(ctx.cre, hidden, trait_ty)
 			}
 
-			hir::TypeKind::Option(kind) => {
-				let kind = self.sub_spec_type(ctx, sum, kind);
-
-				ctx.tin.ty_option(ctx.cre, ctx.ideps, kind)
-			}
-
-			hir::TypeKind::Result { sub, err } => {
-				let sub = self.sub_spec_type(ctx, sum, sub);
-				let err = self.sub_spec_type(ctx, sum, err);
-
-				ctx.tin.ty_result(ctx.cre, ctx.ideps, sub, err)
-			}
-
 			hir::TypeKind::Slice(kind) => {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 
@@ -478,6 +465,9 @@ impl<'a> Specialization<'a> {
 						hir::Thing::NamedType(name, kind) => {
 							hir::Thing::NamedType(name, this.sub_spec_type(ctx, sum, kind))
 						}
+						hir::Thing::Case(name, kind, lang) => {
+							hir::Thing::Case(name, this.sub_spec_type(ctx, sum, kind), lang)
+						}
 						thing => thing,
 					}
 					.push(ctx.cre)
@@ -514,6 +504,10 @@ impl<'a> Specialization<'a> {
 			K::ItemEnum { repr, values, path } => K::ItemEnum {
 				repr: self.sub_spec_type(ctx, sum, repr),
 				values,
+				path,
+			},
+			K::ItemVariant { cases, path } => K::ItemVariant {
+				cases: things(self, ctx, sum, cases),
 				path,
 			},
 			K::ItemFlag { repr, values, path } => K::ItemFlag {
@@ -597,8 +591,14 @@ impl<'a> Specialization<'a> {
 				kind: e!(kind),
 			},
 			K::Error => K::Error,
-			K::OptionSome(x) => K::OptionSome(e!(x)),
-			K::OptionNone => K::OptionNone,
+			K::Trap => K::Trap,
+			K::VariantNew { case, payload } => K::VariantNew {
+				case,
+				payload: e!(payload),
+			},
+			K::VariantCtor { case } => K::VariantCtor { case },
+			K::VariantIs { val, case } => K::VariantIs { val: e!(val), case },
+			K::VariantPayload { val, case } => K::VariantPayload { val: e!(val), case },
 
 			K::Const(hir::Const::Array(ty, rng)) => K::Const(hir::Const::Array(t!(ty), r!(rng))),
 			K::Const(c) => K::Const(c),
@@ -972,10 +972,6 @@ fn type_key(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> String {
 		K::Array(kind, ext) => format!("[{};{}]", type_key(ctx, sum, kind), expr_key(ctx, ext)),
 		K::Vector(kind, ext) => format!("[{}*{}]", type_key(ctx, sum, kind), expr_key(ctx, ext)),
 		K::VScale(kind) => format!("[{}*]", type_key(ctx, sum, kind)),
-		K::Option(kind) => format!("?{}", type_key(ctx, sum, kind)),
-		K::Result { sub, err } => {
-			format!("<{}!{}>", type_key(ctx, sum, sub), type_key(ctx, sum, err))
-		}
 		K::Tuple(rng) => {
 			let parts = ctx.extra_get(rng).collect_vec();
 			let parts = parts.into_iter().map(|t| type_key(ctx, sum, t)).join(",");

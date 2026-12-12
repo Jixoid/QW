@@ -78,6 +78,9 @@ pub enum ExprKind {
 		name: Ident,
 	},
 
+	/// `_`, only in a pattern.
+	Wildcard,
+
 	// Lit
 	Unit,
 	Bool(Span, bool),

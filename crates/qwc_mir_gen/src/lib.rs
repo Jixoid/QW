@@ -19,11 +19,13 @@ mod niche;
 mod symb_p;
 mod ty_interner;
 mod type_p;
+mod variant;
 
 use mgen::Ctx;
 use {symb_p::*, type_p::*, blok_p::*, expr_p::*};
 use builder::*;
 use layout::Layouter;
+use variant::VariantShape;
 
 pub use mgen::{MGen, CacheMap};
 pub use niche::{Niche, VariantEncoding};

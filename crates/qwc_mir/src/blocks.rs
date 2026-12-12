@@ -41,4 +41,6 @@ pub enum Terminator {
 	},
 	Return(Option<Value>),
 	Unreachable,
+	/// Stops the program.
+	Trap,
 }

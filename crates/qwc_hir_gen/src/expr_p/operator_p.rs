@@ -135,6 +135,27 @@ fn low_binary_condition(
 	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Compare)
 }
 
+/// `lhs == rhs` of lowered operands.
+pub fn low_eq(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	pos: Span,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let sid = ctx.sin.sid_eq();
+	low_trait_op(
+		ctx,
+		sum,
+		pos,
+		LangKey::TraitPartialEq,
+		sid,
+		lhs,
+		rhs,
+		OpForm::Compare,
+	)
+}
+
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum OpForm {
 	/// `lhs op rhs`, of the method's result type.
@@ -814,6 +835,10 @@ pub fn call_with(
 	named: NamedArgs,
 	pos: Span,
 ) -> Status<hir::ExprId> {
+	if let hir::ExprKind::VariantCtor { case } = ctx.cre.get(callee).kind {
+		return super::variant_p::VariantLow::construct(ctx, sum, callee, case, named, pos);
+	}
+
 	// Dynamic dispatch on `&Iface` / `&mut Iface`
 	if let hir::ExprKind::BoundIfaceMethod {
 		this,

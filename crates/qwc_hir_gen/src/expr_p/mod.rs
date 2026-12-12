@@ -12,6 +12,7 @@ use qwc_diagnostic::{
 	Applicability, Label, Message, Status, Suggestion, Summary,
 	msg::{
 		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
+		WILDCARD_OUTSIDE_PATTERN,
 	},
 	ret_err,
 };
@@ -41,6 +42,7 @@ mod condition_p;
 mod const_p;
 mod helper;
 mod loop_p;
+mod match_p;
 mod named_p;
 mod op_unary_p;
 mod operator_p;
@@ -49,6 +51,8 @@ mod resolve_p;
 mod route_p;
 mod scope_p;
 mod spec_p;
+mod try_p;
+mod variant_p;
 
 
 pub struct ExprLow;
@@ -228,6 +232,11 @@ impl ExprLow {
 				_ => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
 			},
 			Prop { target, name } => prop_p::PropLow::get(ctx, fctx, sum, it, target, name)?,
+			Match { cond, arms } => match_p::MatchLow::low(ctx, fctx, sum, it, cond, arms)?,
+			Wildcard => ret_err!(
+				sum,
+				Message::error(WILDCARD_OUTSIDE_PATTERN, Label::new_pos(it.pos))
+			),
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
 			NamedArg { .. } => unreachable!("the parser makes these only among call arguments"),

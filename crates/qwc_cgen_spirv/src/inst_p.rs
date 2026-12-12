@@ -770,7 +770,7 @@ impl InstLow {
 				_ => b.ret().map_err(err)?,
 			},
 
-			Terminator::Unreachable => {
+			Terminator::Unreachable | Terminator::Trap => {
 				b.unreachable().map_err(err)?;
 			}
 		}

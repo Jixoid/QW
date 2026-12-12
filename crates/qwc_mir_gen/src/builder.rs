@@ -30,6 +30,7 @@ pub enum RawTerminator {
 	},
 	Return(Option<mir::Value>),
 	Unreachable,
+	Trap,
 }
 
 
@@ -232,6 +233,7 @@ impl FunBuilder {
 				},
 				Some(RawTerminator::Return(val)) => mir::Terminator::Return(val),
 				Some(RawTerminator::Unreachable) => mir::Terminator::Unreachable,
+				Some(RawTerminator::Trap) => mir::Terminator::Trap,
 				None => {
 					if is_ret_unit {
 						mir::Terminator::Return(None)

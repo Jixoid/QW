@@ -55,6 +55,18 @@ impl LocalScopeManager {
 		id
 	}
 
+	/// A local no name can reach.
+	pub fn insert_hidden(&mut self, name: Sid, ty: hir::TypeId, span: impl Into<Span>) -> u32 {
+		let id = self.locals.len() as u32;
+		self.locals.push(LocalVarInfo {
+			name,
+			ty,
+			ism: false,
+			span: span.into(),
+		});
+		id
+	}
+
 	pub fn lookup(&self, name: &Sid) -> Option<u32> {
 		for scope in self.scopes.iter().rev() {
 			if let Some(&id) = scope.get(name) {

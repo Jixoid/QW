@@ -12,7 +12,8 @@
 use std::{
 	fs,
 	path::{Path, PathBuf},
-	process::{Command, Output},
+	os::unix::process::ExitStatusExt,
+	process::{Command, ExitStatus, Output},
 	sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -103,6 +104,13 @@ impl QwTestEnv {
 	}
 
 	fn compile_and_run(&self, src: &str) -> i32 {
+		self
+			.compile_and_status(src)
+			.code()
+			.expect("compiled binary terminated by signal")
+	}
+
+	fn compile_and_status(&self, src: &str) -> ExitStatus {
 		let main_path = self.write_src("main.qw", src);
 		let outdir = self.dir.join("out");
 		fs::create_dir_all(&outdir).unwrap();
@@ -138,10 +146,7 @@ impl QwTestEnv {
 			.output()
 			.expect("failed to execute compiled binary");
 
-		run
-			.status
-			.code()
-			.expect("compiled binary terminated by signal")
+		run.status
 	}
 }
 
@@ -3093,6 +3098,130 @@ fn e2e_property_errors() {
 		("fun g(s: S) -> i32 { s.:wo }", "E0055"),
 		("fun g() { var s = S { v: 1 }; s.:ro += 2; }", "E0056"),
 		("fun g(s: S) { let _r = s.:ro.&; }", "E0056"),
+	] {
+		env.check_err(&format!("{decl}{body}"), code);
+	}
+}
+
+#[test]
+fn e2e_variants_match_and_core_option() {
+	let env = QwTestEnv::new("variants_match");
+	let code = env.compile_and_run(
+		r#"
+use core::option::*;
+
+![C]
+fun exit(code: i32);
+
+variant Shape {
+	Dot,
+	Circle(i32),
+	Rect(i32, i32),
+}
+
+variant Flag {
+	Off,
+	On(u8),
+}
+
+fun area(s: Shape) -> i32 {
+	match s {
+		Dot => 1,
+		Circle(r) => 3 * r * r,
+		Rect(w, h) => w * h,
+	}
+}
+
+fun flag(f: Flag) -> i32 {
+	match f {
+		On(7) => 70,
+		On(n) => n as i32,
+		Off => 0,
+	}
+}
+
+fun half(v: i32) -> ?i32 {
+	if v % 2 == 0 { v / 2 }
+}
+
+fun quarter(v: i32) -> ?i32 {
+	let h = half(v)?;
+	half(h)
+}
+
+fun parse(v: i32) -> <i32 ! u8> {
+	if v < 0 {
+		Result::<i32, u8>::Err(9)
+	} else {
+		Result::<i32, u8>::Ok(v + 1)
+	}
+}
+
+fun twice(v: i32) -> Result<i32, u8> {
+	let p = parse(v)?;
+	Result::<i32, u8>::Ok(p * 2)
+}
+
+fun get(o: ?i32) -> i32 {
+	match o {
+		Some(x) => x,
+		None => 100,
+	}
+}
+
+![entry]
+pub fun main() {
+	// 1 + 12 + 12 = 25
+	let shapes = area(Shape::Dot) + area(Shape::Circle(2)) + area(Shape::Rect(3, 4));
+	// 70 + 5 + 0 = 75
+	let fls = flag(Flag::On(7)) + flag(Flag::On(5)) + flag(Flag::Off);
+	// 2 + 100 + 100 = 202 -> quarter(8)=2, quarter(6)=None, half(3)=None
+	let opts = get(quarter(8)) + get(quarter(6)) + get(half(3));
+	// twice(4) = 10; twice(-1) = Err(9)
+	let res = match twice(4) { Ok(v) => v, Err(e) => e as i32 } + match twice(-1) { Ok(_) => 50, Err(e) => e as i32 };
+	// 25 + 75 + 202 + 19 = 321 -> minus 300
+	let sure = half(10)!!;
+	exit(shapes + fls + opts + res - 300 + sure - 5);
+}
+"#,
+	);
+	assert_eq!(code, 21);
+}
+
+#[test]
+fn e2e_unwrap_of_none_traps() {
+	let env = QwTestEnv::new("unwrap_trap");
+	let status = env.compile_and_status(
+		r#"
+![C]
+fun exit(code: i32);
+
+fun half(v: i32) -> ?i32 {
+	if v % 2 == 0 { v / 2 }
+}
+
+![entry]
+pub fun main() {
+	exit(half(3)!!);
+}
+"#,
+	);
+	assert!(status.signal().is_some(), "expected a trap, got {status:?}");
+}
+
+#[test]
+fn e2e_variant_and_match_errors() {
+	let env = QwTestEnv::new("variant_errors");
+	let decl = "variant V { A, B(i32) }\n";
+	for (body, code) in [
+		("fun g() { let _x = _; }", "E0057"),
+		("fun g(v: V) -> i32 { match v { A => 1 } }", "E0058"),
+		(
+			"fun g(v: V) -> i32 { match v { A => 1, B(x, y) => x } }",
+			"E0059",
+		),
+		("fun g(v: V) -> i32 { v!! }", "E005a"),
+		("fun g(o: ?i32) -> i32 { let x = o?; x }", "E005b"),
 	] {
 		env.check_err(&format!("{decl}{body}"), code);
 	}

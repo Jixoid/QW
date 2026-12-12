@@ -27,7 +27,7 @@ use generic_impl::GenericImpl;
 use lang_op::LangOp;
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
-	type_p::{TypeLow, TypeMatch},
+	type_p::{LangVariant, TypeLow, TypeMatch},
 	expr_p::ExprLow,
 	item_p::ItemLow,
 	infer_p::Infer,

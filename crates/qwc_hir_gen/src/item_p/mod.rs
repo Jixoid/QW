@@ -16,7 +16,7 @@ use crate::{Ctx, ExprLow, HiddenSpace, TypeLow, TypeMatch, ctx, FunCtx};
 
 mod derive_p;
 mod impl_p;
-mod lang_p;
+pub(crate) mod lang_p;
 mod ns_p;
 
 

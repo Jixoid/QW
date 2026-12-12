@@ -82,6 +82,18 @@ pub fn pre_self_small(ctx: &mut Ctx) -> Status<ExprId> {
 
 
 // Const
+pub fn pre_wildcard(ctx: &mut Ctx) -> Status<ExprId> {
+	ctx!(ctx => cre, sin, far, lex, sum, side);
+	let start = lex.get(sum)?;
+
+	// Post
+	Expr {
+		pos: lex.pos_extend(start),
+		kind: ExprKind::Wildcard,
+	}
+	.push_ok(cre)
+}
+
 pub fn pre_bool(ctx: &mut Ctx) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;

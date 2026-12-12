@@ -55,9 +55,15 @@ impl LangBind {
 		}
 	}
 
-	/// Lowers the items bound to `trait::` keys first, in source order: the impls are collected
-	/// before anything else is lowered, and their traits' signatures may need other traits.
+	/// Lowers the generic types bound to `type::` keys, then the items bound to `trait::` keys, in
+	/// source order: the impls are collected before anything else is lowered, and the traits'
+	/// signatures may need other traits and `?T`.
 	pub fn traits_first(ctx: &mut Ctx, sum: &mut Summary, rng: ast::ItemRng) {
+		Self::lang_first(ctx, sum, rng, LangNs::Type);
+		Self::lang_first(ctx, sum, rng, LangNs::Trait);
+	}
+
+	fn lang_first(ctx: &mut Ctx, sum: &mut Summary, rng: ast::ItemRng, ns: LangNs) {
 		for id in ctx.src.extra_get(rng) {
 			let it = ctx.src.get(id);
 			match it.kind {
@@ -66,14 +72,14 @@ impl LangBind {
 					let Some(path) = ctx.scope_path(id.to_any()) else {
 						continue;
 					};
-					Self::traits_first(ctx!(lscp, path -> ctx), sum, rng);
+					Self::lang_first(ctx!(lscp, path -> ctx), sum, rng, ns);
 				}
 				ast::ItemKind::Generic { ctn, .. } => {
-					if ctx.src.extra_get(ctn).any(|id| Self::binds_trait(ctx, id)) {
+					if ctx.src.extra_get(ctn).any(|id| Self::binds_ns(ctx, id, ns)) {
 						let _ = ItemLow::low(ctx, sum, id);
 					}
 				}
-				_ if Self::binds_trait(ctx, id) => {
+				_ if ns == LangNs::Trait && Self::binds_ns(ctx, id, ns) => {
 					let _ = ItemLow::low(ctx, sum, id);
 				}
 				_ => {}
@@ -81,10 +87,10 @@ impl LangBind {
 		}
 	}
 
-	fn binds_trait(ctx: &Ctx, id: ast::ItemId) -> bool {
+	fn binds_ns(ctx: &Ctx, id: ast::ItemId, ns: LangNs) -> bool {
 		matches!(
 			Self::key_of(ctx, &mut Summary::new(), ctx.src.get_attached(id)),
-			Status::Success(Some((key, _))) if key.ns() == LangNs::Trait
+			Status::Success(Some((key, _))) if key.ns() == ns
 		)
 	}
 
@@ -109,6 +115,7 @@ impl LangBind {
 				LangNs::Type => "a type",
 				LangNs::Trait => "a trait",
 				LangNs::Fn | LangNs::Op => "a function",
+				LangNs::Case => "a variant case",
 			};
 			ret_err!(
 				sum,

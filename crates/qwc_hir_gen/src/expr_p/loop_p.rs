@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir::{self as hir, ExprCategory};
 
-use super::helper;
+use super::{helper, variant_p::VariantLow};
 use crate::{Ctx, ExprLow, FunCtx, LoopCtx, TypeMatch};
 
 
@@ -38,6 +38,7 @@ pub fn low_loop(
 			id,
 			ret_ty: None,
 			opt_ty: false,
+			breaks: Vec::new(),
 		};
 
 		fctx.loops.borrow_mut().push(lctx);
@@ -75,7 +76,7 @@ pub fn low_loop(
 
 		(false, Some(ty)) => ty,
 
-		(true, Some(ty)) => ctx.tin.ty_option(ctx.cre, ctx.ideps, ty),
+		(true, Some(ty)) => crate::LangVariant::option(ctx, sum, ty, it.pos)?,
 	};
 
 	let elsb = elsb
@@ -83,6 +84,7 @@ pub fn low_loop(
 		.transpose()?;
 
 	let ety = helper::find_duo_res_ty(ctx, sum, it.pos, ety, elsb.map(|id| ctx.get(id).ety))?;
+	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
 
 
 	// Post
@@ -126,9 +128,10 @@ pub fn low_while(
 		id,
 		ret_ty: None,
 		opt_ty: false,
+		breaks: Vec::new(),
 	});
 	let blok_res = ExprLow::low(ctx, fctx, sum, blok);
-	let _ = fctx.loops.borrow_mut().pop();
+	let lctx = fctx.loops.borrow_mut().pop().unwrap();
 	let blok = blok_res?;
 	let elsb = elsb
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
@@ -141,6 +144,7 @@ pub fn low_while(
 		ctx.cre.get(blok).ety,
 		elsb.map(|id| ctx.cre.get(id).ety),
 	)?;
+	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
 
 
 	// Desugar
@@ -163,7 +167,7 @@ pub fn low_while(
 		},
 		category: hir::ExprCategory::RValue,
 		pos: it.pos,
-		ety,
+		ety: ctx.prims.ty_unit,
 	};
 	let if_expr = ctx.cre.push(if_expr);
 
@@ -181,6 +185,26 @@ pub fn low_while(
 	};
 
 	Success(ctx.cre.push(this))
+}
+
+
+/// Fits the values of the loop's `break`s and of its `else` to the loop's type `ety`.
+fn fit_breaks(
+	ctx: &mut Ctx,
+	lctx: &LoopCtx,
+	ety: hir::TypeId,
+	elsb: Option<hir::ExprId>,
+) -> Option<hir::ExprId> {
+	for &brk in &lctx.breaks {
+		let hir::ExprKind::Break { target, val } = ctx.cre.get(brk).kind else {
+			unreachable!()
+		};
+		let pos = ctx.cre.get(brk).pos;
+		let val = VariantLow::fit(ctx, ety, val, pos);
+		ctx.cre.get_mut(brk).kind = hir::ExprKind::Break { target, val };
+	}
+	let pos = elsb.map(|id| ctx.cre.get(id).pos)?;
+	VariantLow::fit(ctx, ety, elsb, pos)
 }
 
 

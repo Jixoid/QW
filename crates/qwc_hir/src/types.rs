@@ -116,10 +116,10 @@ pub enum TypeKind {
 	},
 
 	// Variant
-	Option(TypeId),
-	Result {
-		sub: TypeId,
-		err: TypeId,
+	/// A sum type; each case carries one payload, `()` when it has none.
+	ItemVariant {
+		cases: ThingRng, /* NamedType => name(payload) */
+		path: DefPathId,
 	},
 
 	// Callable
@@ -141,7 +141,8 @@ impl TypeKind {
 			| TypeKind::ItemTrait { path, .. }
 			| TypeKind::ItemIface { path, .. }
 			| TypeKind::ItemEnum { path, .. }
-			| TypeKind::ItemFlag { path, .. } => Some(path),
+			| TypeKind::ItemFlag { path, .. }
+			| TypeKind::ItemVariant { path, .. } => Some(path),
 			_ => None,
 		}
 	}
@@ -167,6 +168,7 @@ impl TypeKind {
 				values,
 				path: new,
 			},
+			TypeKind::ItemVariant { cases, .. } => TypeKind::ItemVariant { cases, path: new },
 			TypeKind::ItemFlag { repr, values, .. } => TypeKind::ItemFlag {
 				repr,
 				values,

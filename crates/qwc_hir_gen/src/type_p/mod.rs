@@ -32,6 +32,7 @@ pub(crate) mod resolve_p;
 mod spec_p;
 mod trait_p;
 mod variant_p;
+pub use variant_p::LangVariant;
 
 
 pub struct TypeLow;
@@ -132,6 +133,7 @@ impl TypeLow {
 			Flags { repr, fields, path } => enum_p::low_flags(ctx, sum, path, repr, fields)?,
 
 			// Variant
+			Variant { fields, path } => variant_p::low_variant(ctx, sum, id, path, fields)?,
 			Option(kind) => variant_p::low_option(ctx, sum, kind)?,
 			Result { sub, err } => variant_p::low_result(ctx, sum, sub, err)?,
 
@@ -567,15 +569,6 @@ impl TypeMatch {
 					Ok(()) => Status::Success(()),
 					Err(existing) => Self::matches(ctx, sum, ty1, existing, pos, assoc_types),
 				}
-			}
-
-			(hir::TypeKind::Option(..), hir::TypeKind::Unit) => Status::Success(()),
-			(hir::TypeKind::Option(t1), hir::TypeKind::Option(t2)) => {
-				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
-			}
-			(hir::TypeKind::Result { sub: s1, err: e1 }, hir::TypeKind::Result { sub: s2, err: e2 }) => {
-				Self::matches(ctx, sum, s1, s2, pos, assoc_types)?;
-				Self::matches(ctx, sum, e1, e2, pos, assoc_types)
 			}
 
 			(

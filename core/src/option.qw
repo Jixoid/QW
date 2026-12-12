@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// `?T`: a value of `T`, or none.
+generic<T> {
+	![lang = "type::Option"]
+	pub variant Option {
+		![lang = "case::none"] None,
+		![lang = "case::some"] Some(T),
+	}
+}
+
+
+// `<T ! E>`: a value of `T`, or an error of `E`.
+generic<T, E> {
+	![lang = "type::Result"]
+	pub variant Result {
+		![lang = "case::ok"] Ok(T),
+		![lang = "case::err"] Err(E),
+	}
+}

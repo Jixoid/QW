@@ -296,17 +296,33 @@ let b: u8 = "abc".as_bytes().first();   // the instance for `[u8]`
 
 ## 7. Wrapper Types: Option & Error Propagation
 
-- **Option Type (`?T`):** Represents an optional value:
+Both are ordinary generic `variant`s of `core::option`, bound with `![lang]`; the compiler knows them only through `type::Option`, `type::Result` and the `case::` keys of their cases.
+
+```qw
+generic<T> {
+  ![lang = "type::Option"]
+  pub variant Option { ![lang = "case::none"] None, ![lang = "case::some"] Some(T) }
+}
+generic<T, E> {
+  ![lang = "type::Result"]
+  pub variant Result { ![lang = "case::ok"] Ok(T), ![lang = "case::err"] Err(E) }
+}
+```
+
+- **Option Type (`?T`):** `Option<T>`, an optional value:
   ```qw
   fun find_item(id: i32) -> ?Item;
   ```
-- **Error/Fail Type (`!T`):** Represents a result that might fail:
+- **Result Type (`<T ! E>`):** `Result<T, E>`, a value or an error:
   ```qw
-  fun read_file(path: [u8]) -> ([u8] ! io::Error);
+  fun read_file(path: [u8]) -> <[u8] ! io::Error>;
   ```
-- **Operators:**
-  - **`?` (Try / Propagate):** If the value is absent or an error, returns early from the surrounding function.
-  - **`!!` (Force Unwrap):** Asserts the value is present; crashes or aborts if absent/error.
+- **Implicit options:** an `if` without `else` that has a value, and a loop left both with and without a value, are `?T`; the value is wrapped as `Some`, the missing one is `None`. A named parameter of type `?T` takes a `T` the same way.
+- **Operators** (on any variant whose cases are bound to the `case::` keys):
+  - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
+  - **`!!` (Force Unwrap):** the present value; traps if absent.
+  - A type without a present case cannot use either (`E005a`).
+- **Layout:** `?&T` is one pointer, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ---
 

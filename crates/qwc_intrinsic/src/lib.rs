@@ -39,8 +39,12 @@ mod tests {
 		)
 		.unwrap_or_else(|_| panic!("core does not compile"));
 		let cre = deps.get(core.cid);
-		// Operations are bound by every impl that uses them, also outside `core` (enums, flags).
-		for &key in LangKey::ALL.iter().filter(|key| key.ns() != LangNs::Op) {
+		// Operations are bound by every impl that uses them, also outside `core` (enums, flags);
+		// case keys are kept on the cases of the variants.
+		let items = LangKey::ALL
+			.iter()
+			.filter(|key| !matches!(key.ns(), LangNs::Op | LangNs::Case));
+		for &key in items {
 			let count = cre.lang_items().iter().filter(|&&(k, _)| k == key).count();
 			assert_eq!(count, 1, "`{}` is bound {count} times", key.name());
 		}

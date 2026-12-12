@@ -87,13 +87,15 @@ pub fn low_break(
 
 
 	// Post
-	hir::Expr {
+	let id = hir::Expr {
 		kind: hir::ExprKind::Break { target, val },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: ctx.prims.ty_never,
 	}
-	.push_ok(ctx.cre)
+	.push(ctx.cre);
+	lloop.breaks.push(id);
+	Status::Success(id)
 }
 
 pub fn low_continue(

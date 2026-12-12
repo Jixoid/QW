@@ -1033,6 +1033,8 @@ impl DumpHandler for Expr {
 				write!(f, ")")?;
 			}
 
+			ExprKind::Wildcard => write!(f, "{}", punct("_"))?,
+
 			ExprKind::Prop { target, name } => {
 				target.dump(cre, sin, far, f, indent)?;
 				write!(f, "{}{}", punct(".:"), ident(name.str(far)))?;

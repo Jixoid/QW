@@ -42,10 +42,10 @@ pub fn find_duo_res_ty(
 				_ if blok == elsb => blok,
 
 				// Durum 4: Blok hiçbir şey döndürmüyor, Else T döndürüyor -> ?T
-				_ if blok == ty_unit => ctx.tin.ty_option(ctx.cre, ctx.ideps, elsb),
+				_ if blok == ty_unit => crate::LangVariant::option(ctx, sum, elsb, pos)?,
 
 				// Durum 5: Blok T döndürüyor, Else hiçbir şey döndürmüyor -> ?T
-				_ if elsb == ty_unit => ctx.tin.ty_option(ctx.cre, ctx.ideps, blok),
+				_ if elsb == ty_unit => crate::LangVariant::option(ctx, sum, blok, pos)?,
 
 				// Durum 6: Literal inference unification (örn. `if c { 17 } else { 99 }` veya `if c { x_u64 } else { 0 }`)
 				_ if matches!(

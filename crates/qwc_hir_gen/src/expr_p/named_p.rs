@@ -15,9 +15,10 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err,
 };
-use qwc_hir::{self as hir, ExprCategory, PushOkApi};
+use qwc_hir::{self as hir};
 use qwc_ast::{self as ast, Ident};
 
+use super::variant_p::VariantLow;
 use crate::{Ctx, ExprLow, FunCtx, TypeMatch};
 
 
@@ -135,13 +136,7 @@ impl NamedArgs {
 		for &(pname, pty) in &params[positional..] {
 			let arg = match given.iter().find(|(name, _)| name.sid() == pname) {
 				Some(&(_, id)) => Self::wrap(ctx, sum, pty, id)?,
-				None if matches!(ctx.get(pty).kind, hir::TypeKind::Option(_)) => hir::Expr {
-					kind: hir::ExprKind::OptionNone,
-					category: ExprCategory::RValue,
-					pos,
-					ety: pty,
-				}
-				.push(ctx.cre),
+				None if VariantLow::option_inner(ctx, pty).is_some() => VariantLow::none(ctx, pty, pos),
 				None => ret_err!(
 					sum,
 					Message::error(
@@ -184,30 +179,21 @@ impl NamedArgs {
 		pty: hir::TypeId,
 		arg: hir::ExprId,
 	) -> Status<hir::ExprId> {
-		let hir::TypeKind::Option(inner) = ctx.get(pty).kind else {
+		let Some(inner) = VariantLow::option_inner(ctx, pty) else {
 			return Success(arg);
 		};
 		let (arg_ty, arg_pos) = (ctx.cre.get(arg).ety, ctx.cre.get(arg).pos);
-		if matches!(
-			ctx.get(arg_ty).kind,
-			hir::TypeKind::Option(_) | hir::TypeKind::Unit
-		) {
+		if VariantLow::option_inner(ctx, arg_ty).is_some() {
 			return Success(arg);
 		}
 
 		let ety = if matches!(ctx.get(inner).kind, hir::TypeKind::GenericType { .. }) {
-			ctx.tin.ty_option(ctx.cre, ctx.ideps, arg_ty)
+			crate::LangVariant::option(ctx, sum, arg_ty, arg_pos)?
 		} else {
 			TypeMatch::matches(ctx, sum, inner, arg_ty, arg_pos, None)?;
 			pty
 		};
 
-		hir::Expr {
-			kind: hir::ExprKind::OptionSome(arg),
-			category: ExprCategory::RValue,
-			pos: arg_pos,
-			ety,
-		}
-		.push_ok(ctx.cre)
+		Success(VariantLow::some(ctx, ety, arg))
 	}
 }

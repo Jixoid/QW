@@ -343,17 +343,17 @@ let a = r.:area;       // get
 
 Faz 2 için açık nokta: swizzle property'leri SPIR-V'de gövdesiz ve `![lang]` ile bir işleme bağlı olmalı. Öznitelikler bugün `prop`'un tamamına uygulanıyor (iki erişimci aynı özniteliği alır); erişimci başına öznitelik ve bileşen indislerini taşıyan tek bir işlem Faz 2.4'te karara bağlanır.
 
-### Faz O — `Option` ve `Result`'ı `core`'a taşıma (taslak, onay bekliyor)
+### Faz O — `Option` ve `Result`'ı `core`'a taşıma — ✅
 
-`?T` ve `<T ! E>` yazımı kalır; derleyici bu yazımları `type::Option` / `type::Result` ile `![lang]`'e bağlı `core` tiplerine çözer. Bugün ikisi de derleyicinin içinde ayrı `TypeKind`'lardır. Taşımanın önkoşulları sırasıyla:
+`?T` ve `<T ! E>` yazımı kaldı; derleyici bunları `core/src/option.qw`'daki generic `variant`'lara (`type::Option`, `type::Result`) çözer. Derleyicide `Option`/`Result` `TypeKind`'ı, `OptionSome`/`OptionNone` ifadeleri ve MIR'deki örtük sarma kalmadı.
 
-1. **HIR `variant`.** Veri taşıyan genel bir sum tipi `TypeKind`'ı (yükleri olan varyantlar), yapıcı ifadeleri, `.qwu` kaydı, generic özelleştirme (`TypeKind::path`/`with_path`, `instantiate_nominal`).
-2. **`match`.** Desen eşleşmesinin HIR'a indirilmesi: varyant desenleri, bağlama, kapsayıcılık denetimi. Karar hir_gen'de verilir; MIR'e dallanma olarak iner.
-3. **`?` ve `!!`.** Bugün HIR→MIR'de `todo!`. `match` üzerine açılımla tanımlanır, `core` trait'leri üzerinden (`![lang]`).
-4. **Genel niche.** `niche.rs`'deki `Option`'a özel kodlama genel `variant` düzenine taşınır; `?&T` ve `?bool` boyutları değişmez.
-5. **Taşıma.** `core/src/option.qw`, `core/src/result.qw`; `OptionSome` / `OptionNone` HIR ifadeleri ve örtük sarma `variant` yapıcılarına döner; derleyicideki `Option`/`Result` `TypeKind`'ları kaldırılır.
+1. ✅ **HIR `variant`.** `TypeKind::ItemVariant { cases, path }`, `Thing::Case(name, payload, lang)`; yük yoksa `()`, tek değerse tip, çoksa anonim tuple. İfadeler: `VariantNew`, `VariantCtor` (yalnızca çağrılır), `VariantIs`, `VariantPayload`, `Trap`. Generic özelleştirme ve `.qwu` mevcut yollarla.
+2. ✅ **`match`.** hir_gen'de gizli bir yerel üzerinde `if` zincirine iner; `_`, bağlama, durum desenleri (adla ya da yolla), değer desenleri (`PartialEq`), kapsayıcılık denetimi. E0057–E0059.
+3. ✅ **`?` ve `!!`.** `case::` anahtarlarıyla; `!!` değer yokken MIR `Terminator::Trap`'e (LLVM `llvm.trap`, SPIR-V `OpUnreachable`) iner. E005a, E005b.
+4. ✅ **Genel düzen.** İki durumlu varyantlar `encode_two_case` ile niche kullanır (`?&T` 8, `?bool` 1 bayt); üç ve fazlası `Tagged { tag, union }`. `niche.rs` birim testleri varyantlarla.
+5. ✅ **Taşıma.** `if c { v }`, değerli/değersiz döngüler ve `?T` adlı parametreler HIR'de `Some`/`None` yapıcılarına açılır (`VariantLow::fit`). `type::` anahtarlı generic tipler trait'lerden önce indirilir. Hata mesajları örnekleri `?T` / `<T ! E>` diye yazar.
 
-Her adım ayrı bir commit; testler her adımda yeşil kalır. SPIR-V'de `variant` düzeni ayrıca doğrulanır (mantıksal adresleme altında birleşim yok).
+Açık: SPIR-V'de üç ve fazla durumlu varyantların birleşim düzeni (mantıksal adreslemede `union` yok) doğrulanmadı.
 
 ### Faz 2 — Vektör, matris, swizzle, GLSL.std.450 — ⛔ yeniden yapılacak
 

@@ -186,10 +186,14 @@ impl DialectCheck<'_> {
 				})
 				.collect(),
 			ItemTuple { fields, .. } | Tuple(fields) => krate.extra_get(fields).collect(),
-			Ref { kind, .. } | Ptr { kind, .. } | Array(kind, _) | Slice(kind) | Option(kind) => {
-				vec![kind]
-			}
-			Result { sub, err } => vec![sub, err],
+			Ref { kind, .. } | Ptr { kind, .. } | Array(kind, _) | Slice(kind) => vec![kind],
+			ItemVariant { cases, .. } => krate
+				.extra_get(cases)
+				.filter_map(|id| match *krate.get(id) {
+					hir::Thing::Case(_, payload, _) => Some(payload),
+					_ => None,
+				})
+				.collect(),
 			_ => vec![],
 		}
 	}

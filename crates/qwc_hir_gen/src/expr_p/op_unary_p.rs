@@ -42,6 +42,9 @@ pub fn low_unary(
 		Neg => low_unary_neg(ctx, fctx, sum, it, id),
 		Poz => ExprLow::low(ctx, fctx, sum, id),
 
+		Unwrap => super::try_p::TryLow::unwrap(ctx, fctx, sum, it, id),
+		Try => super::try_p::TryLow::try_(ctx, fctx, sum, it, id),
+
 		_ => todo!("{op:#?}"),
 	}
 }

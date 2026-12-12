@@ -428,17 +428,24 @@ impl HiddenSpace {
 				Self::infer(ctx, sum, generic, pk, ak, binds)
 			}
 
-			(hir::TypeKind::Slice(p), hir::TypeKind::Slice(a))
-			| (hir::TypeKind::Option(p), hir::TypeKind::Option(a)) => {
+			(hir::TypeKind::Slice(p), hir::TypeKind::Slice(a)) => {
 				Self::infer(ctx, sum, generic, p, a, binds)
 			}
 
-			(hir::TypeKind::Result { sub: ps, err: pe }, hir::TypeKind::Result { sub: as_, err: ae }) => {
-				Self::infer(ctx, sum, generic, ps, as_, binds)?;
-				Self::infer(ctx, sum, generic, pe, ae, binds)
+			_ => {
+				// Two instances of one template: their arguments
+				if let (Some(ps), Some(as_)) = (ctx.spec_of_type(param), ctx.spec_of_type(arg))
+					&& ps.origin == as_.origin
+				{
+					for (p, a) in ps.args.into_iter().zip(as_.args) {
+						if p.kind() == hir::NodeKind::Type && a.kind() == hir::NodeKind::Type {
+							let (p, a) = (hir::TypeId::from_any(p), hir::TypeId::from_any(a));
+							Self::infer(ctx, sum, generic, p, a, binds)?;
+						}
+					}
+				}
+				Success(())
 			}
-
-			_ => Success(()),
 		}
 	}
 
@@ -466,11 +473,12 @@ impl HiddenSpace {
 				}
 				Self::generic_in(ctx, kind, item)
 			}
-			hir::TypeKind::Slice(kind) | hir::TypeKind::Option(kind) => Self::generic_in(ctx, kind, item),
-			hir::TypeKind::Result { sub, err } => {
-				Self::generic_in(ctx, sub, item).or_else(|| Self::generic_in(ctx, err, item))
-			}
-			_ => None,
+			hir::TypeKind::Slice(kind) => Self::generic_in(ctx, kind, item),
+			_ => ctx.spec_of_type(ty)?.args.into_iter().find_map(|arg| {
+				(arg.kind() == hir::NodeKind::Type)
+					.then(|| Self::generic_in(ctx, hir::TypeId::from_any(arg), item))
+					.flatten()
+			}),
 		}
 	}
 }

@@ -51,6 +51,10 @@ pub enum VariantEncoding {
 	/// - Both ZST => `bool` (1 byte).
 	/// - Otherwise => `{ tag, payload }`.
 	Direct { tag_size: u8 },
+
+	/// A variant of three or more cases: `{ tag, payload union }`, or the tag alone when no case
+	/// carries data. The tag is the case index.
+	Tagged { tag_size: u8 },
 }
 
 
@@ -58,8 +62,9 @@ pub enum VariantEncoding {
 pub fn is_uninhabited(ctx: &Ctx, ty: hir::TypeId) -> bool {
 	match ctx.get(ty).kind {
 		hir::TypeKind::Never => true,
-		hir::TypeKind::Option(_) => false, // `None` is always inhabited
-		hir::TypeKind::Result { sub, err } => is_uninhabited(ctx, sub) && is_uninhabited(ctx, err),
+		hir::TypeKind::ItemVariant { .. } => variant_payloads(ctx, ty)
+			.into_iter()
+			.all(|p| is_uninhabited(ctx, p)),
 		hir::TypeKind::ItemEnum { values, .. } => values.is_empty(),
 		hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
 			let krate = ctx.get_krate(ty.cid());
@@ -232,23 +237,88 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 			}
 		}
 
-		hir::TypeKind::Option(inner) => {
-			let enc = encode_option(ctx, sum, inner)?;
-			Success(remaining_niche_after_encoding(enc, None))
-		}
-
-		hir::TypeKind::Result { sub, err } => {
-			let enc = encode_result(ctx, sum, sub, err)?;
-			let single_niche = match enc {
-				VariantEncoding::Single { variant: 0 } => niche_of(ctx, sum, sub)?,
-				VariantEncoding::Single { variant: 1 } => niche_of(ctx, sum, err)?,
-				_ => None,
-			};
-			Success(remaining_niche_after_encoding(enc, single_niche))
-		}
+		hir::TypeKind::ItemVariant { .. } => match variant_payloads(ctx, ty)[..] {
+			[only] => niche_of(ctx, sum, only),
+			[sub, err] => two_case_niche(ctx, sum, sub, err),
+			_ => Success(None),
+		},
 
 		_ => Success(None),
 	}
+}
+
+fn two_case_niche(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	sub: hir::TypeId,
+	err: hir::TypeId,
+) -> Status<Option<Niche>> {
+	let enc = encode_two_case(ctx, sum, sub, err)?;
+	let single_niche = match enc {
+		VariantEncoding::Single { variant: 0 } => niche_of(ctx, sum, sub)?,
+		VariantEncoding::Single { variant: 1 } => niche_of(ctx, sum, err)?,
+		_ => None,
+	};
+	Success(remaining_niche_after_encoding(enc, single_niche))
+}
+
+/// The payload type of each case of the variant `ty`, `()` for a case without data.
+pub fn variant_payloads(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
+	let krate = ctx.get_krate(ty.cid());
+	let hir::TypeKind::ItemVariant { cases, .. } = krate.get(ty).kind else {
+		unreachable!()
+	};
+	krate
+		.extra_get(cases)
+		.map(|id| match *krate.get(id) {
+			hir::Thing::Case(_, payload, _) => payload,
+			_ => unreachable!(),
+		})
+		.collect()
+}
+
+/// Lowers a variant: two cases are laid out like `<A ! B>`, more cases get a tag.
+pub fn low_variant_type(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	hir_id: hir::TypeId,
+) -> Status<mir::TypeId> {
+	let payloads = variant_payloads(ctx, hir_id);
+	let (enc, mir_ty) = match payloads[..] {
+		[sub, err] => return low_two_case_type(ctx, sum, hir_id, sub, err),
+		[] => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
+		[only] if is_uninhabited(ctx, only) => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
+		[only] => (
+			VariantEncoding::Single { variant: 0 },
+			TypeLow::low(ctx, sum, only)?,
+		),
+		_ => {
+			let (tag_size, tag_ty) = if payloads.len() <= 256 {
+				(1, ctx.tin.ty_u8())
+			} else {
+				(2, ctx.tin.ty_u16())
+			};
+			let mut union: Option<mir::TypeId> = None;
+			for &payload in &payloads {
+				let mir = TypeLow::low(ctx, sum, payload)?;
+				if ctx.cre.get(mir).layout.is_zst() {
+					continue;
+				}
+				union = Some(match union {
+					None => mir,
+					Some(prev) => make_union_payload(ctx, prev, mir),
+				});
+			}
+			let mir_ty = match union {
+				None => tag_ty,
+				Some(union) => make_tagged_struct(ctx, sum, tag_ty, union)?,
+			};
+			(VariantEncoding::Tagged { tag_size }, mir_ty)
+		}
+	};
+
+	ctx.cmap.cache_variant.insert(hir_id, enc);
+	Success(mir_ty)
 }
 
 fn remaining_niche_after_encoding(
@@ -280,7 +350,7 @@ fn remaining_niche_after_encoding(
 			start: 2,
 			count: 254,
 		}),
-		VariantEncoding::Direct { .. } => None,
+		VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => None,
 	}
 }
 
@@ -323,34 +393,8 @@ fn best_field_niche(
 	Success(best)
 }
 
-/// Computes the `VariantEncoding` for `?inner` (`Option(inner)`).
-pub fn encode_option(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	inner: hir::TypeId,
-) -> Status<VariantEncoding> {
-	if is_uninhabited(ctx, inner) {
-		return Success(VariantEncoding::Single { variant: 1 }); // always None (ZST)
-	}
-
-	let inner_mir = TypeLow::low(ctx, sum, inner)?;
-	if ctx.cre.get(inner_mir).layout.is_zst() {
-		return Success(VariantEncoding::Direct { tag_size: 1 }); // `?()` => bool (1 byte)
-	}
-
-	if let Some(niche) = niche_of(ctx, sum, inner)? {
-		return Success(VariantEncoding::Niche {
-			data_variant: 0,
-			niche,
-			payload_count: 1,
-		});
-	}
-
-	Success(VariantEncoding::Direct { tag_size: 1 })
-}
-
-/// Computes the `VariantEncoding` for `<sub ! err>` (`Result { sub, err }`).
-pub fn encode_result(
+/// Computes the `VariantEncoding` for a variant of two cases carrying `sub` and `err`.
+pub fn encode_two_case(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	sub: hir::TypeId,
@@ -431,45 +475,15 @@ pub fn encode_result(
 	}
 }
 
-/// Lowers `hir::TypeKind::Option(inner)` into its concrete bit-packed `mir::TypeId`.
-pub fn low_option_type(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	hir_id: hir::TypeId,
-	inner: hir::TypeId,
-) -> Status<mir::TypeId> {
-	let enc = encode_option(ctx, sum, inner)?;
-	ctx.cmap.cache_variant.insert(hir_id, enc);
-
-	let mir_ty = match enc {
-		VariantEncoding::Uninhabited | VariantEncoding::Single { variant: 1 } => ctx.tin.ty_unit(),
-		VariantEncoding::Single { .. } => TypeLow::low(ctx, sum, inner)?,
-		VariantEncoding::Niche { .. } => {
-			let inner_mir = TypeLow::low(ctx, sum, inner)?;
-			promote_bool_niche_carrier(ctx, inner_mir)
-		}
-		VariantEncoding::Direct { .. } => {
-			let inner_mir = TypeLow::low(ctx, sum, inner)?;
-			if ctx.cre.get(inner_mir).layout.is_zst() {
-				ctx.tin.ty_bool()
-			} else {
-				make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), inner_mir)?
-			}
-		}
-	};
-
-	Success(mir_ty)
-}
-
-/// Lowers `hir::TypeKind::Result { sub, err }` into its concrete bit-packed `mir::TypeId`.
-pub fn low_result_type(
+/// Lowers a variant of two cases carrying `sub` and `err` into its bit-packed `mir::TypeId`.
+pub fn low_two_case_type(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	hir_id: hir::TypeId,
 	sub: hir::TypeId,
 	err: hir::TypeId,
 ) -> Status<mir::TypeId> {
-	let enc = encode_result(ctx, sum, sub, err)?;
+	let enc = encode_two_case(ctx, sum, sub, err)?;
 	ctx.cmap.cache_variant.insert(hir_id, enc);
 
 	let mir_ty = match enc {
@@ -481,6 +495,7 @@ pub fn low_result_type(
 			let data_mir = TypeLow::low(ctx, sum, data_hir)?;
 			promote_bool_niche_carrier(ctx, data_mir)
 		}
+		VariantEncoding::Tagged { .. } => unreachable!(),
 		VariantEncoding::Direct { .. } => {
 			let sub_mir = TypeLow::low(ctx, sum, sub)?;
 			let err_mir = TypeLow::low(ctx, sum, err)?;
@@ -744,55 +759,31 @@ mod tests {
 		let sfields = hcre.extra(&[sf0, sf1]);
 		let ty_struct_ref = push_ty(&mut hcre, hir::TypeKind::Struct(sfields));
 
-		// Option types
-		let opt_bool = push_ty(&mut hcre, hir::TypeKind::Option(ty_bool));
-		let opt_opt_bool = push_ty(&mut hcre, hir::TypeKind::Option(opt_bool));
-		let opt_ref = push_ty(&mut hcre, hir::TypeKind::Option(ty_ref_i32));
-		let opt_ptr = push_ty(&mut hcre, hir::TypeKind::Option(ty_ptr_i32));
-		let opt_i32 = push_ty(&mut hcre, hir::TypeKind::Option(ty_i32));
-		let opt_opt_i32 = push_ty(&mut hcre, hir::TypeKind::Option(opt_i32));
-		let opt_enum = push_ty(&mut hcre, hir::TypeKind::Option(ty_enum));
-		let opt_flags = push_ty(&mut hcre, hir::TypeKind::Option(ty_flags));
-		let opt_unit = push_ty(&mut hcre, hir::TypeKind::Option(ty_unit));
-		let opt_never = push_ty(&mut hcre, hir::TypeKind::Option(ty_never));
-		let opt_struct_ref = push_ty(&mut hcre, hir::TypeKind::Option(ty_struct_ref));
+		// Option types: `None` then `Some(T)`
+		let mut variant = |a: hir::TypeId, b: hir::TypeId| {
+			let c0 = hcre.push(hir::Thing::Case(sin.sid("A"), a, None));
+			let c1 = hcre.push(hir::Thing::Case(sin.sid("B"), b, None));
+			let cases = hcre.extra(&[c0, c1]);
+			push_ty(&mut hcre, hir::TypeKind::ItemVariant { cases, path })
+		};
+		let opt_bool = variant(ty_unit, ty_bool);
+		let opt_opt_bool = variant(ty_unit, opt_bool);
+		let opt_ref = variant(ty_unit, ty_ref_i32);
+		let opt_ptr = variant(ty_unit, ty_ptr_i32);
+		let opt_i32 = variant(ty_unit, ty_i32);
+		let opt_opt_i32 = variant(ty_unit, opt_i32);
+		let opt_enum = variant(ty_unit, ty_enum);
+		let opt_flags = variant(ty_unit, ty_flags);
+		let opt_unit = variant(ty_unit, ty_unit);
+		let opt_never = variant(ty_unit, ty_never);
+		let opt_struct_ref = variant(ty_unit, ty_struct_ref);
 
-		// Result types
-		let res_ok_never = push_ty(
-			&mut hcre,
-			hir::TypeKind::Result {
-				sub: ty_i32,
-				err: ty_never,
-			},
-		);
-		let res_never_err = push_ty(
-			&mut hcre,
-			hir::TypeKind::Result {
-				sub: ty_never,
-				err: ty_i64,
-			},
-		);
-		let res_never_never = push_ty(
-			&mut hcre,
-			hir::TypeKind::Result {
-				sub: ty_never,
-				err: ty_never,
-			},
-		);
-		let res_bool_enum = push_ty(
-			&mut hcre,
-			hir::TypeKind::Result {
-				sub: ty_bool,
-				err: ty_enum,
-			},
-		);
-		let res_i32_i64 = push_ty(
-			&mut hcre,
-			hir::TypeKind::Result {
-				sub: ty_i32,
-				err: ty_i64,
-			},
-		);
+		// Result types: `Ok(T)` then `Err(E)`
+		let res_ok_never = variant(ty_i32, ty_never);
+		let res_never_err = variant(ty_never, ty_i64);
+		let res_never_never = variant(ty_never, ty_never);
+		let res_bool_enum = variant(ty_bool, ty_enum);
+		let res_i32_i64 = variant(ty_i32, ty_i64);
 
 		let layinfo = test_layinfo();
 		let mut mcre = mir::Krate::default();
@@ -833,7 +824,7 @@ mod tests {
 		assert!(matches!(
 			enc,
 			VariantEncoding::Niche {
-				data_variant: 0,
+				data_variant: 1,
 				..
 			}
 		));
@@ -883,7 +874,7 @@ mod tests {
 		// ?() -> 1 byte (bool), ?! -> ZST (Single None)
 		check(opt_unit, Some(1), Some(1));
 		let (_, enc) = check(opt_never, None, None);
-		assert_eq!(enc, VariantEncoding::Single { variant: 1 });
+		assert_eq!(enc, VariantEncoding::Single { variant: 0 });
 
 		// ?Struct { a: i32, p: &i32 } -> 16 bytes, niche at offset 8
 		let (_, enc) = check(opt_struct_ref, Some(16), Some(8));

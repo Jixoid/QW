@@ -104,6 +104,14 @@ impl BlokLow {
 				Terminator::Unreachable => {
 					ictx.builder.build_unreachable().unwrap();
 				}
+
+				Terminator::Trap => {
+					let trap = inkwell::intrinsics::Intrinsic::find("llvm.trap")
+						.and_then(|trap| trap.get_declaration(ictx.mol, &[]))
+						.expect("LLVM intrinsic llvm.trap");
+					ictx.builder.build_call(trap, &[], "").unwrap();
+					ictx.builder.build_unreachable().unwrap();
+				}
 			}
 
 			if llvm_bb.get_terminator().is_none() {

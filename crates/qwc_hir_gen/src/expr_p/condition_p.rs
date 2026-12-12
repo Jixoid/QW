@@ -62,6 +62,13 @@ pub fn low_if(
 	)?;
 
 
+	let then = super::variant_p::VariantLow::fit(ctx, ety, Some(then), it.pos).unwrap();
+	let elsb = match elsb {
+		Some(_) => super::variant_p::VariantLow::fit(ctx, ety, elsb, it.pos),
+		None if ety != ctx.prims.ty_unit => super::variant_p::VariantLow::fit(ctx, ety, None, it.pos),
+		None => None,
+	};
+
 	// Post
 	hir::Expr {
 		kind: hir::ExprKind::If { cond, then, elsb },

@@ -351,7 +351,8 @@ impl DumpHandler for Type {
 			| ItemTrait { path, .. }
 			| ItemIface { path, .. }
 			| ItemEnum { path, .. }
-			| ItemFlag { path, .. } => path.dump(ctx, f, 0)?,
+			| ItemFlag { path, .. }
+			| ItemVariant { path, .. } => path.dump(ctx, f, 0)?,
 
 			Int(len, sig) => write!(f, "{}{len}", if sig { "i" } else { "u" })?,
 			ArchInt(sig) => write!(f, "{}", ty(if sig { "isize" } else { "usize" }))?,
@@ -393,19 +394,6 @@ impl DumpHandler for Type {
 			Range(kind) => {
 				write!(f, "{}", ty(".."))?;
 				kind.dump(ctx, f, indent)?;
-			}
-
-			Option(kind) => {
-				write!(f, "{}", ty("?"))?;
-				kind.dump(ctx, f, indent)?;
-			}
-
-			Result { sub, err } => {
-				write!(f, "{}", ty("<"))?;
-				sub.dump(ctx, f, indent)?;
-				write!(f, " {} ", ty("!"))?;
-				err.dump(ctx, f, indent)?;
-				write!(f, "{}", ty(">"))?;
 			}
 
 			Meta(kind) => {
@@ -743,12 +731,21 @@ impl DumpHandler for Expr {
 				write!(f, ")")?;
 			}
 
-			ExprKind::OptionSome(expr) => {
-				write!(f, "{}", punct("some("))?;
-				expr.dump(ctx, f, indent)?;
+			ExprKind::Trap => write!(f, "{}", kw("trap"))?,
+			ExprKind::VariantNew { case, payload } => {
+				write!(f, "{}{case}{}", punct("case#"), punct("("))?;
+				payload.dump(ctx, f, indent)?;
 				write!(f, "{}", punct(")"))?;
 			}
-			ExprKind::OptionNone => write!(f, "{}", punct("none"))?,
+			ExprKind::VariantCtor { case } => write!(f, "{}{case}", punct("case#"))?,
+			ExprKind::VariantIs { val, case } => {
+				val.dump(ctx, f, indent)?;
+				write!(f, " {} {}{case}", kw("is"), punct("case#"))?;
+			}
+			ExprKind::VariantPayload { val, case } => {
+				val.dump(ctx, f, indent)?;
+				write!(f, "{}{case}", punct(".case#"))?;
+			}
 			ExprKind::FatPtrLen(expr) => {
 				expr.dump(ctx, f, indent)?;
 				write!(f, ".len()")?;
@@ -1121,6 +1118,12 @@ impl DumpHandler for Thing {
 			Thing::NamedConst(name_sid, cons) => {
 				write!(f, "{}{}", ident(ctx.sin.str(name_sid)), op(" = "))?;
 				cons.dump(ctx, f, indent)?;
+			}
+
+			Thing::Case(name_sid, payload, _) => {
+				write!(f, "{}{}", ident(ctx.sin.str(name_sid)), punct("("))?;
+				payload.dump(ctx, f, indent)?;
+				write!(f, "{}", punct(")"))?;
 			}
 		}
 

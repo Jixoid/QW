@@ -198,6 +198,8 @@ pub enum ExprKind {
 	Continue {
 		target: LoopId,
 	},
+	/// Stops the program.
+	Trap,
 
 	// Branch
 	If {
@@ -234,10 +236,25 @@ pub enum ExprKind {
 		fn_ty: TypeId,
 		args: ExprRng,
 	},
-	/// The value wrapped as present, of type `?T`.
-	OptionSome(ExprId),
-	/// No value, of type `?T`.
-	OptionNone,
+	/// A value of a variant type: case `case` with its payload.
+	VariantNew {
+		case: u32,
+		payload: ExprId,
+	},
+	/// The constructor of a case that carries a payload; only called.
+	VariantCtor {
+		case: u32,
+	},
+	/// Whether `val` is case `case`.
+	VariantIs {
+		val: ExprId,
+		case: u32,
+	},
+	/// The payload of `val`, which must be case `case`.
+	VariantPayload {
+		val: ExprId,
+		case: u32,
+	},
 
 	FatPtrLen(ExprId),
 	FatPtrData(ExprId),
@@ -385,7 +402,8 @@ impl ExprKind {
 		match *self {
 			GenericExpr { .. }
 			| Error
-			| OptionNone
+			| Trap
+			| VariantCtor { .. }
 			| GlobalRef(..)
 			| LocalRef(..)
 			| TypeOf { .. }
@@ -413,7 +431,9 @@ impl ExprKind {
 			| FloatAbs(x)
 			| FloatSqrt(x)
 			| FloatFn(_, x)
-			| OptionSome(x)
+			| VariantNew { payload: x, .. }
+			| VariantIs { val: x, .. }
+			| VariantPayload { val: x, .. }
 			| BoolNot(x)
 			| IntCast(x)
 			| FloatCast(x)

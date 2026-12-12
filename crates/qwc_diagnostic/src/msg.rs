@@ -227,6 +227,24 @@ pub const PROPERTY_IS_NOT_A_PLACE: CodedMsg = CodedMsg::new(
 	0x0056,
 	"a property is a value, not a place; only `x.:name` and `x.:name = value` are allowed",
 );
+pub const WILDCARD_OUTSIDE_PATTERN: CodedMsg =
+	CodedMsg::new(0x0057, "`_` is only allowed in a pattern");
+pub const MATCH_DOES_NOT_COVER_X: CodedMsg = CodedMsg::new(
+	0x0058,
+	"the match does not cover every value of `{}`; add a `_` arm",
+);
+pub const CASE_X_CARRIES_X_VALUES_PATTERN_HAS_X: CodedMsg = CodedMsg::new(
+	0x0059,
+	"case `{}` carries {} values, but the pattern has {}",
+);
+pub const X_HAS_NO_PRESENT_CASE: CodedMsg = CodedMsg::new(
+	0x005a,
+	"`{}` has no case bound to `case::some` or `case::ok`, so `?` and `!!` cannot be used on it",
+);
+pub const CANNOT_RETURN_CASE_X_FROM_X: CodedMsg = CodedMsg::new(
+	0x005b,
+	"`?` cannot return `{}` from a function that returns `{}`",
+);
 
 
 // Non Coded Messages

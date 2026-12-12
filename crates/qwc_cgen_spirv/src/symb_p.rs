@@ -291,7 +291,7 @@ fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::BlokId> {
 			mir::Terminator::Branch {
 				then_bb, else_bb, ..
 			} => vec![*then_bb, *else_bb],
-			mir::Terminator::Return(..) | mir::Terminator::Unreachable => vec![],
+			mir::Terminator::Return(..) | mir::Terminator::Unreachable | mir::Terminator::Trap => vec![],
 		};
 		for succ in succs.into_iter().rev() {
 			if !visited.contains(&succ) {

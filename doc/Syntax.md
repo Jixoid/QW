@@ -120,7 +120,7 @@ Attribute   <- Identifier ':' Spacing Identifier          # Key-Value, e.g. ![ca
   - `cold`: Optimizes code paths for rarely executed functions.
 - **`![entry]`**: Explicitly marks the package execution entry point.
 - **`![default: allocator]`**: Registers the struct as the default memory allocator.
-- **`![lang = "ns::name"]`**: Binds the item to an item the compiler knows. `ns` is `type`, `trait` or `fn` (`![lang = "type::i32"]`, `![lang = "trait::Add"]`, `![lang = "fn::size_of"]`). A key can be bound once across all crates (`E003e`), the item must be of the key's kind (`E003f`), unknown keys are rejected (`E003d`) and the value must be a string (`E0040`). Using an operator whose trait no crate binds is an error (`E0043`). The compiler finds these items only through this binding, never by name or path.
+- **`![lang = "ns::name"]`**: Binds the item to an item the compiler knows. `ns` is `type`, `trait`, `fn` or `case` (`![lang = "type::i32"]`, `![lang = "trait::Add"]`, `![lang = "fn::size_of"]`, `![lang = "case::some"]` on a variant case). A key can be bound once across all crates (`E003e`), the item must be of the key's kind (`E003f`), unknown keys are rejected (`E003d`) and the value must be a string (`E0040`). Using an operator whose trait no crate binds is an error (`E0043`). The compiler finds these items only through this binding, never by name or path.
 - **Operations (`![lang = "fn::<class>::<op>"]`)**: A bodiless method in an `impl` may be bound to a primitive operation (`fn::int::add`, `fn::float::lt`, `fn::bool::not`, `fn::enum::eq`, `fn::flags::bitor` …). Unlike other keys, an operation can be bound to any number of methods; a call of such a method, through an operator or directly (`a.add(b)`), is emitted inline. A method bound to an operation that has no inline form for its arguments cannot be called (`E0044`). Every operator resolves through its trait; on literal operands (`1 + 2`) the trait is checked for the type inference picks.
 - A function without a body must be `![C]` or bound with `![lang]` (`E0045`).
 - **`![derive(Trait, ...)]`**: On a type with built-in operations (integers, floats, `bool`, `char`, raw pointers, `enum`, `flags`, also through a `using` alias), implements each trait by binding its methods to the type's operations `fn::<class>::<method>` (`fn::int::add`, `fn::flags::bitor` …); see `TypeSystem.md`. It expects a list (`E0046`), needs such a type (`E0047`), and every method of the trait needs an operation (`E0048`). `core` derives the primitive operators this way (`core/src/prim.qw`); `PartialOrd` and `Ord`, whose `partial_cmp` and `cmp` have QW bodies, are written out there. Derives that generate code are left for later.
@@ -229,8 +229,12 @@ FlagsDecl     <- Flags Identifier '{' Spacing EnumList? '}' Spacing
 
 VariantDecl   <- Variant Identifier '{' Spacing VariantList? '}' Spacing
 VariantList   <- VariantItem ( ',' Spacing VariantItem )* ','? Spacing
-VariantItem   <- Identifier ( '(' Spacing Type ( ',' Spacing Type )* ')' )?
+VariantItem   <- Attributes? Identifier ( '(' Spacing Type ( ',' Spacing Type )* ')' )?
 ```
+
+A `variant` value is one of its cases; a case may carry values. A case without values is written `V::Case`, one with values is called like a function, `V::Case(a, b)`. A variant may be generic like any type. Its layout is chosen by the compiler: one case is the case's values alone, two cases reuse a niche of one case's values when there is room (`?&T` is one pointer), three or more cases are a tag followed by the values.
+
+A case may be bound with `![lang = "case::none"]`, `"case::some"`, `"case::ok"` or `"case::err"`; `?` and `!!` (§10) find the present and absent cases only through these bindings. `core::option` binds `Option { None, Some(T) }` to `type::Option` and `Result { Ok(T), Err(E) }` to `type::Result`, and `?T` / `<T ! E>` name their instances.
 
 ### Implementations (`impl`)
 ```peg
@@ -303,7 +307,7 @@ PrimaryType   <- OptionType
                / TypeKwd
                / Identifier
 
-OptionType    <- '?' Spacing Type                         # ?T (Option)
+OptionType    <- '?' Spacing Type                         # ?T (core::option::Option<T>)
 FailType      <- '!' Spacing Type                         # !T (Fail / Error)
 RangeType     <- ".." Spacing Type                        # ..T (Range)
 
@@ -416,7 +420,11 @@ ControlExpr   <- IfExpr
 IfExpr        <- If Expression CodeBlock ( Ef Expression CodeBlock )* ( Else CodeBlock )?
 MatchExpr     <- Match Expression '{' Spacing MatchArm* '}' Spacing
 MatchArm      <- Pattern "=>" Spacing Expression ( ',' Spacing / & '}' )
+```
 
+`match` tries its arms in order and its value is the value of the first arm whose pattern fits. The arms must cover every value of the matched type (`E0058`); `_` or a name covers all. An `if` without `else` whose block has a value of type `T`, and a loop that is left both with and without a value, have the type `?T`.
+
+```peg
 WhileExpr     <- While Expression CodeBlock ( Else CodeBlock )?
 LoopExpr      <- Loop CodeBlock ( Else CodeBlock )?
 ForExpr       <- For Pattern In Expression CodeBlock ( Else CodeBlock )?
@@ -442,9 +450,13 @@ Pattern       <- Identifier                               # Variable Bind
                / ".." Spacing                             # Rest Pattern
                / '(' Spacing PatternList? ')' Spacing     # Tuple Pattern
                / '[' Spacing PatternList? ']' Spacing     # Array Pattern
+               / Path ( '(' Spacing PatternList? ')' )?   # Variant Case
+               / Expression                               # Value, compared with `==`
 
 PatternList   <- Pattern ( ',' Spacing Pattern )* ','? Spacing
 ```
+
+In a `match` arm, a name that is a case of the matched variant is that case; any other name binds the value. A case pattern is written by its name alone (`Some(x)`) or with the variant's path (`Shape::Rect(w, h)`), and it must give a pattern for every value the case carries (`E0059`). Any other expression is a value pattern, compared with the type's `PartialEq`. `_` is only allowed in a pattern (`E0057`).
 
 ---
 

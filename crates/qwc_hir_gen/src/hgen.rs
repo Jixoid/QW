@@ -59,6 +59,8 @@ pub struct LoopCtx {
 	pub id: hir::LoopId,
 	pub ret_ty: Option<hir::TypeId>,
 	pub opt_ty: bool,
+	/// The `break`s with this target, fitted to the loop's type once it is known.
+	pub breaks: Vec<hir::ExprId>,
 }
 
 
@@ -121,6 +123,8 @@ pub struct CacheMap {
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
 	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
 	pub(crate) derived_impls: Vec<hir::ItemId>,
+	/// The generic and the template of the generic types bound to `type::` keys.
+	pub(crate) lang_generic: FxHashMap<hir::LangKey, (hir::ItemId, hir::TypeId)>,
 	pub(crate) generic_headers: FxHashMap<ast::ItemId, hir::ItemId>,
 	/// The generic block of an item or type written in one; the block's own list is filled only
 	/// once all its items are lowered.
@@ -182,6 +186,32 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::GenericRaw { kind, .. } => kind,
 			_ => kind,
 		})
+	}
+
+	/// `?T` and `<T ! E>` for the instances of the types bound to `type::Option` and `type::Result`.
+	fn lang_type_name(&self, sum: &mut Summary, id: hir::TypeId) -> Option<String> {
+		let spec = self.spec_of_type(id)?;
+		let hir::SpecOrigin::Type(template) = spec.origin else {
+			return None;
+		};
+		let bound = |key| {
+			let item = self
+				.cre
+				.lang_item(key)
+				.or_else(|| self.ideps.lang_item(key))?;
+			match self.get(item).kind {
+				hir::ItemKind::Using { kind } => Some(kind == template),
+				_ => None,
+			}
+		};
+		let mut arg = |idx: usize| self.type_name(sum, hir::TypeId::from_any(spec.args[idx]));
+		if bound(hir::LangKey::TypeOption) == Some(true) {
+			Some(format!("?{}", arg(0)))
+		} else if bound(hir::LangKey::TypeResult) == Some(true) {
+			Some(format!("<{} ! {}>", arg(0), arg(1)))
+		} else {
+			None
+		}
 	}
 
 	pub fn spec_of_path(&self, path: hir::DefPathId) -> Option<SpecInfo> {
@@ -251,7 +281,8 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			| hir::TypeKind::ItemTrait { path, .. }
 			| hir::TypeKind::ItemIface { path, .. }
 			| hir::TypeKind::ItemEnum { path, .. }
-			| hir::TypeKind::ItemFlag { path, .. } => Some(path),
+			| hir::TypeKind::ItemFlag { path, .. }
+			| hir::TypeKind::ItemVariant { path, .. } => Some(path),
 			hir::TypeKind::GenericRaw { kind, .. } => self.type_path(kind),
 			hir::TypeKind::TraitFrom { trait_ty, .. } => self.type_path(trait_ty),
 			hir::TypeKind::Ref { kind, .. } | hir::TypeKind::Ptr { kind, .. } => self.type_path(kind),
@@ -310,6 +341,9 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 	}
 
 	pub fn type_name(&self, sum: &mut Summary, id: hir::TypeId) -> String {
+		if let Some(name) = self.lang_type_name(sum, id) {
+			return name;
+		}
 		let eval = Evaluator::new(self.cre);
 
 		let it = self.get(id);
@@ -370,14 +404,6 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			}
 
 			hir::TypeKind::Meta(kind) => format!("#{}", self.type_name(sum, kind)),
-			hir::TypeKind::Option(sub) => format!("?{}", self.type_name(sum, sub)),
-			hir::TypeKind::Result { sub, err } => {
-				format!(
-					"<{} ! {}>",
-					self.type_name(sum, sub),
-					self.type_name(sum, err)
-				)
-			}
 
 			hir::TypeKind::ArchInt(true) => "isize".to_string(),
 			hir::TypeKind::ArchInt(false) => "usize".to_string(),
@@ -465,9 +491,9 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			),
 
 			// Enum
-			hir::TypeKind::ItemEnum { path, .. } | hir::TypeKind::ItemFlag { path, .. } => {
-				self.nominal_name(sum, path)
-			}
+			hir::TypeKind::ItemEnum { path, .. }
+			| hir::TypeKind::ItemFlag { path, .. }
+			| hir::TypeKind::ItemVariant { path, .. } => self.nominal_name(sum, path),
 
 			// Function
 			hir::TypeKind::Fun {
@@ -630,6 +656,7 @@ impl<'ast, 'imod> HGen {
 			space_exprs: FxHashMap::default(),
 			op_checks: vec![],
 			derived_impls: vec![],
+			lang_generic: FxHashMap::default(),
 			generic_headers: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),

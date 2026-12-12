@@ -331,6 +331,9 @@ impl DumpHandler for Terminator {
 			Terminator::Unreachable => {
 				write!(f, "{}", "unreachable".red().bold())
 			}
+			Terminator::Trap => {
+				write!(f, "{}", "trap".red().bold())
+			}
 		}
 	}
 }

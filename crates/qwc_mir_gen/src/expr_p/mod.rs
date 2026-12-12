@@ -95,6 +95,10 @@ impl ExprLow {
 				route_p::low_return(ctx, sum, bbld, val)?;
 				None
 			}
+			Trap => {
+				bbld.terminate(RawTerminator::Trap);
+				None
+			}
 			Break { target, val } => {
 				route_p::low_break(ctx, sum, bbld, target, val)?;
 				None
@@ -120,32 +124,24 @@ impl ExprLow {
 				ctx, sum, bbld, this, iface_ty, method_idx, fn_ty, args,
 			)?),
 
-			OptionSome(val) => {
-				let ety = it.ety;
-				let opt_ty = TypeLow::low(ctx, sum, ety)?;
-				let hir::TypeKind::Option(inner) = ctx.get(ety).kind else {
-					unreachable!()
-				};
-				let inner_ty = TypeLow::low(ctx, sum, inner)?;
-				let enc = *ctx.cmap.cache_variant.get(&ety).expect("option encoding");
-				let val = ExprLow::low(ctx, sum, bbld, val)?;
-				let slot = bbld.build_alloca(opt_ty);
-				emit_store_option_some(ctx, bbld, slot, opt_ty, inner_ty, enc, val);
-				Some(bbld.build_load(slot, opt_ty))
+			VariantNew { case, payload } => {
+				let shape = crate::VariantShape::of(ctx, sum, it.ety)?;
+				let val = ExprLow::low(ctx, sum, bbld, payload)?.unwrap_or(Value::Const(mir::Const::Unit));
+				let slot = bbld.build_alloca(shape.ty());
+				shape.store(ctx, bbld, slot, case, val);
+				Some(bbld.build_load(slot, shape.ty()))
 			}
-			OptionNone => {
-				let ety = it.ety;
-				let opt_ty = TypeLow::low(ctx, sum, ety)?;
-				let hir::TypeKind::Option(inner) = ctx.get(ety).kind else {
-					unreachable!()
-				};
-				let inner_ty = TypeLow::low(ctx, sum, inner)?;
-				let enc = *ctx.cmap.cache_variant.get(&ety).expect("option encoding");
-				let slot = bbld.build_alloca(opt_ty);
-				emit_store_option_none(ctx, bbld, slot, opt_ty, inner_ty, enc);
-				Some(bbld.build_load(slot, opt_ty))
+			VariantIs { val, case } => {
+				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
+				let slot = Self::low_to_slot(ctx, sum, bbld, val, shape.ty())?;
+				Some(shape.is(ctx, bbld, slot, case))
 			}
-
+			VariantPayload { val, case } => {
+				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
+				let slot = Self::low_to_slot(ctx, sum, bbld, val, shape.ty())?;
+				Some(shape.payload(ctx, bbld, slot, case))
+			}
+			VariantCtor { .. } => unreachable!("a case constructor is only called"),
 			FatPtrLen(expr) => {
 				let fat_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 				let fatptr = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
@@ -884,22 +880,11 @@ impl ExprLow {
 
 		let result_slot = (!is_unit_or_never).then(|| bbld.build_alloca(if_ty));
 
-		// Detect implicit Option construction (`if cond { val }` without `else`)
-		let opt_info = if elsb.is_none()
-			&& let hir::TypeKind::Option(inner_hir) = ctx.get(it.ety).kind
-			&& let Some(&enc) = ctx.cmap.cache_variant.get(&it.ety)
-		{
-			let inner_mir = TypeLow::low(ctx, sum, inner_hir)?;
-			Some((inner_mir, enc))
-		} else {
-			None
-		};
-
 		let cond_val = ExprLow::low(ctx, sum, bbld, cond)?.expect("condition must produce a value");
 
 		let then_bb = bbld.create_block();
 		let merge_bb = bbld.create_block();
-		let else_bb = if elsb.is_some() || (opt_info.is_some() && result_slot.is_some()) {
+		let else_bb = if elsb.is_some() {
 			bbld.create_block()
 		} else {
 			merge_bb
@@ -917,18 +902,13 @@ impl ExprLow {
 		let then_val = ExprLow::low(ctx, sum, bbld, then)?;
 		let mut merge_reachable = false;
 		if !bbld.is_current_terminated() {
-			if let Some(slot) = result_slot {
-				if let Some((inner_mir, enc)) = opt_info {
-					emit_store_option_some(ctx, bbld, slot, if_ty, inner_mir, enc, then_val);
-				} else if let Some(val) = then_val {
-					bbld.build_store(slot, if_ty, val);
-				}
+			if let (Some(slot), Some(val)) = (result_slot, then_val) {
+				bbld.build_store(slot, if_ty, val);
 			}
 			bbld.terminate(RawTerminator::Jump(merge_bb));
 			merge_reachable = true;
 		}
 
-		// Lower else if present, or emit Option::None for implicit-option `if`
 		if let Some(elsb_id) = elsb {
 			bbld.switch_to(else_bb);
 			let else_val = ExprLow::low(ctx, sum, bbld, elsb_id)?;
@@ -939,11 +919,6 @@ impl ExprLow {
 				bbld.terminate(RawTerminator::Jump(merge_bb));
 				merge_reachable = true;
 			}
-		} else if let (Some(slot), Some((inner_mir, enc))) = (result_slot, opt_info) {
-			bbld.switch_to(else_bb);
-			emit_store_option_none(ctx, bbld, slot, if_ty, inner_mir, enc);
-			bbld.terminate(RawTerminator::Jump(merge_bb));
-			merge_reachable = true;
 		} else {
 			merge_reachable = true;
 		}
@@ -1199,6 +1174,20 @@ impl ExprLow {
 
 
 	// Field Access
+	/// The value of `id` in a fresh stack slot.
+	fn low_to_slot(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		id: hir::ExprId,
+		ty: mir::TypeId,
+	) -> Status<Value> {
+		let val = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
+		let slot = bbld.build_alloca(ty);
+		bbld.build_store(slot, ty, val);
+		Success(slot)
+	}
+
 	fn low_field(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -1241,132 +1230,4 @@ fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
 		_ => mir::Const::I128(val as u128),
 	};
 	Value::Const(c)
-}
-
-fn emit_store_option_some(
-	ctx: &mut Ctx,
-	bbld: &mut FunBuilder,
-	slot: Value,
-	opt_mir_ty: mir::TypeId,
-	inner_mir_ty: mir::TypeId,
-	enc: crate::VariantEncoding,
-	val: Option<Value>,
-) {
-	match enc {
-		crate::VariantEncoding::Uninhabited | crate::VariantEncoding::Single { .. } => {}
-		crate::VariantEncoding::Niche { .. } => {
-			if let Some(mut v) = val {
-				if matches!(ctx.cre.get(inner_mir_ty).kind, mir::TypeKind::Bool)
-					&& !matches!(ctx.cre.get(opt_mir_ty).kind, mir::TypeKind::Bool)
-				{
-					v = bbld
-						.emit(mir::Expr::IntCast {
-							kind: opt_mir_ty,
-							val: v,
-							signed: false,
-						})
-						.unwrap()
-						.into();
-				}
-				bbld.build_store(slot, opt_mir_ty, v);
-			}
-		}
-		crate::VariantEncoding::Direct { .. } => {
-			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
-				bbld.build_store(
-					slot,
-					ctx.tin.ty_bool(),
-					Value::Const(mir::Const::Bool(true)),
-				);
-			} else {
-				let tag_ptr = bbld
-					.emit(mir::Expr::Gep {
-						target: slot,
-						kind: opt_mir_ty,
-						idx: 0,
-					})
-					.unwrap()
-					.into();
-				bbld.build_store(
-					tag_ptr,
-					ctx.tin.ty_bool(),
-					Value::Const(mir::Const::Bool(true)),
-				);
-				if let Some(v) = val {
-					let val_ptr = bbld
-						.emit(mir::Expr::Gep {
-							target: slot,
-							kind: opt_mir_ty,
-							idx: 1,
-						})
-						.unwrap()
-						.into();
-					bbld.build_store(val_ptr, inner_mir_ty, v);
-				}
-			}
-		}
-	}
-}
-
-fn emit_store_option_none(
-	ctx: &mut Ctx,
-	bbld: &mut FunBuilder,
-	slot: Value,
-	opt_mir_ty: mir::TypeId,
-	inner_mir_ty: mir::TypeId,
-	enc: crate::VariantEncoding,
-) {
-	match enc {
-		crate::VariantEncoding::Uninhabited | crate::VariantEncoding::Single { .. } => {}
-		crate::VariantEncoding::Niche { niche, .. } => {
-			let niche_ptr = if niche.offset == 0 {
-				slot
-			} else {
-				let byte_arr = mir::Type {
-					kind: mir::TypeKind::Array(ctx.tin.ty_u8(), niche.offset + 1),
-					layout: mir::Layout::new_sst(niche.offset + 1, 1),
-				}
-				.push(ctx.cre);
-				bbld
-					.emit(mir::Expr::Gep {
-						target: slot,
-						kind: byte_arr,
-						idx: niche.offset as u32,
-					})
-					.unwrap()
-					.into()
-			};
-			let (niche_ty, niche_const) = match niche.size {
-				1 => (ctx.tin.ty_u8(), mir::Const::I8(niche.start as u8)),
-				2 => (ctx.tin.ty_u16(), mir::Const::I16(niche.start as u16)),
-				4 => (ctx.tin.ty_u32(), mir::Const::I32(niche.start as u32)),
-				8 => (ctx.tin.ty_u64(), mir::Const::I64(niche.start as u64)),
-				_ => (ctx.tin.ty_u128(), mir::Const::I128(niche.start)),
-			};
-			bbld.build_store(niche_ptr, niche_ty, Value::Const(niche_const));
-		}
-		crate::VariantEncoding::Direct { .. } => {
-			if ctx.cre.get(inner_mir_ty).layout.is_zst() {
-				bbld.build_store(
-					slot,
-					ctx.tin.ty_bool(),
-					Value::Const(mir::Const::Bool(false)),
-				);
-			} else {
-				let tag_ptr = bbld
-					.emit(mir::Expr::Gep {
-						target: slot,
-						kind: opt_mir_ty,
-						idx: 0,
-					})
-					.unwrap()
-					.into();
-				bbld.build_store(
-					tag_ptr,
-					ctx.tin.ty_bool(),
-					Value::Const(mir::Const::Bool(false)),
-				);
-			}
-		}
-	}
 }

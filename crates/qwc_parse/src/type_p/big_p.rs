@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 };
 use qwc_lexer::WK;
 
-use crate::{Ctx, FieldParser, TypeParser, WordCheck, ctx, ExprParser, type_p::helper};
+use crate::{AttrParser, Ctx, FieldParser, TypeParser, WordCheck, ctx, ExprParser, type_p::helper};
 
 
 impl TypeParser {
@@ -276,6 +276,7 @@ impl TypeParser {
 			let mut vals = vec![];
 
 			loop {
+				let attrs = AttrParser::read_attr(ctx!(cre, sin, far, lex, sum, side))?;
 				let name = match lex.get_k(sum)? {
 					(WK::Word, c) => c.ident(sum, sin, far)?,
 					(WK::BraceR, _) => break,
@@ -297,7 +298,11 @@ impl TypeParser {
 					}
 				};
 
-				vals.push(item.push(cre));
+				let id = item.push(cre);
+				if let Some(attrs) = attrs {
+					cre.attach(id, attrs);
+				}
+				vals.push(id);
 
 				match lex.get_k(sum)? {
 					(WK::Comma, _) => {

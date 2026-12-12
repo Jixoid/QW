@@ -11,7 +11,7 @@
 use qwc_serial_macro::{Decode, Encode};
 use qwc_string_interner::Sid;
 
-use crate::{Const, ExprId, TypeId};
+use crate::{Const, ExprId, LangKey, TypeId};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
@@ -22,4 +22,6 @@ pub enum Thing {
 	DefaultType(Sid, TypeId),
 	NamedExpr(Sid, ExprId),
 	NamedConst(Sid, Const),
+	/// A case of a variant: its name, its payload and the `case::` key it is bound to.
+	Case(Sid, TypeId, Option<LangKey>),
 }
