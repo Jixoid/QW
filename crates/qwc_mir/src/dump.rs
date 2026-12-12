@@ -679,6 +679,10 @@ impl DumpHandler for Expr {
 					Neg => "neg",
 					Abs => "abs",
 					Sqrt => "sqrt",
+					Floor => "floor",
+					Ceil => "ceil",
+					Sin => "sin",
+					Cos => "cos",
 				};
 				write!(f, "{}{} ", kw(op), kw(".f"))?;
 				kind.dump(cre, sin, f, indent)?;

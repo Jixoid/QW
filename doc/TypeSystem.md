@@ -126,6 +126,7 @@ impl Point: Equal {
   ![derive(PartialEq)]
   enum Status { Pending, Running }
   ```
+- **Ordering of primitives:** `core` implements `PartialOrd` for the integers, floats, `char` and raw pointers, and `Ord` for all of them but the floats. `lt`/`le`/`gt`/`ge` are bound to operations; `partial_cmp` and `cmp` have QW bodies (`core/src/prim.qw`). On floats `partial_cmp` gives no value when either side is NaN.
 
 ### Variants (`variant`)
 Variants represent tagged unions (sum types) capable of carrying tuple payloads:

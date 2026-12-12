@@ -257,12 +257,14 @@ pub fn build_cgen(
 	sin: &StrInterner,
 	outdir: &Path,
 	emit_ir: bool,
+	function_sections: bool,
 ) -> Result<(Vec<u8>, Option<String>, Duration), Error> {
 	let now = Instant::now();
 
 	let options = GenOptions {
 		triple: Some(info.triple.llvm_triple()),
 		emit_ir,
+		function_sections,
 		opt_level: match info.opt_level {
 			OptLevel::O0 => cgen::Optimization::None,
 			OptLevel::O1 => cgen::Optimization::Less,
@@ -319,6 +321,7 @@ pub fn build_link(
 	backend: &dyn ILinkObj,
 	outdir: &Path,
 	bld_kind: BuildKind,
+	extra: &[PathBuf],
 ) -> Result<(), Error> {
 	if info.triple.0.is_circt() || info.triple.0.is_spirv() {
 		if let Some(custom) = &info.outfile {
@@ -519,12 +522,16 @@ pub fn build_link(
 	if let Some(str) = &src {
 		owned_args.push(str.clone());
 	}
+	if !extra.is_empty() {
+		owned_args.push("--gc-sections".to_string());
+	}
 
 	let args: Vec<&str> = owned_args.iter().map(|s| s.as_str()).collect();
 
 	for dep in &info.deps {
 		deps.push(dep.path.clone());
 	}
+	deps.extend(extra.iter().cloned());
 
 	let deps: Vec<&Path> = deps.iter().map(|it| it.as_path()).collect();
 
@@ -850,14 +857,40 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		&sin,
 		outdir,
 		info.dump.contains(&DumpStage::Lir),
+		false,
 	)?;
 
 	if info.dump.contains(&DumpStage::Lir) {
 		eprintln!("{}", llir.unwrap());
 	}
 
+	let mut extra = vec![];
+	if info.dolink && !info.triple.0.is_spirv() && !info.triple.0.is_circt() {
+		let core_dir = outdir.join("core");
+		fs::create_dir_all(&core_dir)?;
+		let (core_mir, _) = build_mir_krate(
+			deps.get(core_cid),
+			&deps,
+			&sin,
+			&far,
+			&mir_layinfo,
+			&[],
+			info.dialect,
+		)?;
+		build_cgen(
+			&info,
+			backend.code_gen().as_ref(),
+			&core_mir,
+			&sin,
+			&core_dir,
+			false,
+			true,
+		)?;
+		extra.push(core_dir);
+	}
+
 	if info.dolink {
-		build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind)?;
+		build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind, &extra)?;
 	}
 
 	if info.verbose > 0 {

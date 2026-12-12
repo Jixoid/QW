@@ -62,10 +62,17 @@ pub fn low_module(
 ) -> Status<hir::ItemId> {
 	let lscp = ctx.scp.get(&id.to_any()).unwrap();
 	let name = it.name.unwrap().sid();
-	let path = ctx.cre.push(hir::DefPath::Path {
-		base: ctx.path,
-		name,
-	});
+	let path = match ctx.cmap.scope_paths.get(&id.to_any()) {
+		Some(&path) => path,
+		None => {
+			let path = ctx.cre.push(hir::DefPath::Path {
+				base: ctx.path,
+				name,
+			});
+			ctx.cmap.scope_paths.insert(id.to_any(), path);
+			path
+		}
+	};
 
 	let ids = ctx
 		.src

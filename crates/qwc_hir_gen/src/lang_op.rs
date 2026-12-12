@@ -164,6 +164,10 @@ impl LangOp {
 			OpIntMax => rhs.map(|rhs| K::IntMax(lhs, rhs)),
 			OpFloatAbs => Some(K::FloatAbs(lhs)),
 			OpFloatSqrt => Some(K::FloatSqrt(lhs)),
+			OpFloatFloor => Some(K::FloatFn(hir::FloatFn::Floor, lhs)),
+			OpFloatCeil => Some(K::FloatFn(hir::FloatFn::Ceil, lhs)),
+			OpFloatSin => Some(K::FloatFn(hir::FloatFn::Sin, lhs)),
+			OpFloatCos => Some(K::FloatFn(hir::FloatFn::Cos, lhs)),
 			OpFloatMin => rhs.map(|rhs| K::FloatMin(lhs, rhs)),
 			OpFloatMax => rhs.map(|rhs| K::FloatMax(lhs, rhs)),
 			OpIntClamp | OpFloatClamp => {

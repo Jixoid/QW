@@ -746,6 +746,7 @@ impl<'a> Specialization<'a> {
 			K::FloatNeg(x) => K::FloatNeg(e!(x)),
 			K::FloatAbs(x) => K::FloatAbs(e!(x)),
 			K::FloatSqrt(x) => K::FloatSqrt(e!(x)),
+			K::FloatFn(op, x) => K::FloatFn(op, e!(x)),
 			K::FloatMin(a, b) => K::FloatMin(e!(a), e!(b)),
 			K::FloatMax(a, b) => K::FloatMax(e!(a), e!(b)),
 

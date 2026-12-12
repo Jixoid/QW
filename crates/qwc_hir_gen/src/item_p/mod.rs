@@ -23,6 +23,10 @@ mod ns_p;
 pub struct ItemLow;
 
 impl ItemLow {
+	pub fn traits_first(ctx: &mut Ctx, sum: &mut Summary, rng: ast::ItemRng) {
+		lang_p::LangBind::traits_first(ctx, sum, rng)
+	}
+
 	pub fn generic_header(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -63,7 +67,21 @@ impl ItemLow {
 				type_ty,
 				trait_ty,
 				ctn,
-			} => Some(impl_p::low_impl(ctx, sum, id, it, type_ty, trait_ty, ctn)?),
+			} => {
+				let container = ctx.cmap.impl_containers.get(&id).copied();
+				match container.and_then(|c| Some((ctx.scp.get(&c)?, ctx.scope_path(c)?))) {
+					Some((lscp, path)) => Some(impl_p::low_impl(
+						ctx!(lscp, path -> ctx),
+						sum,
+						id,
+						it,
+						type_ty,
+						trait_ty,
+						ctn,
+					)?),
+					None => Some(impl_p::low_impl(ctx, sum, id, it, type_ty, trait_ty, ctn)?),
+				}
+			}
 
 			// Using
 			ast::ItemKind::Using(kind) => Some(Self::low_using(ctx, sum, id, it, kind)?),

@@ -168,6 +168,10 @@ mod float_s {
 		Neg,
 		Abs,
 		Sqrt,
+		Floor,
+		Ceil,
+		Sin,
+		Cos,
 	}
 }
 pub use float_s::*;
@@ -179,6 +183,7 @@ pub enum MathOp {
 	Abs,
 	Sqrt,
 	Floor,
+	Ceil,
 	Round,
 	Fract,
 	Sign,

@@ -63,7 +63,7 @@ The compilation process is managed by `qwc_route::build` through four successive
 - **Lexer (`qwc_lexer`):** Reads the source file via memory-mapped buffers (`File`) in `qwc_arena`. Emits strongly-typed tokens (`Word`) consisting of `(offset, length, file_id, WK)` without heap allocations.
 - **Parser (`qwc_parse`):** Uses recursive descent and Pratt parsing for expressions with operator precedence. Builds the `ast::Krate` tree inside the AST arena.
 - **Module Loader:** Recursively resolves `mod <name>;` declarations into matching `<name>.qw` or `<name>/mod.qw` files on disk.
-- **Core Library:** Before the crate itself, the compiler builds the `core` library from `core/src/lib.qw` (`qwc_intrinsic::CoreKrate`). The primitive types, the operator, comparison and conversion traits and `Ordering` are declared there with `![lang]`, as are `size_of`, `align_of` and the syscalls.
+- **Core Library:** Before the crate itself, the compiler builds the `core` library from `core/src/lib.qw` (`qwc_intrinsic::CoreKrate`). The primitive types, the operator, comparison and conversion traits and `Ordering` are declared there with `![lang]`, as are `size_of`, `align_of` and the syscalls. Items bound to `trait::` keys are lowered first, since the impls are collected before anything else. When the crate is linked (LLVM targets), `core`'s functions with bodies are lowered to their own object, `<outdir>/core/out.o`, and linked with `--gc-sections`.
 - **Scope Collector (`qwc_resolve`):** Traverses the AST to establish lexical scopes, registers declared symbols, resolves imports (`use crate::...`, `use super::...`), and produces a `ScopeMap` and list of `impl` blocks.
 
 ### Pass 2: High-Level Intermediate Representation (HIR) & Type Checking

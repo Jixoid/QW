@@ -449,36 +449,30 @@ impl InstLow {
 
 			Expr::FloatUnary { op, kind: _, val } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val);
-				if let inkwell::values::BasicValueEnum::VectorValue(v) = val {
-					let res = match op {
-						mir::FloatUnaryOp::Neg => ictx.builder.build_float_neg(v, "").unwrap().into(),
-						mir::FloatUnaryOp::Abs => {
-							MathLow { ictx }.math(mir::MathOp::Abs, v.get_type().into(), &[val])
-						}
-						mir::FloatUnaryOp::Sqrt => {
-							MathLow { ictx }.math(mir::MathOp::Sqrt, v.get_type().into(), &[val])
-						}
-					};
-					fctx.ssa_map.insert(dest, res);
-					return;
-				}
-				let val = val.into_float_value();
-
-				match op {
-					mir::FloatUnaryOp::Neg => {
-						fctx
-							.ssa_map
-							.insert(dest, ictx.builder.build_float_neg(val, "").unwrap().into());
-					}
-					mir::FloatUnaryOp::Abs => {
-						let res = call_llvm_float_intrinsic(ictx, "llvm.fabs", val);
-						fctx.ssa_map.insert(dest, res);
-					}
-					mir::FloatUnaryOp::Sqrt => {
-						let res = call_llvm_float_intrinsic(ictx, "llvm.sqrt", val);
-						fctx.ssa_map.insert(dest, res);
-					}
+				let math = match op {
+					mir::FloatUnaryOp::Neg => None,
+					mir::FloatUnaryOp::Abs => Some((mir::MathOp::Abs, "llvm.fabs")),
+					mir::FloatUnaryOp::Sqrt => Some((mir::MathOp::Sqrt, "llvm.sqrt")),
+					mir::FloatUnaryOp::Floor => Some((mir::MathOp::Floor, "llvm.floor")),
+					mir::FloatUnaryOp::Ceil => Some((mir::MathOp::Ceil, "llvm.ceil")),
+					mir::FloatUnaryOp::Sin => Some((mir::MathOp::Sin, "llvm.sin")),
+					mir::FloatUnaryOp::Cos => Some((mir::MathOp::Cos, "llvm.cos")),
 				};
+				let res = match (val, math) {
+					(inkwell::values::BasicValueEnum::VectorValue(v), None) => {
+						ictx.builder.build_float_neg(v, "").unwrap().into()
+					}
+					(inkwell::values::BasicValueEnum::VectorValue(v), Some((math, _))) => {
+						MathLow { ictx }.math(math, v.get_type().into(), &[val])
+					}
+					(val, None) => ictx
+						.builder
+						.build_float_neg(val.into_float_value(), "")
+						.unwrap()
+						.into(),
+					(val, Some((_, name))) => call_llvm_float_intrinsic(ictx, name, val.into_float_value()),
+				};
+				fctx.ssa_map.insert(dest, res);
 			}
 
 			Expr::FloatCast { kind, val } => {

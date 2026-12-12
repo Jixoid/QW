@@ -126,9 +126,39 @@ pub struct CacheMap {
 	/// once all its items are lowered.
 	pub(crate) generic_items: FxHashMap<hir::ItemId, hir::ItemId>,
 	pub(crate) generic_types: FxHashMap<hir::TypeId, hir::ItemId>,
+	/// The scope each impl is declared in; an impl lowered from a lookup elsewhere takes it.
+	pub(crate) impl_containers: FxHashMap<ast::ItemId, ast::AnyId>,
+	pub(crate) scope_paths: FxHashMap<ast::AnyId, hir::DefPathId>,
 }
 
 impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
+	/// The path of the items declared in `scope`: a module adds its name, other scopes add nothing.
+	pub fn scope_path(&mut self, scope: ast::AnyId) -> Option<hir::DefPathId> {
+		if let Some(&path) = self.cmap.scope_paths.get(&scope) {
+			return Some(path);
+		}
+		let parent = self.scp.get(&scope)?.parent?;
+		let base = self.scope_path(parent)?;
+		let path = match scope.kind() {
+			ast::id::NodeKind::Item => {
+				let it = self.src.get(ast::ItemId::from_any(scope));
+				match it.kind {
+					ast::ItemKind::Module(..) | ast::ItemKind::ModuleFile(..) => {
+						self.cre.push(hir::DefPath::Path {
+							base,
+							name: it.name?.sid(),
+						})
+					}
+					ast::ItemKind::Generic { .. } => base,
+					_ => return None,
+				}
+			}
+			_ => return None,
+		};
+		self.cmap.scope_paths.insert(scope, path);
+		Some(path)
+	}
+
 	/// The trait bound to `key`; operators and conversions find their trait only this way.
 	pub fn lang_trait(&self, sum: &mut Summary, key: hir::LangKey, pos: Span) -> Status<hir::TypeId> {
 		let Some(item) = self
@@ -602,6 +632,8 @@ impl<'ast, 'imod> HGen {
 			generic_headers: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),
+			impl_containers: FxHashMap::default(),
+			scope_paths: FxHashMap::default(),
 		};
 		let mut loc = LocalScopeManager::default();
 
@@ -618,6 +650,7 @@ impl<'ast, 'imod> HGen {
 			.unwrap_or_else(|| sin.sid_entry());
 		let root_path = cre.push(hir::DefPath::Root(root_name));
 		let lscp = scp.get(&root.to_any()).unwrap();
+		cmap.scope_paths.insert(root.to_any(), root_path);
 
 		// Pre 1
 		let type_impls = match Self::pre1(
@@ -725,7 +758,12 @@ impl<'ast, 'imod> HGen {
 	) -> Result<FxHashMap<hir::TypeId, TypeMethods>, ()> {
 		let mut type_impls: FxHashMap<hir::TypeId, TypeMethods> = FxHashMap::default();
 
+		if let ast::ItemKind::Krate(rng) = ctx.src.get(ctx.src.root().unwrap()).kind {
+			ItemLow::traits_first(ctx, sum, rng);
+		}
+
 		for ImplFor { container, item } in implst {
+			ctx.cmap.impl_containers.insert(item, container);
 			let ast::ItemKind::Impl {
 				type_ty,
 				trait_ty,

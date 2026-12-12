@@ -95,6 +95,9 @@ pub fn low_impl(
 					let res = ItemLow::prep_fun_field(ctx, sum, fid, fit, kind, blok);
 					ctx.cmap.self_ty.pop();
 					let (method_item, hir_kind, loc, fctx) = res?;
+					if trait_ty.is_some() && ctx.cre.get(method_item).vis == hir::ItemVis::Private {
+						ctx.cre.get_mut(method_item).vis = hir::ItemVis::Public(hir::SymVis::Internal);
+					}
 
 					method_ids.push((fit.name.unwrap(), method_item, kind, fit.pos));
 					if let Some(blok) = blok {
@@ -237,10 +240,17 @@ fn low_impl_validate(
 				),
 			};
 
+			let derived = ctx.cmap.derived_impls.iter().any(|&id| {
+				matches!(
+					ctx.get(id).kind,
+					hir::ItemKind::Impl { type_ty: t, trait_ty: Some(r), .. } if t == type_ty && r == req
+				)
+			});
 			ctx
 				.type_impls
 				.get(&type_ty)
 				.and_then(|tms| tms.traits.get(&req).map(|_| ()))
+				.or(derived.then_some(()))
 				.status()
 				.map_err(|| {
 					send_err!(

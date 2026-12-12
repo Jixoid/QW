@@ -25,6 +25,7 @@ mod glsl {
 	pub const F_ABS: u32 = 4;
 	pub const F_SIGN: u32 = 6;
 	pub const FLOOR: u32 = 8;
+	pub const CEIL: u32 = 9;
 	pub const FRACT: u32 = 10;
 	pub const SIN: u32 = 13;
 	pub const COS: u32 = 14;
@@ -473,6 +474,10 @@ impl InstLow {
 					mir::FloatUnaryOp::Neg => b.f_negate(res_ty, None, val_w).map_err(err)?,
 					mir::FloatUnaryOp::Abs => Self::glsl(b, m, res_ty, glsl::F_ABS, &[val_w])?,
 					mir::FloatUnaryOp::Sqrt => Self::glsl(b, m, res_ty, glsl::SQRT, &[val_w])?,
+					mir::FloatUnaryOp::Floor => Self::glsl(b, m, res_ty, glsl::FLOOR, &[val_w])?,
+					mir::FloatUnaryOp::Ceil => Self::glsl(b, m, res_ty, glsl::CEIL, &[val_w])?,
+					mir::FloatUnaryOp::Sin => Self::glsl(b, m, res_ty, glsl::SIN, &[val_w])?,
+					mir::FloatUnaryOp::Cos => Self::glsl(b, m, res_ty, glsl::COS, &[val_w])?,
 				};
 				Res::val(res, res_ty)
 			}
@@ -589,6 +594,7 @@ impl InstLow {
 			Abs => glsl::F_ABS,
 			Sqrt => glsl::SQRT,
 			Floor => glsl::FLOOR,
+			Ceil => glsl::CEIL,
 			Round => glsl::ROUND,
 			Fract => glsl::FRACT,
 			Sign => glsl::F_SIGN,

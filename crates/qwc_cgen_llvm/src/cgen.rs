@@ -69,6 +69,13 @@ impl ICodeGen for GenLLVM {
 
 		mol.verify().map_err(|err| err.to_string())?;
 
+		if options.function_sections {
+			for fun in mol.get_functions().filter(|f| f.count_basic_blocks() > 0) {
+				let section = format!(".text.{}", fun.get_name().to_string_lossy());
+				fun.set_section(Some(&section));
+			}
+		}
+
 		let binary = Target::from_triple(&triple)
 			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
 			.create_target_machine(

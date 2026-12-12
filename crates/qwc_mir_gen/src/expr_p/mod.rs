@@ -235,6 +235,15 @@ impl ExprLow {
 				mir::FloatUnaryOp::Sqrt,
 				val,
 			)?),
+			FloatFn(op, val) => {
+				let op = match op {
+					hir::FloatFn::Floor => mir::FloatUnaryOp::Floor,
+					hir::FloatFn::Ceil => mir::FloatUnaryOp::Ceil,
+					hir::FloatFn::Sin => mir::FloatUnaryOp::Sin,
+					hir::FloatFn::Cos => mir::FloatUnaryOp::Cos,
+				};
+				Some(float_p::low_float_unary(ctx, sum, bbld, op, val)?)
+			}
 			FloatMin(lhs, rhs) => Some(float_p::low_float_minmax(
 				ctx,
 				sum,

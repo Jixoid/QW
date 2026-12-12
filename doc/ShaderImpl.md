@@ -195,7 +195,7 @@ Shader'dan bağımsız bir dil özelliği. Faz 2'den önce bitmeli, çünkü `ve
 
 **Testler:** `check_ok` / `check_err` ile sözdizimi ve kurallar; `compile_and_run` ile varsayılanlı bir generic struct ve fonksiyon; bağımlı crate üzerinden kullanım; `vec2` ile `vec2<f32>`'nin aynı tip sayılması.
 
-### Faz C — `core`'u QW kaynağına taşıma ve `![lang]` (K8, K9)
+### Faz C — `core`'u QW kaynağına taşıma ve `![lang]` (K8, K9) — ✅ tamamlandı (2026-12-12)
 
 Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin tamamı değişmeden geçmelidir.
 
@@ -210,15 +210,23 @@ Faz 2'den önce yapılır; davranış değişikliği yoktur. Mevcut testlerin ta
 | C.6 kararları | (2026-12-11) C.6, Faz A'yı (adres uzayı genelleştirmesi) bekler. 1) `fn::` işlem anahtarları (`fn::int::add` …) birden çok metoda bağlanabilir; derleyicinin aradığı anahtarlar (`type::`, `trait::`, `fn::size_of` …) tek kalır. 2) İlkel tiplerin impl'leri `core`'da elle yazılır. 3) Literal işlenenlerde işlem tip değişkeniyle kurulur, literal çıkarımından sonra somut tipin trait'i uyguladığı denetlenir. 4) Bit işlemleri için `BitAnd`/`BitOr`/`BitXor`/`Shl`/`Shr` trait'leri eklenir; `char`, `bool`, işaretçi, enum ve flags işlemleri de trait üzerinden çözülür (enum/flags `==` artık `PartialEq` impl'i ister) | — |
 | C.7 ✅ | `size_of`, `align_of`, `syscall0..6`, `str_len` → `fn::…`. mir_gen'deki isimle yakalama (`expr_p/mod.rs`'deki `"syscall0" …` eşleşmesi) kalkar | — |
 | C.8 ✅ | `BuiltinMethod` (`FatLen`, `FloatAbs`, `FloatSqrt`, `IntMin` …) kalkar; yerine `core`'da `fn::…` ile bağlı metotlar | — |
-| C.9 | `std::math`'teki `impl f32 { floor … }` `core`'a taşınır (`fn::float::floor` …). Karar K10 | — |
-| C.10 | `qwc_intrinsic::new_core` kaldırılır; crate yalnızca anahtar listesini (enum) tutar ya da `qwc_hir`'a katılır | — |
-| C.11 | Belgeler: `Syntax.md` (lang, gövdesiz `using`), `TypeSystem.md`, `Architecture.md` | — |
+| C.9 ✅ | `std::math`'teki `impl f32 { floor … }` `core`'a taşınır (`fn::float::floor` …). Karar K10 | — |
+| C.10 ✅ | `qwc_intrinsic::new_core` kaldırılır; crate yalnızca anahtar listesini (enum) tutar ya da `qwc_hir`'a katılır | — |
+| C.11 ✅ | Belgeler: `Syntax.md` (lang, gövdesiz `using`), `TypeSystem.md`, `Architecture.md` | — |
 
 Generic impl (2026-12-11, C.8'in ön koşulu):
 - `generic<...>` bloğundaki `impl` generic: tipi bloğun parametreleri üzerinde bir desen (`impl Box`, `impl Box<T>`, `impl [T]`). Metot araması alıcı tipini desenle eşleyip argümanları çıkarıyor ve metodun örneğini kuruyor (`generic_impl.rs`, `GenericImpl::find`); trait impl'leri ve operatörler de aynı yoldan. Bağımlılıktaki generic impl'ler kullanan crate'te örnekleniyor.
 - Döngü düzeltmesi: bir tip parametresini adlandırmak artık generic bloğun tamamını değil yalnızca başlığını indiriyor (`ns_p::generic_header`). Blok listesi tamamlanmadan önce sahiplik `cmap.generic_items` / `generic_types` ile biliniyor.
 - Statik çağrı (2026-12-12): `Box::<i32>::new()` ayrıştırıcıda zaten vardı; HIR `Path`'in ilk parçası `Spec` olunca çözemiyordu. `low_path` artık ilk parçası tip olan yolları (`&[u8]`, `Box::<i32>`) aynı yoldan çözüyor; `lookup_static_method` generic impl metodunu örnekliyor (`GenericImpl::instance`/`find`).
 - Kısıt: `T` üzerinde trait sınırları yok (bilinen, eski kısıt).
+
+C.9–C.11 notları (2026-12-12):
+- `core` artık gövdeli fonksiyon taşıyor. Derleyici bağlarken (LLVM) `core`'un MIR'ini ve nesnesini derlemenin kendi çıktı dizininde (`<outdir>/core/out.o`) üretiyor; her fonksiyon ayrı bölümde, bağlama `--gc-sections` ile (kullanılmayan f16/f128 gövdeleri compiler-rt istemesin diye). SPIR-V'de bu nesne yok; orada `core` gövdeleri kullanılamaz.
+- `std::math`'teki `impl f32`/`impl f64` (`floor`, `ceil`, `sin`, `cos`, `to_radians`, `to_degrees`) `core/src/prim.qw`'nin `float` modülüne taşındı. K10'a uygun: libm gerekmiyor, native'de QW gövdeleri; SPIR-V'de `floor`/`ceil`/`sin`/`cos` gövdesiz ve `fn::float::*`'a bağlı (yeni HIR `FloatFn`, MIR `FloatUnaryOp::{Floor, Ceil, Sin, Cos}`, `GLSL.std.450`). GLSL'de `Sin`/`Cos` 64 bit desteklemediği için `f64`'te yalnızca `floor`/`ceil`. `std::math`'in serbest fonksiyonları ve sabitleri yerinde.
+- `partial_cmp`/`cmp`: ilkel `PartialOrd` ve `Ord` impl'leri artık elle yazılı (tamsayılar, `char`, işaretçiler için `Ord` da var); `lt`…`ge` işlemlere bağlı, `partial_cmp`/`cmp` QW gövdeli. `fn::{int,float,char,ptr}::partial_cmp` anahtarları kalktı.
+- Bu sırada çıkan genel düzeltmeler: impl'ler aramadan indirildiğinde kendi modülünün kapsamı ve yoluyla indiriliyor (`cmap.impl_containers`, `Ctx::scope_path`); generic içindeki tip generic'in kapsamında çözülüyor; `trait::` öğeleri önce indiriliyor (`ItemLow::traits_first`, impl toplama trait imzalarını erken istiyor); süper trait denetimi derive edilmiş impl'leri de görüyor; trait impl metotları `pub` yazılmasa da public.
+- C.10: `new_core`/`Intrinsic` C.7'de kalkmıştı; anahtarlar `qwc_hir::lang`'da. `qwc_intrinsic`'te yalnızca `core`'u kaynaktan kuran `CoreKrate` var.
+- Kısıtlar: dilde `T` → `?T` dönüşümü yok, bir değeri sarmanın tek yolu `if c { v }` (tamsayı `partial_cmp`'i `if true { self.cmp(other) }`). `?` ve `!!` HIR→MIR'de uygulanmamış (`todo!`), yani `?T` sonuçları henüz tüketilemiyor.
 
 C.8 notları (2026-12-11):
 - `BuiltinMethod`, `ExprKind::BoundBuiltinMethod` ve `infer_p`'deki ad eşleşmeleri (`"len"`, `"abs"` …) kalktı. Metotlar `core/src/prim.qw`'de: tamsayılarda `abs`/`min`/`max`/`clamp`, kayan noktalılarda ayrıca `sqrt`, `str`'de `len`/`ptr`/`as_bytes`, `[T]`'de (generic impl) `len`/`ptr`/`mut_ptr`. Anahtarlar `LangNs::Op`'ta (`fn::int::min`, `fn::str::len`, `fn::slice::len` …). `str`/`[T]` impl'leri CIRCT'te kapalı (`by_ref` modülü).
@@ -270,7 +278,7 @@ C.6 notları (2026-12-11):
 - hir_gen'de tipe bakan aritmetik/karşılaştırma/bit yolları kalktı: her operatör `low_trait_op` ile trait'in impl metodunu buluyor; metot bir işleme bağlıysa `LangOp::build` ifadeyi satır içi kuruyor (`IntArithmetic` …), değilse çağrı. Metodun doğrudan çağrısı (`a.add(b)`) da satır içi.
 - Literal işlenenler (`1 + 2`, `let x = 0; x < 10`): işlem tip değişkeniyle kuruluyor, zonk'tan sonra `LangOp::check_literals` somut tipin trait'i uyguladığını denetliyor.
 - enum ve flags operatörleri artık impl istiyor; bunları `![derive(PartialEq, BitOr, …)]` yazıyor; derive yerleşik işlemi olan her tipte çalışır (tamsayı, kayan nokta, `bool`, `char`, enum, flags) (karar 2026-12-11): her trait için metotları `fn::enum::<metot>` / `fn::flags::<metot>` işlemlerine bağlı gövdesiz bir impl kurulur, `Self`, trait parametreleri ve ilişkili tipler tipin kendisidir (`item_p/derive_p.rs`). Kod üreten (makro tabanlı) derive sonraya bırakıldı. Hatalar: E0046 liste değil, E0047 enum/flags değil, E0048 işlem yok. `sys`'teki flags'ler derive kullanıyor. Flags `!`'ı tanımsız bitleri temizlemeye devam ediyor (`fn::flags::not`); örtüşme `><` yerleşik.
-- Ertelenenler: `partial_cmp` (ve ilkel `Ord`) satır içi biçimi olmadığından doğrudan çağrılamıyor (E0044); `core` gövde taşıyabildiğinde (C.9) QW'de yazılacak. CIRCT'te referans alan trait'ler kapalı olduğundan karşılaştırma ve atamalı operatörler çalışmıyor (Faz A gibi CIRCT ayrıca ele alınacak). `bool` için atamalı bit operatörleri yok (önceden de yoktu).
+- Ertelenenler: `partial_cmp` (ve ilkel `Ord`) C.9'da QW gövdeleriyle yazıldı. CIRCT'te referans alan trait'ler kapalı olduğundan karşılaştırma ve atamalı operatörler çalışmıyor (Faz A gibi CIRCT ayrıca ele alınacak). `bool` için atamalı bit operatörleri yok (önceden de yoktu).
 
 **Testler:** mevcut e2e ve shader testlerinin tamamı; lang hataları için `check_err` (bilinmeyen anahtar, iki kez bağlama, biçim/imza uyuşmazlığı, lang'sız gövdesiz `using`); bağımlı crate'in `core` lang öğelerini `.qwu` üzerinden görmesi.
 

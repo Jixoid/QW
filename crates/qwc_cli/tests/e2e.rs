@@ -2521,18 +2521,33 @@ pub fun main() {
 }
 
 #[test]
-fn e2e_lang_operation_without_inline_form_error() {
-	let env = QwTestEnv::new("lang_op_call");
-	env.check_err(
+fn e2e_cmp_and_partial_cmp_from_core() {
+	let env = QwTestEnv::new("cmp_from_core");
+	let code = env.compile_and_run(
 		r#"
-use core::cmp::*;
+![C]
+fun exit(code: i32);
 
-fun f(a: i32, b: i32) {
-	let _c = a.partial_cmp(b.&);
+![entry]
+pub fun main() {
+	var r: i32 = 0;
+	let a: i32 = 3;
+	let b: i32 = 5;
+	if a.cmp(b.&) as i32 == -1 { r = r + 1; }
+	if b.cmp(a.&) as i32 == 1 { r = r + 2; }
+	if a.cmp(a.&) as i32 == 0 { r = r + 4; }
+	let c = 'q';
+	if c.cmp('a'.&) as i32 == 1 { r = r + 8; }
+	let p: u64 = 7;
+	if p.cmp(9.&) as i32 == -1 { r = r + 16; }
+	let x: f32 = 1.5;
+	let _o = x.partial_cmp(x.&);
+	let _q = a.partial_cmp(b.&);
+	exit(r);
 }
 "#,
-		"E0044",
 	);
+	assert_eq!(code, 31);
 }
 
 #[test]
@@ -2920,4 +2935,33 @@ pub fun main() {
 "#,
 	);
 	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_float_math_from_core() {
+	let env = QwTestEnv::new("float_math_core");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	var r: i32 = 0;
+	let x: f32 = 2.7;
+	if x.floor() == 2.0 { r = r + 1; }
+	if x.ceil() == 3.0 { r = r + 2; }
+	let y: f64 = -1.5;
+	if y.floor() == -2.0 && y.ceil() == -1.0 { r = r + 4; }
+	let s = (0.5_f32).sin();
+	if s > 0.479 && s < 0.4795 { r = r + 8; }
+	let c = (1.0_f64).cos();
+	if c > 0.5403 && c < 0.5404 { r = r + 16; }
+	let d = (180.0_f32).to_radians();
+	if d > 3.1415 && d < 3.1417 { r = r + 32; }
+	exit(r);
+}
+"#,
+	);
+	assert_eq!(code, 63);
 }

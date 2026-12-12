@@ -224,6 +224,7 @@ impl<'ctx> MathLow<'ctx, '_, '_> {
 			Abs => self.intrinsic("llvm.fabs", args),
 			Sqrt => self.intrinsic("llvm.sqrt", args),
 			Floor => self.intrinsic("llvm.floor", args),
+			Ceil => self.intrinsic("llvm.ceil", args),
 			Round => self.intrinsic("llvm.round", args),
 			Exp => self.intrinsic("llvm.exp", args),
 			Log => self.intrinsic("llvm.log", args),

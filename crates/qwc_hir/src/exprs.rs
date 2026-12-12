@@ -112,6 +112,15 @@ pub enum FloatConditionOp {
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum FloatFn {
+	Floor,
+	Ceil,
+	Sin,
+	Cos,
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum BoolConditionOp {
 	Eq,
 	Ne,
@@ -305,6 +314,7 @@ pub enum ExprKind {
 	FloatNeg(ExprId),
 	FloatAbs(ExprId),
 	FloatSqrt(ExprId),
+	FloatFn(FloatFn, ExprId),
 	FloatMin(ExprId, ExprId),
 	FloatMax(ExprId, ExprId),
 
@@ -396,6 +406,7 @@ impl ExprKind {
 			| FloatNeg(x)
 			| FloatAbs(x)
 			| FloatSqrt(x)
+			| FloatFn(_, x)
 			| BoolNot(x)
 			| IntCast(x)
 			| FloatCast(x)

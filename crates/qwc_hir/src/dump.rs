@@ -991,6 +991,11 @@ impl DumpHandler for Expr {
 				write!(f, ".sqrt()")?;
 			}
 
+			ExprKind::FloatFn(op, val) => {
+				val.dump(ctx, f, indent)?;
+				write!(f, ".{}()", format!("{op:?}").to_lowercase())?;
+			}
+
 			ExprKind::FloatMin(lhs, rhs) | ExprKind::IntMin(lhs, rhs) => {
 				lhs.dump(ctx, f, indent)?;
 				write!(f, ".min(")?;

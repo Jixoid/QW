@@ -52,6 +52,8 @@ pub struct GenOptions {
 	pub triple: Option<String>,
 	pub opt_level: Optimization,
 	pub emit_ir: bool,
+	/// Each function in its own section, so the linker can drop the unused ones.
+	pub function_sections: bool,
 
 	pub reloc_mode: Option<RelocMode>,
 	pub code_model: Option<CodeModel>,

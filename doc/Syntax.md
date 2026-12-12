@@ -120,9 +120,9 @@ Attribute   <- Identifier ':' Spacing Identifier          # Key-Value, e.g. ![ca
 - **`![entry]`**: Explicitly marks the package execution entry point.
 - **`![default: allocator]`**: Registers the struct as the default memory allocator.
 - **`![lang = "ns::name"]`**: Binds the item to an item the compiler knows. `ns` is `type`, `trait` or `fn` (`![lang = "type::i32"]`, `![lang = "trait::Add"]`, `![lang = "fn::size_of"]`). A key can be bound once across all crates (`E003e`), the item must be of the key's kind (`E003f`), unknown keys are rejected (`E003d`) and the value must be a string (`E0040`). Using an operator whose trait no crate binds is an error (`E0043`). The compiler finds these items only through this binding, never by name or path.
-- **Operations (`![lang = "fn::<class>::<op>"]`)**: A bodiless method in an `impl` may be bound to a primitive operation (`fn::int::add`, `fn::float::lt`, `fn::bool::not`, `fn::enum::eq`, `fn::flags::bitor` …). Unlike other keys, an operation can be bound to any number of methods; a call of such a method, through an operator or directly (`a.add(b)`), is emitted inline. An operation without an inline form (`fn::int::partial_cmp`) cannot be called yet (`E0044`). Every operator resolves through its trait; on literal operands (`1 + 2`) the trait is checked for the type inference picks.
+- **Operations (`![lang = "fn::<class>::<op>"]`)**: A bodiless method in an `impl` may be bound to a primitive operation (`fn::int::add`, `fn::float::lt`, `fn::bool::not`, `fn::enum::eq`, `fn::flags::bitor` …). Unlike other keys, an operation can be bound to any number of methods; a call of such a method, through an operator or directly (`a.add(b)`), is emitted inline. A method bound to an operation that has no inline form for its arguments cannot be called (`E0044`). Every operator resolves through its trait; on literal operands (`1 + 2`) the trait is checked for the type inference picks.
 - A function without a body must be `![C]` or bound with `![lang]` (`E0045`).
-- **`![derive(Trait, ...)]`**: On a type with built-in operations (integers, floats, `bool`, `char`, `enum`, `flags`, also through a `using` alias), implements each trait by binding its methods to the type's operations `fn::<class>::<method>` (`fn::int::add`, `fn::flags::bitor` …); see `TypeSystem.md`. It expects a list (`E0046`), needs such a type (`E0047`), and every method of the trait needs an operation (`E0048`). `core` derives the primitive operators this way (`core/src/prim.qw`). Derives that generate code are left for later.
+- **`![derive(Trait, ...)]`**: On a type with built-in operations (integers, floats, `bool`, `char`, raw pointers, `enum`, `flags`, also through a `using` alias), implements each trait by binding its methods to the type's operations `fn::<class>::<method>` (`fn::int::add`, `fn::flags::bitor` …); see `TypeSystem.md`. It expects a list (`E0046`), needs such a type (`E0047`), and every method of the trait needs an operation (`E0048`). `core` derives the primitive operators this way (`core/src/prim.qw`); `PartialOrd` and `Ord`, whose `partial_cmp` and `cmp` have QW bodies, are written out there. Derives that generate code are left for later.
 
 ---
 
@@ -225,6 +225,8 @@ VariantItem   <- Identifier ( '(' Spacing Type ( ',' Spacing Type )* ')' )?
 ```peg
 ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing StructFunc* '}' Spacing
 ```
+
+An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box`, `impl Box<T>`, `impl [T]`, `impl &[T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
 
 ### Generics
 ```peg

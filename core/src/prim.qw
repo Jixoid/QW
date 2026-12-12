@@ -139,17 +139,77 @@ mod float {
 	use crate::ops::*;
 	use crate::cmp::*;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
 	using F16 = f16;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
 	using F32 = f32;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
 	using F64 = f64;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq, PartialOrd)]
+	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
 	using F128 = f128;
+
+	impl f16: PartialOrd<f16> {
+		![lang = "fn::float::lt"] fun lt(&self, other: &f16) -> bool;
+		![lang = "fn::float::le"] fun le(&self, other: &f16) -> bool;
+		![lang = "fn::float::gt"] fun gt(&self, other: &f16) -> bool;
+		![lang = "fn::float::ge"] fun ge(&self, other: &f16) -> bool;
+		fun partial_cmp(&self, other: &f16) -> ?Ordering {
+			let ord = if self.^ < other.^ {
+				Ordering::Less
+			} else {
+				if self.^ > other.^ { Ordering::Greater } else { Ordering::Equal }
+			};
+			if self.^ == self.^ && other.^ == other.^ { ord }
+		}
+	}
+
+	impl f32: PartialOrd<f32> {
+		![lang = "fn::float::lt"] fun lt(&self, other: &f32) -> bool;
+		![lang = "fn::float::le"] fun le(&self, other: &f32) -> bool;
+		![lang = "fn::float::gt"] fun gt(&self, other: &f32) -> bool;
+		![lang = "fn::float::ge"] fun ge(&self, other: &f32) -> bool;
+		fun partial_cmp(&self, other: &f32) -> ?Ordering {
+			let ord = if self.^ < other.^ {
+				Ordering::Less
+			} else {
+				if self.^ > other.^ { Ordering::Greater } else { Ordering::Equal }
+			};
+			if self.^ == self.^ && other.^ == other.^ { ord }
+		}
+	}
+
+	impl f64: PartialOrd<f64> {
+		![lang = "fn::float::lt"] fun lt(&self, other: &f64) -> bool;
+		![lang = "fn::float::le"] fun le(&self, other: &f64) -> bool;
+		![lang = "fn::float::gt"] fun gt(&self, other: &f64) -> bool;
+		![lang = "fn::float::ge"] fun ge(&self, other: &f64) -> bool;
+		fun partial_cmp(&self, other: &f64) -> ?Ordering {
+			let ord = if self.^ < other.^ {
+				Ordering::Less
+			} else {
+				if self.^ > other.^ { Ordering::Greater } else { Ordering::Equal }
+			};
+			if self.^ == self.^ && other.^ == other.^ { ord }
+		}
+	}
+
+	impl f128: PartialOrd<f128> {
+		![lang = "fn::float::lt"] fun lt(&self, other: &f128) -> bool;
+		![lang = "fn::float::le"] fun le(&self, other: &f128) -> bool;
+		![lang = "fn::float::gt"] fun gt(&self, other: &f128) -> bool;
+		![lang = "fn::float::ge"] fun ge(&self, other: &f128) -> bool;
+		fun partial_cmp(&self, other: &f128) -> ?Ordering {
+			let ord = if self.^ < other.^ {
+				Ordering::Less
+			} else {
+				if self.^ > other.^ { Ordering::Greater } else { Ordering::Equal }
+			};
+			if self.^ == self.^ && other.^ == other.^ { ord }
+		}
+	}
 
 	impl f16 {
 		![lang = "fn::float::abs"] pub fun abs(self) -> f16;
@@ -182,6 +242,140 @@ mod float {
 		![lang = "fn::float::max"] pub fun max(self, other: f128) -> f128;
 		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f128, hi: f128) -> f128;
 	}
+
+	![cfg(not(arch = "spirv"))]
+	impl f32 {
+		pub fun floor(self) -> f32 {
+			if self.abs() >= 8388608.0 {
+				ret self;
+			}
+			let i: f32 = (self as i32) as f32;
+			if self < i {
+				ret i - 1.0;
+			}
+			i
+		}
+
+		pub fun ceil(self) -> f32 {
+			if self.abs() >= 8388608.0 {
+				ret self;
+			}
+			let i: f32 = (self as i32) as f32;
+			if self > i {
+				ret i + 1.0;
+			}
+			i
+		}
+
+		pub fun sin(self) -> f32 {
+			let pi: f32 = 3.141592653589793;
+			let tau: f32 = 6.283185307179586;
+			let half_pi: f32 = 1.5707963267948966;
+			let k: f32 = ((self + pi) / tau).floor();
+			var r: f32 = self - k * tau;
+
+			if r > half_pi {
+				r = pi - r;
+			}
+			if r < -half_pi {
+				r = -pi - r;
+			}
+
+			let r2: f32 = r * r;
+			var acc: f32 = -1.0 / 39916800.0;
+			acc = acc * r2 + (1.0 / 362880.0);
+			acc = acc * r2 - (1.0 / 5040.0);
+			acc = acc * r2 + (1.0 / 120.0);
+			acc = acc * r2 - (1.0 / 6.0);
+			r + r * r2 * acc
+		}
+
+		pub fun cos(self) -> f32 {
+			let half_pi: f32 = 1.5707963267948966;
+			(self + half_pi).sin()
+		}
+	}
+
+	![cfg(not(arch = "spirv"))]
+	impl f64 {
+		pub fun floor(self) -> f64 {
+			if self.abs() >= 4503599627370496.0 {
+				ret self;
+			}
+			let i: f64 = (self as i64) as f64;
+			if self < i {
+				ret i - 1.0;
+			}
+			i
+		}
+
+		pub fun ceil(self) -> f64 {
+			if self.abs() >= 4503599627370496.0 {
+				ret self;
+			}
+			let i: f64 = (self as i64) as f64;
+			if self > i {
+				ret i + 1.0;
+			}
+			i
+		}
+
+		pub fun sin(self) -> f64 {
+			let pi: f64 = 3.14159265358979323846;
+			let tau: f64 = 6.28318530717958647693;
+			let half_pi: f64 = 1.57079632679489661923;
+			let k: f64 = ((self + pi) / tau).floor();
+			var r: f64 = self - k * tau;
+
+			if r > half_pi {
+				r = pi - r;
+			}
+			if r < -half_pi {
+				r = -pi - r;
+			}
+
+			let r2: f64 = r * r;
+			var acc: f64 = 1.0 / 6227020800.0;
+			acc = acc * r2 - (1.0 / 39916800.0);
+			acc = acc * r2 + (1.0 / 362880.0);
+			acc = acc * r2 - (1.0 / 5040.0);
+			acc = acc * r2 + (1.0 / 120.0);
+			acc = acc * r2 - (1.0 / 6.0);
+			r + r * r2 * acc
+		}
+
+		pub fun cos(self) -> f64 {
+			let half_pi: f64 = 1.57079632679489661923;
+			(self + half_pi).sin()
+		}
+	}
+
+	// GLSL.std.450 has `Sin` and `Cos` only for 16- and 32-bit floats.
+	![cfg(arch = "spirv")]
+	impl f32 {
+		![lang = "fn::float::floor"] pub fun floor(self) -> f32;
+		![lang = "fn::float::ceil"] pub fun ceil(self) -> f32;
+		![lang = "fn::float::sin"] pub fun sin(self) -> f32;
+		![lang = "fn::float::cos"] pub fun cos(self) -> f32;
+	}
+
+	![cfg(arch = "spirv")]
+	impl f64 {
+		![lang = "fn::float::floor"] pub fun floor(self) -> f64;
+		![lang = "fn::float::ceil"] pub fun ceil(self) -> f64;
+	}
+
+	![cfg(not(arch = "spirv"))]
+	impl f32 {
+		pub fun to_radians(self) -> f32 { self * (3.141592653589793 / 180.0) }
+		pub fun to_degrees(self) -> f32 { self * (180.0 / 3.141592653589793) }
+	}
+
+	![cfg(not(arch = "spirv"))]
+	impl f64 {
+		pub fun to_radians(self) -> f64 { self * (3.14159265358979323846 / 180.0) }
+		pub fun to_degrees(self) -> f64 { self * (180.0 / 3.14159265358979323846) }
+	}
 }
 
 // Operators that take references; CIRCT has none.
@@ -191,57 +385,297 @@ mod by_ref {
 	use crate::ops::*;
 	use crate::cmp::*;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using I8 = i8;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using I16 = i16;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using I32 = i32;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using I64 = i64;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using I128 = i128;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using Isize = isize;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using U8 = u8;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using U16 = u16;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using U32 = u32;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using U64 = u64;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using U128 = u128;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq, PartialOrd)]
+	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
 	using Usize = usize;
 
 	![derive(PartialEq, Eq)]
 	using Bool = bool;
 
-	![derive(PartialEq, Eq, PartialOrd)]
+	![derive(PartialEq, Eq)]
 	using Char = char;
+
+	impl i8: PartialOrd<i8> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &i8) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &i8) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &i8) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &i8) -> bool;
+		fun partial_cmp(&self, other: &i8) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl i8: Ord<i8> {
+		fun cmp(&self, other: &i8) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl i16: PartialOrd<i16> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &i16) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &i16) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &i16) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &i16) -> bool;
+		fun partial_cmp(&self, other: &i16) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl i16: Ord<i16> {
+		fun cmp(&self, other: &i16) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl i32: PartialOrd<i32> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &i32) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &i32) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &i32) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &i32) -> bool;
+		fun partial_cmp(&self, other: &i32) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl i32: Ord<i32> {
+		fun cmp(&self, other: &i32) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl i64: PartialOrd<i64> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &i64) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &i64) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &i64) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &i64) -> bool;
+		fun partial_cmp(&self, other: &i64) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl i64: Ord<i64> {
+		fun cmp(&self, other: &i64) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl i128: PartialOrd<i128> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &i128) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &i128) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &i128) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &i128) -> bool;
+		fun partial_cmp(&self, other: &i128) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl i128: Ord<i128> {
+		fun cmp(&self, other: &i128) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl isize: PartialOrd<isize> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &isize) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &isize) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &isize) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &isize) -> bool;
+		fun partial_cmp(&self, other: &isize) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl isize: Ord<isize> {
+		fun cmp(&self, other: &isize) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl u8: PartialOrd<u8> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &u8) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &u8) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &u8) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &u8) -> bool;
+		fun partial_cmp(&self, other: &u8) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl u8: Ord<u8> {
+		fun cmp(&self, other: &u8) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl u16: PartialOrd<u16> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &u16) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &u16) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &u16) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &u16) -> bool;
+		fun partial_cmp(&self, other: &u16) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl u16: Ord<u16> {
+		fun cmp(&self, other: &u16) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl u32: PartialOrd<u32> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &u32) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &u32) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &u32) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &u32) -> bool;
+		fun partial_cmp(&self, other: &u32) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl u32: Ord<u32> {
+		fun cmp(&self, other: &u32) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl u64: PartialOrd<u64> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &u64) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &u64) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &u64) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &u64) -> bool;
+		fun partial_cmp(&self, other: &u64) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl u64: Ord<u64> {
+		fun cmp(&self, other: &u64) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl u128: PartialOrd<u128> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &u128) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &u128) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &u128) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &u128) -> bool;
+		fun partial_cmp(&self, other: &u128) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl u128: Ord<u128> {
+		fun cmp(&self, other: &u128) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl usize: PartialOrd<usize> {
+		![lang = "fn::int::lt"] fun lt(&self, other: &usize) -> bool;
+		![lang = "fn::int::le"] fun le(&self, other: &usize) -> bool;
+		![lang = "fn::int::gt"] fun gt(&self, other: &usize) -> bool;
+		![lang = "fn::int::ge"] fun ge(&self, other: &usize) -> bool;
+		fun partial_cmp(&self, other: &usize) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl usize: Ord<usize> {
+		fun cmp(&self, other: &usize) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
+
+	impl char: PartialOrd<char> {
+		![lang = "fn::char::lt"] fun lt(&self, other: &char) -> bool;
+		![lang = "fn::char::le"] fun le(&self, other: &char) -> bool;
+		![lang = "fn::char::gt"] fun gt(&self, other: &char) -> bool;
+		![lang = "fn::char::ge"] fun ge(&self, other: &char) -> bool;
+		fun partial_cmp(&self, other: &char) -> ?Ordering { if true { self.cmp(other) } }
+	}
+
+	impl char: Ord<char> {
+		fun cmp(&self, other: &char) -> Ordering {
+			if self.^ < other.^ { ret Ordering::Less; }
+			if self.^ > other.^ { ret Ordering::Greater; }
+			Ordering::Equal
+		}
+	}
 
 	// Pointers need an explicit address space on SPIR-V, whose logical addressing cannot compare
 	// them.
 	![cfg(not(arch = "spirv"))]
 	generic<T> {
-		![derive(PartialEq, Eq, PartialOrd)]
+		![derive(PartialEq, Eq)]
 		using Ptr = ^T;
 
-		![derive(PartialEq, Eq, PartialOrd)]
+		![derive(PartialEq, Eq)]
 		using PtrMut = ^mut T;
+
+		impl ^T: PartialOrd<^T> {
+			![lang = "fn::ptr::lt"] fun lt(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::le"] fun le(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::gt"] fun gt(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::ge"] fun ge(&self, other: &^T) -> bool;
+			fun partial_cmp(&self, other: &^T) -> ?Ordering { if true { self.cmp(other) } }
+		}
+
+		impl ^T: Ord<^T> {
+			fun cmp(&self, other: &^T) -> Ordering {
+				let a = unsafe { self.^ as usize };
+				let b = unsafe { other.^ as usize };
+				a.cmp(b.&)
+			}
+		}
+
+		impl ^mut T: PartialOrd<^mut T> {
+			![lang = "fn::ptr::lt"] fun lt(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::le"] fun le(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::gt"] fun gt(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::ge"] fun ge(&self, other: &^mut T) -> bool;
+			fun partial_cmp(&self, other: &^mut T) -> ?Ordering { if true { self.cmp(other) } }
+		}
+
+		impl ^mut T: Ord<^mut T> {
+			fun cmp(&self, other: &^mut T) -> Ordering {
+				let a = unsafe { self.^ as usize };
+				let b = unsafe { other.^ as usize };
+				a.cmp(b.&)
+			}
+		}
 	}
 
 	// A reference without a reference to take its address space from needs one on SPIR-V.

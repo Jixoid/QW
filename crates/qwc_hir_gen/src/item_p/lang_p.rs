@@ -12,7 +12,7 @@ use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_ast::{self as ast, Attribute};
 use qwc_hir::{self as hir, LangKey, LangNs};
 
-use crate::Ctx;
+use crate::{Ctx, ItemLow, ctx};
 
 
 pub struct LangBind;
@@ -53,6 +53,39 @@ impl LangBind {
 				Message::error(UNKNOWN_LANG_ITEM_X.args(&[name]), Label::new_pos(pos))
 			),
 		}
+	}
+
+	/// Lowers the items bound to `trait::` keys first, in source order: the impls are collected
+	/// before anything else is lowered, and their traits' signatures may need other traits.
+	pub fn traits_first(ctx: &mut Ctx, sum: &mut Summary, rng: ast::ItemRng) {
+		for id in ctx.src.extra_get(rng) {
+			let it = ctx.src.get(id);
+			match it.kind {
+				ast::ItemKind::Module(rng) | ast::ItemKind::ModuleFile(rng, _) => {
+					let lscp = ctx.scp.get(&id.to_any()).unwrap();
+					let Some(path) = ctx.scope_path(id.to_any()) else {
+						continue;
+					};
+					Self::traits_first(ctx!(lscp, path -> ctx), sum, rng);
+				}
+				ast::ItemKind::Generic { ctn, .. } => {
+					if ctx.src.extra_get(ctn).any(|id| Self::binds_trait(ctx, id)) {
+						let _ = ItemLow::low(ctx, sum, id);
+					}
+				}
+				_ if Self::binds_trait(ctx, id) => {
+					let _ = ItemLow::low(ctx, sum, id);
+				}
+				_ => {}
+			}
+		}
+	}
+
+	fn binds_trait(ctx: &Ctx, id: ast::ItemId) -> bool {
+		matches!(
+			Self::key_of(ctx, &mut Summary::new(), ctx.src.get_attached(id)),
+			Status::Success(Some((key, _))) if key.ns() == LangNs::Trait
+		)
 	}
 
 	/// Binds `item` to the key of its `![lang = "..."]` attribute, if it has one.

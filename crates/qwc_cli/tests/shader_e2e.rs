@@ -435,6 +435,32 @@ pub fun cs_main() {
 }
 
 #[test]
+fn spirv_float_math_from_core() {
+	let env = ShaderTestEnv::new("float_math");
+	let asm = env.compile_validate_disasm(
+		r#"
+fun f(x: f32, y: f64) -> f32 {
+	let a = x.floor() + x.ceil();
+	let b = x.sin() * x.cos();
+	let c = (y.floor() + y.ceil()) as f32;
+	a + b + c
+}
+
+![compute]
+pub fun cs_main() {
+	let _r = f(1.5, -2.5);
+}
+"#,
+	);
+	for inst in ["Floor", "Ceil", "Sin", "Cos"] {
+		assert!(
+			asm.contains(&format!("GLSL.std.450 {inst}")) || asm.contains(&format!(" {inst} ")),
+			"expected GLSL.std.450 {inst}:\n{asm}"
+		);
+	}
+}
+
+#[test]
 fn spirv_capabilities_follow_usage() {
 	let env = ShaderTestEnv::new("caps");
 	let asm = env.compile_validate_disasm(
