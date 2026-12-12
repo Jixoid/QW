@@ -49,7 +49,7 @@ impl SymbLow {
 		Ok(())
 	}
 
-	/// Module-level variables become `Private` variables.
+	/// Module-level variables become `Private` variables, or `Workgroup` ones without a value.
 	pub fn define_globals(
 		b: &mut Builder,
 		cre: &mir::Krate,
@@ -58,7 +58,7 @@ impl SymbLow {
 	) -> Result<(), String> {
 		for sym_id in Self::symbol_ids(cre) {
 			let sym = cre.get(sym_id);
-			let SymbolKind::Variable { value, .. } = sym.kind else {
+			let SymbolKind::Variable { value, space, .. } = sym.kind else {
 				continue;
 			};
 			let name = cre.sym_str(sym.name);
@@ -69,8 +69,14 @@ impl SymbLow {
 				));
 			}
 
+			let class = if space == qwc_target::GpuAddrSpace::Workgroup as u16 {
+				StorageClass::Workgroup
+			} else {
+				StorageClass::Private
+			};
 			let init = match value {
-				Value::Const(c) => Some(ValueLow::low_const(b, cre, ty_low, &c, Some(sym.ety))?),
+				Some(Value::Const(c)) => Some(ValueLow::low_const(b, cre, ty_low, &c, Some(sym.ety))?),
+				None if class == StorageClass::Workgroup => None,
 				_ => {
 					return Err(format!(
 						"SPIR-V: variable `{name}` must be initialized with a constant"
@@ -79,10 +85,9 @@ impl SymbLow {
 			};
 
 			let var_id = m.symbols[&sym_id];
-			let ptr_ty = ty_low.pointer_type(b, cre, sym.ety, StorageClass::Private)?;
-			b.variable(ptr_ty, Some(var_id), StorageClass::Private, init);
-			m.globals
-				.insert(sym_id, PtrInfo::new(sym.ety, StorageClass::Private));
+			let ptr_ty = ty_low.pointer_type(b, cre, sym.ety, class)?;
+			b.variable(ptr_ty, Some(var_id), class, init);
+			m.globals.insert(sym_id, PtrInfo::new(sym.ety, class));
 			m.interface.push(var_id);
 		}
 

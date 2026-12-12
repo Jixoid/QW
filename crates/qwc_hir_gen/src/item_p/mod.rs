@@ -208,9 +208,48 @@ impl ItemLow {
 		id: ast::ItemId,
 		it: &ast::Item,
 		kind: Option<ast::TypeId>,
-		expr: ast::ExprId,
+		expr: Option<ast::ExprId>,
 		ism: bool,
 	) -> Status<hir::ItemId> {
+		let workgroup = ctx
+			.src
+			.get_attached(id)
+			.is_some_and(|attrs: &Vec<ast::Attribute>| {
+				attrs
+					.iter()
+					.any(|a| ctx.sin.str(a.ident.sid()) == "workgroup")
+			});
+		if workgroup {
+			let fault = if !ctx
+				.dialect
+				.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+			{
+				Some("exists only in shaders")
+			} else if !ism {
+				Some("must be `var`")
+			} else if expr.is_some() {
+				Some("has no value; each workgroup starts with it undefined")
+			} else if kind.is_none() {
+				Some("needs a type")
+			} else {
+				None
+			};
+			if let Some(fault) = fault {
+				ret_err!(
+					sum,
+					Message::error(WORKGROUP_MEMORY_X.args(&[fault]), Label::new_pos(it.pos))
+				);
+			}
+		}
+		let Some(expr) = expr else {
+			if !workgroup {
+				ret_err!(
+					sum,
+					Message::error(MODULE_VARIABLE_NEEDS_A_VALUE, Label::new_pos(it.pos))
+				);
+			}
+			return Self::low_workgroup(ctx, sum, id, it, kind.unwrap());
+		};
 		if ctx
 			.dialect
 			.contains(qwc_target::DialectOption::DENY_MUTABLE_VARS)
@@ -277,10 +316,45 @@ impl ItemLow {
 		// Post
 		hir::Item {
 			name: Some(name),
-			kind: hir::ItemKind::Variable { kind, expr, ism },
+			kind: hir::ItemKind::Variable {
+				kind,
+				expr: Some(expr),
+				ism,
+			},
 			path,
 			vis,
 			attr,
+		}
+		.push_ok(ctx.cre)
+	}
+
+
+	/// `![workgroup] var name: T;`
+	fn low_workgroup(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ItemId,
+		it: &ast::Item,
+		kind: ast::TypeId,
+	) -> Status<hir::ItemId> {
+		let name = it.name.unwrap().sid();
+		let path = ctx.cre.push(hir::DefPath::Path {
+			base: ctx.path,
+			name,
+		});
+		let kind = TypeLow::low(ctx, sum, kind)?;
+		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+
+		hir::Item {
+			name: Some(name),
+			kind: hir::ItemKind::Variable {
+				kind,
+				expr: None,
+				ism: true,
+			},
+			path,
+			vis,
+			attr: attr | ItemAttr::Workgroup,
 		}
 		.push_ok(ctx.cre)
 	}
@@ -608,7 +682,7 @@ fn read_attrs(
 			match () {
 				_ if key.sid() == ctx.sin.sid_lang() => {}
 				_ if key.sid() == ctx.sin.sid_derive() => {}
-				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix") => {}
+				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix" | "workgroup") => {}
 
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {

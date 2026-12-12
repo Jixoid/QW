@@ -14,8 +14,11 @@ use crate::{BlokId, BlokRng, SymbId, SymbRng, TypeId, Value};
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum SymbolKind {
 	Variable {
-		value: Value, /* Const | GlobalRef */
+		/// `Const` or `GlobalRef`; `None` for memory a backend cannot initialize.
+		value: Option<Value>,
 		ism: bool,
+		/// The address space, as in `TypeKind::Ptr`.
+		space: u16,
 	},
 	Function {
 		entry: BlokId,
@@ -61,6 +64,8 @@ pub enum Builtin {
 	LocalInvocationIndex,
 	WorkgroupId,
 	NumWorkgroups,
+	SubgroupSize,
+	SubgroupInvocationId,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

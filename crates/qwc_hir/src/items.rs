@@ -50,7 +50,8 @@ pub enum ItemKind {
 
 	Variable {
 		kind: TypeId,
-		expr: ExprId,
+		/// `None` only for `![workgroup]` memory.
+		expr: Option<ExprId>,
 		ism: bool,
 	},
 	Function {
@@ -81,6 +82,8 @@ bitflags! {
 		const ShaderCompute = 1 << 6;
 		/// Generic over hidden parameters; only its instances are emitted.
 		const Template = 1 << 7;
+		/// A module variable shared by the invocations of a compute workgroup.
+		const Workgroup = 1 << 8;
 	}
 }
 

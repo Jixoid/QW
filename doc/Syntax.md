@@ -166,6 +166,7 @@ VarDecl     <- ( Let / Var ) Identifier ( ':' Spacing Type )? ( '=' Spacing Expr
 ```
 - `let` introduces an immutable binding.
 - `var` introduces a mutable binding.
+- A module-level binding needs a value (`E0070`), except shader workgroup memory: `![workgroup] var tile: [u32; 64];` has a type and no value, and is shared by the invocations of a compute workgroup (`E006f` otherwise).
 
 ### Type Aliases (`using`)
 ```peg

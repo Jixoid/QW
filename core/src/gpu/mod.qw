@@ -680,6 +680,22 @@ impl vec4<f64> {
 /// Ends the fragment invocation without writing its outputs; derivatives stay defined.
 ![lang = "fn::gpu::discard"] pub fun discard();
 
+// Waits for every invocation of the compute workgroup; their writes to workgroup memory, and to
+// buffers for `storage_barrier`, are then visible.
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::barrier"] pub fun barrier();
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::storage_barrier"] pub fun storage_barrier();
+
+// The subgroup: the invocations a compute shader runs together, and this one's place among them
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::subgroup_size"] pub fun subgroup_size() -> u32;
+![cfg(arch = "spirv")]
+![lang = "fn::gpu::subgroup_invocation_id"] pub fun subgroup_invocation_id() -> u32;
+// Whether this is the active invocation of the subgroup with the lowest id
+![cfg(arch = "spirv")]
+![lang = "fn::subgroup::elect"] pub fun subgroup_elect() -> bool;
+
 // Screen-space derivatives, in fragment shaders
 ![cfg(arch = "spirv")]
 impl f32 {
@@ -888,4 +904,77 @@ impl i32 {
 ![cfg(arch = "spirv")]
 impl usize {
 	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> usize;
+}
+
+// Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
+// value it found.
+![cfg(arch = "spirv")]
+impl u32 {
+	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> u32;
+	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: u32);
+	![lang = "fn::atomic::add"] pub fun atomic_add(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::sub"] pub fun atomic_sub(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::min"] pub fun atomic_min(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::max"] pub fun atomic_max(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::and"] pub fun atomic_and(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::or"] pub fun atomic_or(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::xor"] pub fun atomic_xor(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&mut self, v: u32) -> u32;
+	// Writes `new` if the value is `expected`
+	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&mut self, expected: u32, new: u32) -> u32;
+}
+
+// Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
+// value it found.
+![cfg(arch = "spirv")]
+impl i32 {
+	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> i32;
+	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: i32);
+	![lang = "fn::atomic::add"] pub fun atomic_add(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::sub"] pub fun atomic_sub(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::min"] pub fun atomic_min(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::max"] pub fun atomic_max(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::and"] pub fun atomic_and(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::or"] pub fun atomic_or(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::xor"] pub fun atomic_xor(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&mut self, v: i32) -> i32;
+	// Writes `new` if the value is `expected`
+	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&mut self, expected: i32, new: i32) -> i32;
+}
+
+// Over the active invocations of the subgroup
+![cfg(arch = "spirv")]
+impl u32 {
+	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> u32;
+	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> u32;
+	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> u32;
+	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> u32;
+	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> u32;
+}
+
+// Over the active invocations of the subgroup
+![cfg(arch = "spirv")]
+impl i32 {
+	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> i32;
+	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> i32;
+	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> i32;
+	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> i32;
+	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> i32;
+}
+
+// Over the active invocations of the subgroup
+![cfg(arch = "spirv")]
+impl f32 {
+	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> f32;
+	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> f32;
+	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> f32;
+	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> f32;
+	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> f32;
+}
+
+![cfg(arch = "spirv")]
+impl bool {
+	![lang = "fn::subgroup::all"] pub fun subgroup_all(self) -> bool;
+	![lang = "fn::subgroup::any"] pub fun subgroup_any(self) -> bool;
+	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> bool;
 }

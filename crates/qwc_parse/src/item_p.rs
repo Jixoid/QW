@@ -67,9 +67,12 @@ impl ItemParser {
 			None
 		};
 
-		lex.get(sum)?.expect_kind(sum, WK::Eq)?;
-
-		let value = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
+		let value = if lex.peek(sum)?.kind() == WK::Semicolon {
+			None
+		} else {
+			lex.get(sum)?.expect_kind(sum, WK::Eq)?;
+			Some(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?)
+		};
 
 		lex.get(sum)?.expect_kind(sum, WK::Semicolon)?;
 

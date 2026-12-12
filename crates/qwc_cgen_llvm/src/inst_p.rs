@@ -84,6 +84,9 @@ impl InstLow {
 			Expr::ReadBuiltin { .. }
 			| Expr::Demote
 			| Expr::NonUniform { .. }
+			| Expr::Barrier(_)
+			| Expr::Atomic { .. }
+			| Expr::Subgroup { .. }
 			| Expr::Texture { .. }
 			| Expr::ArrayLength { .. } => {
 				unreachable!("shader-only expression")
@@ -466,6 +469,10 @@ impl InstLow {
 					mir::FloatUnaryOp::Ceil => Some((mir::MathOp::Ceil, "llvm.ceil")),
 					mir::FloatUnaryOp::Sin => Some((mir::MathOp::Sin, "llvm.sin")),
 					mir::FloatUnaryOp::Cos => Some((mir::MathOp::Cos, "llvm.cos")),
+					mir::FloatUnaryOp::Exp => Some((mir::MathOp::Exp, "llvm.exp")),
+					mir::FloatUnaryOp::Exp2 => Some((mir::MathOp::Exp2, "llvm.exp2")),
+					mir::FloatUnaryOp::Log => Some((mir::MathOp::Log, "llvm.log")),
+					mir::FloatUnaryOp::Log2 => Some((mir::MathOp::Log2, "llvm.log2")),
 					mir::FloatUnaryOp::Fwidth | mir::FloatUnaryOp::Dpdx | mir::FloatUnaryOp::Dpdy => {
 						unreachable!("shader-only operation")
 					}
@@ -625,6 +632,9 @@ impl InstLow {
 			Expr::ReadBuiltin { .. }
 			| Expr::Demote
 			| Expr::NonUniform { .. }
+			| Expr::Barrier(_)
+			| Expr::Atomic { .. }
+			| Expr::Subgroup { .. }
 			| Expr::Texture { .. }
 			| Expr::ArrayLength { .. } => {
 				unreachable!("shader-only expression")

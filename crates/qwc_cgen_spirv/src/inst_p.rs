@@ -13,6 +13,21 @@ use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Capability, LoopControl, SelectionControl, StorageClass, Word};
 use rustc_hash::FxHashMap;
 
+/// Scope operands
+mod scope {
+	pub const DEVICE: u32 = 1;
+	pub const WORKGROUP: u32 = 2;
+	pub const SUBGROUP: u32 = 3;
+}
+
+/// Memory semantics operands
+mod sem {
+	pub const RELAXED: u32 = 0;
+	pub const ACQ_REL: u32 = 0x8;
+	pub const UNIFORM: u32 = 0x40;
+	pub const WORKGROUP: u32 = 0x100;
+}
+
 use crate::{
 	type_p::TypeLow,
 	value_p::{FunCtx, ModCtx, PtrInfo, ValueLow},
@@ -34,6 +49,7 @@ mod glsl {
 	pub const ATAN2: u32 = 25;
 	pub const POW: u32 = 26;
 	pub const EXP: u32 = 27;
+	pub const EXP2: u32 = 29;
 	pub const LOG: u32 = 28;
 	pub const LOG2: u32 = 30;
 	pub const SQRT: u32 = 31;
@@ -257,6 +273,55 @@ impl InstLow {
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let res = Self::texture(b, m, fctx, op, &args, &ws, res_ty)?;
 				res.map(|w| Res::val(w, res_ty)).unwrap_or(None)
+			}
+
+			Expr::Barrier(barrier) => {
+				// GLSL's `barrier()`, and with buffer memory for `storage_barrier()`
+				let (memory, semantics) = match barrier {
+					mir::Barrier::Workgroup => (scope::WORKGROUP, sem::ACQ_REL | sem::WORKGROUP),
+					mir::Barrier::Storage => (scope::DEVICE, sem::ACQ_REL | sem::WORKGROUP | sem::UNIFORM),
+				};
+				let u32_ty = ty_low.int_type(b, 32, false);
+				let exec = ty_low.constant(b, u32_ty, scope::WORKGROUP.into(), false);
+				let memory = ty_low.constant(b, u32_ty, memory.into(), false);
+				let semantics = ty_low.constant(b, u32_ty, semantics.into(), false);
+				b.control_barrier(exec, memory, semantics).map_err(err)?;
+				None
+			}
+
+			Expr::Atomic {
+				op,
+				kind,
+				ptr,
+				args,
+			} => {
+				let class = fctx
+					.ptr_info(m, &ptr)
+					.ok_or("SPIR-V: an atomic operation needs a pointer")?
+					.sc;
+				let ptr_w = val!(ptr, None);
+				let mut ws = vec![];
+				for v in cre
+					.extra_get(args)
+					.map(|id| *cre.get(id))
+					.collect::<Vec<_>>()
+				{
+					ws.push(val!(v, Some(kind)));
+				}
+				let ty = ty_low.low(b, cre, kind)?;
+				let res = Self::atomic(b, m, ty_low, cre, op, kind, ty, class, ptr_w, &ws)?;
+				res.map(|w| Res::val(w, ty)).unwrap_or(None)
+			}
+
+			Expr::Subgroup { op, kind, args } => {
+				let vals: Vec<Value> = cre.extra_get(args).map(|id| *cre.get(id)).collect();
+				let mut ws = vec![];
+				for v in vals {
+					ws.push(val!(v, None));
+				}
+				let ty = ty_low.low(b, cre, kind)?;
+				let res = Self::subgroup(b, m, ty_low, cre, op, kind, ty, &ws)?;
+				Res::val(res, ty)
 			}
 
 			Expr::NonUniform { kind, val } => {
@@ -665,6 +730,10 @@ impl InstLow {
 					mir::FloatUnaryOp::Ceil => Self::glsl(b, m, res_ty, glsl::CEIL, &[val_w])?,
 					mir::FloatUnaryOp::Sin => Self::glsl(b, m, res_ty, glsl::SIN, &[val_w])?,
 					mir::FloatUnaryOp::Cos => Self::glsl(b, m, res_ty, glsl::COS, &[val_w])?,
+					mir::FloatUnaryOp::Exp => Self::glsl(b, m, res_ty, glsl::EXP, &[val_w])?,
+					mir::FloatUnaryOp::Exp2 => Self::glsl(b, m, res_ty, glsl::EXP2, &[val_w])?,
+					mir::FloatUnaryOp::Log => Self::glsl(b, m, res_ty, glsl::LOG, &[val_w])?,
+					mir::FloatUnaryOp::Log2 => Self::glsl(b, m, res_ty, glsl::LOG2, &[val_w])?,
 					mir::FloatUnaryOp::Fwidth => b.fwidth(res_ty, None, val_w).map_err(err)?,
 					mir::FloatUnaryOp::Dpdx => b.d_pdx(res_ty, None, val_w).map_err(err)?,
 					mir::FloatUnaryOp::Dpdy => b.d_pdy(res_ty, None, val_w).map_err(err)?,
@@ -905,6 +974,126 @@ impl InstLow {
 		Ok(Some(res))
 	}
 
+	/// An atomic operation on `ptr`, in the scope of the memory it points into, with relaxed
+	/// ordering.
+	#[allow(clippy::too_many_arguments)]
+	fn atomic(
+		b: &mut Builder,
+		m: &mut ModCtx,
+		ty_low: &mut TypeLow,
+		cre: &mir::Krate,
+		op: mir::AtomicOp,
+		kind: mir::TypeId,
+		ty: Word,
+		class: StorageClass,
+		ptr: Word,
+		args: &[Word],
+	) -> Result<Option<Word>, String> {
+		use mir::AtomicOp as A;
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let arg = |i: usize| {
+			args
+				.get(i)
+				.copied()
+				.ok_or_else(|| format!("SPIR-V: atomic `{op:?}` needs {} arguments", i + 1))
+		};
+		let signed = match cre.get(kind).kind {
+			TypeKind::Int(bits, signed) => {
+				if bits.get() == 64 {
+					m.capability(Capability::Int64Atomics);
+				}
+				signed
+			}
+			_ => return Err("SPIR-V: atomic operations need an integer".to_string()),
+		};
+		let u32_ty = ty_low.int_type(b, 32, false);
+		let memory = match class {
+			StorageClass::Workgroup => scope::WORKGROUP,
+			_ => scope::DEVICE,
+		};
+		let memory = ty_low.constant(b, u32_ty, memory.into(), false);
+		let relaxed = ty_low.constant(b, u32_ty, sem::RELAXED.into(), false);
+
+		let res = match op {
+			A::Load => b.atomic_load(ty, None, ptr, memory, relaxed),
+			A::Store => {
+				b.atomic_store(ptr, memory, relaxed, arg(0)?).map_err(err)?;
+				return Ok(None);
+			}
+			A::Add => b.atomic_i_add(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Sub => b.atomic_i_sub(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Min if signed => b.atomic_s_min(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Min => b.atomic_u_min(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Max if signed => b.atomic_s_max(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Max => b.atomic_u_max(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::And => b.atomic_and(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Or => b.atomic_or(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Xor => b.atomic_xor(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::Exchange => b.atomic_exchange(ty, None, ptr, memory, relaxed, arg(0)?),
+			A::CompareExchange => {
+				b.atomic_compare_exchange(ty, None, ptr, memory, relaxed, relaxed, arg(1)?, arg(0)?)
+			}
+		};
+		res.map(Some).map_err(err)
+	}
+
+	/// An operation across the active invocations of the subgroup.
+	#[allow(clippy::too_many_arguments)]
+	fn subgroup(
+		b: &mut Builder,
+		m: &mut ModCtx,
+		ty_low: &mut TypeLow,
+		cre: &mir::Krate,
+		op: mir::SubgroupOp,
+		kind: mir::TypeId,
+		ty: Word,
+		args: &[Word],
+	) -> Result<Word, String> {
+		use mir::SubgroupOp as G;
+		use rspirv::spirv::GroupOperation::Reduce;
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let arg = |i: usize| {
+			args
+				.get(i)
+				.copied()
+				.ok_or_else(|| format!("SPIR-V: subgroup `{op:?}` needs {} arguments", i + 1))
+		};
+		m.capability(Capability::GroupNonUniform);
+		m.capability(match op {
+			G::Add | G::Min | G::Max => Capability::GroupNonUniformArithmetic,
+			G::All | G::Any => Capability::GroupNonUniformVote,
+			G::BroadcastFirst => Capability::GroupNonUniformBallot,
+			G::Shuffle => Capability::GroupNonUniformShuffle,
+			G::Elect => Capability::GroupNonUniform,
+		});
+		let u32_ty = ty_low.int_type(b, 32, false);
+		let exec = ty_low.constant(b, u32_ty, scope::SUBGROUP.into(), false);
+		// The scalar kind of the value, for the arithmetic operations
+		let elem = match cre.get(kind).kind {
+			TypeKind::Vector(elem, _) => cre.get(elem).kind,
+			kind => kind,
+		};
+		let float = matches!(elem, TypeKind::Float(_));
+		let signed = matches!(elem, TypeKind::Int(_, true));
+
+		let res = match op {
+			G::Add if float => b.group_non_uniform_f_add(ty, None, exec, Reduce, arg(0)?, None),
+			G::Add => b.group_non_uniform_i_add(ty, None, exec, Reduce, arg(0)?, None),
+			G::Min if float => b.group_non_uniform_f_min(ty, None, exec, Reduce, arg(0)?, None),
+			G::Min if signed => b.group_non_uniform_s_min(ty, None, exec, Reduce, arg(0)?, None),
+			G::Min => b.group_non_uniform_u_min(ty, None, exec, Reduce, arg(0)?, None),
+			G::Max if float => b.group_non_uniform_f_max(ty, None, exec, Reduce, arg(0)?, None),
+			G::Max if signed => b.group_non_uniform_s_max(ty, None, exec, Reduce, arg(0)?, None),
+			G::Max => b.group_non_uniform_u_max(ty, None, exec, Reduce, arg(0)?, None),
+			G::All => b.group_non_uniform_all(ty, None, exec, arg(0)?),
+			G::Any => b.group_non_uniform_any(ty, None, exec, arg(0)?),
+			G::BroadcastFirst => b.group_non_uniform_broadcast_first(ty, None, exec, arg(0)?),
+			G::Shuffle => b.group_non_uniform_shuffle(ty, None, exec, arg(0)?, arg(1)?),
+			G::Elect => b.group_non_uniform_elect(ty, None, exec),
+		};
+		res.map_err(err)
+	}
+
 	fn mark_nonuniform(b: &mut Builder, m: &mut ModCtx, fctx: &mut FunCtx, word: Word) {
 		b.decorate(word, rspirv::spirv::Decoration::NonUniform, []);
 		m.capability(Capability::ShaderNonUniform);
@@ -940,6 +1129,7 @@ impl InstLow {
 			Fract => glsl::FRACT,
 			Sign => glsl::F_SIGN,
 			Exp => glsl::EXP,
+			Exp2 => glsl::EXP2,
 			Log => glsl::LOG,
 			Log2 => glsl::LOG2,
 			Sin => glsl::SIN,

@@ -10,7 +10,7 @@
 
 use qwc_ast as ast;
 use qwc_diagnostic::{
-	Label, Message,
+	Label, Message, Span,
 	Status::{self, Success},
 	Summary,
 	msg::*,
@@ -100,6 +100,18 @@ pub fn low_unary_deref(
 		.push_ok(ctx.cre);
 	}
 
+	deref_place(ctx, sum, val, want_mut, it.pos)
+}
+
+/// `val.^` of a lowered value that is not a reference or pointer, through `Deref` or `DerefMut`.
+pub fn deref_place(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	val: hir::ExprId,
+	want_mut: bool,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let val_ety = ctx.cre.get(val).ety;
 	// Trait lookup: Deref / DerefMut
 	let (op_trt, op_sid) = if want_mut {
 		match ctx.cre.get(val).category {
@@ -107,29 +119,29 @@ pub fn low_unary_deref(
 			ExprCategory::LValueImm => {
 				ret_err!(
 					sum,
-					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
 				);
 			}
 			ExprCategory::RValue => {
 				ret_err!(
 					sum,
-					Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(it.pos))
+					Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(pos))
 				);
 			}
 		}
 		(
-			ctx.lang_trait(sum, LangKey::TraitDerefMut, it.pos)?,
+			ctx.lang_trait(sum, LangKey::TraitDerefMut, pos)?,
 			ctx.sin.sid_deref_mut(),
 		)
 	} else {
 		(
-			ctx.lang_trait(sum, LangKey::TraitDeref, it.pos)?,
+			ctx.lang_trait(sum, LangKey::TraitDeref, pos)?,
 			ctx.sin.sid_deref(),
 		)
 	};
 
-	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
+	let (op_fun, op_ret) = Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, pos)
+		.map_err(|| {
 			send_err!(
 				sum,
 				Message::error(
@@ -138,7 +150,7 @@ pub fn low_unary_deref(
 						&ctx.type_name(sum, op_trt),
 						&ctx.type_name(sum, val_ety),
 					]),
-					Label::new_pos(it.pos)
+					Label::new_pos(pos)
 				)
 			)
 		})?;
@@ -147,19 +159,19 @@ pub fn low_unary_deref(
 	let self_ref = hir::Expr {
 		kind: hir::ExprKind::Ref(val, want_mut),
 		category: ExprCategory::RValue,
-		pos: it.pos,
+		pos,
 		ety: self_ref_ty,
 	}
 	.push(ctx.cre);
 
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_ref], it.pos)?;
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_ref], pos)?;
 	let call = hir::Expr {
 		kind: hir::ExprKind::Call {
 			callee: op_fun,
 			args: ctx.cre.extra(&[self_ref]),
 		},
 		category: ExprCategory::RValue,
-		pos: it.pos,
+		pos,
 		ety: op_ret,
 	}
 	.push(ctx.cre);
@@ -171,13 +183,20 @@ pub fn low_unary_deref(
 
 
 	// Post
-	hir::Expr {
+	let place = hir::Expr {
 		kind: hir::ExprKind::Deref(call),
 		category: ExprCategory::lvalue(ism),
-		pos: it.pos,
+		pos,
 		ety: kind,
 	}
-	.push_ok(ctx.cre)
+	.push(ctx.cre);
+	if !want_mut {
+		ctx
+			.cmap
+			.imm_places
+			.insert(place, super::ImmPlace::Deref { val, pos });
+	}
+	Success(place)
 }
 
 fn low_unary_ref(

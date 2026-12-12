@@ -18,3 +18,6 @@ qwc_diagnostic = { path = "../qwc_diagnostic" }
 qwc_ds = { path = "../qwc_ds" }
 qwc_explain = { path = "../qwc_explain" }
 qwc_target = { path = "../qwc_target" }
+
+[dev-dependencies]
+ash = "0.38"

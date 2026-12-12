@@ -104,8 +104,9 @@ impl SymbLow {
 						&& let Some(SymbolVal::Global(gv)) = uctx.symbols.get(&symb_id).copied()
 					{
 						gv.set_initializer(&match value {
-							Value::Const(cons) => ValueLow::low_const(ictx, &cons),
-							Value::GlobalRef(symb) => ValueLow::low_global_ref(uctx, symb),
+							Some(Value::Const(cons)) => ValueLow::low_const(ictx, &cons),
+							Some(Value::GlobalRef(symb)) => ValueLow::low_global_ref(uctx, symb),
+							None => continue,
 							_ => unreachable!(),
 						});
 					}

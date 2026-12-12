@@ -172,6 +172,10 @@ mod float_s {
 		Ceil,
 		Sin,
 		Cos,
+		Exp,
+		Exp2,
+		Log,
+		Log2,
 		Fwidth,
 		Dpdx,
 		Dpdy,
@@ -191,6 +195,7 @@ pub enum MathOp {
 	Fract,
 	Sign,
 	Exp,
+	Exp2,
 	Log,
 	Log2,
 	Sin,
@@ -222,6 +227,42 @@ pub enum MathOp {
 	Bitcast,
 }
 
+
+/// See `hir::AtomicOp`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum AtomicOp {
+	Load,
+	Store,
+	Add,
+	Sub,
+	Min,
+	Max,
+	And,
+	Or,
+	Xor,
+	Exchange,
+	CompareExchange,
+}
+
+/// See `hir::SubgroupOp`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum SubgroupOp {
+	Add,
+	Min,
+	Max,
+	All,
+	Any,
+	BroadcastFirst,
+	Shuffle,
+	Elect,
+}
+
+/// See `hir::Barrier`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Barrier {
+	Workgroup,
+	Storage,
+}
 
 /// See `hir::TexOp`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -280,6 +321,21 @@ pub enum Expr {
 	/// An operation on the texture or storage image `args[0]`, with the arguments of `op`.
 	Texture {
 		op: TexOp,
+		kind: TypeId,
+		args: ValueRng,
+	},
+	/// Waits for the invocations of the workgroup.
+	Barrier(Barrier),
+	/// An atomic operation on the `kind` that `ptr` points to, with the arguments of `op`.
+	Atomic {
+		op: AtomicOp,
+		kind: TypeId,
+		ptr: Value,
+		args: ValueRng,
+	},
+	/// An operation across the invocations of a subgroup, with the arguments of `op`.
+	Subgroup {
+		op: SubgroupOp,
 		kind: TypeId,
 		args: ValueRng,
 	},
@@ -420,6 +476,9 @@ impl Expr {
 			Expr::ReadBuiltin { .. } => true,
 			Expr::Demote => false,
 			Expr::NonUniform { .. } => true,
+			Expr::Barrier(_) => false,
+			Expr::Atomic { op, .. } => *op != AtomicOp::Store,
+			Expr::Subgroup { .. } => true,
 			Expr::Texture { op, .. } => *op != TexOp::Store,
 			Expr::ArrayLength { .. } => true,
 

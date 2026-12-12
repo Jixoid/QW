@@ -3414,6 +3414,57 @@ pub fun main() {
 }
 
 #[test]
+fn e2e_method_through_index_mut() {
+	let env = QwTestEnv::new("method_index_mut");
+	let code = env.compile_and_run(
+		r#"
+use core::ops::*;
+
+![C]
+fun exit(code: i32);
+
+struct Counter { pub n: i32; }
+
+impl Counter {
+	pub fun bump(&mut self) { self.n = self.n + 1; }
+}
+
+struct Bank { pub slots: [Counter; 2]; }
+
+impl Bank: Index<usize> {
+	type Output = Counter;
+	fun index(&self, i: usize) -> &Counter { self.slots[i].& }
+}
+
+impl Bank: IndexMut<usize> {
+	type Output = Counter;
+	fun index_mut(&mut self, i: usize) -> &mut Counter { self.slots[i].&mut }
+}
+
+![entry]
+pub fun main() {
+	var bank = Bank { slots: [Counter { n: 0 }, Counter { n: 40 }] };
+	bank[1].bump();
+	bank[1].bump();
+	exit(bank[1].n);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+#[test]
+fn e2e_module_variable_errors() {
+	let env = QwTestEnv::new("module_variable_errors");
+	for (body, code) in [
+		("var t: u32;", "E0070"),
+		("![workgroup] var t: [u32; 4];", "E006f"),
+	] {
+		env.check_err(body, code);
+	}
+}
+
+#[test]
 fn e2e_for_loop_errors() {
 	let env = QwTestEnv::new("for_loop_errors");
 	for (body, code) in [

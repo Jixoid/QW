@@ -220,8 +220,10 @@ impl DumpHandler for Item {
 					write!(f, "{}{}", name(ctx.sin.str(name_sid)), punct(": "))?;
 				}
 				kind.dump(ctx, f, indent)?;
-				write!(f, " {} ", op("="))?;
-				expr.dump(ctx, f, indent)?;
+				if let Some(expr) = expr {
+					write!(f, " {} ", op("="))?;
+					expr.dump(ctx, f, indent)?;
+				}
 				write!(f, "{}", punct(";"))?;
 			}
 
@@ -1002,6 +1004,39 @@ impl DumpHandler for Expr {
 				write!(f, ".sqrt()")?;
 			}
 
+			ExprKind::GpuBarrier(barrier) => {
+				write!(
+					f,
+					"{}{}()",
+					kw("barrier."),
+					format!("{barrier:?}").to_lowercase()
+				)?;
+			}
+			ExprKind::Atomic { op, args } => {
+				write!(f, "{}{}(", kw("atomic."), format!("{op:?}").to_lowercase())?;
+				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, "{}", punct(", "))?;
+					}
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
+			ExprKind::Subgroup { op, args } => {
+				write!(
+					f,
+					"{}{}(",
+					kw("subgroup."),
+					format!("{op:?}").to_lowercase()
+				)?;
+				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, "{}", punct(", "))?;
+					}
+					id.dump(ctx, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
 			ExprKind::Texture { op, args } => {
 				write!(f, "{}{}(", kw("tex."), format!("{op:?}").to_lowercase())?;
 				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {

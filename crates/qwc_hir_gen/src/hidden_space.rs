@@ -234,10 +234,17 @@ impl HiddenSpace {
 	}
 
 	/// The space of the memory a place lives in: locals and temporaries are `Function`, globals
-	/// `Private`, and a path through a reference stays in that reference's space.
+	/// `Private` or `Workgroup`, and a path through a reference stays in that reference's space.
 	pub fn of_place(ctx: &mut Ctx, id: hir::ExprId) -> Option<hir::ExprId> {
 		match ctx.cre.get(id).kind {
-			hir::ExprKind::GlobalRef(_) => Some(Self::const_space(ctx, GpuAddrSpace::Private)),
+			hir::ExprKind::GlobalRef(item) => {
+				let space = if ctx.get(item).attr.contains(hir::ItemAttr::Workgroup) {
+					GpuAddrSpace::Workgroup
+				} else {
+					GpuAddrSpace::Private
+				};
+				Some(Self::const_space(ctx, space))
+			}
 			hir::ExprKind::Deref(inner) => {
 				let inner_ty = ctx.resolve_infer(ctx.cre.get(inner).ety);
 				match ctx.get(inner_ty).kind {

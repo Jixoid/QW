@@ -329,6 +329,14 @@ impl EntryLow {
 			mir::Builtin::LocalInvocationIndex => BuiltIn::LocalInvocationIndex,
 			mir::Builtin::WorkgroupId => BuiltIn::WorkgroupId,
 			mir::Builtin::NumWorkgroups => BuiltIn::NumWorkgroups,
+			mir::Builtin::SubgroupSize => {
+				m.capability(Capability::GroupNonUniform);
+				BuiltIn::SubgroupSize
+			}
+			mir::Builtin::SubgroupInvocationId => {
+				m.capability(Capability::GroupNonUniform);
+				BuiltIn::SubgroupLocalInvocationId
+			}
 		};
 		b.decorate(var, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
 		Ok(var)

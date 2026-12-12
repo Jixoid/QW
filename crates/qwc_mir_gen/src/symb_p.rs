@@ -49,6 +49,7 @@ impl SymbLow {
 					Some(symb)
 				}
 				hir::ItemKind::Variable { kind, ism, .. } => {
+					let space = Self::space_of(it);
 					let sym = ctx.get_symbol(id).unwrap().to_string();
 					let ety = TypeLow::low(ctx, sum, kind)?;
 					let symb = mir::Symbol {
@@ -57,8 +58,9 @@ impl SymbLow {
 						ety,
 						shader: None,
 						kind: mir::SymbolKind::Variable {
-							value: mir::Value::Const(mir::Const::Unit),
+							value: None,
 							ism,
+							space,
 						},
 					}
 					.push(ctx.cre);
@@ -129,12 +131,21 @@ impl SymbLow {
 	}
 
 
+	/// The address space of a module variable: its target's default, or workgroup memory.
+	fn space_of(it: &hir::Item) -> u16 {
+		if it.attr.contains(ItemAttr::Workgroup) {
+			qwc_target::GpuAddrSpace::Workgroup as u16
+		} else {
+			0
+		}
+	}
+
 	fn low_variable(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		it: &hir::Item,
 		kind: hir::TypeId,
-		expr: hir::ExprId,
+		expr: Option<hir::ExprId>,
 		ism: bool,
 	) -> Status<mir::SymbId> {
 		let sym = if it.attr.is_bare_mangling() {
@@ -149,9 +160,14 @@ impl SymbLow {
 
 		let ety = TypeLow::low(ctx, sum, kind)?;
 
-		let value = ExprLow::low(ctx, sum, &mut FunBuilder::new(ctx), expr)?.unwrap();
-
-		assert_matches!(value, mir::Value::Const(..) | mir::Value::GlobalRef(..));
+		let value = match expr {
+			Some(expr) => {
+				let value = ExprLow::low(ctx, sum, &mut FunBuilder::new(ctx), expr)?.unwrap();
+				assert_matches!(value, mir::Value::Const(..) | mir::Value::GlobalRef(..));
+				Some(value)
+			}
+			None => None,
+		};
 
 
 		let stat = match convert_vis(it) {
@@ -165,7 +181,11 @@ impl SymbLow {
 			stat,
 			ety,
 			shader: None,
-			kind: mir::SymbolKind::Variable { value, ism },
+			kind: mir::SymbolKind::Variable {
+				value,
+				ism,
+				space: Self::space_of(it),
+			},
 		}
 		.push_ok(ctx.cre)
 	}
@@ -367,6 +387,8 @@ impl SymbLow {
 			H::LocalInvocationIndex => M::LocalInvocationIndex,
 			H::WorkgroupId => M::WorkgroupId,
 			H::NumWorkgroups => M::NumWorkgroups,
+			H::SubgroupSize => M::SubgroupSize,
+			H::SubgroupInvocationId => M::SubgroupInvocationId,
 		}
 	}
 

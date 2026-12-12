@@ -33,9 +33,10 @@ pub enum ItemKind {
 	///
 	/// To define variable: `var a: bool = true;`
 	///
+	/// Only shader memory (`![workgroup] var a: [u32; 64];`) has no value.
 	Let {
 		kind: Option<TypeId>,
-		value: ExprId,
+		value: Option<ExprId>,
 		ism: bool,
 	},
 

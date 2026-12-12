@@ -41,10 +41,12 @@ pub enum Builtin {
 	LocalInvocationIndex,
 	WorkgroupId,
 	NumWorkgroups,
+	SubgroupSize,
+	SubgroupInvocationId,
 }
 
 impl Builtin {
-	pub const ALL: [(&str, Builtin); 13] = [
+	pub const ALL: [(&str, Builtin); 15] = [
 		("position", Builtin::Position),
 		("point_size", Builtin::PointSize),
 		("vertex_index", Builtin::VertexIndex),
@@ -58,6 +60,8 @@ impl Builtin {
 		("local_invocation_index", Builtin::LocalInvocationIndex),
 		("workgroup_id", Builtin::WorkgroupId),
 		("num_workgroups", Builtin::NumWorkgroups),
+		("subgroup_size", Builtin::SubgroupSize),
+		("subgroup_invocation_id", Builtin::SubgroupInvocationId),
 	];
 
 	pub fn parse(name: &str) -> Option<Self> {
@@ -75,7 +79,7 @@ impl Builtin {
 			VertexIndex | InstanceIndex => Some(ShaderStage::Vertex),
 			FragCoord | FrontFacing | SampleIndex => Some(ShaderStage::Fragment),
 			GlobalInvocationId | LocalInvocationId | LocalInvocationIndex | WorkgroupId
-			| NumWorkgroups => Some(ShaderStage::Compute),
+			| NumWorkgroups | SubgroupSize | SubgroupInvocationId => Some(ShaderStage::Compute),
 			Position | PointSize | FragDepth => None,
 		}
 	}
@@ -93,7 +97,8 @@ impl Builtin {
 	pub fn type_name(self) -> &'static str {
 		use Builtin::*;
 		match self {
-			VertexIndex | InstanceIndex | SampleIndex | LocalInvocationIndex => "u32",
+			VertexIndex | InstanceIndex | SampleIndex | LocalInvocationIndex | SubgroupSize
+			| SubgroupInvocationId => "u32",
 			Position | FragCoord => "vec4",
 			FrontFacing => "bool",
 			PointSize | FragDepth => "f32",

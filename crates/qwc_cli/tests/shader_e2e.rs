@@ -1647,3 +1647,160 @@ fn reference_smaa() {
 		],
 	);
 }
+
+#[test]
+fn spirv_workgroup_memory() {
+	let env = ShaderTestEnv::new("workgroup_memory");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![workgroup] var tile: [u32; 64];
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: local_invocation_index] li: u32,
+	![group = 0, binding = 0] out: &mut [u32],
+) {
+	tile[li as usize] = li;
+	barrier();
+	out[li as usize] = tile[(63 - li) as usize];
+}
+"#,
+	);
+	for needle in ["OpTypePointer Workgroup", "OpControlBarrier"] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_atomics() {
+	let env = ShaderTestEnv::new("atomics");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![workgroup] var hist: [u32; 16];
+
+struct Push { pub counts: BufPtr<[u32]>; }
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: local_invocation_index] li: u32,
+	![push_constant] push: Push,
+	![group = 0, binding = 0] data: &mut [i32],
+) {
+	if li < 16 {
+		hist[li as usize].atomic_store(0);
+	}
+	barrier();
+	let v = data[li as usize];
+	hist[(v as u32 % 16) as usize].atomic_add(1);
+	data[0].atomic_min(v);
+	data[1].atomic_max(v);
+	data[2].atomic_compare_exchange(0, v);
+	storage_barrier();
+	var counts = push.counts;
+	if li < 16 {
+		counts[li as usize].atomic_add(hist[li as usize].atomic_load());
+	}
+}
+"#,
+	);
+	for needle in [
+		"OpAtomicStore",
+		"OpAtomicIAdd",
+		"OpAtomicSMin",
+		"OpAtomicSMax",
+		"OpAtomicCompareExchange",
+		"OpAtomicLoad",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_subgroup_ops() {
+	let env = ShaderTestEnv::new("subgroup_ops");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: local_invocation_index] li: u32,
+	![group = 0, binding = 0] data: &mut [f32],
+) {
+	let v = data[li as usize];
+	let sum = v.subgroup_add();
+	let hi = v.subgroup_max();
+	let first = v.subgroup_broadcast_first();
+	let next = v.subgroup_shuffle((subgroup_invocation_id() + 1) % subgroup_size());
+	if (v > 0.0).subgroup_any() && subgroup_elect() {
+		data[li as usize] = sum + hi + first + next;
+	}
+}
+"#,
+	);
+	for needle in [
+		"OpCapability GroupNonUniformArithmetic",
+		"OpCapability GroupNonUniformVote",
+		"OpCapability GroupNonUniformBallot",
+		"OpCapability GroupNonUniformShuffle",
+		"OpGroupNonUniformFAdd",
+		"OpGroupNonUniformElect",
+		"BuiltIn SubgroupSize",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_compute_extras_errors() {
+	let env = ShaderTestEnv::new("compute_extras_errors");
+	for (src, code) in [
+		(
+			"use core::gpu::*;\n![fragment] pub fun f() -> ![loc = 0] vec4 { barrier(); vec4::splat(0.0) }",
+			"E0069",
+		),
+		(
+			"use core::gpu::*;\n![workgroup] var t: [u32; 4];\n![fragment] pub fun f() -> ![loc = 0] vec4 { vec4::splat(t[0] as f32) }",
+			"E0069",
+		),
+		("![workgroup] var t: [u32; 4] = [0, 0, 0, 0];", "E006f"),
+		("![workgroup] let t: [u32; 4];", "E006f"),
+		("var t: u32;", "E0070"),
+	] {
+		env.compile_err(src, code);
+	}
+}
+
+#[test]
+fn reference_luminance_histogram() {
+	reference_shader(
+		"luminance_histogram",
+		include_str!("../../../tests/shaders/luminance_histogram.qw"),
+		&[
+			"OpEntryPoint GLCompute",
+			"OpTypePointer Workgroup",
+			"OpControlBarrier",
+			"OpAtomicIAdd",
+			"OpTypePointer PhysicalStorageBuffer",
+			"NonUniform",
+		],
+	);
+}
+
+#[test]
+fn reference_luminance_avg() {
+	reference_shader(
+		"luminance_avg",
+		include_str!("../../../tests/shaders/luminance_avg.qw"),
+		&[
+			"OpEntryPoint GLCompute",
+			"OpTypePointer Workgroup",
+			"OpControlBarrier",
+			"OpLoopMerge",
+		],
+	);
+}

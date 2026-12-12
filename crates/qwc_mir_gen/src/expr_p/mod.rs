@@ -316,12 +316,84 @@ impl ExprLow {
 				let res = mir::Expr::Texture { op, kind, args }.emit(bbld);
 				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
 			}
+			GpuBarrier(barrier) => {
+				let barrier = match barrier {
+					hir::Barrier::Workgroup => mir::Barrier::Workgroup,
+					hir::Barrier::Storage => mir::Barrier::Storage,
+				};
+				mir::Expr::Barrier(barrier).emit(bbld);
+				Some(Value::Const(mir::Const::Unit))
+			}
+			Atomic { op, args } => {
+				let args: Vec<hir::ExprId> = ctx.src.extra_get(args).collect();
+				let place: &hir::Expr = ctx.src.get(args[0]);
+				let kind = TypeLow::low(ctx, sum, place.ety)?;
+				let ptr = ExprLow::low_lval(ctx, sum, bbld, args[0])?;
+				let mut vals = vec![];
+				for &id in &args[1..] {
+					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+				}
+				use hir::AtomicOp as H;
+				use mir::AtomicOp as A;
+				let op = match op {
+					H::Load => A::Load,
+					H::Store => A::Store,
+					H::Add => A::Add,
+					H::Sub => A::Sub,
+					H::Min => A::Min,
+					H::Max => A::Max,
+					H::And => A::And,
+					H::Or => A::Or,
+					H::Xor => A::Xor,
+					H::Exchange => A::Exchange,
+					H::CompareExchange => A::CompareExchange,
+				};
+				let args = ctx.cre.extra(&vals);
+				let res = mir::Expr::Atomic {
+					op,
+					kind,
+					ptr,
+					args,
+				}
+				.emit(bbld);
+				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
+			}
+			Subgroup { op, args } => {
+				let kind = TypeLow::low(ctx, sum, it.ety)?;
+				let mut vals = vec![];
+				for id in ctx.src.extra_get(args) {
+					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+				}
+				use hir::SubgroupOp as H;
+				use mir::SubgroupOp as G;
+				let op = match op {
+					H::Add => G::Add,
+					H::Min => G::Min,
+					H::Max => G::Max,
+					H::All => G::All,
+					H::Any => G::Any,
+					H::BroadcastFirst => G::BroadcastFirst,
+					H::Shuffle => G::Shuffle,
+					H::Elect => G::Elect,
+				};
+				let args = ctx.cre.extra(&vals);
+				Some(
+					mir::Expr::Subgroup { op, kind, args }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				)
+			}
 			FloatFn(op, val) => {
 				let op = match op {
 					hir::FloatFn::Floor => mir::FloatUnaryOp::Floor,
 					hir::FloatFn::Ceil => mir::FloatUnaryOp::Ceil,
 					hir::FloatFn::Sin => mir::FloatUnaryOp::Sin,
 					hir::FloatFn::Cos => mir::FloatUnaryOp::Cos,
+					hir::FloatFn::Exp => mir::FloatUnaryOp::Exp,
+					hir::FloatFn::Exp2 => mir::FloatUnaryOp::Exp2,
+					hir::FloatFn::Log => mir::FloatUnaryOp::Log,
+					hir::FloatFn::Log2 => mir::FloatUnaryOp::Log2,
 					hir::FloatFn::Fwidth => mir::FloatUnaryOp::Fwidth,
 					hir::FloatFn::Dpdx => mir::FloatUnaryOp::Dpdx,
 					hir::FloatFn::Dpdy => mir::FloatUnaryOp::Dpdy,
@@ -489,8 +561,9 @@ impl ExprLow {
 		let str_sym = mir::Symbol {
 			name: ctx.cre.sym(&format!("qw_str_{}", sid.as_u32())),
 			kind: mir::SymbolKind::Variable {
-				value: mir::Const::Str(sid).into(),
+				value: Some(mir::Const::Str(sid).into()),
 				ism: false,
+				space: 0,
 			},
 			stat: mir::SymbolStat::Private,
 			ety: arr_ty,

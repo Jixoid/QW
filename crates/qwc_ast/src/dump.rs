@@ -85,8 +85,10 @@ impl DumpHandler for Item {
 					ty.dump(cre, sin, far, f, indent)?;
 				}
 
-				write!(f, " {} ", op("="))?;
-				value.dump(cre, sin, far, f, indent)?;
+				if let Some(value) = value {
+					write!(f, " {} ", op("="))?;
+					value.dump(cre, sin, far, f, indent)?;
+				}
 
 				writeln!(f, "{}", punct(";"))?;
 			}

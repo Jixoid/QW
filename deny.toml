@@ -110,6 +110,8 @@ exceptions = [
     # Each entry is the crate and version constraint, and its specific allow
     # list
     #{ allow = ["Zlib"], crate = "adler32" },
+    # Loads the Vulkan library for the shader run tests (a dev-dependency of `ash`)
+    { allow = ["ISC"], crate = "libloading" },
 ]
 
 # Some crates don't have (easily) machine readable licensing information,

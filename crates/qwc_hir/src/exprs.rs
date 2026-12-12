@@ -135,6 +135,52 @@ pub enum VecOp {
 }
 
 
+/// An atomic operation on the memory of its first argument, which `args` reaches as a place.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum AtomicOp {
+	Load,
+	/// `(value)`
+	Store,
+	/// The read-modify-write operations take `(value)` and give the old value.
+	Add,
+	Sub,
+	Min,
+	Max,
+	And,
+	Or,
+	Xor,
+	Exchange,
+	/// `(expected, new)`: writes `new` if the value is `expected`; gives the old value.
+	CompareExchange,
+}
+
+/// An operation across the invocations of a subgroup, on its first argument.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum SubgroupOp {
+	Add,
+	Min,
+	Max,
+	/// Whether the condition holds for every active invocation.
+	All,
+	/// Whether the condition holds for some active invocation.
+	Any,
+	/// The value of the active invocation with the lowest id.
+	BroadcastFirst,
+	/// `(id)`: the value of invocation `id`.
+	Shuffle,
+	/// Whether this is the active invocation with the lowest id; takes no argument.
+	Elect,
+}
+
+/// A barrier for the invocations of a compute workgroup.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum Barrier {
+	/// Waits for the workgroup and makes its writes to workgroup memory visible.
+	Workgroup,
+	/// As `Workgroup`, for buffer memory too.
+	Storage,
+}
+
 /// An operation on a texture or storage image, its first argument.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum TexOp {
@@ -167,6 +213,10 @@ pub enum FloatFn {
 	Ceil,
 	Sin,
 	Cos,
+	Exp,
+	Exp2,
+	Log,
+	Log2,
 	/// `|dpdx| + |dpdy|`; fragment shaders only, like the two below.
 	Fwidth,
 	Dpdx,
@@ -398,6 +448,15 @@ pub enum ExprKind {
 	/// A value that may differ between the invocations of a draw or dispatch, to index arrays
 	/// of descriptors with.
 	GpuNonUniform(ExprId),
+	GpuBarrier(Barrier),
+	Atomic {
+		op: AtomicOp,
+		args: ExprRng,
+	},
+	Subgroup {
+		op: SubgroupOp,
+		args: ExprRng,
+	},
 	VecMath {
 		op: VecOp,
 		args: ExprRng,
@@ -480,6 +539,7 @@ impl ExprKind {
 			| AlignOf(..)
 			| GpuBuiltin(..)
 			| GpuDiscard
+			| GpuBarrier(..)
 			| Continue { .. }
 			| BoundIfaceMethod { .. } => {}
 
@@ -582,6 +642,8 @@ impl ExprKind {
 
 			CombinatedInit { fields, .. }
 			| VecMath { args: fields, .. }
+			| Atomic { args: fields, .. }
+			| Subgroup { args: fields, .. }
 			| Texture { args: fields, .. } => rng(fields, &mut f),
 		}
 	}

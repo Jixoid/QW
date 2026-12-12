@@ -128,6 +128,9 @@ pub struct CacheMap {
 	pub(crate) derived_impls: Vec<hir::ItemId>,
 	/// The generic and the template of the generic types bound to `type::` keys.
 	pub(crate) lang_generic: FxHashMap<hir::LangKey, (hir::ItemId, hir::TypeId)>,
+	/// Places read through `Index` or `Deref`, to build again through `IndexMut` or `DerefMut`
+	/// when a method takes them by `&mut self`.
+	pub(crate) imm_places: FxHashMap<hir::ExprId, crate::expr_p::ImmPlace>,
 	pub(crate) generic_headers: FxHashMap<ast::ItemId, hir::ItemId>,
 	/// The generic block of an item or type written in one; the block's own list is filled only
 	/// once all its items are lowered.
@@ -670,6 +673,7 @@ impl<'ast, 'imod> HGen {
 			op_checks: vec![],
 			derived_impls: vec![],
 			lang_generic: FxHashMap::default(),
+			imm_places: FxHashMap::default(),
 			generic_headers: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),

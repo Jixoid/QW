@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+
+// Reduces the luminance histogram to its average, adapts it over time and writes the exposure;
+// always clears the histogram for the next frame. A port of Mochi's `luminance_avg.comp`.
+let MIN_LOG_LUM: f32 = -10.0;
+let LOG_LUM_RANGE: f32 = 22.0;
+
+![layout: scalar]
+pub struct ExposureState {
+	pub histogram: [u32; 256];
+	pub adapted_log_lum: f32;
+	pub exposure: f32;
+	pub initialized: u32;
+	pub pad: u32;
+}
+
+![layout: scalar]
+struct Push {
+	pub state: BufPtr<ExposureState>;
+	// 0 adapts, 1 clears the histogram and snaps on the next adapt
+	pub mode: u32;
+	pub pixel_count: u32;
+	// The range of the adapted luminance, in EV
+	pub min_log_lum: f32;
+	pub max_log_lum: f32;
+	pub speed_up: f32;
+	pub speed_down: f32;
+	// At most 0 snaps to the target
+	pub delta_time: f32;
+	pub pad0: f32;
+	pub pad1: f32;
+	pub pad2: f32;
+}
+
+![workgroup] var weights: [f32; 256];
+
+![compute(256)]
+pub fun average_main(
+	![builtin: local_invocation_index] i: u32,
+	![push_constant] push: Push,
+) {
+	var state = push.state;
+	let count = state.^.histogram[i as usize];
+	state.^.histogram[i as usize] = 0;
+
+	if push.mode == 1 {
+		if i == 0 {
+			state.^.initialized = 0;
+			state.^.adapted_log_lum = 0.0;
+			state.^.exposure = 1.0;
+		}
+		ret;
+	}
+
+	weights[i as usize] = count as f32 * i as f32;
+	barrier();
+
+	var stride: u32 = 128;
+	while stride > 0 {
+		if i < stride {
+			weights[i as usize] = weights[i as usize] + weights[(i + stride) as usize];
+		}
+		barrier();
+		stride = stride >> 1;
+	}
+
+	if i == 0 {
+		// `count` of invocation 0 is the number of black pixels, which are left out
+		let lit = (push.pixel_count as f32 - count as f32).max(1.0);
+		let avg_bin = weights[0] / lit;
+		var target = push.min_log_lum;
+		if lit > 1.0 {
+			target = (avg_bin - 1.0) / 254.0 * LOG_LUM_RANGE + MIN_LOG_LUM;
+		}
+		target = target.clamp(push.min_log_lum, push.max_log_lum.max(push.min_log_lum));
+
+		var adapted = target;
+		if state.^.initialized != 0 && push.delta_time > 0.0 {
+			let prev = state.^.adapted_log_lum;
+			var speed = push.speed_down;
+			if target > prev {
+				speed = push.speed_up;
+			}
+			adapted = prev + (target - prev) * (1.0 - (-push.delta_time * speed.max(0.0)).exp());
+		}
+
+		state.^.adapted_log_lum = adapted;
+		// Maps the adapted average to middle grey
+		state.^.exposure = 0.18 / adapted.exp2();
+		state.^.initialized = 1;
+	}
+}

@@ -190,10 +190,66 @@ impl LangOp {
 			OpFloatCeil => Some(K::FloatFn(hir::FloatFn::Ceil, lhs)),
 			OpFloatSin => Some(K::FloatFn(hir::FloatFn::Sin, lhs)),
 			OpFloatCos => Some(K::FloatFn(hir::FloatFn::Cos, lhs)),
+			OpFloatExp => Some(K::FloatFn(hir::FloatFn::Exp, lhs)),
+			OpFloatExp2 => Some(K::FloatFn(hir::FloatFn::Exp2, lhs)),
+			OpFloatLog => Some(K::FloatFn(hir::FloatFn::Log, lhs)),
+			OpFloatLog2 => Some(K::FloatFn(hir::FloatFn::Log2, lhs)),
 			OpGpuFwidth => Some(K::FloatFn(hir::FloatFn::Fwidth, lhs)),
 			OpGpuDpdx => Some(K::FloatFn(hir::FloatFn::Dpdx, lhs)),
 			OpGpuDpdy => Some(K::FloatFn(hir::FloatFn::Dpdy, lhs)),
 			OpGpuNonUniform => Some(K::GpuNonUniform(lhs)),
+			OpAtomicLoad
+			| OpAtomicStore
+			| OpAtomicAdd
+			| OpAtomicSub
+			| OpAtomicMin
+			| OpAtomicMax
+			| OpAtomicAnd
+			| OpAtomicOr
+			| OpAtomicXor
+			| OpAtomicExchange
+			| OpAtomicCompareExchange => {
+				use hir::AtomicOp as A;
+				let op = match key {
+					OpAtomicLoad => A::Load,
+					OpAtomicStore => A::Store,
+					OpAtomicAdd => A::Add,
+					OpAtomicSub => A::Sub,
+					OpAtomicMin => A::Min,
+					OpAtomicMax => A::Max,
+					OpAtomicAnd => A::And,
+					OpAtomicOr => A::Or,
+					OpAtomicXor => A::Xor,
+					OpAtomicExchange => A::Exchange,
+					_ => A::CompareExchange,
+				};
+				Some(K::Atomic {
+					op,
+					args: ctx.cre.extra(args),
+				})
+			}
+			OpSubgroupAdd
+			| OpSubgroupMin
+			| OpSubgroupMax
+			| OpSubgroupAll
+			| OpSubgroupAny
+			| OpSubgroupBroadcastFirst
+			| OpSubgroupShuffle => {
+				use hir::SubgroupOp as G;
+				let op = match key {
+					OpSubgroupAdd => G::Add,
+					OpSubgroupMin => G::Min,
+					OpSubgroupMax => G::Max,
+					OpSubgroupAll => G::All,
+					OpSubgroupAny => G::Any,
+					OpSubgroupBroadcastFirst => G::BroadcastFirst,
+					_ => G::Shuffle,
+				};
+				Some(K::Subgroup {
+					op,
+					args: ctx.cre.extra(args),
+				})
+			}
 			OpTexSample | OpTexSampleLod | OpTexSampleLodOffset | OpTexSampleGrad | OpTexSampleCmp
 			| OpTexGather | OpTexFetch | OpTexSize | OpTexLoad | OpTexStore => {
 				use hir::TexOp as T;
@@ -630,6 +686,12 @@ impl LangOp {
 			FnSizeOf => hir::ExprKind::SizeOf(type_arg()),
 			FnAlignOf => hir::ExprKind::AlignOf(type_arg()),
 			FnGpuDiscard => hir::ExprKind::GpuDiscard,
+			FnGpuBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Workgroup),
+			FnGpuStorageBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Storage),
+			FnSubgroupElect => hir::ExprKind::Subgroup {
+				op: hir::SubgroupOp::Elect,
+				args: ctx.cre.extra(&[]),
+			},
 			_ if Self::gpu_builtin(key).is_some() => hir::ExprKind::GpuBuiltin(Self::gpu_builtin(key)?),
 			FnSyscall0 | FnSyscall1 | FnSyscall2 | FnSyscall3 | FnSyscall4 | FnSyscall5 | FnSyscall6 => {
 				hir::ExprKind::Syscall {
@@ -662,6 +724,8 @@ impl LangOp {
 			FnGpuGlobalInvocationId => B::GlobalInvocationId,
 			FnGpuLocalInvocationId => B::LocalInvocationId,
 			FnGpuLocalInvocationIndex => B::LocalInvocationIndex,
+			FnGpuSubgroupSize => B::SubgroupSize,
+			FnGpuSubgroupInvocationId => B::SubgroupInvocationId,
 			FnGpuWorkgroupId => B::WorkgroupId,
 			FnGpuNumWorkgroups => B::NumWorkgroups,
 			_ => return None,

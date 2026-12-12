@@ -293,6 +293,9 @@ pub const X_NEEDS_A_TEXEL_FORMAT_FOUND_X: CodedMsg = CodedMsg::new(
 	0x006e,
 	"`{}` needs a texel format of `core::gpu::format`, found `{}`",
 );
+pub const WORKGROUP_MEMORY_X: CodedMsg = CodedMsg::new(0x006f, "`![workgroup]` memory {}");
+pub const MODULE_VARIABLE_NEEDS_A_VALUE: CodedMsg =
+	CodedMsg::new(0x0070, "a module variable needs a value");
 
 
 // Non Coded Messages

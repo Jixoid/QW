@@ -98,7 +98,7 @@ impl DumpHandler for Symbol {
 				write!(f, "}}")?;
 			}
 
-			SymbolKind::Variable { value, ism } => {
+			SymbolKind::Variable { value, ism, space } => {
 				let kw_sym = if ism { kw("var") } else { kw("let") };
 				write!(
 					f,
@@ -108,8 +108,13 @@ impl DumpHandler for Symbol {
 					punct(":")
 				)?;
 				self.ety.dump(cre, sin, f, indent)?;
-				write!(f, " {} ", op("="))?;
-				value.dump(cre, sin, f, indent)?;
+				if space != 0 {
+					write!(f, " {}{}", punct(":"), space)?;
+				}
+				if let Some(value) = value {
+					write!(f, " {} ", op("="))?;
+					value.dump(cre, sin, f, indent)?;
+				}
 				write!(f, "{}", op(";"))?;
 			}
 
@@ -508,6 +513,54 @@ impl DumpHandler for Expr {
 			}
 
 			Expr::Demote => write!(f, "{}", kw("demote"))?,
+			Expr::Barrier(barrier) => {
+				write!(
+					f,
+					"{}{}",
+					kw("barrier."),
+					kw(format!("{barrier:?}").to_lowercase())
+				)?;
+			}
+
+			Expr::Atomic {
+				op,
+				kind,
+				ptr,
+				args,
+			} => {
+				write!(
+					f,
+					"{}{} ",
+					kw("atomic."),
+					kw(format!("{op:?}").to_lowercase())
+				)?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				ptr.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
+			Expr::Subgroup { op, kind, args } => {
+				write!(
+					f,
+					"{}{} ",
+					kw("subgroup."),
+					kw(format!("{op:?}").to_lowercase())
+				)?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " {}", punct("("))?;
+				for id in cre.extra_get(args) {
+					id.dump(cre, sin, f, indent)?;
+					write!(f, "{}", punct(","))?;
+				}
+				write!(f, "{}", punct(")"))?;
+			}
+
 			Expr::NonUniform { kind, val } => {
 				write!(f, "{} ", kw("nonuniform"))?;
 				kind.dump(cre, sin, f, indent)?;
@@ -733,6 +786,10 @@ impl DumpHandler for Expr {
 					Ceil => "ceil",
 					Sin => "sin",
 					Cos => "cos",
+					Exp => "exp",
+					Exp2 => "exp2",
+					Log => "log",
+					Log2 => "log2",
 					Fwidth => "fwidth",
 					Dpdx => "dpdx",
 					Dpdy => "dpdy",

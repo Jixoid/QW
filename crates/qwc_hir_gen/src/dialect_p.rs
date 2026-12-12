@@ -56,8 +56,8 @@ impl DialectCheck<'_> {
 		self.check_stages(sum);
 	}
 
-	/// Built-in inputs, `discard` and derivatives are reported where an entry point of another
-	/// stage reaches them.
+	/// Built-in inputs, `discard`, derivatives, barriers and workgroup memory are reported where
+	/// an entry point of another stage reaches them.
 	fn check_stages(&self, sum: &mut Summary) {
 		let mut reported = FxHashSet::default();
 		for entry in self.cre.ids::<hir::Item>() {
@@ -84,6 +84,13 @@ impl DialectCheck<'_> {
 					let need = match expr.kind {
 						hir::ExprKind::GpuBuiltin(b) => b.input_stage().map(|s| (b.name(), s)),
 						hir::ExprKind::GpuDiscard => Some(("discard", hir::ShaderStage::Fragment)),
+						hir::ExprKind::GpuBarrier(_) => Some(("barrier", hir::ShaderStage::Compute)),
+						hir::ExprKind::GlobalRef(item)
+							if item.cid() == self.cre.cid()
+								&& self.cre.get(item).attr.contains(hir::ItemAttr::Workgroup) =>
+						{
+							Some(("workgroup memory", hir::ShaderStage::Compute))
+						}
 						hir::ExprKind::FloatFn(
 							op @ (hir::FloatFn::Fwidth | hir::FloatFn::Dpdx | hir::FloatFn::Dpdy),
 							_,

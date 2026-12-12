@@ -288,6 +288,15 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
   - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`).
   - Methods: `sample`, `sample_lod`, `sample_lod_offset` (constant offset), `sample_grad`, `sample_cmp`, `gather` (constant component), `fetch` and `size`; `load`, `store` and `size` on storage images. `sample` and `sample_cmp` belong to fragment shaders (E0069).
   - A local holding a texture is set once.
+- **Compute shaders.**
+  - Workgroup memory is a module `![workgroup] var` without a value.
+  - `barrier()` waits for the workgroup and makes its writes to workgroup memory visible; `storage_barrier()` does so for buffers too. Both are compute-only, like workgroup memory (`E0069`).
+  - `u32` and `i32` places have atomic methods: `atomic_load`, `atomic_store`, `atomic_add`, `atomic_sub`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`, `atomic_xor`, `atomic_exchange`, and `atomic_compare_exchange(expected, new)`. All but load and store give the old value.
+  - Subgroup operations:
+    - `subgroup_size()`, `subgroup_invocation_id()` and `subgroup_elect()`;
+    - `x.subgroup_add/min/max/broadcast_first/shuffle(id)` on `u32`, `i32` and `f32`;
+    - `b.subgroup_all/any()` on `bool`.
+- **Methods on places reached through traits.** When a method takes `&mut self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through `IndexMut` or `DerefMut`.
 - **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
 - **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`/`DerefMut`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
 

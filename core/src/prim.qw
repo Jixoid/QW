@@ -350,13 +350,17 @@ mod float {
 		}
 	}
 
-	// GLSL.std.450 has `Sin` and `Cos` only for 16- and 32-bit floats.
+	// GLSL.std.450 has these only for 16- and 32-bit floats.
 	![cfg(arch = "spirv")]
 	impl f32 {
 		![lang = "fn::float::floor"] pub fun floor(self) -> f32;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> f32;
 		![lang = "fn::float::sin"] pub fun sin(self) -> f32;
 		![lang = "fn::float::cos"] pub fun cos(self) -> f32;
+		![lang = "fn::float::exp"] pub fun exp(self) -> f32;
+		![lang = "fn::float::exp2"] pub fun exp2(self) -> f32;
+		![lang = "fn::float::log"] pub fun log(self) -> f32;
+		![lang = "fn::float::log2"] pub fun log2(self) -> f32;
 	}
 
 	![cfg(arch = "spirv")]

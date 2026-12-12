@@ -704,6 +704,20 @@ pub fn low_index(
 		);
 	}
 
+	index_place(ctx, sum, target, &arg_ids, want_mut, it.pos)
+}
+
+/// `target[args]` of lowered operands, through `Index` or `IndexMut` when the target has no
+/// built-in indexing.
+pub fn index_place(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	target: hir::ExprId,
+	arg_ids: &[hir::ExprId],
+	want_mut: bool,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let source = target;
 	let mut target = target;
 	let mut target_ety = ctx.resolve_infer(ctx.cre.get(target).ety);
 	let target_cat = ctx.cre.get(target).category;
@@ -757,7 +771,7 @@ pub fn low_index(
 					index: idx_expr,
 				},
 				category: cat,
-				pos: it.pos,
+				pos,
 				ety: elem_ty,
 			}
 			.push_ok(ctx.cre);
@@ -778,10 +792,10 @@ pub fn low_index(
 		hir::Expr {
 			kind: hir::ExprKind::CombinatedInit {
 				kind: tuple_ty,
-				fields: ctx.cre.extra(&arg_ids),
+				fields: ctx.cre.extra(arg_ids),
 			},
 			category: ExprCategory::RValue,
-			pos: it.pos,
+			pos,
 			ety: tuple_ty,
 		}
 		.push(ctx.cre)
@@ -794,7 +808,7 @@ pub fn low_index(
 			if want_mut && !ism {
 				ret_err!(
 					sum,
-					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
 				);
 			}
 			let deref_target = hir::Expr {
@@ -817,13 +831,13 @@ pub fn low_index(
 					ExprCategory::LValueImm => {
 						ret_err!(
 							sum,
-							Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+							Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
 						);
 					}
 					ExprCategory::RValue => {
 						ret_err!(
 							sum,
-							Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(it.pos))
+							Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(pos))
 						);
 					}
 				}
@@ -842,18 +856,18 @@ pub fn low_index(
 
 	let (op_trt, op_sid) = if want_mut {
 		(
-			ctx.lang_trait(sum, LangKey::TraitIndexMut, it.pos)?,
+			ctx.lang_trait(sum, LangKey::TraitIndexMut, pos)?,
 			ctx.sin.sid_index_mut(),
 		)
 	} else {
 		(
-			ctx.lang_trait(sum, LangKey::TraitIndex, it.pos)?,
+			ctx.lang_trait(sum, LangKey::TraitIndex, pos)?,
 			ctx.sin.sid_index(),
 		)
 	};
 
 	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait(ctx, sum, op_trt, lookup_target, idx_expr, op_sid, it.pos)
+		Infer::lookup_method_with_trait(ctx, sum, op_trt, lookup_target, idx_expr, op_sid, pos)
 			.map_err(|| {
 				send_err!(
 					sum,
@@ -867,13 +881,13 @@ pub fn low_index(
 							),
 							&ctx.type_name(sum, ctx.cre.get(lookup_target).ety),
 						]),
-						Label::new_pos(it.pos)
+						Label::new_pos(pos)
 					)
 				)
 			})?;
 
 	let (op_fun, op_ret) =
-		HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_arg, idx_expr], it.pos)?;
+		HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_arg, idx_expr], pos)?;
 	let call_args = ctx.cre.extra(&[self_arg, idx_expr]);
 	let call_expr = hir::Expr {
 		kind: hir::ExprKind::Call {
@@ -881,7 +895,7 @@ pub fn low_index(
 			args: call_args,
 		},
 		category: ExprCategory::RValue,
-		pos: it.pos,
+		pos,
 		ety: op_ret,
 	}
 	.push(ctx.cre);
@@ -900,13 +914,22 @@ pub fn low_index(
 	};
 
 	if matches!(ctx.get(op_ret).kind, hir::TypeKind::Ref { .. }) {
-		hir::Expr {
+		let place = hir::Expr {
 			kind: hir::ExprKind::Deref(call_expr),
 			category: out_cat,
-			pos: it.pos,
+			pos,
 			ety: out_ty,
 		}
-		.push_ok(ctx.cre)
+		.push(ctx.cre);
+		if !want_mut {
+			let imm = super::ImmPlace::Index {
+				target: source,
+				args: arg_ids.to_vec(),
+				pos,
+			};
+			ctx.cmap.imm_places.insert(place, imm);
+		}
+		Success(place)
 	} else {
 		Success(call_expr)
 	}
@@ -1122,6 +1145,9 @@ pub fn call_with(
 					}
 					_ => {
 						TypeMatch::matches(ctx, sum, expected_inner, this_ty, this_pos, None)?;
+						if need_mut && let Some(place) = super::ImmPlace::to_mut(ctx, sum, this_expr)? {
+							this_expr = place;
+						}
 						if need_mut && ctx.cre.get(this_expr).category != ExprCategory::LValueMut {
 							ret_err!(
 								sum,

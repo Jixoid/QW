@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::{
-	Applicability, Label, Message, Status, Suggestion, Summary,
+	Applicability, Label, Message, Span, Status, Suggestion, Summary,
 	msg::{
 		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
 		WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_SUPPORTED_YET,
@@ -54,6 +54,78 @@ mod scope_p;
 mod spec_p;
 mod try_p;
 mod variant_p;
+
+
+/// How a place read through a trait was built; see `CacheMap::imm_places`.
+#[derive(Clone)]
+pub enum ImmPlace {
+	Index {
+		target: hir::ExprId,
+		args: Vec<hir::ExprId>,
+		pos: Span,
+	},
+	Deref {
+		val: hir::ExprId,
+		pos: Span,
+	},
+}
+
+impl ImmPlace {
+	/// `place` as a mutable place: built again through `IndexMut` or `DerefMut` over a mutable
+	/// base, or a field or element of one; `None` if it cannot be.
+	pub fn to_mut(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		place: hir::ExprId,
+	) -> Status<Option<hir::ExprId>> {
+		let it = *ctx.cre.get(place);
+		if it.category == hir::ExprCategory::LValueMut {
+			return Status::Success(Some(place));
+		}
+		if let Some(imm) = ctx.cmap.imm_places.get(&place).cloned() {
+			return match imm {
+				ImmPlace::Index { target, args, pos } => {
+					let target = Self::base_mut(ctx, sum, target)?;
+					operator_p::index_place(ctx, sum, target, &args, true, pos).map(Some)
+				}
+				ImmPlace::Deref { val, pos } => {
+					let val = Self::base_mut(ctx, sum, val)?;
+					op_unary_p::deref_place(ctx, sum, val, true, pos).map(Some)
+				}
+			};
+		}
+		let rebuilt = match it.kind {
+			hir::ExprKind::Field { target, idx } => {
+				Self::to_mut(ctx, sum, target)?.map(|target| hir::ExprKind::Field { target, idx })
+			}
+			hir::ExprKind::Index { target, index } => {
+				let target_ty = ctx.resolve_infer(ctx.cre.get(target).ety);
+				if matches!(ctx.get(target_ty).kind, hir::TypeKind::Array(..)) {
+					Self::to_mut(ctx, sum, target)?.map(|target| hir::ExprKind::Index { target, index })
+				} else {
+					None
+				}
+			}
+			_ => None,
+		};
+		Status::Success(rebuilt.map(|kind| {
+			hir::Expr {
+				kind,
+				category: hir::ExprCategory::LValueMut,
+				..it
+			}
+			.push(ctx.cre)
+		}))
+	}
+
+	/// The base of a rebuilt place: mutable when it is a place, else as it is.
+	fn base_mut(ctx: &mut Ctx, sum: &mut Summary, base: hir::ExprId) -> Status<hir::ExprId> {
+		if ctx.cre.get(base).category == hir::ExprCategory::RValue {
+			return Status::Success(base);
+		}
+		Status::Success(Self::to_mut(ctx, sum, base)?.unwrap_or(base))
+	}
+}
 
 
 pub struct ExprLow;
