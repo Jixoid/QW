@@ -261,6 +261,11 @@ pub enum Expr {
 	},
 	/// Ends a fragment invocation without writing its outputs (`OpDemoteToHelperInvocation`).
 	Demote,
+	/// The number of elements of the runtime array `target` points to.
+	ArrayLength {
+		target: Value,
+		kind: TypeId,
+	},
 
 	Gep {
 		target: Value,
@@ -387,6 +392,7 @@ impl Expr {
 			Expr::Syscall { .. } => true,
 			Expr::ReadBuiltin { .. } => true,
 			Expr::Demote => false,
+			Expr::ArrayLength { .. } => true,
 
 			Expr::Gep { .. } | Expr::GepDyn { .. } => true,
 			Expr::Select { .. } => true,

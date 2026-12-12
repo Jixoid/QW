@@ -11,115 +11,131 @@
 use qwc_mir::{self as mir, TypeKind};
 use rspirv::dr::{self, Builder, Operand};
 use rspirv::spirv::{
-	BuiltIn, Capability, Decoration, ExecutionMode, ExecutionModel, FunctionControl, Op,
-	StorageClass, Word,
+	BuiltIn, Capability, Decoration, ExecutionMode, ExecutionModel, Op, StorageClass, Word,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{type_p::TypeLow, value_p::ModCtx};
 
 
-/// A shader entry point becomes a `void()` function that reads the pipeline inputs from
-/// `Input`/`PushConstant` variables, calls the QW function and writes its result to `Output`
-/// variables.
+/// A shader entry point is emitted as a `void()` function: its prologue reads the pipeline inputs
+/// from `Input`/`PushConstant` variables and binds them to its parameters, and each `return`
+/// writes the result to `Output` variables. Resources stay pointers to their variables, which
+/// never cross a call.
 pub struct EntryLow;
 
+/// The variables of one entry point, made before the functions.
+pub struct EntryIo {
+	/// Per input: the value, its variable, and for a push constant its explicitly laid out type.
+	pub inputs: Vec<(mir::IoValue, Word, Option<Word>)>,
+	pub outputs: Vec<(mir::IoValue, Word)>,
+}
+
 impl EntryLow {
-	pub fn low_all(
+	/// The pipeline variables of every entry point.
+	pub fn declare_io(
 		b: &mut Builder,
 		cre: &mir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 	) -> Result<(), String> {
-		let calls = Self::call_graph(b.module_ref(), m);
 		for ep in cre.entries() {
-			let name = cre.sym_str(cre.get(ep.fun).name).to_string();
-			Self::low(b, cre, ty_low, m, &calls, ep, &name)
-				.map_err(|e| format!("{e} (in entry point `{name}`)"))?;
+			let mut io = EntryIo {
+				inputs: vec![],
+				outputs: vec![],
+			};
+			for value in &ep.inputs {
+				let (var, pc) = Self::variable(b, cre, ty_low, m, value, StorageClass::Input)?;
+				io.inputs.push((*value, var, pc));
+			}
+			for value in &ep.outputs {
+				let (var, _) = Self::variable(b, cre, ty_low, m, value, StorageClass::Output)?;
+				io.outputs.push((*value, var));
+			}
+			m.entries.insert(ep.fun, io);
 		}
 		Ok(())
 	}
 
-	fn low(
+	/// The value of the parameter `idx` of the entry point `io`: the loaded input, or the
+	/// resource's variable.
+	pub fn param(
 		b: &mut Builder,
 		cre: &mir::Krate,
 		ty_low: &mut TypeLow,
-		m: &mut ModCtx,
-		calls: &FxHashMap<Word, (Vec<Word>, Vec<Word>)>,
-		ep: &mir::EntryPoint,
-		name: &str,
+		io: &EntryIo,
+		idx: u32,
+		ty: mir::TypeId,
+	) -> Result<Word, String> {
+		let err = |e: dr::Error| e.to_string();
+		let Some(&(value, var, pc)) = io
+			.inputs
+			.iter()
+			.find(|(v, ..)| v.slot == mir::IoSlot::Param(idx))
+		else {
+			return Err(format!("parameter {idx} is not a pipeline value"));
+		};
+		if let mir::IoKind::Resource { .. } = value.kind {
+			return Ok(var);
+		}
+		let ty_w = ty_low.low(b, cre, ty)?;
+		Ok(match pc {
+			Some(explicit) if explicit != ty_w => {
+				let loaded = b.load(explicit, None, var, None, []).map_err(err)?;
+				b.copy_logical(ty_w, None, loaded).map_err(err)?
+			}
+			_ => b.load(ty_w, None, var, None, []).map_err(err)?,
+		})
+	}
+
+	/// Writes `res`, the value the entry point `io` returns, to its outputs.
+	pub fn write_outputs(
+		b: &mut Builder,
+		cre: &mir::Krate,
+		ty_low: &mut TypeLow,
+		io: &EntryIo,
+		res: Option<Word>,
 	) -> Result<(), String> {
 		let err = |e: dr::Error| e.to_string();
-		let TypeKind::Fun { args, ret } = cre.get(cre.get(ep.fun).ety).kind else {
-			return Err("not a function".to_string());
-		};
-		let args: Vec<mir::TypeId> = cre.extra_get(args).collect();
-
-		// Variables
-		let mut interface = vec![];
-		let mut ins = Vec::with_capacity(ep.inputs.len());
-		for io in &ep.inputs {
-			let (var, pc) = Self::variable(b, cre, ty_low, m, io, StorageClass::Input)?;
-			interface.push(var);
-			ins.push((io, var, pc));
-		}
-		let mut outs = Vec::with_capacity(ep.outputs.len());
-		for io in &ep.outputs {
-			let (var, _) = Self::variable(b, cre, ty_low, m, io, StorageClass::Output)?;
-			interface.push(var);
-			outs.push((io, var));
-		}
-
-		// Body
-		let void = b.type_void();
-		let fn_ty = b.type_function(void, []);
-		let wrapper = b
-			.begin_function(void, None, FunctionControl::NONE, fn_ty)
-			.map_err(err)?;
-		b.begin_block(None).map_err(err)?;
-
-		let mut call_args = vec![];
-		for (idx, &arg) in args.iter().enumerate() {
-			if matches!(cre.get(arg).kind, TypeKind::Unit) {
+		for &(value, var) in &io.outputs {
+			let Some(res) = res else {
 				continue;
-			}
-			let Some(&(_, var, pc)) = ins
-				.iter()
-				.find(|(io, ..)| io.slot == mir::IoSlot::Param(idx as u32))
-			else {
-				return Err(format!("parameter {idx} is not a pipeline value"));
 			};
-			let ty_w = ty_low.low(b, cre, arg)?;
-			let val = match pc {
-				Some(explicit) => {
-					let loaded = b.load(explicit, None, var, None, []).map_err(err)?;
-					b.copy_logical(ty_w, None, loaded).map_err(err)?
-				}
-				None => b.load(ty_w, None, var, None, []).map_err(err)?,
-			};
-			call_args.push(val);
-		}
-
-		let ret_w = ty_low.low(b, cre, ret)?;
-		let res = b
-			.function_call(ret_w, None, m.symbols[&ep.fun], call_args)
-			.map_err(err)?;
-		for (io, var) in outs {
-			let val = match io.slot {
+			let val = match value.slot {
 				mir::IoSlot::RetField(idx) => {
-					let ty_w = ty_low.low(b, cre, io.ty)?;
+					let ty_w = ty_low.low(b, cre, value.ty)?;
 					b.composite_extract(ty_w, None, res, [idx]).map_err(err)?
 				}
 				_ => res,
 			};
 			b.store(var, val, None, []).map_err(err)?;
 		}
-		b.ret().map_err(err)?;
-		b.end_function().map_err(err)?;
+		Ok(())
+	}
+
+	/// `OpEntryPoint` and the execution modes of every entry point.
+	pub fn register_all(b: &mut Builder, cre: &mir::Krate, m: &ModCtx) -> Result<(), String> {
+		let calls = Self::call_graph(b.module_ref(), m);
+		for ep in cre.entries() {
+			let name = cre.sym_str(cre.get(ep.fun).name).to_string();
+			Self::register(b, m, &calls, ep, &name);
+		}
+		Ok(())
+	}
+
+	fn register(
+		b: &mut Builder,
+		m: &ModCtx,
+		calls: &FxHashMap<Word, (Vec<Word>, Vec<Word>)>,
+		ep: &mir::EntryPoint,
+		name: &str,
+	) {
+		let wrapper = m.symbols[&ep.fun];
 
 		// SPIR-V 1.4+ lists every module-level variable the entry point reaches
+		let mut interface = vec![];
 		let mut seen = FxHashSet::default();
-		let mut stack = vec![m.symbols[&ep.fun]];
+		let mut stack = vec![wrapper];
 		while let Some(f) = stack.pop() {
 			if !seen.insert(f) {
 				continue;
@@ -156,7 +172,6 @@ impl EntryLow {
 			}
 			mir::ShaderStage::Vertex => {}
 		}
-		Ok(())
 	}
 
 	/// The variable of one pipeline value; for a push constant, also the explicitly laid out type
@@ -175,13 +190,42 @@ impl EntryLow {
 					return Err("a push constant must be a struct".to_string());
 				}
 				let explicit = ty_low.explicit(b, cre, io.ty, mir::LayoutRule::Natural, false)?;
-				b.decorate(explicit, Decoration::Block, []);
+				if m.blocks.insert(explicit) {
+					b.decorate(explicit, Decoration::Block, []);
+				}
 				let ptr = b.type_pointer(None, StorageClass::PushConstant, explicit);
 				let var = b.variable(ptr, None, StorageClass::PushConstant, None);
 				Ok((var, Some(explicit)))
 			}
-			mir::IoKind::Resource { .. } => {
-				Err("SPIR-V: resource parameters are not supported yet".to_string())
+			mir::IoKind::Resource {
+				group,
+				binding,
+				writable,
+			} => {
+				let TypeKind::Ptr {
+					space,
+					pointee: Some(pointee),
+				} = cre.get(io.ty).kind
+				else {
+					return Err("SPIR-V: a buffer resource must be a reference".to_string());
+				};
+				let sc = crate::type_p::storage_class(space)?;
+				let ptr = ty_low.pointer_type(b, cre, pointee, sc)?;
+				// A runtime array's block is decorated when it is made
+				if !matches!(cre.get(pointee).kind, TypeKind::RuntimeArray(_)) {
+					let rule = TypeLow::root_rule(sc);
+					let block = ty_low.explicit(b, cre, pointee, rule.rule, rule.row_major)?;
+					if m.blocks.insert(block) {
+						b.decorate(block, Decoration::Block, []);
+					}
+				}
+				let var = b.variable(ptr, None, sc, None);
+				b.decorate(var, Decoration::DescriptorSet, [group.into()]);
+				b.decorate(var, Decoration::Binding, [binding.into()]);
+				if !writable && sc == StorageClass::StorageBuffer {
+					b.decorate(var, Decoration::NonWritable, []);
+				}
+				Ok((var, None))
 			}
 			mir::IoKind::Location(loc) => {
 				if matches!(cre.get(io.ty).kind, TypeKind::Bool) {
@@ -294,11 +338,18 @@ impl EntryLow {
 
 	/// For each function: the module-level variables it names and the functions it calls.
 	fn call_graph(module: &dr::Module, m: &ModCtx) -> FxHashMap<Word, (Vec<Word>, Vec<Word>)> {
+		let io_vars = m.entries.values().flat_map(|io| {
+			io.inputs
+				.iter()
+				.map(|i| i.1)
+				.chain(io.outputs.iter().map(|o| o.1))
+		});
 		let globals: FxHashSet<Word> = m
 			.interface
 			.iter()
 			.chain(m.builtins.values())
 			.copied()
+			.chain(io_vars)
 			.collect();
 		let mut graph = FxHashMap::default();
 		for f in &module.functions {

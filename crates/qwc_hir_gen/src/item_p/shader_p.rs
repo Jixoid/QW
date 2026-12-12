@@ -252,7 +252,20 @@ impl ShaderIo {
 					}
 					"push_constant".to_string()
 				}
-				hir::IoKind::Resource { group, binding } => format!("group = {group}, binding = {binding}"),
+				hir::IoKind::Resource { group, binding } => {
+					if !matches!(ctx.get(ty).kind, hir::TypeKind::Ref { .. }) {
+						let ty = ctx.type_name(sum, ty);
+						ret_err!(
+							sum,
+							Message::error(
+								TYPE_X_CANNOT_BE_X
+									.args(&[&ty, "a buffer: it must be a reference (`&T`, `&mut [T]`)"]),
+								Label::new_pos(pos)
+							)
+						);
+					}
+					format!("group = {group}, binding = {binding}")
+				}
 			};
 			if seen.contains(&(name.clone(), output)) {
 				let dir = if output { "outputs" } else { "inputs" };

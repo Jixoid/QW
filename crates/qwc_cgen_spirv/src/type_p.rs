@@ -17,7 +17,9 @@ use rustc_hash::FxHashMap;
 
 pub struct TypeLow {
 	type_cache: FxHashMap<TypeId, Word>,
-	ptr_cache: FxHashMap<(TypeId, StorageClass), Word>,
+	ptr_cache: FxHashMap<(TypeId, StorageClass, mir::StructRule), Word>,
+	/// The block around a runtime array, per element type and rule.
+	block_cache: FxHashMap<(TypeId, mir::StructRule), Word>,
 	int_words: FxHashMap<Word, (u32, bool)>,
 	/// rspirv does not deduplicate constants; equal constants must share an id, or types built
 	/// from them (array lengths) would differ.
@@ -35,6 +37,7 @@ impl TypeLow {
 			const_cache: FxHashMap::default(),
 			bool_cache: FxHashMap::default(),
 			explicit_cache: FxHashMap::default(),
+			block_cache: FxHashMap::default(),
 		}
 	}
 
@@ -105,8 +108,7 @@ impl TypeLow {
 				let pointee = pointee.ok_or_else(|| {
 					"SPIR-V: pointer without a pointee type (untyped pointers are not supported)".to_string()
 				})?;
-				let inner_w = self.low(b, cre, pointee)?;
-				b.type_pointer(None, sc, inner_w)
+				self.pointer_type(b, cre, pointee, sc)?
 			}
 			TypeKind::Fun { args, ret } => {
 				let ret_w = self.low(b, cre, ret)?;
@@ -150,6 +152,7 @@ impl TypeLow {
 			TypeKind::Slice(..) => {
 				return Err("SPIR-V: slices are not supported yet".to_string());
 			}
+			TypeKind::RuntimeArray(_) => self.explicit(b, cre, ty, mir::LayoutRule::Natural, false)?,
 		};
 
 		self.type_cache.insert(ty, word);
@@ -173,6 +176,11 @@ impl TypeLow {
 			cre,
 			default: mir::LayoutRule::Std430,
 		};
+		// The plain type first: rspirv matches a later plain type to the first equal one, and
+		// memory that is not shared must not have explicit layout
+		if matches!(cre.get(ty).kind, TypeKind::Struct(..) | TypeKind::Array(..)) {
+			self.low(b, cre, ty)?;
+		}
 		let word = match cre.get(ty).kind {
 			TypeKind::Struct(rng, own) => {
 				let rule = match own.rule {
@@ -208,6 +216,14 @@ impl TypeLow {
 				}
 				w
 			}
+			TypeKind::RuntimeArray(elem) => {
+				let elem_w = self.explicit(b, cre, elem, rule, row_major)?;
+				let id = b.id();
+				let w = b.type_runtime_array_id(Some(id), elem_w);
+				let stride = lay.array_stride(elem, rule, row_major) as u32;
+				b.decorate(w, Decoration::ArrayStride, [stride.into()]);
+				w
+			}
 			TypeKind::Array(elem, len) => {
 				let elem_w = self.explicit(b, cre, elem, rule, row_major)?;
 				let u32_ty = self.int_type(b, 32, false);
@@ -224,6 +240,62 @@ impl TypeLow {
 		Ok(word)
 	}
 
+	/// Whether memory in `sc` is laid out explicitly, shared with the host.
+	pub fn is_explicit(sc: StorageClass) -> bool {
+		matches!(
+			sc,
+			StorageClass::Uniform
+				| StorageClass::StorageBuffer
+				| StorageClass::PushConstant
+				| StorageClass::PhysicalStorageBuffer
+		)
+	}
+
+	/// The rule of a value that sits directly in `sc`: std140 for uniform buffers, std430 (or
+	/// the struct's own) elsewhere.
+	pub fn root_rule(sc: StorageClass) -> mir::StructRule {
+		let rule = match sc {
+			StorageClass::Uniform => mir::LayoutRule::Std140,
+			_ => mir::LayoutRule::Natural,
+		};
+		mir::StructRule {
+			rule,
+			row_major: false,
+		}
+	}
+
+	/// The rule of the members of `parent`, a value laid out by `rule`.
+	pub fn inner_rule(cre: &mir::Krate, rule: mir::StructRule, parent: TypeId) -> mir::StructRule {
+		match cre.get(parent).kind {
+			TypeKind::Struct(_, own) => mir::StructRule {
+				rule: match own.rule {
+					mir::LayoutRule::Natural => rule.rule,
+					own => own,
+				},
+				row_major: rule.row_major || own.row_major,
+			},
+			_ => rule,
+		}
+	}
+
+	/// The explicitly laid out type `ty` has in the memory `mem`, where that differs from `ty`.
+	pub fn explicit_of(
+		&mut self,
+		b: &mut Builder,
+		cre: &mir::Krate,
+		ty: TypeId,
+		mem: crate::value_p::PtrInfo,
+	) -> Result<Option<Word>, String> {
+		if !Self::is_explicit(mem.sc)
+			|| !matches!(cre.get(ty).kind, TypeKind::Struct(..) | TypeKind::Array(..))
+		{
+			return Ok(None);
+		}
+		let explicit = self.explicit(b, cre, ty, mem.rule.rule, mem.rule.row_major)?;
+		// rspirv gives a plain type made after an equal explicit one the same id
+		Ok((explicit != self.low(b, cre, ty)?).then_some(explicit))
+	}
+
 	pub fn pointer_type(
 		&mut self,
 		b: &mut Builder,
@@ -231,13 +303,54 @@ impl TypeLow {
 		elem_ty: TypeId,
 		sc: StorageClass,
 	) -> Result<Word, String> {
-		if let Some(&w) = self.ptr_cache.get(&(elem_ty, sc)) {
+		self.pointer_type_in(b, cre, elem_ty, sc, Self::root_rule(sc))
+	}
+
+	/// A pointer into `sc` to `elem_ty` laid out by `rule`.
+	pub fn pointer_type_in(
+		&mut self,
+		b: &mut Builder,
+		cre: &mir::Krate,
+		elem_ty: TypeId,
+		sc: StorageClass,
+		rule: mir::StructRule,
+	) -> Result<Word, String> {
+		let rule = if Self::is_explicit(sc) {
+			rule
+		} else {
+			mir::StructRule::NATURAL
+		};
+		if let Some(&w) = self.ptr_cache.get(&(elem_ty, sc, rule)) {
 			return Ok(w);
 		}
-		let inner_w = self.low(b, cre, elem_ty)?;
+		let inner_w = match cre.get(elem_ty).kind {
+			TypeKind::RuntimeArray(_) => self.block(b, cre, elem_ty, rule)?,
+			_ if Self::is_explicit(sc) => self.explicit(b, cre, elem_ty, rule.rule, rule.row_major)?,
+			_ => self.low(b, cre, elem_ty)?,
+		};
 		let ptr_w = b.type_pointer(None, sc, inner_w);
-		self.ptr_cache.insert((elem_ty, sc), ptr_w);
+		self.ptr_cache.insert((elem_ty, sc, rule), ptr_w);
 		Ok(ptr_w)
+	}
+
+	/// `struct { T[] }`, the block a buffer of the runtime array `arr` is.
+	fn block(
+		&mut self,
+		b: &mut Builder,
+		cre: &mir::Krate,
+		arr: TypeId,
+		rule: mir::StructRule,
+	) -> Result<Word, String> {
+		if let Some(&w) = self.block_cache.get(&(arr, rule)) {
+			return Ok(w);
+		}
+		let arr_w = self.explicit(b, cre, arr, rule.rule, rule.row_major)?;
+		let id = b.id();
+		let w = b.type_struct_id(Some(id), [arr_w]);
+		b.member_decorate(w, 0, Decoration::Offset, [0u32.into()]);
+		b.decorate(w, Decoration::Block, []);
+		self.block_cache.insert((arr, rule), w);
+		Ok(w)
 	}
 }
 

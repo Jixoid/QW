@@ -68,7 +68,12 @@ pub enum IoKind {
 	Location(u32),
 	Builtin(Builtin),
 	PushConstant,
-	Resource { group: u32, binding: u32 },
+	/// A buffer bound to a descriptor; `writable` unless taken by a shared reference.
+	Resource {
+		group: u32,
+		binding: u32,
+		writable: bool,
+	},
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

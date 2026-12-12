@@ -79,6 +79,8 @@ impl TypeLow {
 				ictx.ctx.struct_type(&[ptr_ty, len_ty], false).into()
 			}
 
+			TypeKind::RuntimeArray(..) => unreachable!("runtime arrays are made in GPU dialects only"),
+
 			TypeKind::Struct(rng, _) => {
 				let mut types: Vec<BasicTypeEnum> = Vec::new();
 				for id in ictx.cre.extra_get(rng) {

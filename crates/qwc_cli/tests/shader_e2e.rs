@@ -623,8 +623,8 @@ pub fun cs_main() {
 	);
 	assert_eq!(
 		asm.matches("OpFunction ").count(),
-		7,
-		"expected the entry point, its wrapper and one instance per function and space:\n{asm}"
+		6,
+		"expected the entry point plus one instance per function and space:\n{asm}"
 	);
 }
 
@@ -1152,4 +1152,130 @@ fn spirv_stage_rule_errors() {
 	for (src, code) in cases {
 		env.compile_err(&format!("{p}{src}"), code);
 	}
+}
+
+#[test]
+fn spirv_buffer_resources() {
+	let env = ShaderTestEnv::new("buffer_resources");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+struct Particle { pub pos: vec3; pub vel: vec3; pub life: f32; }
+
+struct Sim { pub dt: f32; pub gravity: vec3; }
+
+fun step(parts: &:3 mut [Particle], i: usize, dt: f32) {
+	parts[i].life = parts[i].life - dt;
+}
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] parts: &mut [Particle],
+	![group = 0, binding = 1] weights: &[f32],
+	![group = 1, binding = 0] sim: &Sim,
+) {
+	let i = gid.x as usize;
+	if i < parts.len() {
+		let w = weights[i % weights.len()];
+		var p = parts[i];
+		p.vel = p.vel + sim.gravity * (sim.dt * w);
+		p.pos = p.pos + p.vel * sim.dt;
+		parts[i] = p;
+		step(parts, i, sim.dt);
+	}
+}
+"#,
+	);
+	for needle in [
+		"OpTypeRuntimeArray",
+		"ArrayStride 32",
+		"ArrayStride 4",
+		"Offset 28",
+		"DescriptorSet 1",
+		"NonWritable",
+		"OpArrayLength",
+		"OpCopyLogical",
+		"StorageBuffer",
+		"OpTypePointer Uniform",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	assert_eq!(
+		dis.matches("OpFunction ").count(),
+		2,
+		"the entry point and `step`:\n{dis}"
+	);
+}
+
+#[test]
+fn spirv_buffer_resource_errors() {
+	let env = ShaderTestEnv::new("buffer_resource_errors");
+	env.compile_err(
+		"![compute] pub fun a(![group = 0, binding = 0] x: f32) {}",
+		"E006b",
+	);
+	let (out, _) = env.run_compile(
+		"struct S { pub a: f32; }\nfun f(s: &:2 S) -> f32 { s.a }\n![compute] pub fun a(![group = 0, binding = 0] s: &S) { let _x = f(s); }",
+		&[],
+	);
+	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+	assert!(
+		!out.status.success() && stderr.contains("uniform buffer cannot be passed to a function"),
+		"expected the uniform buffer error:\n{stderr}"
+	);
+}
+
+#[test]
+fn spirv_bufptr_device_address() {
+	let env = ShaderTestEnv::new("bufptr");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+struct Particle { pub pos: vec3; pub life: f32; }
+
+struct Push { pub parts: BufPtr<[Particle]>; pub one: BufPtr<Particle>; pub dt: f32; }
+
+![compute(64)]
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: Push) {
+	let i = gid.x as usize;
+	var parts = pc.parts;
+	let life = parts[i].life;
+	parts[i].life = life - pc.dt;
+	parts[i + 1] = parts[i];
+	var one = pc.one;
+	one.^.pos = parts.^[i].pos;
+	var q = BufPtr::<f32>::from_addr(one.addr() + 16);
+	q.^ = 2.0;
+}
+"#,
+	);
+	for needle in [
+		"OpCapability PhysicalStorageBufferAddresses",
+		"OpMemoryModel PhysicalStorageBuffer64 GLSL450",
+		"OpTypePointer PhysicalStorageBuffer",
+		"OpConvertUToPtr",
+		"OpConvertPtrToU",
+		"Aligned 16",
+		"Aligned 4",
+		"ArrayStride 16",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_logical_pointer_from_integer_is_rejected() {
+	let env = ShaderTestEnv::new("int_to_logical_ptr");
+	let (out, _) = env.run_compile(
+		"![compute] pub fun a() { let n: u64 = 16; unsafe { let p = n as ^:3 mut f32; p.^ = 1.0; } }",
+		&[],
+	);
+	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
+	assert!(
+		!out.status.success() && stderr.contains("only a physical storage buffer pointer"),
+		"expected the pointer error:\n{stderr}"
+	);
 }

@@ -211,7 +211,18 @@ impl TypeLow {
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
 			&& addr.is_none()
 		{
-			addr = HiddenSpace::hole(ctx, sum, it.pos)?;
+			addr = if ctx.cmap.resource_param {
+				// A read-only struct is a uniform buffer; anything else a storage buffer
+				let uniform = !ism && !matches!(ctx.get(kind).kind, hir::TypeKind::Slice(..));
+				let space = if uniform {
+					qwc_target::GpuAddrSpace::Uniform
+				} else {
+					qwc_target::GpuAddrSpace::StorageBuffer
+				};
+				Some(HiddenSpace::const_space(ctx, space))
+			} else {
+				HiddenSpace::hole(ctx, sum, it.pos)?
+			};
 		}
 		HiddenSpace::note(ctx, addr);
 		if !ctx

@@ -278,8 +278,13 @@ impl SymbLow {
 		for (idx, ty) in params.into_iter().enumerate() {
 			let idx = idx as u32;
 			if let Some(attr) = ctx.src.io_of(hir::IoOwner::Param(id, idx)) {
+				let writable = matches!(ctx.get(ty).kind, hir::TypeKind::Ref { ism: true, .. });
 				let ty = TypeLow::low(ctx, sum, ty)?;
-				inputs.push(Self::io_value(mir::IoSlot::Param(idx), ty, attr));
+				let mut value = Self::io_value(mir::IoSlot::Param(idx), ty, attr);
+				if let mir::IoKind::Resource { writable: w, .. } = &mut value.kind {
+					*w = writable;
+				}
+				inputs.push(value);
 			}
 		}
 
@@ -323,7 +328,11 @@ impl SymbLow {
 		let kind = match attr.kind {
 			hir::IoKind::Location(loc) => mir::IoKind::Location(loc),
 			hir::IoKind::PushConstant => mir::IoKind::PushConstant,
-			hir::IoKind::Resource { group, binding } => mir::IoKind::Resource { group, binding },
+			hir::IoKind::Resource { group, binding } => mir::IoKind::Resource {
+				group,
+				binding,
+				writable: false,
+			},
 			hir::IoKind::Builtin(b) => mir::IoKind::Builtin(Self::builtin(b)),
 		};
 

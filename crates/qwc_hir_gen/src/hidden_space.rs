@@ -245,9 +245,15 @@ impl HiddenSpace {
 					_ => None,
 				}
 			}
-			hir::ExprKind::Field { target, .. } | hir::ExprKind::Index { target, .. } => {
-				Self::of_place(ctx, target)
+			// An index through a reference (`r[i]` with `r: &[T]`) is in the reference's space
+			hir::ExprKind::Index { target, .. } => {
+				let target_ty = ctx.resolve_infer(ctx.cre.get(target).ety);
+				match ctx.get(target_ty).kind {
+					hir::TypeKind::Ref { addrspace, .. } | hir::TypeKind::Ptr { addrspace, .. } => addrspace,
+					_ => Self::of_place(ctx, target),
+				}
 			}
+			hir::ExprKind::Field { target, .. } => Self::of_place(ctx, target),
 			_ => Some(Self::const_space(ctx, GpuAddrSpace::Function)),
 		}
 	}

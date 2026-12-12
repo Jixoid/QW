@@ -103,6 +103,7 @@ lang_keys! {
 	Trait "trait::Neg" => TraitNeg,
 	Trait "trait::Not" => TraitNot,
 	Trait "trait::Deref" => TraitDeref,
+	Trait "trait::DerefMut" => TraitDerefMut,
 	Trait "trait::Index" => TraitIndex,
 	Trait "trait::IndexMut" => TraitIndexMut,
 	Trait "trait::PartialEq" => TraitPartialEq,

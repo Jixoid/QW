@@ -80,13 +80,8 @@ impl SymbLow {
 			let var_id = m.symbols[&sym_id];
 			let ptr_ty = ty_low.pointer_type(b, cre, sym.ety, StorageClass::Private)?;
 			b.variable(ptr_ty, Some(var_id), StorageClass::Private, init);
-			m.globals.insert(
-				sym_id,
-				PtrInfo {
-					pointee: sym.ety,
-					sc: StorageClass::Private,
-				},
-			);
+			m.globals
+				.insert(sym_id, PtrInfo::new(sym.ety, StorageClass::Private));
 			m.interface.push(var_id);
 		}
 
@@ -136,17 +131,31 @@ impl SymbLow {
 			return Err(format!("expected function type for symbol {:?}", sym_id));
 		};
 
-		let ret_w = ty_low.low(b, cre, ret)?;
-		let fn_ty_w = ty_low.low(b, cre, sym.ety)?;
+		// An entry point takes and returns nothing; its prologue reads the parameters
+		let is_entry = m.entries.contains_key(&sym_id);
+		let (ret_w, fn_ty_w) = if is_entry {
+			let void = b.type_void();
+			(void, b.type_function(void, []))
+		} else {
+			(ty_low.low(b, cre, ret)?, ty_low.low(b, cre, sym.ety)?)
+		};
 
 		b.begin_function(ret_w, Some(fn_id), FunctionControl::NONE, fn_ty_w)
 			.map_err(err)?;
 
 		let is_void = matches!(cre.get(ret).kind, TypeKind::Unit);
 		let mut fctx = FunCtx::new((!is_void).then_some(ret));
+		fctx.entry = is_entry.then_some(sym_id);
 
 		// Parameters. `()` parameters are dropped from the signature but keep their index.
 		for arg_id in cre.extra_get(args) {
+			if is_entry {
+				// Bound in the prologue
+				fctx.param_map.push(0);
+				fctx.param_ty.push(0);
+				fctx.param_ptr.push(ptr_info_of_type(cre, arg_id)?);
+				continue;
+			}
 			if matches!(cre.get(arg_id).kind, TypeKind::Unit) {
 				fctx.param_map.push(0);
 				fctx.param_ty.push(0);
@@ -157,7 +166,18 @@ impl SymbLow {
 			let param_w = b.function_parameter(arg_w).map_err(err)?;
 			fctx.param_map.push(param_w);
 			fctx.param_ty.push(arg_w);
-			fctx.param_ptr.push(ptr_info_of_type(cre, arg_id)?);
+			let ptr = ptr_info_of_type(cre, arg_id)?;
+			if ptr.is_some_and(|p| p.sc == StorageClass::Uniform) {
+				return Err(
+					"SPIR-V: a uniform buffer cannot be passed to a function; pass its value (`buf.^`)"
+						.to_string(),
+				);
+			}
+			// A buffer passed to a function (until such functions are inlined)
+			if ptr.is_some_and(|p| p.sc == StorageClass::StorageBuffer) {
+				m.capability(rspirv::spirv::Capability::VariablePointersStorageBuffer);
+			}
+			fctx.param_ptr.push(ptr);
 		}
 
 		// Labels
@@ -184,6 +204,17 @@ impl SymbLow {
 				for &blk in &reachable {
 					for inst_id in cre.extra_get(cre.get(blk).insts) {
 						InstLow::low_alloca(b, cre, ty_low, &mut fctx, inst_id)?;
+					}
+				}
+				if is_entry {
+					let io = &m.entries[&sym_id];
+					for (idx, arg_id) in cre.extra_get(args).enumerate() {
+						if matches!(cre.get(arg_id).kind, TypeKind::Unit) {
+							continue;
+						}
+						let word = crate::entry_p::EntryLow::param(b, cre, ty_low, io, idx as u32, arg_id)?;
+						fctx.param_map[idx] = word;
+						fctx.param_ty[idx] = ty_low.low(b, cre, arg_id)?;
 					}
 				}
 			}

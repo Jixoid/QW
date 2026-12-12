@@ -708,3 +708,44 @@ impl vec4<f32> {
 	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec4<f32>;
 	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec4<f32>;
 }
+
+
+// A buffer device address seen as a pointer to `T`; `p.^` reads and writes through it.
+generic<T> {
+	![cfg(arch = "spirv")]
+	pub struct BufPtr { raw: ^:5 mut T; }
+}
+
+generic<T> {
+	![cfg(arch = "spirv")]
+	impl BufPtr<T> {
+		pub fun from_addr(addr: u64) -> BufPtr<T> { unsafe { BufPtr::<T> { raw: addr as ^:5 mut T } } }
+		pub fun addr(self) -> u64 { unsafe { self.raw as u64 } }
+	}
+
+	![cfg(arch = "spirv")]
+	impl BufPtr<T>: Deref {
+		type Output = T;
+		fun deref(&self) -> &:5 T { unsafe { self.^.raw.^.& } }
+	}
+
+	![cfg(arch = "spirv")]
+	impl BufPtr<T>: DerefMut {
+		type Output = T;
+		fun deref_mut(&mut self) -> &:5 mut T { unsafe { self.^.raw.^.&mut } }
+	}
+}
+
+generic<T> {
+	![cfg(arch = "spirv")]
+	impl BufPtr<[T]>: Index<usize> {
+		type Output = T;
+		fun index(&self, idx: usize) -> &:5 T { unsafe { self.^.raw.^[idx].& } }
+	}
+
+	![cfg(arch = "spirv")]
+	impl BufPtr<[T]>: IndexMut<usize> {
+		type Output = T;
+		fun index_mut(&mut self, idx: usize) -> &:5 mut T { unsafe { self.^.raw.^[idx].&mut } }
+	}
+}

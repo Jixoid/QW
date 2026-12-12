@@ -36,6 +36,7 @@ pub struct TypeInterner<'a> {
 	ty_ptr: FxHashMap<(u16, Option<TypeId>), TypeId>,
 	ty_fatptr: FxHashMap<u16, TypeId>,
 	ty_fatptrint: FxHashMap<u16, TypeId>,
+	ty_runtime_array: FxHashMap<TypeId, TypeId>,
 
 	// Int (signed)
 	ty_i8: TypeId,
@@ -79,6 +80,7 @@ impl<'a> TypeInterner<'a> {
 			ty_ptr: FxHashMap::default(),
 			ty_fatptr: FxHashMap::default(),
 			ty_fatptrint: FxHashMap::default(),
+			ty_runtime_array: FxHashMap::default(),
 
 			// Int
 			ty_i8: Type {
@@ -235,6 +237,16 @@ impl<'a> TypeInterner<'a> {
 				Success(id)
 			}
 		}
+	}
+
+	pub fn ty_runtime_array(&mut self, cre: &mut Krate, elem: TypeId) -> TypeId {
+		*self.ty_runtime_array.entry(elem).or_insert_with(|| {
+			Type {
+				kind: TypeKind::RuntimeArray(elem),
+				layout: qwc_mir::Layout::new_dsat(),
+			}
+			.push(cre)
+		})
 	}
 
 	pub fn ty_fatptrint(

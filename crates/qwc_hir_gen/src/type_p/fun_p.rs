@@ -34,7 +34,16 @@ pub fn low_fun(
 				panic!()
 			};
 
-			let id = hir::Thing::NamedType(name.sid(), TypeLow::low(ctx, sum, kind)?).push(ctx.cre);
+			let resource = ctx
+				.src
+				.get_attached(id)
+				.is_some_and(|attrs: &Vec<ast::Attribute>| {
+					attrs.iter().any(|a| ctx.sin.str(a.ident.sid()) == "group")
+				});
+			ctx.cmap.resource_param = resource;
+			let ty = TypeLow::low(ctx, sum, kind);
+			ctx.cmap.resource_param = false;
+			let id = hir::Thing::NamedType(name.sid(), ty?).push(ctx.cre);
 
 			ctn.push(id);
 		}

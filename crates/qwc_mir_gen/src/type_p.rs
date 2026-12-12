@@ -201,6 +201,12 @@ impl TypeLow {
 
 		use hir::TypeKind::*;
 		let it = match ctx.get(id).kind {
+			// No fat pointers: a slice is a pointer to a runtime array, its length kept by the buffer
+			Slice(elem) if specified => {
+				let elem = Self::low(ctx, sum, elem)?;
+				let arr = ctx.tin.ty_runtime_array(ctx.cre, elem);
+				ctx.tin.ty_ptr_to(ctx.cre, sum, addr, Some(arr))?
+			}
 			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
 
 			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,

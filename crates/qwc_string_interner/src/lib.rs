@@ -74,6 +74,7 @@ pub struct StrInterner {
 	sid_neg: Sid,
 	sid_not: Sid,
 	sid_deref: Sid,
+	sid_deref_mut: Sid,
 	sid_index: Sid,
 	sid_index_mut: Sid,
 
@@ -227,6 +228,10 @@ impl StrInterner {
 	pub fn sid_deref(&self) -> Sid {
 		self.sid_deref
 	}
+
+	pub fn sid_deref_mut(&self) -> Sid {
+		self.sid_deref_mut
+	}
 	pub fn sid_index(&self) -> Sid {
 		self.sid_index
 	}
@@ -359,6 +364,7 @@ impl Default for StrInterner {
 			sid_neg: Sid::from(rodeo.get_or_intern_static("neg").into_inner()),
 			sid_not: Sid::from(rodeo.get_or_intern_static("not").into_inner()),
 			sid_deref: Sid::from(rodeo.get_or_intern_static("deref").into_inner()),
+			sid_deref_mut: Sid::from(rodeo.get_or_intern_static("deref_mut").into_inner()),
 			sid_index: Sid::from(rodeo.get_or_intern_static("index").into_inner()),
 			sid_index_mut: Sid::from(rodeo.get_or_intern_static("index_mut").into_inner()),
 

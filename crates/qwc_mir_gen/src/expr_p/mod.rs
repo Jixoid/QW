@@ -156,6 +156,16 @@ impl ExprLow {
 				Some(shape.payload(ctx, bbld, slot, case))
 			}
 			VariantCtor { .. } => unreachable!("a case constructor is only called"),
+			FatPtrLen(expr) if Self::is_runtime_array(ctx, sum, expr)? => {
+				let target = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
+				let kind = ctx.tin.ty_arch_uint();
+				Some(
+					mir::Expr::ArrayLength { target, kind }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				)
+			}
 			FatPtrLen(expr) => {
 				let fat_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 				let fatptr = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
@@ -815,25 +825,31 @@ impl ExprLow {
 
 				let base_ptr = match ctx.get(target_hir_ty).kind {
 					hir::TypeKind::Array(..) => Self::low_lval(ctx, sum, bbld, target)?,
-					hir::TypeKind::Ref { kind: inner, .. } => match ctx.get(inner).kind {
-						hir::TypeKind::Array(..) => ExprLow::low(ctx, sum, bbld, target)?.unwrap(),
-						hir::TypeKind::Slice(..) => {
-							let fat_val = ExprLow::low(ctx, sum, bbld, target)?.unwrap();
-							let fatptr = TypeLow::low(ctx, sum, target_hir_ty)?;
-							let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-							let slot = bbld.build_alloca(fatptr);
-							bbld.build_store(slot, fatptr, fat_val);
-							let f0 = bbld
-								.emit(mir::Expr::Gep {
-									target: slot,
-									kind: fatptr,
-									idx: 0,
-								})
-								.unwrap();
-							bbld.build_load(f0.into(), ptr_ty)
+					hir::TypeKind::Ref { kind: inner, .. } | hir::TypeKind::Ptr { kind: inner, .. } => {
+						let inner_kind = ctx.get(inner).kind;
+						match inner_kind {
+							hir::TypeKind::Array(..) => ExprLow::low(ctx, sum, bbld, target)?.unwrap(),
+							hir::TypeKind::Slice(..) if Self::is_runtime_array(ctx, sum, target)? => {
+								ExprLow::low(ctx, sum, bbld, target)?.unwrap()
+							}
+							hir::TypeKind::Slice(..) => {
+								let fat_val = ExprLow::low(ctx, sum, bbld, target)?.unwrap();
+								let fatptr = TypeLow::low(ctx, sum, target_hir_ty)?;
+								let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+								let slot = bbld.build_alloca(fatptr);
+								bbld.build_store(slot, fatptr, fat_val);
+								let f0 = bbld
+									.emit(mir::Expr::Gep {
+										target: slot,
+										kind: fatptr,
+										idx: 0,
+									})
+									.unwrap();
+								bbld.build_load(f0.into(), ptr_ty)
+							}
+							_ => unreachable!(),
 						}
-						_ => unreachable!(),
-					},
+					}
 					_ => unreachable!(),
 				};
 
@@ -1008,6 +1024,21 @@ impl ExprLow {
 				.unwrap()
 				.into(),
 		)
+	}
+
+	/// Whether the slice reference `expr` is a pointer to a runtime array rather than a fat pointer.
+	fn is_runtime_array(ctx: &mut Ctx, sum: &mut Summary, expr: hir::ExprId) -> Status<bool> {
+		let ty = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
+		let mir::TypeKind::Ptr {
+			pointee: Some(p), ..
+		} = ctx.cre.get(ty).kind
+		else {
+			return Success(false);
+		};
+		Success(matches!(
+			ctx.cre.get(p).kind,
+			mir::TypeKind::RuntimeArray(_)
+		))
 	}
 
 	fn low_syscall(

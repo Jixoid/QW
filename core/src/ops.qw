@@ -188,7 +188,14 @@ pub trait Not {
 ![lang = "trait::Deref"]
 pub trait Deref {
 	type Output;
-	fun deref(self) -> Output;
+	fun deref(&self) -> &Output;
+}
+
+![cfg(not(arch = "circt"))]
+![lang = "trait::DerefMut"]
+pub trait DerefMut {
+	type Output;
+	fun deref_mut(&mut self) -> &mut Output;
 }
 
 

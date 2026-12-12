@@ -21,6 +21,18 @@ use crate::type_p::TypeLow;
 pub struct PtrInfo {
 	pub pointee: mir::TypeId,
 	pub sc: StorageClass,
+	/// The layout rule of the memory it points into, where that is laid out explicitly.
+	pub rule: mir::StructRule,
+}
+
+impl PtrInfo {
+	pub fn new(pointee: mir::TypeId, sc: StorageClass) -> Self {
+		Self {
+			pointee,
+			sc,
+			rule: crate::type_p::TypeLow::root_rule(sc),
+		}
+	}
 }
 
 
@@ -32,6 +44,10 @@ pub struct ModCtx {
 	pub builtins: FxHashMap<mir::Builtin, Word>,
 	/// Capabilities the module needs besides the ones its types imply.
 	pub capabilities: Vec<Capability>,
+	/// The pipeline variables of each entry point.
+	pub entries: FxHashMap<mir::SymbId, crate::entry_p::EntryIo>,
+	/// Struct types already decorated `Block`.
+	pub blocks: rustc_hash::FxHashSet<Word>,
 	glsl: Option<Word>,
 }
 
@@ -43,6 +59,8 @@ impl ModCtx {
 			interface: Vec::new(),
 			builtins: FxHashMap::default(),
 			capabilities: Vec::new(),
+			blocks: Default::default(),
+			entries: FxHashMap::default(),
 			glsl: None,
 		}
 	}
@@ -70,6 +88,8 @@ pub struct FunCtx {
 	pub param_ty: Vec<Word>,
 	pub param_ptr: Vec<Option<PtrInfo>>,
 	pub ret_ty: Option<mir::TypeId>,
+	/// In an entry point: `return` writes its outputs and returns nothing.
+	pub entry: Option<mir::SymbId>,
 }
 
 impl FunCtx {
@@ -82,6 +102,7 @@ impl FunCtx {
 			param_ty: Vec::new(),
 			param_ptr: Vec::new(),
 			ret_ty,
+			entry: None,
 		}
 	}
 

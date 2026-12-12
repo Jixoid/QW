@@ -669,13 +669,28 @@ pub fn low_index(
 		);
 	}
 
-	let target_ety = ctx.resolve_infer(ctx.cre.get(target).ety);
+	let mut target = target;
+	let mut target_ety = ctx.resolve_infer(ctx.cre.get(target).ety);
 	let target_cat = ctx.cre.get(target).category;
+
+	// `p.^[i]` on a slice indexes through `p`
+	if let hir::TypeKind::Slice(_) = ctx.get(target_ety).kind
+		&& let hir::ExprKind::Deref(inner) = ctx.cre.get(target).kind
+	{
+		target = inner;
+		target_ety = ctx.resolve_infer(ctx.cre.get(inner).ety);
+	}
 
 	// Built-in Index<usize> / IndexMut<usize> fast-path for `[T; N]`, `&[T; N]`, `&mut [T; N]`, `&[T]`, `&mut [T]`
 	if arg_ids.len() == 1 {
 		let builtin = match ctx.get(target_ety).kind {
 			hir::TypeKind::Array(elem_ty, _) => Some((elem_ty, target_cat)),
+			hir::TypeKind::Ptr {
+				kind: inner, ism, ..
+			} => match ctx.get(inner).kind {
+				hir::TypeKind::Slice(elem_ty) => Some((elem_ty, ExprCategory::lvalue(ism))),
+				_ => None,
+			},
 			hir::TypeKind::Ref { kind: inner, ism, .. } => match ctx.get(inner).kind {
 				hir::TypeKind::Array(elem_ty, _) | hir::TypeKind::Slice(elem_ty) => Some((
 					elem_ty,
@@ -1391,6 +1406,10 @@ pub fn low_place(
 	let it = ctx.src.get(id);
 	match it.kind {
 		ast::ExprKind::Index { callee, args } => low_index(ctx, fctx, sum, it, callee, args, want_mut),
+		ast::ExprKind::Unary {
+			op: ast::UnaryOp::Deref,
+			val,
+		} if want_mut => super::op_unary_p::low_unary_deref(ctx, fctx, sum, it, val, true),
 		ast::ExprKind::Member(rng) if want_mut => {
 			let ids = ctx.src.extra_get(rng).collect_vec();
 			let head = low_place(ctx, fctx, sum, ids[0], true)?;

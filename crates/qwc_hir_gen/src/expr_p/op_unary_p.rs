@@ -33,7 +33,7 @@ pub fn low_unary(
 	use ast::UnaryOp::*;
 
 	match op {
-		Deref => low_unary_deref(ctx, fctx, sum, it, id),
+		Deref => low_unary_deref(ctx, fctx, sum, it, id, false),
 
 		Ref { ism } => low_unary_ref(ctx, fctx, sum, it, id, ism),
 
@@ -55,14 +55,17 @@ pub fn low_unary(
 	}
 }
 
-fn low_unary_deref(
+/// `x.^`: through a reference or raw pointer, otherwise `Deref::deref` or, to assign through
+/// (`want_mut`), `DerefMut::deref_mut`; both give a place.
+pub fn low_unary_deref(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
 	sum: &mut Summary,
 	it: &ast::Expr,
 	id: ast::ExprId,
+	want_mut: bool,
 ) -> Status<hir::ExprId> {
-	let val = ExprLow::low(ctx, fctx, sum, id)?;
+	let val = super::operator_p::low_place(ctx, fctx, sum, id, want_mut)?;
 	err_bypass!(ctx, it.pos, val);
 
 	let val_ety = ctx.cre.get(val).ety;
@@ -97,9 +100,33 @@ fn low_unary_deref(
 		.push_ok(ctx.cre);
 	}
 
-	// Trait lookup: Deref
-	let op_trt = ctx.lang_trait(sum, LangKey::TraitDeref, it.pos)?;
-	let op_sid = ctx.sin.sid_deref();
+	// Trait lookup: Deref / DerefMut
+	let (op_trt, op_sid) = if want_mut {
+		match ctx.cre.get(val).category {
+			ExprCategory::LValueMut => {}
+			ExprCategory::LValueImm => {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(it.pos))
+				);
+			}
+			ExprCategory::RValue => {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(it.pos))
+				);
+			}
+		}
+		(
+			ctx.lang_trait(sum, LangKey::TraitDerefMut, it.pos)?,
+			ctx.sin.sid_deref_mut(),
+		)
+	} else {
+		(
+			ctx.lang_trait(sum, LangKey::TraitDeref, it.pos)?,
+			ctx.sin.sid_deref(),
+		)
+	};
 
 	let (op_fun, op_ret) =
 		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
@@ -116,54 +143,39 @@ fn low_unary_deref(
 			)
 		})?;
 
-	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
-		return Success(expr);
+	let self_ref_ty = HiddenSpace::ref_ty(ctx, val, val_ety, want_mut);
+	let self_ref = hir::Expr {
+		kind: hir::ExprKind::Ref(val, want_mut),
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: self_ref_ty,
 	}
+	.push(ctx.cre);
 
-	let op_fun_ty = ctx.cre.get(op_fun).ety;
-	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
-		self_kind
-	} else {
-		None
-	};
-
-	let val_arg = match self_kind {
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, true),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, false),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		_ => val,
-	};
-
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
-	let args = ctx.cre.extra(&[val_arg]);
-
-
-	// Post
-	hir::Expr {
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_ref], it.pos)?;
+	let call = hir::Expr {
 		kind: hir::ExprKind::Call {
 			callee: op_fun,
-			args,
+			args: ctx.cre.extra(&[self_ref]),
 		},
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: op_ret,
+	}
+	.push(ctx.cre);
+
+	// Unwrap the `&Output` / `&mut Output` returned
+	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(op_ret).kind else {
+		return Success(call);
+	};
+
+
+	// Post
+	hir::Expr {
+		kind: hir::ExprKind::Deref(call),
+		category: ExprCategory::lvalue(ism),
+		pos: it.pos,
+		ety: kind,
 	}
 	.push_ok(ctx.cre)
 }

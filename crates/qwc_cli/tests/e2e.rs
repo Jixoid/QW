@@ -1451,6 +1451,84 @@ pub fun main() {
 }
 
 #[test]
+fn e2e_deref_and_deref_mut_traits() {
+	let env = QwTestEnv::new("custom_deref");
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Point {
+	pub x: i32;
+	pub y: i32;
+}
+
+struct Holder {
+	inner: Point;
+}
+
+impl Holder: core::ops::Deref {
+	type Output = Point;
+	pub fun deref(&self) -> &Point {
+		self.^.inner.&
+	}
+}
+
+impl Holder: core::ops::DerefMut {
+	type Output = Point;
+	pub fun deref_mut(&mut self) -> &mut Point {
+		self.^.inner.&mut
+	}
+}
+
+![entry]
+pub fun main() {
+	var h = Holder { inner: Point { x: 3, y: 4 } };
+	h.^.x = 10;
+	h.^.y += 1;
+	let r: &mut Point = h.^.&mut;
+	r.^.x += 20;
+	let p = h.^;
+	exit(p.x + p.y);
+}
+"#,
+	);
+	assert_eq!(code, 35);
+}
+
+#[test]
+fn e2e_deref_mut_needs_a_mutable_place() {
+	let env = QwTestEnv::new("deref_mut_immutable");
+	env.check_err(
+		r#"
+struct Holder {
+	inner: i32;
+}
+
+impl Holder: core::ops::Deref {
+	type Output = i32;
+	pub fun deref(&self) -> &i32 {
+		self.^.inner.&
+	}
+}
+
+impl Holder: core::ops::DerefMut {
+	type Output = i32;
+	pub fun deref_mut(&mut self) -> &mut i32 {
+		self.^.inner.&mut
+	}
+}
+
+pub fun f() {
+	let h = Holder { inner: 1 };
+	h.^ = 2;
+}
+"#,
+		"E0009",
+	);
+}
+
+#[test]
 fn e2e_custom_index_and_index_mut_traits() {
 	let env = QwTestEnv::new("custom_index");
 	let code = env.compile_and_run(

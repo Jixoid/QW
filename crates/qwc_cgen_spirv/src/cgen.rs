@@ -15,7 +15,7 @@ use qwc_mir as mir;
 use qwc_string_interner::StrInterner;
 use rspirv::binary::{Assemble, Disassemble};
 use rspirv::dr::{self, Builder};
-use rspirv::spirv::{AddressingModel, Capability, MemoryModel, Op};
+use rspirv::spirv::{AddressingModel, Capability, MemoryModel, Op, StorageClass};
 
 use crate::{entry_p::EntryLow, symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
 
@@ -70,9 +70,10 @@ impl ICodeGen for GenSpirV {
 		// Pass 2: module-level variables, then function bodies
 		SymbLow::define_globals(&mut b, mir, &mut ty_low, &mut m)?;
 		EntryLow::declare_builtins(&mut b, mir, &mut ty_low, &mut m)?;
+		EntryLow::declare_io(&mut b, mir, &mut ty_low, &mut m)?;
 		SymbLow::define_functions(&mut b, mir, &mut ty_low, &mut m)?;
 
-		EntryLow::low_all(&mut b, mir, &mut ty_low, &mut m)?;
+		EntryLow::register_all(&mut b, mir, &m)?;
 
 		// Capabilities for the scalar types the module ended up using
 		for cap in m
@@ -82,6 +83,13 @@ impl ICodeGen for GenSpirV {
 			.chain(used_capabilities(b.module_ref()))
 		{
 			b.capability(cap);
+		}
+		if uses_physical_storage(b.module_ref()) {
+			b.capability(Capability::PhysicalStorageBufferAddresses);
+			b.memory_model(
+				AddressingModel::PhysicalStorageBuffer64,
+				MemoryModel::GLSL450,
+			);
 		}
 
 		// Assemble and Disassemble
@@ -105,6 +113,18 @@ impl ICodeGen for GenSpirV {
 	}
 }
 
+
+fn uses_physical_storage(module: &dr::Module) -> bool {
+	module.types_global_values.iter().any(|inst| {
+		inst.class.opcode == Op::TypePointer
+			&& matches!(
+				inst.operands.first(),
+				Some(dr::Operand::StorageClass(
+					StorageClass::PhysicalStorageBuffer
+				))
+			)
+	})
+}
 
 fn used_capabilities(module: &dr::Module) -> Vec<Capability> {
 	let mut caps = Vec::new();

@@ -49,13 +49,15 @@ impl LangOp {
 
 	/// The key bound to `item`, or to the template it is an instance of.
 	fn lang_key(ctx: &Ctx, item: hir::ItemId) -> Option<LangKey> {
-		let origin = match ctx.spec_of_path(ctx.get(item).path) {
-			Some(crate::SpecInfo {
-				origin: hir::SpecOrigin::Item(origin),
-				..
-			}) => origin,
-			_ => item,
-		};
+		// An instance may itself be of an instance (a generic impl's method for a hidden space)
+		let mut origin = item;
+		while let Some(crate::SpecInfo {
+			origin: hir::SpecOrigin::Item(next),
+			..
+		}) = ctx.spec_of_path(ctx.get(origin).path)
+		{
+			origin = next;
+		}
 		ctx.get_krate(origin.cid()).lang_key_of(origin)
 	}
 

@@ -103,13 +103,9 @@ impl InstLow {
 		let var_id = b.variable(ptr_ty, None, StorageClass::Function, None);
 		fctx.ssa_map.insert(dest, var_id);
 		fctx.ssa_ty.insert(dest, ptr_ty);
-		fctx.ssa_ptr.insert(
-			dest,
-			PtrInfo {
-				pointee: kind,
-				sc: StorageClass::Function,
-			},
-		);
+		fctx
+			.ssa_ptr
+			.insert(dest, PtrInfo::new(kind, StorageClass::Function));
 		Ok(())
 	}
 
@@ -142,9 +138,17 @@ impl InstLow {
 				if is_unit(cre, kind) {
 					return Ok(());
 				}
+				let mem = fctx.ptr_info(m, &target);
 				let target_ptr = val!(target, None);
-				let val_w = val!(value, Some(kind));
-				b.store(target_ptr, val_w, None, vec![]).map_err(err)?;
+				let mut val_w = val!(value, Some(kind));
+				// Memory laid out explicitly holds its own copy of the type
+				if let Some(mem) = mem
+					&& let Some(explicit) = ty_low.explicit_of(b, cre, kind, mem)?
+				{
+					val_w = b.copy_logical(explicit, None, val_w).map_err(err)?;
+				}
+				let (access, operands) = Self::access(cre, mem, kind);
+				b.store(target_ptr, val_w, access, operands).map_err(err)?;
 				None
 			}
 
@@ -152,15 +156,36 @@ impl InstLow {
 				if is_unit(cre, kind) {
 					return Ok(());
 				}
-				if matches!(cre.get(kind).kind, TypeKind::Ptr { .. }) {
+				let loaded_ptr = ptr_info_of_type(cre, kind)?;
+				if loaded_ptr.is_some_and(|p| p.sc != StorageClass::PhysicalStorageBuffer) {
 					return Err("SPIR-V: loading a pointer from memory is not supported".to_string());
 				}
+				let mem = fctx.ptr_info(m, &target);
 				let target_ptr = val!(target, None);
 				let res_ty = ty_low.low(b, cre, kind)?;
+				let explicit = match mem {
+					Some(mem) => ty_low.explicit_of(b, cre, kind, mem)?,
+					None => None,
+				};
+				let (access, operands) = Self::access(cre, mem, kind);
 				let loaded = b
-					.load(res_ty, None, target_ptr, None, vec![])
+					.load(
+						explicit.unwrap_or(res_ty),
+						None,
+						target_ptr,
+						access,
+						operands,
+					)
 					.map_err(err)?;
-				Res::val(loaded, res_ty)
+				let loaded = match explicit {
+					Some(_) => b.copy_logical(res_ty, None, loaded).map_err(err)?,
+					None => loaded,
+				};
+				Some(Res {
+					word: loaded,
+					ty: res_ty,
+					ptr: loaded_ptr,
+				})
 			}
 
 			Expr::Syscall { .. } => {
@@ -171,6 +196,25 @@ impl InstLow {
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let var = m.builtins[&builtin];
 				Res::val(b.load(res_ty, None, var, None, []).map_err(err)?, res_ty)
+			}
+
+			Expr::ArrayLength { target, kind } => {
+				let base = fctx
+					.ptr_info(m, &target)
+					.ok_or("SPIR-V: length of a non-pointer value")?;
+				if !matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_)) {
+					return Err("SPIR-V: length of a value that is not a runtime array".to_string());
+				}
+				let ptr_w = val!(target, None);
+				let u32_ty = ty_low.int_type(b, 32, false);
+				let len = b.array_length(u32_ty, None, ptr_w, 0).map_err(err)?;
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let len = if res_ty == u32_ty {
+					len
+				} else {
+					b.u_convert(res_ty, None, len).map_err(err)?
+				};
+				Res::val(len, res_ty)
 			}
 
 			Expr::Demote => {
@@ -187,8 +231,21 @@ impl InstLow {
 				None
 			}
 
-			Expr::IntToPtr { .. } => {
-				return Err("int-to-ptr cast is not supported on SPIR-V targets".to_string());
+			Expr::IntToPtr { kind, val } => {
+				let ptr = ptr_info_of_type(cre, kind)?;
+				if !ptr.is_some_and(|p| p.sc == StorageClass::PhysicalStorageBuffer) {
+					return Err(
+						"SPIR-V: only a physical storage buffer pointer can be made from an integer"
+							.to_string(),
+					);
+				}
+				let res_ty = ty_low.low(b, cre, kind)?;
+				let val_w = val!(val, None);
+				Some(Res {
+					word: b.convert_u_to_ptr(res_ty, None, val_w).map_err(err)?,
+					ty: res_ty,
+					ptr,
+				})
 			}
 
 			Expr::CallIndirect { .. } => {
@@ -247,7 +304,8 @@ impl InstLow {
 				let base_w = val!(target, None);
 				let u32_ty = ty_low.int_type(b, 32, false);
 				let idx_w = ty_low.constant(b, u32_ty, idx as u64, false);
-				let ptr_ty = ty_low.pointer_type(b, cre, field_ty, base.sc)?;
+				let rule = TypeLow::inner_rule(cre, base.rule, kind);
+				let ptr_ty = ty_low.pointer_type_in(b, cre, field_ty, base.sc, rule)?;
 				let res = b
 					.access_chain(ptr_ty, None, base_w, vec![idx_w])
 					.map_err(err)?;
@@ -257,6 +315,7 @@ impl InstLow {
 					ptr: Some(PtrInfo {
 						pointee: field_ty,
 						sc: base.sc,
+						rule,
 					}),
 				})
 			}
@@ -267,7 +326,9 @@ impl InstLow {
 					.ok_or("SPIR-V: indexing through a non-pointer value")?;
 				// MIR indexes from the first element; SPIR-V needs a pointer to the array itself.
 				let elem = match cre.get(base.pointee).kind {
-					TypeKind::Array(elem, _) | TypeKind::Vector(elem, _) => elem,
+					TypeKind::Array(elem, _) | TypeKind::Vector(elem, _) | TypeKind::RuntimeArray(elem) => {
+						elem
+					}
 					TypeKind::Matrix { col, .. } => col,
 					_ => {
 						return Err(
@@ -281,16 +342,21 @@ impl InstLow {
 
 				let base_w = val!(target, None);
 				let idx_w = val!(idx, None);
-				let ptr_ty = ty_low.pointer_type(b, cre, elem, base.sc)?;
-				let res = b
-					.access_chain(ptr_ty, None, base_w, vec![idx_w])
-					.map_err(err)?;
+				let ptr_ty = ty_low.pointer_type_in(b, cre, elem, base.sc, base.rule)?;
+				// A runtime array is the only member of the block that holds it
+				let mut indices = vec![idx_w];
+				if matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_)) {
+					let u32_ty = ty_low.int_type(b, 32, false);
+					indices.insert(0, ty_low.constant(b, u32_ty, 0, false));
+				}
+				let res = b.access_chain(ptr_ty, None, base_w, indices).map_err(err)?;
 				Some(Res {
 					word: res,
 					ty: ptr_ty,
 					ptr: Some(PtrInfo {
 						pointee: elem,
 						sc: base.sc,
+						rule: base.rule,
 					}),
 				})
 			}
@@ -432,8 +498,19 @@ impl InstLow {
 			Expr::IntCast { kind, val, signed } => {
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let src_ty = fctx.value_ty(&val);
+				let src_ptr = fctx.ptr_info(m, &val);
 				let val_w = val!(val, None);
-				let res = Self::int_cast(b, ty_low, val_w, src_ty, res_ty, signed)?;
+				let res = match src_ptr {
+					Some(p) if p.sc == StorageClass::PhysicalStorageBuffer => {
+						b.convert_ptr_to_u(res_ty, None, val_w).map_err(err)?
+					}
+					Some(_) => {
+						return Err(
+							"SPIR-V: only a physical storage buffer pointer has an address".to_string(),
+						);
+					}
+					None => Self::int_cast(b, ty_low, val_w, src_ty, res_ty, signed)?,
+				};
 				Res::val(res, res_ty)
 			}
 
@@ -685,6 +762,32 @@ impl InstLow {
 
 	/// Integer conversion. SPIR-V rejects `OpSConvert`/`OpUConvert` between equal widths, and
 	/// treats `i32` and `u32` as different types
+	/// The memory operands of an access to `kind` through `mem`: a physical storage buffer access
+	/// states its alignment.
+	fn access(
+		cre: &mir::Krate,
+		mem: Option<PtrInfo>,
+		kind: mir::TypeId,
+	) -> (
+		Option<rspirv::spirv::MemoryAccess>,
+		Vec<rspirv::dr::Operand>,
+	) {
+		match mem {
+			Some(mem) if mem.sc == StorageClass::PhysicalStorageBuffer => {
+				let lay = mir::ExplicitLayout {
+					cre,
+					default: mir::LayoutRule::Std430,
+				};
+				let (align, _) = lay.align_size(kind, mem.rule.rule, mem.rule.row_major);
+				(
+					Some(rspirv::spirv::MemoryAccess::ALIGNED),
+					vec![rspirv::dr::Operand::LiteralBit32(align as u32)],
+				)
+			}
+			_ => (None, vec![]),
+		}
+	}
+
 	fn int_cast(
 		b: &mut Builder,
 		ty_low: &mut TypeLow,
@@ -785,6 +888,15 @@ impl InstLow {
 					.map_err(err)?;
 			}
 
+			Terminator::Return(ret_val) if fctx.entry.is_some() => {
+				let res = match (fctx.ret_ty, ret_val) {
+					(Some(ret_ty), Some(v)) => Some(ValueLow::low(b, cre, ty_low, m, fctx, v, Some(ret_ty))?),
+					_ => None,
+				};
+				let io = &m.entries[&fctx.entry.unwrap()];
+				crate::entry_p::EntryLow::write_outputs(b, cre, ty_low, io, res)?;
+				b.ret().map_err(err)?;
+			}
 			Terminator::Return(ret_val) => match (fctx.ret_ty, ret_val) {
 				(Some(ret_ty), Some(v)) => {
 					let val_w = ValueLow::low(b, cre, ty_low, m, fctx, v, Some(ret_ty))?;
@@ -813,10 +925,10 @@ pub fn ptr_info_of_type(cre: &mir::Krate, ty: mir::TypeId) -> Result<Option<PtrI
 		TypeKind::Ptr { space, pointee } => {
 			let pointee = pointee
 				.ok_or("SPIR-V: pointer without a pointee type (untyped pointers are not supported)")?;
-			Ok(Some(PtrInfo {
+			Ok(Some(PtrInfo::new(
 				pointee,
-				sc: crate::type_p::storage_class(space)?,
-			}))
+				crate::type_p::storage_class(space)?,
+			)))
 		}
 		_ => Ok(None),
 	}

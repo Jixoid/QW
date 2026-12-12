@@ -491,7 +491,7 @@ Uygulama notları:
 
 **Testler:** Tek dosyada `vs_main` + `fs_main` + `cs_main` (iki farklı `PushConstants` tipiyle), fullscreen üçgen, prosedürel gökyüzü, `frag_depth`, `flat` + `invariant`. Hata testleri `check_err` ile.
 
-### Faz 4 — BDA ve bindless
+### Faz 4 — BDA ve bindless (4.1–4.3 ✅, 2026-12-12)
 
 | # | İş | Not |
 |---|---|---|
@@ -505,6 +505,26 @@ Uygulama notları:
 | 4.8 | K5'in doğrulanması: kaynak parametresi alan bir yardımcı fonksiyon testi; `spirv-val` reddederse `always_inline` pass'i | — |
 
 **Testler:** BDA + push constant + bindless `SampledTexture2D[]`, `nonuniform`, `RuntimeArray` uzunluğu, her texture metodu için ayrı bir test.
+
+#### Uygulama notları: 4.1–4.3 (2026-12-12)
+
+- **Kaynak parametreleri.** `![group, binding]` taşıyan bir parametrede adres uzayı yazılmamışsa referans tipinden çıkarılır. `&T` (dilim değil) `Uniform` (std140) olur, `&mut T`, `&[T]` ve `&mut [T]` ise `StorageBuffer` (std430). Paylaşılan referans `NonWritable` alır. Referans olmayan kaynak parametresi E006b verir.
+- **Entry sarmalayıcısı kalktı.** Kaynak değişkenleri işaretçi olarak bir fonksiyon çağrısından geçemiyordu (`spirv-val`: "Invalid storage class for pointer operand"). Bu yüzden entry point'in kendisi `void()` olarak üretiliyor: prolog girdileri ve push constant'ı yükleyip parametrelere bağlıyor, her `return` çıktıları yazıyor. Değişkenler fonksiyonlardan önce kuruluyor (`EntryLow::declare_io`).
+- **Yardımcı fonksiyonlar (K5).** `StorageBuffer` işaretçisi alan bir fonksiyon `VariablePointersStorageBuffer` capability'si ile doğrulanıyor. `Uniform` işaretçisi alan fonksiyon için açık bir hata var ("pass its value"). Inline pass'i 4.8'e kaldı.
+- **Açık layout.** Düz tip, açık layout'lu kopyasından önce kuruluyor. Böylece rspirv'in tip tekilleştirmesi `Function` değişkenine `Offset` taşıyan bir tip vermiyor. İki tip aynı id'ye düşerse `OpCopyLogical` atlanıyor.
+- **`BufPtr<T>`** derleyicide hiç özel kod olmadan `core::gpu`'da yazıldı: `struct BufPtr { raw: ^:5 mut T; }`, `from_addr(u64)`, `addr()`, `Deref`/`DerefMut` ve `BufPtr<[T]>` için `Index`/`IndexMut`. Plandaki `type::BufPtr` / `fn::gpu::bufptr_*` lang anahtarlarına gerek kalmadı. Derleyiciye yalnızca genel kurallar eklendi:
+  - SPIR-V'de tamsayı ↔ işaretçi dönüşümü yalnızca `PhysicalStorageBuffer` için var (`OpConvertUToPtr`/`OpConvertPtrToU`); bellekten PSB işaretçisi yüklenebiliyor.
+  - PSB erişimleri `Aligned` operand'ı alıyor (hizalama `ExplicitLayout`'tan).
+  - Modül bir PSB işaretçi tipi kullanıyorsa `PhysicalStorageBuffer64` adresleme modeli ve capability seçiliyor.
+  - PSB işaretçileri değer olduğundan fonksiyonlardan döndürülebiliyor. Bu yüzden `deref(&self) -> &:5 T` geçerli.
+- **`Deref` / `DerefMut`.** `trait::Deref` artık `fun deref(&self) -> &Output`, yeni `trait::DerefMut` ise `fun deref_mut(&mut self) -> &mut Output`. `x.^` okuma konumunda `Deref`, yazma konumunda (`x.^ = v`, `x.^.f = v`, `x.^.&mut`) `DerefMut` kullanıyor; sonuç her durumda bir yer. Seçim `low_place` üzerinden `Index`/`IndexMut` ile aynı biçimde yapılıyor. `DerefMut` değiştirilebilir bir yer ister (`var`).
+- **Genel düzeltmeler:**
+  - Başka bir örneğin örneği olan metodun lang anahtarı zincir boyunca izleniyor (gizli uzay örneğinde `.len()` ICE'si).
+  - Referans üzerinden indekslenmiş elemanın `.&`'ı referansın adres uzayını alıyor.
+  - `p.^[i]` (bir `[T]` yeri) `p` üzerinden indeksleniyor; ham dilim işaretçileri de buna dahil.
+- **Bilinen sınırlar (bu adımda değiştirilmedi):**
+  - Aynı `generic` bloğunda tanımlanan struct ile `impl X<T>` E002b veriyor; impl'ler ayrı bir blokta yazılıyor (`option.qw` düzeni).
+  - `let a: &:3 [f32] = p.^.&;` ayrıştırılamıyor; tip yazılmayan biçim çalışıyor.
 
 ### Faz 5 — Referans shader paketi
 

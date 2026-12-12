@@ -120,6 +120,9 @@ pub struct CacheMap {
 
 	pub(crate) hidden_space: Option<crate::hidden_space::HiddenSig>,
 	pub(crate) space_exprs: FxHashMap<crate::hidden_space::SpaceKey, hir::ExprId>,
+	/// Lowering the type of a parameter bound to a resource (`![group = G, binding = B]`): a
+	/// reference in it without a space takes the resource's.
+	pub(crate) resource_param: bool,
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
 	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
 	pub(crate) derived_impls: Vec<hir::ItemId>,
@@ -663,6 +666,7 @@ impl<'ast, 'imod> HGen {
 			default_param_limit: None,
 			hidden_space: None,
 			space_exprs: FxHashMap::default(),
+			resource_param: false,
 			op_checks: vec![],
 			derived_impls: vec![],
 			lang_generic: FxHashMap::default(),

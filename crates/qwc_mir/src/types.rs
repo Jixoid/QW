@@ -24,7 +24,10 @@ pub enum TypeKind {
 	Bool,
 
 	// Pointer
-	Ptr { space: u16, pointee: Option<TypeId> },
+	Ptr {
+		space: u16,
+		pointee: Option<TypeId>,
+	},
 
 	// Combinated
 	Struct(TypeRng, crate::StructRule),
@@ -32,13 +35,22 @@ pub enum TypeKind {
 	// Sequential
 	Array(TypeId, u64),
 	Slice(TypeId),
+	/// An array whose length is known only at run time; only behind a pointer, as the target of a
+	/// buffer.
+	RuntimeArray(TypeId),
 
 	// Vector
 	Vector(TypeId, u32),
-	Matrix { col: TypeId, cols: u32 },
+	Matrix {
+		col: TypeId,
+		cols: u32,
+	},
 
 	// Callable
-	Fun { args: TypeRng, ret: TypeId },
+	Fun {
+		args: TypeRng,
+		ret: TypeId,
+	},
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

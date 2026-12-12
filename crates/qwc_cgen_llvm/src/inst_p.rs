@@ -81,7 +81,9 @@ impl InstLow {
 			}
 
 			// `core` declares them for SPIR-V only
-			Expr::ReadBuiltin { .. } | Expr::Demote => unreachable!("shader-only expression"),
+			Expr::ReadBuiltin { .. } | Expr::Demote | Expr::ArrayLength { .. } => {
+				unreachable!("shader-only expression")
+			}
 
 			Expr::CallIndirect {
 				callee,
@@ -616,7 +618,9 @@ impl InstLow {
 				let _ = emit_llvm_syscall(uctx, ictx, fctx, nr, args, ret);
 			}
 
-			Expr::ReadBuiltin { .. } | Expr::Demote => unreachable!("shader-only expression"),
+			Expr::ReadBuiltin { .. } | Expr::Demote | Expr::ArrayLength { .. } => {
+				unreachable!("shader-only expression")
+			}
 
 			Expr::CallIndirect {
 				callee,

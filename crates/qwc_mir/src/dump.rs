@@ -185,7 +185,7 @@ impl DumpHandler for Type {
 				write!(f, "{} {}{}", punct(";"), lit_num(count), punct("]"))?;
 			}
 
-			TypeKind::Slice(elem) => {
+			TypeKind::Slice(elem) | TypeKind::RuntimeArray(elem) => {
 				write!(f, "{}", punct("["))?;
 				elem.dump(cre, sin, f, indent)?;
 				write!(f, "{}", punct("]"))?;
@@ -481,6 +481,13 @@ impl DumpHandler for Expr {
 			}
 
 			Expr::Demote => write!(f, "{}", kw("demote"))?,
+
+			Expr::ArrayLength { target, kind } => {
+				write!(f, "{} ", kw("array_len"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, " ")?;
+				target.dump(cre, sin, f, indent)?;
+			}
 
 			Expr::Gep { target, kind, idx } => {
 				write!(f, "{} ", kw("gep"))?;
