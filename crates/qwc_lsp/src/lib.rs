@@ -31,6 +31,7 @@ use qwc_vfs::Vfs;
 
 mod complete;
 mod goto;
+mod hints;
 mod info;
 mod members;
 
@@ -528,6 +529,8 @@ impl Backend {
 				hir_deps: deps,
 				dep_exports,
 			});
+			drop(analysis);
+			let _ = self.client.inlay_hint_refresh().await;
 		}
 	}
 }
@@ -557,6 +560,7 @@ impl LanguageServer for Backend {
 					work_done_progress_options: Default::default(),
 				}),
 				definition_provider: Some(OneOf::Left(true)),
+				inlay_hint_provider: Some(OneOf::Left(true)),
 				code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
 				completion_provider: Some(CompletionOptions {
 					resolve_provider: Some(false),
@@ -669,6 +673,21 @@ impl LanguageServer for Backend {
 			return Ok(None);
 		};
 		Ok(analysis.hover(&self.crates(analysis), &text, at.position, &path))
+	}
+
+	async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+		let Ok(path) = params.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
+		};
+
+		let analysis = self.analysis.read().await;
+		let Some(analysis) = analysis.as_ref() else {
+			return Ok(None);
+		};
+		Ok(Some(analysis.inlay_hints(&text, &path, params.range)))
 	}
 
 	async fn goto_definition(

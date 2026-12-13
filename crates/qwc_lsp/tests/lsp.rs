@@ -534,3 +534,96 @@ async fn definition_in_libraries() {
 	let (file, _) = definition(LIBS, Some(conf), "std").await.unwrap();
 	assert_eq!(file, "lib.qw");
 }
+
+
+const HINTS: &str = r#"
+$0
+fun add(a: i32, b: i32) -> i32 {
+	a + b
+}
+
+struct P {
+	x: i32;
+}
+
+impl P {
+	pub fun scale(&self, by: i32) -> i32 {
+		by
+	}
+}
+
+fun calc() -> i32 {
+	let total = add(1, 2);
+	let a = 5;
+	let typed: i32 = add(a, total);
+	let p = P { x: typed };
+	var n = p.scale(4);
+	n
+}
+"#;
+
+/// The hints of the whole file, each written with the word it is attached to.
+async fn hints(typed: &str) -> Vec<String> {
+	let fx = Fixture::open(HINTS, None, 0, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.inlay_hint(InlayHintParams {
+			work_done_progress_params: Default::default(),
+			text_document: TextDocumentIdentifier::new(fx.uri.clone()),
+			range: Range::new(Position::new(0, 0), Position::new(1000, 0)),
+		})
+		.await
+		.unwrap()
+		.unwrap();
+
+	let text = HINTS
+		.replace("$0", typed)
+		.lines()
+		.map(str::to_string)
+		.collect::<Vec<_>>();
+	let is_word = |c: char| c.is_alphanumeric() || c == '_';
+	res
+		.into_iter()
+		.map(|h| {
+			let InlayHintLabel::String(label) = h.label else {
+				unreachable!()
+			};
+			let line = &text[h.position.line as usize];
+			let (head, tail) = line.split_at(h.position.character as usize);
+			if h.kind == Some(InlayHintKind::TYPE) {
+				let start = head.rfind(|c| !is_word(c)).map_or(0, |i| i + 1);
+				format!("{}{label}", &head[start..])
+			} else {
+				let end = tail.find(|c| !is_word(c)).unwrap_or(tail.len());
+				format!("{label}{}", &tail[..end])
+			}
+		})
+		.collect()
+}
+
+#[tokio::test]
+async fn hints_for_inferred_types_and_arguments() {
+	let mut got = hints("").await;
+	got.sort();
+	let mut want = vec![
+		"total: i32",
+		"a: i32",
+		"p: P",
+		"n: i32",
+		"a:1",
+		"b:2",
+		"b:total",
+		"by:4",
+	];
+	want.sort();
+	assert_eq!(got, want);
+}
+
+#[tokio::test]
+async fn hints_follow_an_edit_above_them() {
+	let mut got = hints("let broken = (").await;
+	got.sort();
+	assert!(got.iter().any(|h| h == "total: i32"), "{got:?}");
+	assert!(got.iter().any(|h| h == "by:4"), "{got:?}");
+}
