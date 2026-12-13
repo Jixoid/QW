@@ -213,7 +213,9 @@ pub fn low_enum(
 			continue;
 		};
 
-		hir_things.push(hir::Thing::NamedConst(name.sid(), cons).push(ctx.cre));
+		let value = hir::Thing::NamedConst(name.sid(), cons).push(ctx.cre);
+		ctx.cre.set_pos(value.to_any(), name.into());
+		hir_things.push(value);
 	}
 
 	if overflowed {
@@ -333,7 +335,9 @@ pub fn low_flags(
 			continue;
 		};
 
-		hir_things.push(hir::Thing::NamedConst(name.sid(), cons).push(ctx.cre));
+		let value = hir::Thing::NamedConst(name.sid(), cons).push(ctx.cre);
+		ctx.cre.set_pos(value.to_any(), name.into());
+		hir_things.push(value);
 	}
 
 	if overflowed {

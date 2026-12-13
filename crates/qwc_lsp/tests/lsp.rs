@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use std::collections::HashSet;
+use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU32, Ordering};
+use tokio::sync::RwLock;
+use tower_lsp::lsp_types::*;
+use tower_lsp::{LanguageServer, LspService};
+
+use qwc_lsp::{Backend, CoreUnit};
+use qwc_vfs::Vfs;
+
+
+const SRC: &str = r#"
+mod util {
+	pub fun helper() -> i32 {
+		1
+	}
+}
+
+fun compute(arg: i32) -> i32 {
+	let first = arg;
+	{
+		let inner = first;
+		$1
+	}
+	let second = first;
+	$0
+	second
+}
+"#;
+
+
+fn core() -> Arc<CoreUnit> {
+	static CORE: OnceLock<Arc<CoreUnit>> = OnceLock::new();
+	CORE
+		.get_or_init(|| {
+			// SAFETY: set once, before any test reads the environment.
+			unsafe {
+				std::env::set_var(
+					"QW_CORE",
+					concat!(env!("CARGO_MANIFEST_DIR"), "/../../core"),
+				);
+				std::env::set_var("QW_SYS", concat!(env!("CARGO_MANIFEST_DIR"), "/../../sys"));
+				std::env::set_var("QW_STD", concat!(env!("CARGO_MANIFEST_DIR"), "/../../std"));
+			}
+			Arc::new(CoreUnit::new().unwrap())
+		})
+		.clone()
+}
+
+
+async fn complete(mark: u8, typed: &str) -> Option<HashSet<String>> {
+	complete_in(SRC, None, mark, typed).await
+}
+
+
+/// A project holding `src` with every marker but `$<mark>` removed, opened, then edited so the
+/// marker's line reads `typed` there.
+struct Fixture {
+	service: LspService<Backend>,
+	uri: Url,
+	pos: Position,
+	dir: std::path::PathBuf,
+}
+
+impl Drop for Fixture {
+	fn drop(&mut self) {
+		let _ = std::fs::remove_dir_all(&self.dir);
+	}
+}
+
+impl Fixture {
+	async fn open(src: &str, conf: Option<&str>, mark: u8, typed: &str) -> Self {
+		let core = core();
+		static ID: AtomicU32 = AtomicU32::new(0);
+		let dir = std::env::temp_dir().join(format!(
+			"qw_lsp_{}_{}",
+			std::process::id(),
+			ID.fetch_add(1, Ordering::Relaxed)
+		));
+		std::fs::create_dir_all(dir.join("src")).unwrap();
+
+		let marker = format!("${mark}");
+		let mut clean = src.to_string();
+		for m in ["$0", "$1"] {
+			if m != marker {
+				clean = clean.replace(m, "");
+			}
+		}
+		let (line, col) = clean
+			.lines()
+			.enumerate()
+			.find_map(|(l, t)| t.find(&marker).map(|c| (l as u32, c as u32)))
+			.unwrap();
+		let valid = clean.replace(&marker, "");
+		let edited = clean.replace(&marker, typed);
+
+		if let Some(conf) = conf {
+			std::fs::write(dir.join("qw.conf"), conf).unwrap();
+		}
+		let main = dir.join("src/main.qw");
+		std::fs::write(&main, &valid).unwrap();
+		let uri = Url::from_file_path(&main).unwrap();
+
+		let (service, _socket) = LspService::new(|client| Backend {
+			client,
+			vfs: Arc::new(RwLock::new(Vfs::new())),
+			analysis: Arc::new(RwLock::new(None)),
+			core,
+			workspace_root: Arc::new(RwLock::new(None)),
+			published_files: Arc::new(RwLock::new(HashSet::new())),
+		});
+		let backend = service.inner();
+
+		backend
+			.did_open(DidOpenTextDocumentParams {
+				text_document: TextDocumentItem::new(uri.clone(), "qw".into(), 1, valid),
+			})
+			.await;
+		backend
+			.did_change(DidChangeTextDocumentParams {
+				text_document: VersionedTextDocumentIdentifier::new(uri.clone(), 2),
+				content_changes: vec![TextDocumentContentChangeEvent {
+					range: None,
+					range_length: None,
+					text: edited,
+				}],
+			})
+			.await;
+
+		Self {
+			service,
+			uri,
+			pos: Position::new(line, col + typed.len() as u32),
+			dir,
+		}
+	}
+
+	fn at(&self, back: u32) -> TextDocumentPositionParams {
+		TextDocumentPositionParams::new(
+			TextDocumentIdentifier::new(self.uri.clone()),
+			Position::new(self.pos.line, self.pos.character - back),
+		)
+	}
+}
+
+
+async fn complete_in(
+	src: &str,
+	conf: Option<&str>,
+	mark: u8,
+	typed: &str,
+) -> Option<HashSet<String>> {
+	let fx = Fixture::open(src, conf, mark, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.completion(CompletionParams {
+			text_document_position: fx.at(0),
+			work_done_progress_params: Default::default(),
+			partial_result_params: Default::default(),
+			context: None,
+		})
+		.await
+		.unwrap();
+
+	match res? {
+		CompletionResponse::Array(items) => Some(items.into_iter().map(|i| i.label).collect()),
+		CompletionResponse::List(list) => Some(list.items.into_iter().map(|i| i.label).collect()),
+	}
+}
+
+/// The hover text one character before the end of `typed`.
+async fn hover(src: &str, mark: u8, typed: &str) -> Option<String> {
+	let fx = Fixture::open(src, None, mark, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.hover(HoverParams {
+			text_document_position_params: fx.at(1),
+			work_done_progress_params: Default::default(),
+		})
+		.await
+		.unwrap()?;
+	match res.contents {
+		HoverContents::Markup(m) => Some(
+			m.value
+				.trim_start_matches("```qw\n")
+				.trim_end_matches("\n```")
+				.to_string(),
+		),
+		_ => None,
+	}
+}
+
+/// Where the word before the end of `typed` is declared: the file's name and the text there.
+async fn definition(src: &str, conf: Option<&str>, typed: &str) -> Option<(String, String)> {
+	let fx = Fixture::open(src, conf, 0, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.goto_definition(GotoDefinitionParams {
+			text_document_position_params: fx.at(1),
+			work_done_progress_params: Default::default(),
+			partial_result_params: Default::default(),
+		})
+		.await
+		.unwrap()?;
+	let GotoDefinitionResponse::Scalar(loc) = res else {
+		return None;
+	};
+	let path = loc.uri.to_file_path().unwrap();
+	let text = std::fs::read_to_string(&path).unwrap();
+	let line = text.lines().nth(loc.range.start.line as usize)?;
+	let (s, e) = (
+		loc.range.start.character as usize,
+		loc.range.end.character as usize,
+	);
+	let name = path.file_name()?.to_str()?.to_string();
+	Some((name, line.get(s..e)?.to_string()))
+}
+
+/// The signature shown at the end of `typed`, with the active parameter's text.
+async fn signature(src: &str, mark: u8, typed: &str) -> Option<(String, String)> {
+	let fx = Fixture::open(src, None, mark, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.signature_help(SignatureHelpParams {
+			context: None,
+			text_document_position_params: fx.at(0),
+			work_done_progress_params: Default::default(),
+		})
+		.await
+		.unwrap()?;
+	let sig = res.signatures.into_iter().next()?;
+	let active = res.active_parameter? as usize;
+	let ParameterLabel::LabelOffsets([s, e]) = sig.parameters?.get(active)?.label else {
+		return None;
+	};
+	let units: Vec<u16> = sig.label.encode_utf16().collect();
+	let param = String::from_utf16(&units[s as usize..e as usize]).unwrap();
+	Some((sig.label, param))
+}
+
+
+#[tokio::test]
+async fn locals_in_scope_are_offered() {
+	let got = complete(0, "").await.unwrap();
+	for want in [
+		"arg", "first", "second", "compute", "util", "i32", "core", "let", "ret",
+	] {
+		assert!(got.contains(want), "missing `{want}`");
+	}
+	assert!(!got.contains("inner"), "`inner` leaked out of its block");
+	assert!(
+		!got.contains("helper"),
+		"`helper` is only reachable through `util`"
+	);
+}
+
+#[tokio::test]
+async fn inner_block_sees_its_locals() {
+	let got = complete(1, "").await.unwrap();
+	assert!(got.contains("inner"));
+	assert!(got.contains("first"));
+	assert!(!got.contains("second"), "`second` is declared later");
+}
+
+#[tokio::test]
+async fn typed_word_filters() {
+	let got = complete(0, "fi").await.unwrap();
+	assert!(got.contains("first"));
+	assert!(!got.contains("second"));
+	assert!(!got.contains("arg"));
+}
+
+#[tokio::test]
+async fn module_path_lists_its_items() {
+	let got = complete(0, "util::").await.unwrap();
+	assert!(got.contains("helper"));
+	assert!(!got.contains("first"));
+	assert!(!got.contains("let"));
+}
+
+#[tokio::test]
+async fn crate_path_lists_exports() {
+	let got = complete(0, "core::").await.unwrap();
+	assert!(got.contains("types"), "{got:?}");
+	assert!(!got.contains("first"));
+}
+
+#[tokio::test]
+async fn nothing_in_comments() {
+	assert!(complete(0, "// fi").await.is_none());
+}
+
+#[tokio::test]
+async fn member_of_a_number_is_empty() {
+	let got = complete(0, "first.").await.unwrap();
+	assert!(!got.contains("first"));
+	assert!(!got.contains("let"));
+}
+
+#[tokio::test]
+async fn dependency_of_a_dependency_resolves() {
+	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
+	let got = complete_in(SRC, Some(conf), 0, "std::").await.unwrap();
+	assert!(got.contains("alloc"), "{got:?}");
+}
+
+
+const TYPES: &str = r#"
+struct Counter {
+	val: i32;
+	step: i32;
+}
+
+impl Counter {
+	pub fun get(&self) -> i32 {
+		$1
+		self.^.val
+	}
+
+	pub fun make() -> Counter {
+		Counter { val: 0, step: 1 }
+	}
+
+	pub fun scale(&self, by: i32, plus: i32) -> i32 {
+		by + plus
+	}
+}
+
+enum Color {
+	Red,
+	Green,
+}
+
+fun run(c: Counter) -> i32 {
+	let pair = c;
+	let all: [Counter; 2] = [c, c];
+	$0
+	pair.val
+}
+"#;
+
+async fn members(mark: u8, typed: &str) -> HashSet<String> {
+	complete_in(TYPES, None, mark, typed).await.unwrap()
+}
+
+#[tokio::test]
+async fn fields_and_methods_of_a_local() {
+	let got = members(0, "pair.").await;
+	for want in ["val", "step", "get"] {
+		assert!(got.contains(want), "missing `{want}`: {got:?}");
+	}
+	assert!(!got.contains("make"), "`make` takes no `self`");
+	assert!(!got.contains("pair"));
+}
+
+#[tokio::test]
+async fn member_word_filters() {
+	let got = members(0, "pair.st").await;
+	assert!(got.contains("step"));
+	assert!(!got.contains("val"));
+}
+
+#[tokio::test]
+async fn members_through_calls_and_indexing() {
+	for typed in ["Counter::make().", "all[0].", "pair.get"] {
+		let got = members(0, typed).await;
+		if typed == "pair.get" {
+			assert!(got.contains("get"), "{typed}: {got:?}");
+		} else {
+			assert!(
+				got.contains("val") && got.contains("get"),
+				"{typed}: {got:?}"
+			);
+		}
+	}
+}
+
+#[tokio::test]
+async fn members_of_self_through_deref() {
+	for typed in ["self.", "self.^."] {
+		let got = members(1, typed).await;
+		assert!(
+			got.contains("val") && got.contains("step"),
+			"{typed}: {got:?}"
+		);
+	}
+}
+
+#[tokio::test]
+async fn type_path_lists_associated_items() {
+	let got = members(0, "Counter::").await;
+	assert!(got.contains("make") && got.contains("get"), "{got:?}");
+
+	let got = members(0, "Color::").await;
+	assert!(got.contains("Red") && got.contains("Green"), "{got:?}");
+}
+
+
+const LIBS: &str = r#"
+use std::string::{String};
+
+fun use_them(s: String, o: ?i32) {
+	$0
+}
+"#;
+
+#[tokio::test]
+async fn members_of_library_and_generic_types() {
+	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
+
+	let got = complete_in(LIBS, Some(conf), 0, "s.").await.unwrap();
+	assert!(got.contains("len") && got.contains("push_byte"), "{got:?}");
+	assert!(!got.contains("new"), "`new` takes no `self`");
+
+	let got = complete_in(LIBS, Some(conf), 0, "o.").await.unwrap();
+	assert!(
+		got.contains("is_some") && got.contains("unwrap_or"),
+		"{got:?}"
+	);
+
+	let got = complete_in(LIBS, Some(conf), 0, "String::").await.unwrap();
+	assert!(
+		got.contains("new") && got.contains("with_capacity"),
+		"{got:?}"
+	);
+
+	let got = complete_in(LIBS, Some(conf), 0, "String::new(a).")
+		.await
+		.unwrap();
+	assert!(got.contains("len"), "{got:?}");
+}
+
+
+#[tokio::test]
+async fn hover_shows_types_and_signatures() {
+	let cases = [
+		("pair", "let pair: Counter"),
+		("pair.val", "val: i32"),
+		("pair.get", "fun get(&self) -> i32"),
+		("Counter::make", "fun make() -> Counter"),
+		("run", "fun run(c: Counter) -> i32"),
+	];
+	for (typed, want) in cases {
+		assert_eq!(
+			hover(TYPES, 0, typed).await.as_deref(),
+			Some(want),
+			"{typed}"
+		);
+	}
+
+	let got = hover(TYPES, 0, "Counter").await.unwrap();
+	assert!(
+		got.starts_with("struct Counter {") && got.contains("val: i32;"),
+		"{got}"
+	);
+	let got = hover(TYPES, 0, "Color").await.unwrap();
+	assert!(
+		got.starts_with("enum Color {") && got.contains("Green,"),
+		"{got}"
+	);
+
+	assert_eq!(hover(TYPES, 0, "// pair").await, None);
+}
+
+#[tokio::test]
+async fn signature_follows_the_argument() {
+	let full = "fun scale(&self, by: i32, plus: i32) -> i32";
+	let cases = [
+		("pair.scale(", "by: i32"),
+		("pair.scale(1, ", "plus: i32"),
+		("pair.scale(run(c), ", "plus: i32"),
+	];
+	for (typed, param) in cases {
+		let got = signature(TYPES, 0, typed).await;
+		assert_eq!(got, Some((full.to_string(), param.to_string())), "{typed}");
+	}
+
+	let got = signature(TYPES, 0, "run(").await.unwrap();
+	assert_eq!(got.0, "fun run(c: Counter) -> i32");
+
+	assert_eq!(signature(TYPES, 0, "pair.scale(1);").await, None);
+}
+
+
+#[tokio::test]
+async fn definition_in_the_same_file() {
+	let main = |text: &str| Some(("main.qw".to_string(), text.to_string()));
+	let cases = [
+		("pair", "pair"),
+		("c", "c"),
+		("pair.val", "val"),
+		("pair.get", "get"),
+		("all[0].step", "step"),
+		("Counter::make", "make"),
+		("Color::Green", "Green"),
+		("Counter", "Counter"),
+		("run", "run"),
+	];
+	for (typed, want) in cases {
+		assert_eq!(definition(TYPES, None, typed).await, main(want), "{typed}");
+	}
+	assert_eq!(definition(TYPES, None, "nothing").await, None);
+}
+
+#[tokio::test]
+async fn definition_in_libraries() {
+	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
+	let lib = |file: &str, text: &str| Some((file.to_string(), text.to_string()));
+
+	let cases = [
+		("s.len", lib("mod.qw", "len")),
+		("String", lib("mod.qw", "String")),
+		("String::new", lib("mod.qw", "new")),
+		("o.is_some", lib("option.qw", "is_some")),
+	];
+	for (typed, want) in cases {
+		assert_eq!(definition(LIBS, Some(conf), typed).await, want, "{typed}");
+	}
+
+	let (file, _) = definition(LIBS, Some(conf), "std").await.unwrap();
+	assert_eq!(file, "lib.qw");
+}

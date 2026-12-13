@@ -21,6 +21,7 @@ use qwc_lexer::Lexer;
 use qwc_resolve::{Export, ExportKind, ExportMap, ScopeKind, ScopeKindAst, ScopeKindHir};
 
 use crate::AnalysisState;
+use crate::members::Val;
 
 
 const SNIPPETS: &[(&str, &str)] = &[
@@ -60,22 +61,29 @@ pub struct Cursor {
 	pub path: Vec<String>,
 	pub qualified: bool,
 	pub member: bool,
+	pub receiver: Option<Receiver>,
 	pub range: Range,
+}
+
+
+/// The value before a `.`: a path, then calls, indexing and `.name` steps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Receiver {
+	pub head: Vec<String>,
+	pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+	Field(String),
+	Call,
+	Index,
 }
 
 impl Cursor {
 	pub fn new(text: &str, pos: Position) -> Option<Self> {
 		let line_text = text.split('\n').nth(pos.line as usize)?;
-
-		let mut units = 0;
-		let mut col = line_text.len();
-		for (idx, ch) in line_text.char_indices() {
-			if units >= pos.character {
-				col = idx;
-				break;
-			}
-			units += ch.len_utf16() as u32;
-		}
+		let col = Self::byte_col(line_text, pos.character);
 
 		let before = &line_text[..col];
 		if Self::in_comment_or_str(before) {
@@ -90,6 +98,9 @@ impl Cursor {
 
 		let head = before[..start].trim_end();
 		let member = head.ends_with('.') && !head.ends_with("..");
+		let receiver = member
+			.then(|| Self::receiver(&head[..head.len() - 1]))
+			.flatten();
 		let qualified = head.ends_with("::");
 
 		let mut path = vec![];
@@ -113,15 +124,101 @@ impl Cursor {
 			path,
 			qualified,
 			member,
+			receiver,
 			range: Range::new(Position::new(pos.line, pos.character - width), pos),
 		})
 	}
 
-	fn is_word(c: char) -> bool {
+	/// The byte column of a UTF-16 column, as the protocol counts them.
+	pub(crate) fn byte_col(line: &str, character: u32) -> usize {
+		let mut units = 0;
+		for (idx, ch) in line.char_indices() {
+			if units >= character {
+				return idx;
+			}
+			units += ch.len_utf16() as u32;
+		}
+		line.len()
+	}
+
+	pub(crate) fn receiver(mut s: &str) -> Option<Receiver> {
+		let mut steps = vec![];
+		loop {
+			s = s.trim_end();
+			if let Some(r) = [".^", ".&mut", ".&"]
+				.iter()
+				.find_map(|op| s.strip_suffix(op))
+			{
+				s = r;
+				continue;
+			}
+			if let Some(open) = Self::group_start(s, b'(', b')') {
+				steps.push(Step::Call);
+				s = &s[..open];
+				continue;
+			}
+			if let Some(open) = Self::group_start(s, b'[', b']') {
+				steps.push(Step::Index);
+				s = &s[..open];
+				continue;
+			}
+
+			let start = Self::word_start(s);
+			if start == s.len() {
+				return None;
+			}
+			let name = s[start..].to_string();
+			s = s[..start].trim_end();
+
+			if let Some(r) = s.strip_suffix('.')
+				&& !r.ends_with('.')
+			{
+				steps.push(Step::Field(name));
+				s = r;
+				continue;
+			}
+
+			let mut head = vec![name];
+			while let Some(r) = s.strip_suffix("::") {
+				let r = r.trim_end();
+				let start = Self::word_start(r);
+				if start == r.len() {
+					break;
+				}
+				head.push(r[start..].to_string());
+				s = r[..start].trim_end();
+			}
+			head.reverse();
+			steps.reverse();
+			return Some(Receiver { head, steps });
+		}
+	}
+
+	/// Where the bracketed group that ends `s` opens.
+	fn group_start(s: &str, open: u8, close: u8) -> Option<usize> {
+		let bytes = s.as_bytes();
+		if bytes.last() != Some(&close) {
+			return None;
+		}
+		let mut depth = 0;
+		for (idx, &b) in bytes.iter().enumerate().rev() {
+			if b == close {
+				depth += 1;
+			} else if b == open {
+				depth -= 1;
+				if depth == 0 {
+					return Some(idx);
+				}
+			}
+		}
+		None
+	}
+
+	pub(crate) fn is_word(c: char) -> bool {
 		c.is_alphanumeric() || c == '_' || !c.is_ascii()
 	}
 
-	fn word_start(s: &str) -> usize {
+	pub(crate) fn word_start(s: &str) -> usize {
 		s.char_indices()
 			.rev()
 			.take_while(|&(_, c)| Self::is_word(c))
@@ -129,7 +226,7 @@ impl Cursor {
 			.map_or(s.len(), |(idx, _)| idx)
 	}
 
-	fn in_comment_or_str(before: &str) -> bool {
+	pub(crate) fn in_comment_or_str(before: &str) -> bool {
 		let mut in_str = false;
 		let mut chars = before.chars().peekable();
 		while let Some(c) = chars.next() {
@@ -157,9 +254,10 @@ impl Cursor {
 }
 
 
-enum Namespace<'a> {
+pub(crate) enum Namespace<'a> {
 	Scope(ast::AnyId),
 	Export(&'a ExportMap, &'a Export),
+	Type(hir::TypeId),
 }
 
 
@@ -254,27 +352,43 @@ impl AnalysisState {
 		(start + len.min(col as usize)) as u32
 	}
 
+	/// The file, offset and innermost scope of a line and byte column of `path`.
+	pub(crate) fn point(
+		&self,
+		path: &Path,
+		line: u32,
+		col: u32,
+	) -> (Option<u16>, u32, Option<ast::AnyId>) {
+		let fid = self.fid_of(path);
+		let off = fid.map_or(0, |fid| self.offset_at(fid, line, col));
+		let scope = fid
+			.and_then(|fid| self.scope_map.scope_at(&self.krate, fid, off))
+			.or_else(|| self.krate.root().map(|r| r.to_any()));
+		(fid, off, scope)
+	}
+
 	pub fn complete(
 		&self,
 		crates: &[(&str, &ExportMap)],
 		cursor: &Cursor,
 		path: &Path,
 	) -> Vec<CompletionItem> {
-		if cursor.member {
-			return vec![];
-		}
-
-		let fid = self.fid_of(path);
-		let off = fid.map_or(0, |fid| self.offset_at(fid, cursor.line, cursor.col));
-		let scope = fid
-			.and_then(|fid| self.scope_map.scope_at(&self.krate, fid, off))
-			.or_else(|| self.krate.root().map(|r| r.to_any()));
+		let (fid, off, scope) = self.point(path, cursor.line, cursor.col);
 
 		let mut col = Collector {
 			cursor,
 			seen: HashSet::new(),
 			out: vec![],
 		};
+
+		if cursor.member {
+			if let (Some(fid), Some(recv)) = (fid, &cursor.receiver)
+				&& let Some(Val::Value(ty)) = self.eval_receiver(crates, scope, fid, off, recv)
+			{
+				self.push_members(&mut col, ty);
+			}
+			return col.finish();
+		}
 
 		if cursor.qualified {
 			if let Some(ns) = self.resolve_path(crates, scope, &cursor.path) {
@@ -325,28 +439,140 @@ impl AnalysisState {
 		col.finish()
 	}
 
-	fn push_locals(&self, col: &mut Collector, fid: u16, off: u32) {
+	/// The locals of the innermost function at the point, visible there.
+	pub(crate) fn locals_at(&self, fid: u16, off: u32) -> Vec<&hir::LocalVar> {
 		let Some(cid) = self.hir_cid else {
-			return;
+			return vec![];
 		};
-		let table = self
+		self
 			.hir_deps
 			.get(cid)
 			.local_tables()
 			.filter_map(|(_, t)| Some((t.pos()?, t)))
 			.filter(|(pos, _)| pos.contains(fid, off))
 			.min_by_key(|(pos, _)| pos.range().len())
-			.map(|(_, t)| t);
+			.map_or_else(Vec::new, |(_, t)| t.visible_at(fid, off))
+	}
 
-		for var in table.into_iter().flat_map(|t| t.visible_at(fid, off)) {
-			let detail = if var.ism { "var" } else { "let" };
+	fn push_locals(&self, col: &mut Collector, fid: u16, off: u32) {
+		for var in self.locals_at(fid, off) {
+			let ty = self.type_name(var.ty);
+			let detail = if var.ism { format!("var {ty}") } else { ty };
 			col.push(
 				self.interner.str(var.name),
 				CompletionItemKind::VARIABLE,
-				Some(detail.into()),
+				Some(detail),
 				RANK_LOCAL,
 			);
 		}
+	}
+
+	fn push_members(&self, col: &mut Collector, ty: hir::TypeId) {
+		for field in self.fields_of(ty) {
+			let detail = self.type_name(field.kind);
+			col.push(
+				&field.name,
+				CompletionItemKind::FIELD,
+				Some(detail),
+				RANK_LOCAL,
+			);
+		}
+		for m in self.methods_of(ty).into_iter().filter(|m| m.has_self) {
+			let detail = self.type_name(m.kind);
+			col.push(
+				self.interner.str(m.name),
+				CompletionItemKind::METHOD,
+				Some(detail),
+				RANK_SCOPE,
+			);
+		}
+	}
+
+	fn push_type_members(&self, col: &mut Collector, ty: hir::TypeId, rank: u8) {
+		for case in self.cases_of(ty) {
+			col.push(&case.name, CompletionItemKind::ENUM_MEMBER, None, rank);
+		}
+		for m in self.methods_of(ty) {
+			let kind = if m.has_self {
+				CompletionItemKind::METHOD
+			} else {
+				CompletionItemKind::FUNCTION
+			};
+			let detail = self.type_name(m.kind);
+			col.push(self.interner.str(m.name), kind, Some(detail), rank);
+		}
+	}
+
+	pub(crate) fn eval_receiver(
+		&self,
+		crates: &[(&str, &ExportMap)],
+		scope: Option<ast::AnyId>,
+		fid: u16,
+		off: u32,
+		recv: &Receiver,
+	) -> Option<Val> {
+		let (last, prefix) = recv.head.split_last()?;
+		let mut val = if prefix.is_empty() {
+			let sid = self.interner.get(last)?;
+			match self.locals_at(fid, off).into_iter().find(|v| v.name == sid) {
+				Some(var) => Val::Value(var.ty),
+				None => self.val_of_kind(self.lookup_name(scope, sid)?)?,
+			}
+		} else {
+			match self.resolve_path(crates, scope, prefix)? {
+				Namespace::Type(ty) => self.member(Val::Type(ty), last)?,
+				Namespace::Scope(id) => {
+					let sid = self.interner.get(last)?;
+					let &(kind, _) = self.scope_map.get(&id)?.get(&sid)?;
+					self.val_of_kind(kind)?
+				}
+				Namespace::Export(_, exp) => match *exp.get(last)? {
+					ExportKind::Expr(_, ty) | ExportKind::GenericExpr(_, _, ty) => Val::Value(ty),
+					ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => Val::Type(ty),
+					ExportKind::NameSpace(_) => return None,
+				},
+			}
+		};
+
+		for step in &recv.steps {
+			val = match step {
+				Step::Field(name) => self.member(val, name)?,
+				Step::Call => self.call(val)?,
+				Step::Index => self.index(val)?,
+			};
+		}
+		Some(val)
+	}
+
+	pub(crate) fn val_of_kind(&self, kind: ScopeKind) -> Option<Val> {
+		match kind {
+			ScopeKind::Hir(ScopeKindHir::Expr(_, ty) | ScopeKindHir::GenericExpr(_, _, ty)) => {
+				Some(Val::Value(ty))
+			}
+			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
+				Some(Val::Type(ty))
+			}
+			ScopeKind::Ast(
+				ScopeKindAst::Expr(item) | ScopeKindAst::GenericExpr(_, item) | ScopeKindAst::Type(item),
+			) => self.val_of_ast_item(item),
+			_ => None,
+		}
+	}
+
+	pub(crate) fn lookup_name(
+		&self,
+		scope: Option<ast::AnyId>,
+		sid: qwc_string_interner::Sid,
+	) -> Option<ScopeKind> {
+		let mut cur = scope;
+		while let Some(id) = cur {
+			let s = self.scope_map.get(&id)?;
+			if let Some(&(kind, _)) = s.get(&sid) {
+				return Some(kind);
+			}
+			cur = s.parent;
+		}
+		None
 	}
 
 	fn push_namespace(&self, col: &mut Collector, ns: &Namespace, rank: u8) {
@@ -368,10 +594,11 @@ impl AnalysisState {
 					col.push(name, self.export_kind(*kind), None, rank);
 				}
 			}
+			Namespace::Type(ty) => self.push_type_members(col, *ty, rank),
 		}
 	}
 
-	fn resolve_path<'a>(
+	pub(crate) fn resolve_path<'a>(
 		&'a self,
 		crates: &[(&str, &'a ExportMap)],
 		scope: Option<ast::AnyId>,
@@ -387,19 +614,12 @@ impl AnalysisState {
 				Namespace::Scope(self.module_of(parent)?)
 			}
 			name => {
-				let found = self.interner.get(name).and_then(|sid| {
-					let mut cur = scope;
-					while let Some(id) = cur {
-						let s = self.scope_map.get(&id)?;
-						if let Some(&(kind, _)) = s.get(&sid) {
-							return Some(kind);
-						}
-						cur = s.parent;
-					}
-					None
-				});
+				let found = self
+					.interner
+					.get(name)
+					.and_then(|sid| self.lookup_name(scope, sid));
 				match found {
-					Some(kind) => Self::namespace_of(crates, kind)?,
+					Some(kind) => self.namespace_of(crates, kind)?,
 					None => {
 						let (_, exp) = crates.iter().find(|(n, _)| *n == name)?;
 						let root = exp.root()?;
@@ -414,20 +634,33 @@ impl AnalysisState {
 				Namespace::Scope(id) => {
 					let sid = self.interner.get(seg)?;
 					let &(kind, _) = self.scope_map.get(&id)?.get(&sid)?;
-					Self::namespace_of(crates, kind)?
+					self.namespace_of(crates, kind)?
 				}
-				Namespace::Export(map, exp) => match exp.get(seg)? {
+				Namespace::Export(map, exp) => match *exp.get(seg)? {
 					ExportKind::NameSpace(item) => Namespace::Export(map, map.get(&item.to_any())?),
+					ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => Namespace::Type(ty),
 					_ => return None,
 				},
+				Namespace::Type(_) => return None,
 			};
 		}
 
 		Some(ns)
 	}
 
-	fn namespace_of<'a>(crates: &[(&str, &'a ExportMap)], kind: ScopeKind) -> Option<Namespace<'a>> {
+	fn namespace_of<'a>(
+		&self,
+		crates: &[(&str, &'a ExportMap)],
+		kind: ScopeKind,
+	) -> Option<Namespace<'a>> {
 		match kind {
+			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
+				Some(Namespace::Type(ty))
+			}
+			ScopeKind::Ast(ScopeKindAst::Type(item)) => match self.val_of_ast_item(item)? {
+				Val::Type(ty) => Some(Namespace::Type(ty)),
+				Val::Value(_) => None,
+			},
 			ScopeKind::Ast(ScopeKindAst::Module(item)) => Some(Namespace::Scope(item.to_any())),
 			ScopeKind::Hir(ScopeKindHir::Module(item)) => {
 				let (_, map) = crates.iter().find(|(_, m)| m.cid() == item.cid())?;

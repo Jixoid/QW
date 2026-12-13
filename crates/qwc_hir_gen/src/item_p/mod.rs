@@ -41,7 +41,8 @@ impl ItemLow {
 			return Status::Success(id);
 		}
 
-		let it = ctx.src.get(id);
+		let src_it = ctx.src.get(id);
+		let it = src_it;
 
 		let it = match it.kind {
 			// Scope
@@ -98,6 +99,14 @@ impl ItemLow {
 		ctx.cmap.cache_item.insert(id, it);
 
 		if let Some(item) = it {
+			let pos = src_it.name.map_or(src_it.pos, Into::into);
+			ctx.cre.set_pos(item.to_any(), pos);
+			if let hir::ItemKind::Using { kind } = ctx.cre.get(item).kind
+				&& let ast::ItemKind::ItemTy(_) = src_it.kind
+			{
+				ctx.cre.set_pos(kind.to_any(), pos);
+			}
+
 			lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), item)?;
 			derive_p::Derive::apply(ctx, sum, ctx.src.get_attached(id), item)?;
 		}
@@ -604,6 +613,7 @@ impl ItemLow {
 			attr,
 		}
 		.push(ctx.cre);
+		ctx.cre.set_pos(method_item.to_any(), it.name.unwrap().into());
 		HiddenSpace::bind(ctx, hidden, method_item);
 		lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), method_item)?;
 

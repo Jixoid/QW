@@ -100,6 +100,7 @@ pub fn low_trait(
 
 					// Post
 					let id = hir::Thing::NamedType(name, fun_ty).push(ctx.cre);
+					ctx.cre.set_pos(id.to_any(), it.name.unwrap().into());
 
 					methods.push(id);
 				}
@@ -232,6 +233,7 @@ pub fn low_iface(
 
 			// Push
 			let id = hir::Thing::NamedType(name, fun_ty).push(ctx.cre);
+			ctx.cre.set_pos(id.to_any(), it.name.unwrap().into());
 
 			ctn.push(id);
 		}

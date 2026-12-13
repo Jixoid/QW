@@ -156,7 +156,9 @@ pub fn low_variant(
 			None => None,
 		};
 
-		cases.push(ctx.cre.push(hir::Thing::Case(name.sid(), payload, lang)));
+		let case = ctx.cre.push(hir::Thing::Case(name.sid(), payload, lang));
+		ctx.cre.set_pos(case.to_any(), name.into());
+		cases.push(case);
 	}
 
 	let cases = ctx.cre.extra(&cases);

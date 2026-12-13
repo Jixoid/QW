@@ -30,6 +30,9 @@ use qwc_vfs::Vfs;
 
 
 mod complete;
+mod goto;
+mod info;
+mod members;
 
 pub use complete::Cursor;
 
@@ -367,6 +370,20 @@ impl Backend {
 		(this, sum)
 	}
 
+	async fn text_of(&self, path: &Path) -> Option<String> {
+		let vfs = self.vfs.read().await;
+		let file = vfs.get_by_path(path)?;
+		Some(String::from_utf8_lossy(file.content()).into_owned())
+	}
+
+	/// `core` and every dependency, by the name code reaches them with.
+	fn crates<'a>(&'a self, analysis: &'a AnalysisState) -> Vec<(&'a str, &'a ExportMap)> {
+		let core_name = self.core.base_interner.str(self.core.core_name_sid);
+		std::iter::once((core_name, &self.core.core_exp))
+			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
+			.collect()
+	}
+
 	async fn analyze_workspace(&self, trigger_uri: Option<&Url>) {
 		let ws_root = self.workspace_root.read().await.clone();
 		let target_path = trigger_uri.and_then(|u| u.to_file_path().ok());
@@ -533,8 +550,13 @@ impl LanguageServer for Backend {
 		Ok(InitializeResult {
 			capabilities: ServerCapabilities {
 				text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
-				hover_provider: None,
-				definition_provider: None,
+				hover_provider: Some(HoverProviderCapability::Simple(true)),
+				signature_help_provider: Some(SignatureHelpOptions {
+					trigger_characters: Some(vec!["(".into(), ",".into()]),
+					retrigger_characters: None,
+					work_done_progress_options: Default::default(),
+				}),
+				definition_provider: Some(OneOf::Left(true)),
 				code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
 				completion_provider: Some(CompletionOptions {
 					resolve_provider: Some(false),
@@ -602,14 +624,10 @@ impl LanguageServer for Backend {
 		let Ok(path) = at.text_document.uri.to_file_path() else {
 			return Ok(None);
 		};
-		let cursor = {
-			let vfs = self.vfs.read().await;
-			let Some(file) = vfs.get_by_path(&path) else {
-				return Ok(None);
-			};
-			Cursor::new(&String::from_utf8_lossy(file.content()), at.position)
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
 		};
-		let Some(cursor) = cursor else {
+		let Some(cursor) = Cursor::new(&text, at.position) else {
 			return Ok(None);
 		};
 
@@ -617,24 +635,60 @@ impl LanguageServer for Backend {
 		let Some(analysis) = analysis.as_ref() else {
 			return Ok(None);
 		};
-		let core_name = self.core.base_interner.str(self.core.core_name_sid);
-		let crates: Vec<(&str, &ExportMap)> = std::iter::once((core_name, &self.core.core_exp))
-			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
-			.collect();
-
-		let items = analysis.complete(&crates, &cursor, &path);
+		let items = analysis.complete(&self.crates(analysis), &cursor, &path);
 		Ok(Some(CompletionResponse::Array(items)))
 	}
 
-	async fn hover(&self, _params: HoverParams) -> Result<Option<Hover>> {
-		Ok(None)
+	async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
+		let at = params.text_document_position_params;
+		let Ok(path) = at.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
+		};
+
+		let analysis = self.analysis.read().await;
+		let Some(analysis) = analysis.as_ref() else {
+			return Ok(None);
+		};
+		Ok(analysis.signature_help(&self.crates(analysis), &text, at.position, &path))
+	}
+
+	async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
+		let at = params.text_document_position_params;
+		let Ok(path) = at.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
+		};
+
+		let analysis = self.analysis.read().await;
+		let Some(analysis) = analysis.as_ref() else {
+			return Ok(None);
+		};
+		Ok(analysis.hover(&self.crates(analysis), &text, at.position, &path))
 	}
 
 	async fn goto_definition(
 		&self,
-		_params: GotoDefinitionParams,
+		params: GotoDefinitionParams,
 	) -> Result<Option<GotoDefinitionResponse>> {
-		Ok(None)
+		let at = params.text_document_position_params;
+		let Ok(path) = at.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
+		};
+
+		let analysis = self.analysis.read().await;
+		let Some(analysis) = analysis.as_ref() else {
+			return Ok(None);
+		};
+		let found = analysis.definition(&self.crates(analysis), &text, at.position, &path);
+		Ok(found.map(GotoDefinitionResponse::Scalar))
 	}
 
 	async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {

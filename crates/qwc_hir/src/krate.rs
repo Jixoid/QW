@@ -76,6 +76,10 @@ impl Deps {
 		&mut self.imod[cid.0.get() as usize - 1]
 	}
 
+	pub fn iter(&self) -> impl Iterator<Item = &Krate> {
+		self.imod.iter()
+	}
+
 	pub fn lang_item(&self, key: crate::LangKey) -> Option<ItemId> {
 		self.imod.iter().find_map(|cre| cre.lang_item(key))
 	}
@@ -115,6 +119,7 @@ pub struct EagerData {
 	lang_items: Vec<(crate::LangKey, ItemId)>,
 	shader_meta: Vec<crate::ShaderMeta>,
 	local_tables: Vec<(ItemId, crate::LocalTable)>,
+	positions: rustc_hash::FxHashMap<AnyId, qwc_diagnostic::Span>,
 }
 
 #[derive(Clone)]
@@ -150,6 +155,7 @@ impl Krate {
 				lang_items: Vec::new(),
 				shader_meta: Vec::new(),
 				local_tables: Vec::new(),
+				positions: Default::default(),
 			})),
 		}
 	}
@@ -325,6 +331,20 @@ impl Krate {
 			KrateData::Lazy(_) => &[],
 		};
 		list.iter().map(|(id, t)| (*id, t))
+	}
+
+	/// Records where a node lowered in this crate is declared; a loaded crate holds none.
+	pub fn set_pos(&mut self, id: AnyId, pos: qwc_diagnostic::Span) {
+		if let KrateData::Eager(eager) = &mut self.data {
+			eager.positions.insert(id, pos);
+		}
+	}
+
+	pub fn pos(&self, id: AnyId) -> Option<qwc_diagnostic::Span> {
+		match &self.data {
+			KrateData::Eager(eager) => eager.positions.get(&id).copied(),
+			KrateData::Lazy(_) => None,
+		}
 	}
 
 	pub fn impl_items(&self) -> Vec<ItemId> {

@@ -54,6 +54,7 @@ pub fn low_struct(
 			}
 
 			let id = ctx.cre.push(hir::Thing::NamedType(name.sid(), id));
+			ctx.cre.set_pos(id.to_any(), name.into());
 			ctn.push(id);
 		}
 
