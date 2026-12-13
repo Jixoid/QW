@@ -910,6 +910,13 @@ impl<'a> Specialization<'a> {
 					*slot = expr;
 				}
 
+				if let Some(mut table) = ctx.get_krate(id.cid()).locals(id).cloned() {
+					for var in &mut table.vars {
+						var.ty = self.sub_spec_type(ctx, sum, var.ty);
+					}
+					ctx.cre.set_locals(new_id, table);
+				}
+
 				return new_id;
 			}
 

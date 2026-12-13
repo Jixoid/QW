@@ -78,7 +78,7 @@ impl MatchLow {
 			};
 			let pat = Self::pat(ctx, fctx, sum, pat, scrut_ty)?;
 
-			ctx.loc.push_scope();
+			ctx.loc.push_scope(ctx.src.get(arm).pos);
 			let res = Self::arm(ctx, fctx, sum, &root, scrut_ty, &pat, body);
 			ctx.loc.pop_scope();
 			let (test, then) = res?;

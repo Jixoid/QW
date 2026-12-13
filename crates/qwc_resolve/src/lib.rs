@@ -26,7 +26,7 @@ pub use scope::{
 };
 pub use export::{Export, ExportMap, ExportKind};
 pub use resolve::{Resolver, LookupResult};
-pub use local::{LocalVarInfo, LocalScopeManager};
+pub use local::LocalScopeManager;
 pub use dump_exp as dupm_exp;
 pub use import::resolve_imports;
 pub use imod::Imod;

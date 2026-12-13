@@ -120,6 +120,11 @@ impl Span {
 	pub fn fid(&self) -> u16 {
 		self.fid
 	}
+
+	/// Whether `off` in file `fid` lies within the span, its end included.
+	pub fn contains(&self, fid: u16, off: u32) -> bool {
+		!self.is_builtin() && self.fid == fid && self.off <= off && off <= self.off + self.len as u32
+	}
 }
 
 #[cfg(test)]

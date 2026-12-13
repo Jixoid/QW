@@ -407,7 +407,7 @@ impl ItemLow {
 		shader_p::ShaderIo::entry(ctx, sum, id, kind, item_id)?;
 
 		if let Some(expr) = expr {
-			let mut loc = qwc_resolve::LocalScopeManager::default();
+			let mut loc = qwc_resolve::LocalScopeManager::new(it.pos);
 
 			// Args
 			let ast::TypeKind::Fun {
@@ -447,7 +447,9 @@ impl ItemLow {
 
 			let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
 
-			let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr)?;
+			let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr);
+			ctx.cre.set_locals(item_id, loc.finish());
+			let expr_hir = expr_hir?;
 
 			let expr_ty = ctx.cre.get(expr_hir).ety;
 
@@ -543,7 +545,7 @@ impl ItemLow {
 		let hidden = HiddenSpace::end(ctx);
 		let hir_kind = hir_kind?;
 
-		let mut loc = qwc_resolve::LocalScopeManager::default();
+		let mut loc = qwc_resolve::LocalScopeManager::new(it.pos);
 
 		// Args
 		let ast::TypeKind::Fun {
@@ -619,7 +621,9 @@ impl ItemLow {
 		mut loc: qwc_resolve::LocalScopeManager,
 		fctx: &FunCtx,
 	) -> Status<()> {
-		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), fctx, sum, expr)?;
+		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), fctx, sum, expr);
+		ctx.cre.set_locals(method_item, loc.finish());
+		let expr_hir = expr_hir?;
 		let expr_ty = ctx.cre.get(expr_hir).ety;
 
 		let hir::TypeKind::Fun { ret, .. } = ctx.cre.get(hir_kind).kind else {

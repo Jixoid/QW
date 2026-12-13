@@ -29,6 +29,11 @@ use qwc_string_interner::StrInterner;
 use qwc_vfs::Vfs;
 
 
+mod complete;
+
+pub use complete::Cursor;
+
+
 #[derive(Clone)]
 pub struct CoreUnit {
 	pub base_interner: StrInterner,
@@ -80,9 +85,9 @@ pub struct AnalysisState {
 	pub krate: ast::Krate,
 	pub interner: StrInterner,
 	pub files: Files,
-	pub target_fid: u16,
 	pub hir_cid: Option<hir::CID>,
 	pub hir_deps: hir::Deps,
+	pub dep_exports: Vec<(String, ExportMap)>,
 }
 
 #[derive(Clone)]
@@ -94,6 +99,129 @@ pub struct Backend {
 	pub workspace_root: Arc<RwLock<Option<PathBuf>>>,
 	pub published_files: Arc<RwLock<HashSet<Url>>>,
 }
+
+struct LoadedDep {
+	name: String,
+	sid: qwc_string_interner::Sid,
+	exp: ExportMap,
+	cid: hir::CID,
+}
+
+
+/// Builds a project's dependencies the way the driver does: each one after its own.
+struct DepLoader<'a> {
+	core: &'a CoreUnit,
+	core_cid: hir::CID,
+	vfs: &'a Vfs,
+	sin: &'a mut StrInterner,
+	far: &'a mut Files,
+	deps: &'a mut hir::Deps,
+	summary: &'a mut Summary,
+	loaded: Vec<LoadedDep>,
+	active: Vec<String>,
+}
+
+impl DepLoader<'_> {
+	/// Loads the dependencies the `qw.conf` in `dir` names and gives their places in `loaded`.
+	fn load_deps_of(&mut self, dir: &Path) -> Vec<usize> {
+		if !dir.join("qw.conf").exists() {
+			return vec![];
+		}
+		let Ok(conf) = qwc_config::read_conf(dir, &mut Files::default()) else {
+			return vec![];
+		};
+		if conf.deps.is_empty() {
+			return vec![];
+		}
+
+		let mut sum = Summary::new();
+		let found = qwc_deps::find_deps(&mut sum, dir, &conf.deps);
+		*self.summary += sum;
+		let qwc_diagnostic::Status::Success(list) = found else {
+			return vec![];
+		};
+
+		list
+			.into_iter()
+			.filter_map(|(name, dir)| self.load(name, &dir))
+			.collect()
+	}
+
+	fn load(&mut self, name: String, dir: &Path) -> Option<usize> {
+		if let Some(idx) = self.loaded.iter().position(|d| d.name == name) {
+			return Some(idx);
+		}
+		if self.active.contains(&name) {
+			return None;
+		}
+
+		self.active.push(name.clone());
+		let direct = self.load_deps_of(dir);
+		let built = self.build(&name, dir, &direct);
+		self.active.pop();
+
+		let (exp, cid) = built?;
+		let sid = self.sin.sid(&name);
+		self.loaded.push(LoadedDep {
+			name,
+			sid,
+			exp,
+			cid,
+		});
+		Some(self.loaded.len() - 1)
+	}
+
+	fn build(&mut self, name: &str, dir: &Path, direct: &[usize]) -> Option<(ExportMap, hir::CID)> {
+		let entry = [dir.join("src/lib.qw"), dir.join("src/main.qw")]
+			.into_iter()
+			.find(|p| self.vfs.exists(p))?;
+
+		let mut cre = ast::Krate::default();
+		let root_path = cre.push(ast::DefPath::Root(self.sin.sid(name)));
+		let cfg = ast::CfgCtx::new(qwc_target::Triple::host());
+		let (root, sum) = Backend::load_module_file(
+			&entry, root_path, &mut cre, self.sin, self.far, self.vfs, &cfg,
+		);
+		let clean = sum.sumerr() == 0;
+		*self.summary += sum;
+		let root_id = cre.push(root);
+		cre.set_root(root_id);
+		if !clean {
+			return None;
+		}
+
+		let mut imods = vec![Imod::new(self.core.core_name_sid, &self.core.core_exp)];
+		let mut cids = vec![self.core_cid];
+		for &idx in direct {
+			let dep = &self.loaded[idx];
+			imods.push(Imod::new(dep.sid, &dep.exp));
+			cids.push(dep.cid);
+		}
+
+		let (scope_map, impl_for) = match ScopeCollector::collect(&cre, self.sin, &imods) {
+			Ok(v) => v,
+			Err(sum) => {
+				*self.summary += sum;
+				return None;
+			}
+		};
+		let (cid, sum) = HGen::low(
+			&cre,
+			self.sin,
+			self.far,
+			&scope_map,
+			impl_for,
+			&cids,
+			self.deps,
+			DialectOption::empty(),
+		);
+		*self.summary += sum;
+		let cid = cid?;
+		let exp = ExportMap::visit(self.deps.get(cid), self.deps, self.sin).ok()?;
+		Some((exp, cid))
+	}
+}
+
 
 fn find_project_root(start_path: &Path, ws_root: Option<&Path>) -> PathBuf {
 	let abs_start = start_path
@@ -269,86 +397,26 @@ impl Backend {
 		deps.set_prims(self.core.core_prims);
 		let core_cid = deps.add(self.core.core_cre.clone());
 
-		let mut dep_exps = Vec::new();
+		let mut loader = DepLoader {
+			core: &self.core,
+			core_cid,
+			vfs: &vfs,
+			sin: &mut sin,
+			far: &mut far,
+			deps: &mut deps,
+			summary: &mut summary,
+			loaded: Vec::new(),
+			active: Vec::new(),
+		};
+		let direct = loader.load_deps_of(&project_root);
+		let dep_exps = loader.loaded;
+
+		let mut imods_for_main = vec![Imod::new(self.core.core_name_sid, &self.core.core_exp)];
 		let mut imod_cids_for_main = vec![core_cid];
-
-		// Check qw.conf for dependencies
-		if project_root.join("qw.conf").exists() {
-			let mut conf_far = Files::default();
-			if let Ok(conf) = qwc_config::read_conf(&project_root, &mut conf_far)
-				&& !conf.deps.is_empty()
-			{
-				let mut dep_sum = Summary::new();
-				if let qwc_diagnostic::Status::Success(dep_list) =
-					qwc_deps::find_deps(&mut dep_sum, &project_root, &conf.deps)
-				{
-					for (dep_name, dep_dir) in dep_list {
-						let lib_path = dep_dir.join("src/lib.qw");
-						let main_path = dep_dir.join("src/main.qw");
-						let dep_entry = if vfs.exists(&lib_path) {
-							lib_path
-						} else if vfs.exists(&main_path) {
-							main_path
-						} else {
-							dep_dir.clone()
-						};
-
-						if vfs.exists(&dep_entry) {
-							let mut dep_cre = ast::Krate::default();
-							let dep_root_path = dep_cre.push(ast::DefPath::Root(sin.sid(&dep_name)));
-							let dep_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
-							let (dep_root_item, dep_ssum) = Self::load_module_file(
-								&dep_entry,
-								dep_root_path,
-								&mut dep_cre,
-								&mut sin,
-								&mut far,
-								&vfs,
-								&dep_cfg,
-							);
-							let dep_clean = dep_ssum.sumerr() == 0;
-							summary += dep_ssum;
-							let dep_root_id = dep_cre.push(dep_root_item);
-							dep_cre.set_root(dep_root_id);
-
-							if dep_clean {
-								let dep_imods = [Imod::new(self.core.core_name_sid, &self.core.core_exp)];
-								if let Ok((dep_scope_map, dep_impl_for)) =
-									ScopeCollector::collect(&dep_cre, &mut sin, &dep_imods)
-								{
-									let dep_imod_cids = [core_cid];
-									let (dep_hir_cid, dep_hir_sum) = HGen::low(
-										&dep_cre,
-										&sin,
-										&far,
-										&dep_scope_map,
-										dep_impl_for,
-										&dep_imod_cids,
-										&mut deps,
-										DialectOption::empty(),
-									);
-									summary += dep_hir_sum;
-									if let Some(dep_cid) = dep_hir_cid {
-										let dep_hir_cre = deps.get(dep_cid);
-										if let Ok(dep_exp) = ExportMap::visit(dep_hir_cre, &deps, &sin) {
-											let dep_sid = sin.sid(&dep_name);
-											dep_exps.push((dep_sid, dep_exp, dep_cid));
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-				summary += dep_sum;
-			}
-		}
-
-		let mut imods_for_main = Vec::with_capacity(1 + dep_exps.len());
-		imods_for_main.push(Imod::new(self.core.core_name_sid, &self.core.core_exp));
-		for (dep_sid, dep_exp, dep_cid) in &dep_exps {
-			imods_for_main.push(Imod::new(*dep_sid, dep_exp));
-			imod_cids_for_main.push(*dep_cid);
+		for &idx in &direct {
+			let dep = &dep_exps[idx];
+			imods_for_main.push(Imod::new(dep.sid, &dep.exp));
+			imod_cids_for_main.push(dep.cid);
 		}
 
 		// Parse AST for Main Crate
@@ -430,8 +498,8 @@ impl Backend {
 		}
 		*published = current_diag_files;
 
-		// Save state for Go to Definition & Hover
 		if let Some((scope_map, impl_for, hir_cid, deps)) = hir_state {
+			let dep_exports = dep_exps.into_iter().map(|d| (d.name, d.exp)).collect();
 			let mut analysis = self.analysis.write().await;
 			*analysis = Some(AnalysisState {
 				scope_map,
@@ -439,186 +507,11 @@ impl Backend {
 				krate: main_cre,
 				interner: sin,
 				files: far,
-				target_fid: 0,
 				hir_cid,
 				hir_deps: deps,
+				dep_exports,
 			});
 		}
-	}
-
-
-	async fn build_completions(&self) -> Vec<CompletionItem> {
-		use std::collections::HashSet;
-		let mut items = Vec::new();
-		let mut seen = HashSet::new();
-
-		// Snippets and declarations
-		let snippets = [
-			(
-				"fun",
-				"fun ${1:name}(${2:params}) {\n\t$0\n}",
-				"Function definition",
-			),
-			(
-				"let",
-				"let ${1:name} = ${2:value};",
-				"Immutable variable declaration",
-			),
-			(
-				"var",
-				"var ${1:name} = ${2:value};",
-				"Mutable variable declaration",
-			),
-			("struct", "struct ${1:Name} {\n\t$0\n}", "Struct definition"),
-			("enum", "enum ${1:Name} {\n\t$0\n}", "Enum definition"),
-			("trait", "trait ${1:Name} {\n\t$0\n}", "Trait definition"),
-			(
-				"iface",
-				"iface ${1:Name} {\n\t$0\n}",
-				"Interface definition",
-			),
-			("impl", "impl ${1:Type} {\n\t$0\n}", "Implementation block"),
-			("if", "if ${1:condition} {\n\t$0\n}", "If condition"),
-			("ef", "ef ${1:condition} {\n\t$0\n}", "Else-if condition"),
-			("else", "else {\n\t$0\n}", "Else block"),
-			("while", "while ${1:condition} {\n\t$0\n}", "While loop"),
-			(
-				"for",
-				"for ${1:item} in ${2:iter} {\n\t$0\n}",
-				"For-in loop",
-			),
-			("loop", "loop {\n\t$0\n}", "Infinite loop"),
-			("match", "match ${1:expr} {\n\t$0\n}", "Pattern matching"),
-			("mod", "mod ${1:name};", "Module declaration"),
-			("use", "use ${1:path};", "Import declaration"),
-			("return", "return ${1:expr};", "Return statement"),
-			("ret", "ret ${1:expr};", "Return statement"),
-		];
-
-		for (label, snippet, doc) in snippets {
-			seen.insert(label.to_string());
-			items.push(CompletionItem {
-				label: label.to_string(),
-				kind: Some(CompletionItemKind::SNIPPET),
-				detail: Some(doc.to_string()),
-				insert_text: Some(snippet.to_string()),
-				insert_text_format: Some(InsertTextFormat::SNIPPET),
-				sort_text: Some(format!("0_{}", label)),
-				..Default::default()
-			});
-		}
-
-		// Control flow, visibility and modifiers
-		let keywords = [
-			"break", "continue", "pub", "priv", "prot", "mut", "imm", "const", "static", "task", "init",
-			"fini", "using", "requires", "generic", "flags", "die", "crate", "super", "self", "Self",
-			"true", "false", "null", "nil",
-		];
-
-		for kw in keywords {
-			if seen.insert(kw.to_string()) {
-				items.push(CompletionItem {
-					label: kw.to_string(),
-					kind: Some(CompletionItemKind::KEYWORD),
-					detail: Some("keyword".to_string()),
-					sort_text: Some(format!("1_{}", kw)),
-					..Default::default()
-				});
-			}
-		}
-
-		// Primitive and standard types
-		let types = [
-			"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
-			"f16", "f32", "f64", "f128", "fsize", "bf16", "bool", "str", "char", "void", "never", "type",
-		];
-
-		for ty in types {
-			if seen.insert(ty.to_string()) {
-				items.push(CompletionItem {
-					label: ty.to_string(),
-					kind: Some(CompletionItemKind::TYPE_PARAMETER),
-					detail: Some("primitive type".to_string()),
-					sort_text: Some(format!("2_{}", ty)),
-					..Default::default()
-				});
-			}
-		}
-
-		// User symbols from current AnalysisState
-		if let Some(analysis) = self.analysis.read().await.as_ref() {
-			for (_id, scope) in analysis.scope_map.iter() {
-				for (sid, (kind, _span)) in scope.iter() {
-					let name = analysis.interner.str(*sid).to_string();
-					if seen.insert(name.clone()) {
-						let item_kind = match kind {
-							qwc_resolve::ScopeKind::Ast(
-								qwc_resolve::ScopeKindAst::Type(_) | qwc_resolve::ScopeKindAst::GenericType(..),
-							) => CompletionItemKind::STRUCT,
-							qwc_resolve::ScopeKind::Ast(
-								qwc_resolve::ScopeKindAst::Expr(_) | qwc_resolve::ScopeKindAst::GenericExpr(..),
-							) => CompletionItemKind::FUNCTION,
-							qwc_resolve::ScopeKind::Ast(qwc_resolve::ScopeKindAst::Module(_)) => {
-								CompletionItemKind::MODULE
-							}
-							qwc_resolve::ScopeKind::Ast(qwc_resolve::ScopeKindAst::Local(_)) => {
-								CompletionItemKind::VARIABLE
-							}
-							qwc_resolve::ScopeKind::Ast(
-								qwc_resolve::ScopeKindAst::TypeParam(..) | qwc_resolve::ScopeKindAst::AssocType(..),
-							) => CompletionItemKind::TYPE_PARAMETER,
-							qwc_resolve::ScopeKind::Ast(qwc_resolve::ScopeKindAst::ExprParam(..)) => {
-								CompletionItemKind::VARIABLE
-							}
-							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::Type(_)) => {
-								CompletionItemKind::STRUCT
-							}
-							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::GenericType(..)) => {
-								CompletionItemKind::STRUCT
-							}
-							qwc_resolve::ScopeKind::Hir(
-								qwc_resolve::ScopeKindHir::Expr(_, _) | qwc_resolve::ScopeKindHir::GenericExpr(..),
-							) => CompletionItemKind::FUNCTION,
-							qwc_resolve::ScopeKind::Hir(qwc_resolve::ScopeKindHir::Module(_)) => {
-								CompletionItemKind::MODULE
-							}
-						};
-						items.push(CompletionItem {
-							label: name,
-							kind: Some(item_kind),
-							detail: Some("symbol".to_string()),
-							sort_text: Some("0_symbol".to_string()),
-							..Default::default()
-						});
-					}
-				}
-			}
-		}
-
-		// Core library exports
-		for (_id, export) in self.core.core_exp.iter() {
-			for (name, kind) in export.iter() {
-				if seen.insert(name.clone()) {
-					let item_kind = match kind {
-						qwc_resolve::ExportKind::Type(_) => CompletionItemKind::STRUCT,
-						qwc_resolve::ExportKind::GenericType(..) => CompletionItemKind::STRUCT,
-						qwc_resolve::ExportKind::Expr(_, _) | qwc_resolve::ExportKind::GenericExpr(..) => {
-							CompletionItemKind::FUNCTION
-						}
-						qwc_resolve::ExportKind::NameSpace(_) => CompletionItemKind::MODULE,
-					};
-					items.push(CompletionItem {
-						label: name.clone(),
-						kind: Some(item_kind),
-						detail: Some("core".to_string()),
-						sort_text: Some(format!("3_{}", name)),
-						..Default::default()
-					});
-				}
-			}
-		}
-
-		items
 	}
 }
 
@@ -704,8 +597,32 @@ impl LanguageServer for Backend {
 		self.analyze_workspace(Some(&uri)).await;
 	}
 
-	async fn completion(&self, _params: CompletionParams) -> Result<Option<CompletionResponse>> {
-		let items = self.build_completions().await;
+	async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
+		let at = params.text_document_position;
+		let Ok(path) = at.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let cursor = {
+			let vfs = self.vfs.read().await;
+			let Some(file) = vfs.get_by_path(&path) else {
+				return Ok(None);
+			};
+			Cursor::new(&String::from_utf8_lossy(file.content()), at.position)
+		};
+		let Some(cursor) = cursor else {
+			return Ok(None);
+		};
+
+		let analysis = self.analysis.read().await;
+		let Some(analysis) = analysis.as_ref() else {
+			return Ok(None);
+		};
+		let core_name = self.core.base_interner.str(self.core.core_name_sid);
+		let crates: Vec<(&str, &ExportMap)> = std::iter::once((core_name, &self.core.core_exp))
+			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
+			.collect();
+
+		let items = analysis.complete(&crates, &cursor, &path);
 		Ok(Some(CompletionResponse::Array(items)))
 	}
 

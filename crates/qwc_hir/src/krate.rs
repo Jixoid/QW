@@ -114,6 +114,7 @@ pub struct EagerData {
 	extra_data: (Arena<HirId<SpecAny>>, Arena<NodeKind>),
 	lang_items: Vec<(crate::LangKey, ItemId)>,
 	shader_meta: Vec<crate::ShaderMeta>,
+	local_tables: Vec<(ItemId, crate::LocalTable)>,
 }
 
 #[derive(Clone)]
@@ -148,6 +149,7 @@ impl Krate {
 				extra_data: (Arena::new(), Arena::new()),
 				lang_items: Vec::new(),
 				shader_meta: Vec::new(),
+				local_tables: Vec::new(),
 			})),
 		}
 	}
@@ -301,6 +303,28 @@ impl Krate {
 				.map(|(&id, &kind)| AnyId::new_from((id, kind))),
 			),
 		}
+	}
+
+	/// Records the locals of a function lowered in this crate; a loaded crate holds none.
+	pub fn set_locals(&mut self, item: ItemId, table: crate::LocalTable) {
+		if let KrateData::Eager(eager) = &mut self.data {
+			eager.local_tables.push((item, table));
+		}
+	}
+
+	pub fn locals(&self, item: ItemId) -> Option<&crate::LocalTable> {
+		self
+			.local_tables()
+			.find(|(id, _)| *id == item)
+			.map(|(_, t)| t)
+	}
+
+	pub fn local_tables(&self) -> impl Iterator<Item = (ItemId, &crate::LocalTable)> {
+		let list: &[(ItemId, crate::LocalTable)] = match &self.data {
+			KrateData::Eager(eager) => &eager.local_tables,
+			KrateData::Lazy(_) => &[],
+		};
+		list.iter().map(|(id, t)| (*id, t))
 	}
 
 	pub fn impl_items(&self) -> Vec<ItemId> {

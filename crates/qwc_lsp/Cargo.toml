@@ -16,6 +16,7 @@ serde_json = "1.0"
 qwc_vfs = { path = "../qwc_vfs" }
 qwc_arena = { path = "../qwc_arena" }
 qwc_ast = { path = "../qwc_ast" }
+qwc_lexer = { path = "../qwc_lexer" }
 qwc_parse = { path = "../qwc_parse" }
 qwc_resolve = { path = "../qwc_resolve" }
 qwc_intrinsic = { path = "../qwc_intrinsic" }
@@ -26,3 +27,6 @@ qwc_string_interner = { path = "../qwc_string_interner" }
 qwc_config = { path = "../qwc_config" }
 qwc_target = { path = "../qwc_target" }
 qwc_deps = { path = "../qwc_deps" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }

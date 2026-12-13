@@ -338,7 +338,7 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 			let mut pool = vec![];
 
 			if let Some(loc) = self.loc {
-				for local in &loc.locals {
+				for local in loc.locals() {
 					pool.push((self.sin.str(local.name), local.span));
 				}
 			}

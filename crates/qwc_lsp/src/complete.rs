@@ -1,0 +1,519 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use std::collections::HashSet;
+use std::path::Path;
+use tower_lsp::lsp_types::{
+	CompletionItem, CompletionItemKind, CompletionTextEdit, InsertTextFormat, Position, Range,
+	TextEdit,
+};
+
+use qwc_ast as ast;
+use qwc_hir as hir;
+use qwc_lexer::Lexer;
+use qwc_resolve::{Export, ExportKind, ExportMap, ScopeKind, ScopeKindAst, ScopeKindHir};
+
+use crate::AnalysisState;
+
+
+const SNIPPETS: &[(&str, &str)] = &[
+	("fun", "fun ${1:name}(${2}) {\n\t$0\n}"),
+	("let", "let ${1:name} = ${2:value};"),
+	("var", "var ${1:name} = ${2:value};"),
+	("struct", "struct ${1:Name} {\n\t$0\n}"),
+	("enum", "enum ${1:Name} {\n\t$0\n}"),
+	("variant", "variant ${1:Name} {\n\t$0\n}"),
+	("trait", "trait ${1:Name} {\n\t$0\n}"),
+	("iface", "iface ${1:Name} {\n\t$0\n}"),
+	("impl", "impl ${1:Type} {\n\t$0\n}"),
+	("generic", "generic<${1:T}> {\n\t$0\n}"),
+	("if", "if ${1:condition} {\n\t$0\n}"),
+	("ef", "ef ${1:condition} {\n\t$0\n}"),
+	("else", "else {\n\t$0\n}"),
+	("while", "while ${1:condition} {\n\t$0\n}"),
+	("for", "for ${1:item} in ${2:iter} {\n\t$0\n}"),
+	("loop", "loop {\n\t$0\n}"),
+	("match", "match ${1:expr} {\n\t$0\n}"),
+	("mod", "mod ${1:name};"),
+	("use", "use ${1:path};"),
+];
+
+const RANK_LOCAL: u8 = 0;
+const RANK_SCOPE: u8 = 1;
+const RANK_OUTER: u8 = 2;
+const RANK_CRATE: u8 = 3;
+const RANK_KEYWORD: u8 = 4;
+
+
+#[derive(Debug)]
+pub struct Cursor {
+	pub line: u32,
+	pub col: u32,
+	pub prefix: String,
+	pub path: Vec<String>,
+	pub qualified: bool,
+	pub member: bool,
+	pub range: Range,
+}
+
+impl Cursor {
+	pub fn new(text: &str, pos: Position) -> Option<Self> {
+		let line_text = text.split('\n').nth(pos.line as usize)?;
+
+		let mut units = 0;
+		let mut col = line_text.len();
+		for (idx, ch) in line_text.char_indices() {
+			if units >= pos.character {
+				col = idx;
+				break;
+			}
+			units += ch.len_utf16() as u32;
+		}
+
+		let before = &line_text[..col];
+		if Self::in_comment_or_str(before) {
+			return None;
+		}
+
+		let start = Self::word_start(before);
+		let prefix = &before[start..];
+		if prefix.starts_with(|c: char| c.is_ascii_digit()) {
+			return None;
+		}
+
+		let head = before[..start].trim_end();
+		let member = head.ends_with('.') && !head.ends_with("..");
+		let qualified = head.ends_with("::");
+
+		let mut path = vec![];
+		let mut rest = head;
+		while let Some(r) = rest.strip_suffix("::") {
+			let r = r.trim_end();
+			let s = Self::word_start(r);
+			if s == r.len() {
+				break;
+			}
+			path.push(r[s..].to_string());
+			rest = r[..s].trim_end();
+		}
+		path.reverse();
+
+		let width = prefix.encode_utf16().count() as u32;
+		Some(Self {
+			line: pos.line,
+			col: col as u32,
+			prefix: prefix.to_string(),
+			path,
+			qualified,
+			member,
+			range: Range::new(Position::new(pos.line, pos.character - width), pos),
+		})
+	}
+
+	fn is_word(c: char) -> bool {
+		c.is_alphanumeric() || c == '_' || !c.is_ascii()
+	}
+
+	fn word_start(s: &str) -> usize {
+		s.char_indices()
+			.rev()
+			.take_while(|&(_, c)| Self::is_word(c))
+			.last()
+			.map_or(s.len(), |(idx, _)| idx)
+	}
+
+	fn in_comment_or_str(before: &str) -> bool {
+		let mut in_str = false;
+		let mut chars = before.chars().peekable();
+		while let Some(c) = chars.next() {
+			match c {
+				'\\' if in_str => {
+					chars.next();
+				}
+				'"' => in_str = !in_str,
+				'/' if !in_str && chars.peek() == Some(&'/') => return true,
+				_ => {}
+			}
+		}
+		in_str
+	}
+
+	/// Whether `label` holds the typed word as a subsequence, case ignored.
+	fn matches(&self, label: &str) -> bool {
+		let mut chars = label.chars().flat_map(char::to_lowercase);
+		self
+			.prefix
+			.chars()
+			.flat_map(char::to_lowercase)
+			.all(|p| chars.any(|c| c == p))
+	}
+}
+
+
+enum Namespace<'a> {
+	Scope(ast::AnyId),
+	Export(&'a ExportMap, &'a Export),
+}
+
+
+struct Candidate {
+	label: String,
+	kind: CompletionItemKind,
+	detail: Option<String>,
+	snippet: Option<&'static str>,
+	rank: u8,
+}
+
+
+struct Collector<'c> {
+	cursor: &'c Cursor,
+	seen: HashSet<String>,
+	out: Vec<Candidate>,
+}
+
+impl Collector<'_> {
+	fn push(&mut self, label: &str, kind: CompletionItemKind, detail: Option<String>, rank: u8) {
+		self.push_snippet(label, kind, detail, None, rank);
+	}
+
+	fn push_snippet(
+		&mut self,
+		label: &str,
+		kind: CompletionItemKind,
+		detail: Option<String>,
+		snippet: Option<&'static str>,
+		rank: u8,
+	) {
+		if !self.cursor.matches(label) || !self.seen.insert(label.to_string()) {
+			return;
+		}
+		self.out.push(Candidate {
+			label: label.to_string(),
+			kind,
+			detail,
+			snippet,
+			rank,
+		});
+	}
+
+	fn finish(self) -> Vec<CompletionItem> {
+		let range = self.cursor.range;
+		self
+			.out
+			.into_iter()
+			.map(|c| CompletionItem {
+				sort_text: Some(format!("{}_{}", c.rank, c.label)),
+				text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+					range,
+					new_text: c.snippet.unwrap_or(&c.label).to_string(),
+				})),
+				insert_text_format: c.snippet.map(|_| InsertTextFormat::SNIPPET),
+				label: c.label,
+				kind: Some(c.kind),
+				detail: c.detail,
+				..Default::default()
+			})
+			.collect()
+	}
+}
+
+
+impl AnalysisState {
+	pub fn fid_of(&self, path: &Path) -> Option<u16> {
+		let want = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+		(0..self.files.len() as u16).find(|&fid| {
+			let fpath = Path::new(self.files.get(fid).fpath());
+			fpath.canonicalize().unwrap_or_else(|_| fpath.to_path_buf()) == want
+		})
+	}
+
+	/// The offset of a line and byte column in the text last analysed, which may be older than
+	/// the editor's.
+	pub fn offset_at(&self, fid: u16, line: u32, col: u32) -> u32 {
+		let map = self.files.get(fid).map();
+		let text = &map[..map.len().saturating_sub(8)];
+
+		let mut start = 0;
+		for _ in 0..line {
+			match text[start..].iter().position(|&b| b == b'\n') {
+				Some(nl) => start += nl + 1,
+				None => return text.len() as u32,
+			}
+		}
+		let len = text[start..]
+			.iter()
+			.position(|&b| b == b'\n')
+			.unwrap_or(text.len() - start);
+		(start + len.min(col as usize)) as u32
+	}
+
+	pub fn complete(
+		&self,
+		crates: &[(&str, &ExportMap)],
+		cursor: &Cursor,
+		path: &Path,
+	) -> Vec<CompletionItem> {
+		if cursor.member {
+			return vec![];
+		}
+
+		let fid = self.fid_of(path);
+		let off = fid.map_or(0, |fid| self.offset_at(fid, cursor.line, cursor.col));
+		let scope = fid
+			.and_then(|fid| self.scope_map.scope_at(&self.krate, fid, off))
+			.or_else(|| self.krate.root().map(|r| r.to_any()));
+
+		let mut col = Collector {
+			cursor,
+			seen: HashSet::new(),
+			out: vec![],
+		};
+
+		if cursor.qualified {
+			if let Some(ns) = self.resolve_path(crates, scope, &cursor.path) {
+				self.push_namespace(&mut col, &ns, RANK_SCOPE);
+			}
+			return col.finish();
+		}
+
+		if let Some(fid) = fid {
+			self.push_locals(&mut col, fid, off);
+		}
+
+		let mut cur = scope;
+		let mut rank = RANK_SCOPE;
+		while let Some(id) = cur {
+			self.push_namespace(&mut col, &Namespace::Scope(id), rank);
+			rank = RANK_OUTER;
+			cur = self.scope_map.get(&id).and_then(|s| s.parent);
+		}
+
+		for (name, _) in crates {
+			col.push(
+				name,
+				CompletionItemKind::MODULE,
+				Some("crate".into()),
+				RANK_CRATE,
+			);
+		}
+
+		for &(kw, snippet) in SNIPPETS {
+			col.push_snippet(
+				kw,
+				CompletionItemKind::SNIPPET,
+				Some("keyword".into()),
+				Some(snippet),
+				RANK_KEYWORD,
+			);
+		}
+		for kw in Lexer::KEYWORDS {
+			col.push(
+				kw,
+				CompletionItemKind::KEYWORD,
+				Some("keyword".into()),
+				RANK_KEYWORD,
+			);
+		}
+
+		col.finish()
+	}
+
+	fn push_locals(&self, col: &mut Collector, fid: u16, off: u32) {
+		let Some(cid) = self.hir_cid else {
+			return;
+		};
+		let table = self
+			.hir_deps
+			.get(cid)
+			.local_tables()
+			.filter_map(|(_, t)| Some((t.pos()?, t)))
+			.filter(|(pos, _)| pos.contains(fid, off))
+			.min_by_key(|(pos, _)| pos.range().len())
+			.map(|(_, t)| t);
+
+		for var in table.into_iter().flat_map(|t| t.visible_at(fid, off)) {
+			let detail = if var.ism { "var" } else { "let" };
+			col.push(
+				self.interner.str(var.name),
+				CompletionItemKind::VARIABLE,
+				Some(detail.into()),
+				RANK_LOCAL,
+			);
+		}
+	}
+
+	fn push_namespace(&self, col: &mut Collector, ns: &Namespace, rank: u8) {
+		match ns {
+			Namespace::Scope(id) => {
+				let Some(scope) = self.scope_map.get(id) else {
+					return;
+				};
+				for (sid, (kind, _)) in scope.iter() {
+					let kind = match *kind {
+						ScopeKind::Ast(k) => self.ast_kind(k),
+						ScopeKind::Hir(k) => self.hir_kind(k),
+					};
+					col.push(self.interner.str(*sid), kind, None, rank);
+				}
+			}
+			Namespace::Export(_, exp) => {
+				for (name, kind) in exp.iter() {
+					col.push(name, self.export_kind(*kind), None, rank);
+				}
+			}
+		}
+	}
+
+	fn resolve_path<'a>(
+		&'a self,
+		crates: &[(&str, &'a ExportMap)],
+		scope: Option<ast::AnyId>,
+		path: &[String],
+	) -> Option<Namespace<'a>> {
+		let (first, rest) = path.split_first()?;
+
+		let mut ns = match first.as_str() {
+			"crate" => Namespace::Scope(self.krate.root()?.to_any()),
+			"self" => Namespace::Scope(self.module_of(scope?)?),
+			"super" => {
+				let parent = self.scope_map.get(&self.module_of(scope?)?)?.parent?;
+				Namespace::Scope(self.module_of(parent)?)
+			}
+			name => {
+				let found = self.interner.get(name).and_then(|sid| {
+					let mut cur = scope;
+					while let Some(id) = cur {
+						let s = self.scope_map.get(&id)?;
+						if let Some(&(kind, _)) = s.get(&sid) {
+							return Some(kind);
+						}
+						cur = s.parent;
+					}
+					None
+				});
+				match found {
+					Some(kind) => Self::namespace_of(crates, kind)?,
+					None => {
+						let (_, exp) = crates.iter().find(|(n, _)| *n == name)?;
+						let root = exp.root()?;
+						Namespace::Export(exp, exp.get(&root.to_any())?)
+					}
+				}
+			}
+		};
+
+		for seg in rest {
+			ns = match ns {
+				Namespace::Scope(id) => {
+					let sid = self.interner.get(seg)?;
+					let &(kind, _) = self.scope_map.get(&id)?.get(&sid)?;
+					Self::namespace_of(crates, kind)?
+				}
+				Namespace::Export(map, exp) => match exp.get(seg)? {
+					ExportKind::NameSpace(item) => Namespace::Export(map, map.get(&item.to_any())?),
+					_ => return None,
+				},
+			};
+		}
+
+		Some(ns)
+	}
+
+	fn namespace_of<'a>(crates: &[(&str, &'a ExportMap)], kind: ScopeKind) -> Option<Namespace<'a>> {
+		match kind {
+			ScopeKind::Ast(ScopeKindAst::Module(item)) => Some(Namespace::Scope(item.to_any())),
+			ScopeKind::Hir(ScopeKindHir::Module(item)) => {
+				let (_, map) = crates.iter().find(|(_, m)| m.cid() == item.cid())?;
+				Some(Namespace::Export(map, map.get(&item.to_any())?))
+			}
+			_ => None,
+		}
+	}
+
+	/// The nearest module scope at or around `id`.
+	fn module_of(&self, id: ast::AnyId) -> Option<ast::AnyId> {
+		let mut cur = Some(id);
+		while let Some(id) = cur {
+			if matches!(
+				self.krate.get(ast::ItemId::from_any(id)).kind,
+				ast::ItemKind::Krate(..) | ast::ItemKind::Module(..) | ast::ItemKind::ModuleFile(..)
+			) {
+				return Some(id);
+			}
+			cur = self.scope_map.get(&id)?.parent;
+		}
+		None
+	}
+
+	fn ast_kind(&self, kind: ScopeKindAst) -> CompletionItemKind {
+		match kind {
+			ScopeKindAst::Type(item) | ScopeKindAst::GenericType(item, _) => {
+				match self.krate.get(item).kind {
+					ast::ItemKind::ItemTy(ty) => match self.krate.get(ty).kind {
+						ast::TypeKind::Enum { .. }
+						| ast::TypeKind::Flags { .. }
+						| ast::TypeKind::Variant { .. } => CompletionItemKind::ENUM,
+						ast::TypeKind::Trait { .. } | ast::TypeKind::Iface { .. } => {
+							CompletionItemKind::INTERFACE
+						}
+						_ => CompletionItemKind::STRUCT,
+					},
+					_ => CompletionItemKind::STRUCT,
+				}
+			}
+			ScopeKindAst::TypeParam(..) | ScopeKindAst::AssocType(..) => {
+				CompletionItemKind::TYPE_PARAMETER
+			}
+			ScopeKindAst::Expr(item) | ScopeKindAst::GenericExpr(_, item) => {
+				match self.krate.get(item).kind {
+					ast::ItemKind::Let { .. } => CompletionItemKind::CONSTANT,
+					_ => CompletionItemKind::FUNCTION,
+				}
+			}
+			ScopeKindAst::ExprParam(..) => CompletionItemKind::CONSTANT,
+			ScopeKindAst::Module(_) => CompletionItemKind::MODULE,
+			ScopeKindAst::Local(_) => CompletionItemKind::VARIABLE,
+		}
+	}
+
+	fn hir_kind(&self, kind: ScopeKindHir) -> CompletionItemKind {
+		match kind {
+			ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty) => self.type_kind(ty),
+			ScopeKindHir::Expr(..) | ScopeKindHir::GenericExpr(..) => CompletionItemKind::FUNCTION,
+			ScopeKindHir::Module(_) => CompletionItemKind::MODULE,
+		}
+	}
+
+	fn export_kind(&self, kind: ExportKind) -> CompletionItemKind {
+		match kind {
+			ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => self.type_kind(ty),
+			ExportKind::Expr(..) | ExportKind::GenericExpr(..) => CompletionItemKind::FUNCTION,
+			ExportKind::NameSpace(_) => CompletionItemKind::MODULE,
+		}
+	}
+
+	fn type_kind(&self, ty: hir::TypeId) -> CompletionItemKind {
+		match self.hir_deps.get(ty.cid()).get(ty).kind {
+			hir::TypeKind::ItemEnum { .. }
+			| hir::TypeKind::ItemFlag { .. }
+			| hir::TypeKind::ItemVariant { .. } => CompletionItemKind::ENUM,
+			hir::TypeKind::ItemTrait { .. } | hir::TypeKind::ItemIface { .. } => {
+				CompletionItemKind::INTERFACE
+			}
+			hir::TypeKind::Int(..)
+			| hir::TypeKind::ArchInt(_)
+			| hir::TypeKind::Float(_)
+			| hir::TypeKind::Bool
+			| hir::TypeKind::Char
+			| hir::TypeKind::Str => CompletionItemKind::TYPE_PARAMETER,
+			_ => CompletionItemKind::STRUCT,
+		}
+	}
+}

@@ -36,6 +36,49 @@ impl ScopeMap {
 	pub fn iter_mut(&mut self) -> impl Iterator<Item = (&ast::AnyId, &mut Scope)> {
 		self.map.iter_mut()
 	}
+
+	/// The innermost scope that holds `off` in file `fid`.
+	pub fn scope_at(&self, cre: &ast::Krate, fid: u16, off: u32) -> Option<ast::AnyId> {
+		let root = cre.root()?;
+		self.scope_in(cre, root, fid, off, cre.get(root).pos.fid() == fid)
+	}
+
+	fn scope_in(
+		&self,
+		cre: &ast::Krate,
+		id: ast::ItemId,
+		fid: u16,
+		off: u32,
+		inside: bool,
+	) -> Option<ast::AnyId> {
+		let children = match cre.get(id).kind {
+			ast::ItemKind::Krate(rng)
+			| ast::ItemKind::Module(rng)
+			| ast::ItemKind::ModuleFile(rng, _) => Some(rng),
+			ast::ItemKind::Generic { ctn, .. } => Some(ctn),
+			_ => None,
+		};
+
+		for child in children.into_iter().flat_map(|rng| cre.extra_get(rng)) {
+			let it = cre.get(child);
+			let child_inside = match it.kind {
+				ast::ItemKind::ModuleFile(_, cfid) => cfid == fid,
+				_ => inside && it.pos.contains(fid, off),
+			};
+			if !child_inside
+				&& !matches!(
+					it.kind,
+					ast::ItemKind::ModuleFile(..) | ast::ItemKind::Module(..)
+				) {
+				continue;
+			}
+			if let Some(found) = self.scope_in(cre, child, fid, off, child_inside) {
+				return Some(found);
+			}
+		}
+
+		(inside && self.map.contains_key(&id.to_any())).then(|| id.to_any())
+	}
 }
 
 

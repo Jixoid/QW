@@ -290,7 +290,7 @@ pub fn low_for(
 		opt_ty: false,
 		breaks: Vec::new(),
 	});
-	ctx.loc.push_scope();
+	ctx.loc.push_scope(pos);
 	let body = (|| {
 		let root = Place {
 			local: next_local,

@@ -25,7 +25,7 @@ pub fn low_block(
 	rng: ast::ExprRng,
 	expr: Option<ast::ExprId>,
 ) -> Status<hir::ExprId> {
-	ctx.loc.push_scope();
+	ctx.loc.push_scope(it.pos);
 
 	let mut stmt = vec![];
 	let mut unreachable = false;

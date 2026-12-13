@@ -996,6 +996,7 @@ dependencies = [
  "qwc_hir",
  "qwc_hir_gen",
  "qwc_intrinsic",
+ "qwc_lexer",
  "qwc_parse",
  "qwc_resolve",
  "qwc_string_interner",

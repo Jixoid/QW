@@ -16,6 +16,7 @@ mod items;
 mod krate;
 mod lang;
 mod layout;
+mod locals;
 mod poit;
 mod shader;
 mod things;
@@ -29,6 +30,7 @@ pub use id::{
 };
 pub use {items::*, types::*, exprs::*, things::*};
 pub use layout::*;
+pub use locals::{LocalVar, LocalBlock, LocalTable};
 pub use shader::*;
 pub use lang::{LangKey, LangNs};
 pub use poit::HPoit;

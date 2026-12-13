@@ -607,3 +607,11 @@ fn non_ascii_input_is_lexed_in_linear_time() {
 	// let, değişken, =, 1, ;
 	assert_eq!(count, 60_000 * 5);
 }
+
+#[test]
+fn keyword_list_matches_lexer() {
+	for kw in Lexer::KEYWORDS {
+		assert_eq!(kinds(kw).len(), 1, "{kw}");
+		assert_ne!(kinds(kw)[0], WK::Word, "`{kw}` is not a keyword");
+	}
+}

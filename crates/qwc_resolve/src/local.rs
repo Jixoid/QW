@@ -14,43 +14,64 @@ use rustc_hash::FxHashMap;
 use qwc_hir as hir;
 
 
-#[derive(Clone, Debug)]
-pub struct LocalVarInfo {
-	pub name: Sid,
-	pub ty: hir::TypeId,
-	pub ism: bool,
-	pub span: Span,
-}
-
-
+/// The locals of one function body while it is lowered; `finish` gives the table HIR keeps.
 #[derive(Clone, Debug)]
 pub struct LocalScopeManager {
-	pub locals: Vec<LocalVarInfo>,
-	pub scopes: Vec<FxHashMap<Sid, u32>>,
+	table: hir::LocalTable,
+	scopes: Vec<(u32, FxHashMap<Sid, u32>)>,
 }
 
 
 impl LocalScopeManager {
-	pub fn push_scope(&mut self) {
-		self.scopes.push(FxHashMap::default());
+	pub fn new(pos: Span) -> Self {
+		Self {
+			table: hir::LocalTable {
+				vars: Vec::new(),
+				blocks: vec![hir::LocalBlock { parent: None, pos }],
+			},
+			scopes: vec![(0, FxHashMap::default())],
+		}
+	}
+
+	pub fn push_scope(&mut self, pos: Span) {
+		let parent = self.current_block();
+		let block = self.table.blocks.len() as u32;
+		self.table.blocks.push(hir::LocalBlock {
+			parent: Some(parent),
+			pos,
+		});
+		self.scopes.push((block, FxHashMap::default()));
 	}
 
 	pub fn pop_scope(&mut self) {
 		self.scopes.pop();
 	}
 
-	pub fn insert(&mut self, name: Sid, ty: hir::TypeId, ism: bool, span: impl Into<Span>) -> u32 {
-		let id = self.locals.len() as u32;
-		self.locals.push(LocalVarInfo {
+	fn current_block(&self) -> u32 {
+		self.scopes.last().map_or(0, |(block, _)| *block)
+	}
+
+	fn push_var(&mut self, name: Sid, ty: hir::TypeId, ism: bool, span: Span, hidden: bool) -> u32 {
+		let id = self.table.vars.len() as u32;
+		let block = self.current_block();
+		self.table.vars.push(hir::LocalVar {
 			name,
 			ty,
 			ism,
-			span: span.into(),
+			span,
+			block,
+			hidden,
 		});
+		id
+	}
+
+	pub fn insert(&mut self, name: Sid, ty: hir::TypeId, ism: bool, span: impl Into<Span>) -> u32 {
+		let id = self.push_var(name, ty, ism, span.into(), false);
 		self
 			.scopes
 			.last_mut()
 			.expect("no active scope")
+			.1
 			.insert(name, id);
 		id
 	}
@@ -68,18 +89,11 @@ impl LocalScopeManager {
 		ism: bool,
 		span: impl Into<Span>,
 	) -> u32 {
-		let id = self.locals.len() as u32;
-		self.locals.push(LocalVarInfo {
-			name,
-			ty,
-			ism,
-			span: span.into(),
-		});
-		id
+		self.push_var(name, ty, ism, span.into(), true)
 	}
 
 	pub fn lookup(&self, name: &Sid) -> Option<u32> {
-		for scope in self.scopes.iter().rev() {
+		for (_, scope) in self.scopes.iter().rev() {
 			if let Some(&id) = scope.get(name) {
 				return Some(id);
 			}
@@ -87,20 +101,21 @@ impl LocalScopeManager {
 		None
 	}
 
-	pub fn get_local(&self, id: u32) -> &LocalVarInfo {
-		&self.locals[id as usize]
+	pub fn get_local(&self, id: u32) -> &hir::LocalVar {
+		&self.table.vars[id as usize]
 	}
 
-	pub fn locals_len(&self) -> usize {
-		self.locals.len()
+	pub fn locals(&self) -> &[hir::LocalVar] {
+		&self.table.vars
+	}
+
+	pub fn finish(self) -> hir::LocalTable {
+		self.table
 	}
 }
 
 impl Default for LocalScopeManager {
 	fn default() -> Self {
-		Self {
-			locals: Vec::new(),
-			scopes: vec![FxHashMap::default()],
-		}
+		Self::new(Span::BUILTIN)
 	}
 }
