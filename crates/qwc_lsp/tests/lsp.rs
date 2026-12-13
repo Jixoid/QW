@@ -80,6 +80,16 @@ impl Drop for Fixture {
 
 impl Fixture {
 	async fn open(src: &str, conf: Option<&str>, mark: u8, typed: &str) -> Self {
+		Self::open_with(src, conf, &[], mark, typed).await
+	}
+
+	async fn open_with(
+		src: &str,
+		conf: Option<&str>,
+		files: &[(&str, &str)],
+		mark: u8,
+		typed: &str,
+	) -> Self {
 		let core = core();
 		static ID: AtomicU32 = AtomicU32::new(0);
 		let dir = std::env::temp_dir().join(format!(
@@ -104,6 +114,11 @@ impl Fixture {
 		let valid = clean.replace(&marker, "");
 		let edited = clean.replace(&marker, typed);
 
+		for (rel, body) in files {
+			let path = dir.join(rel);
+			std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+			std::fs::write(path, body).unwrap();
+		}
 		if let Some(conf) = conf {
 			std::fs::write(dir.join("qw.conf"), conf).unwrap();
 		}
@@ -311,11 +326,66 @@ async fn member_of_a_number_is_empty() {
 	assert!(!got.contains("let"));
 }
 
+fn conf(name: &str, deps: &[&str]) -> String {
+	let deps: Vec<String> = deps
+		.iter()
+		.map(|d| format!("  {d}: {{ wspace: \"{d}\" }}"))
+		.collect();
+	format!(
+		"name: \"{name}\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {{\n{}\n}}\n",
+		deps.join(",\n")
+	)
+}
+
+async fn complete_with(conf: &str, files: &[(&str, &str)], typed: &str) -> HashSet<String> {
+	let fx = Fixture::open_with(SRC, Some(conf), files, 0, typed).await;
+	let res = fx
+		.service
+		.inner()
+		.completion(CompletionParams {
+			text_document_position: fx.at(0),
+			work_done_progress_params: Default::default(),
+			partial_result_params: Default::default(),
+			context: None,
+		})
+		.await
+		.unwrap();
+	match res {
+		Some(CompletionResponse::Array(items)) => items.into_iter().map(|i| i.label).collect(),
+		Some(CompletionResponse::List(list)) => list.items.into_iter().map(|i| i.label).collect(),
+		None => HashSet::new(),
+	}
+}
+
 #[tokio::test]
 async fn dependency_of_a_dependency_resolves() {
-	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
-	let got = complete_in(SRC, Some(conf), 0, "std::").await.unwrap();
-	assert!(got.contains("alloc"), "{got:?}");
+	let outer = conf("outer", &["inner"]);
+	let inner = conf("inner", &[]);
+	let files = [
+		("wspace/outer/qw.conf", outer.as_str()),
+		(
+			"wspace/outer/src/lib.qw",
+			"use inner::{deep};\n\npub fun shallow() -> i32 {\n\tdeep()\n}\n",
+		),
+		("wspace/outer/wspace/inner/qw.conf", inner.as_str()),
+		(
+			"wspace/outer/wspace/inner/src/lib.qw",
+			"pub fun deep() -> i32 {\n\t7\n}\n",
+		),
+	];
+	let got = complete_with(&conf("t", &["outer"]), &files, "outer::").await;
+	assert!(got.contains("shallow"), "{got:?}");
+}
+
+#[tokio::test]
+async fn broken_dependency_leaves_the_crate_analysed() {
+	let bad = conf("bad", &[]);
+	let files = [
+		("wspace/bad/qw.conf", bad.as_str()),
+		("wspace/bad/src/lib.qw", "use nowhere::{thing};\n"),
+	];
+	let got = complete_with(&conf("t", &["bad"]), &files, "fi").await;
+	assert!(got.contains("first"), "{got:?}");
 }
 
 
@@ -418,6 +488,8 @@ fun use_them(s: String, o: ?i32) {
 }
 "#;
 
+// `std` reaches the system through `sys::linux`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[tokio::test]
 async fn members_of_library_and_generic_types() {
 	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
@@ -516,6 +588,7 @@ async fn definition_in_the_same_file() {
 	assert_eq!(definition(TYPES, None, "nothing").await, None);
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[tokio::test]
 async fn definition_in_libraries() {
 	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";

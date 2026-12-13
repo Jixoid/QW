@@ -460,20 +460,19 @@ impl Backend {
 			&vfs,
 			&main_cfg,
 		);
+
+		// A broken dependency is reported in its own files; it does not hold the crate back.
+		let main_parsed = main_ssum.sumerr() == 0;
 		summary += main_ssum;
 		let main_root_id = main_cre.push(main_root_item);
 		main_cre.set_root(main_root_id);
 
-		// Scope for Main Crate
-		let scope_res = (summary.sumerr() == 0)
-			.then(|| ScopeCollector::collect(&main_cre, &mut sin, &imods_for_main));
-		if let Some(Err(scope_sum)) = scope_res.as_ref() {
-			summary += scope_sum.clone();
-		}
+		let scope_res =
+			main_parsed.then(|| ScopeCollector::collect(&main_cre, &mut sin, &imods_for_main));
 
 		let mut hir_state = None;
-		if let Some(Ok((scope_map, impl_for))) = scope_res {
-			if summary.sumerr() == 0 {
+		match scope_res {
+			Some(Ok((scope_map, impl_for))) => {
 				let (hir_cid, hir_sum) = HGen::low(
 					&main_cre,
 					&sin,
@@ -486,9 +485,9 @@ impl Backend {
 				);
 				summary += hir_sum;
 				hir_state = Some((scope_map, impl_for, hir_cid, deps));
-			} else {
-				hir_state = Some((scope_map, impl_for, None, deps));
 			}
+			Some(Err(scope_sum)) => summary += scope_sum,
+			None => {}
 		}
 
 		// Publish diagnostics to ALL files in far
