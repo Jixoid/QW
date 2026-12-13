@@ -480,6 +480,7 @@ async fn type_path_lists_associated_items() {
 }
 
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const LIBS: &str = r#"
 use std::string::{String};
 
