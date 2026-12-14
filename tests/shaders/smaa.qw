@@ -28,13 +28,14 @@ fun luma(c: vec4) -> f32 {
 pub fun edge_main(
 	![loc = 0] uv: vec2,
 	![push_constant] smaa: Smaa,
-	![group = 0, binding = 0] color: SampledTexture2D,
+	![group = 0, binding = 0] color: Texture2D,
+	![group = 0, binding = 1] smp: Sampler,
 ) -> ![loc = 0] vec2 {
-	let l = luma(color.sample_lod(uv, 0.0));
-	let left = luma(color.sample_lod_offset(uv, 0.0, ivec2 { x: -1, y: 0 }));
-	let top = luma(color.sample_lod_offset(uv, 0.0, ivec2 { x: 0, y: -1 }));
-	let right = luma(color.sample_lod_offset(uv, 0.0, ivec2 { x: 1, y: 0 }));
-	let bottom = luma(color.sample_lod_offset(uv, 0.0, ivec2 { x: 0, y: 1 }));
+	let l = luma(color.sample_lod(smp, uv, 0.0));
+	let left = luma(color.sample_lod_offset(smp, uv, 0.0, ivec2 { x: -1, y: 0 }));
+	let top = luma(color.sample_lod_offset(smp, uv, 0.0, ivec2 { x: 0, y: -1 }));
+	let right = luma(color.sample_lod_offset(smp, uv, 0.0, ivec2 { x: 1, y: 0 }));
+	let bottom = luma(color.sample_lod_offset(smp, uv, 0.0, ivec2 { x: 0, y: 1 }));
 
 	var edges = vec2::new(0.0, 0.0);
 	if (l - left).abs() > smaa.threshold { edges.x = 1.0; }
@@ -53,12 +54,12 @@ pub fun edge_main(
 }
 
 /// How many pixels the edge goes on from `uv` in the direction `step`.
-fun search(edges: SampledTexture2D, uv: vec2, step: vec2, max_steps: u32) -> f32 {
+fun search(edges: Texture2D, smp: Sampler, uv: vec2, step: vec2, max_steps: u32) -> f32 {
 	var dist = 0.0;
 	var p = uv;
 	for _i in 0..max_steps {
 		p = p + step;
-		let e = edges.sample_lod(p, 0.0);
+		let e = edges.sample_lod(smp, p, 0.0);
 		if e.y < 0.5 {
 			break;
 		}
@@ -71,17 +72,18 @@ fun search(edges: SampledTexture2D, uv: vec2, step: vec2, max_steps: u32) -> f32
 pub fun blend_main(
 	![loc = 0] uv: vec2,
 	![push_constant] smaa: Smaa,
-	![group = 0, binding = 0] edges: SampledTexture2D,
+	![group = 0, binding = 0] edges: Texture2D,
+	![group = 0, binding = 1] smp: Sampler,
 ) -> ![loc = 0] vec4 {
-	let e = edges.sample_lod(uv, 0.0);
+	let e = edges.sample_lod(smp, uv, 0.0);
 	if e.x == 0.0 && e.y == 0.0 {
 		discard();
 	}
 
 	var weights = vec4::new(0.0, 0.0, 0.0, 0.0);
 	if e.y > 0.0 {
-		let left = search(edges, uv, vec2::new(-smaa.texel.x, 0.0), smaa.max_steps);
-		let right = search(edges, uv, vec2::new(smaa.texel.x, 0.0), smaa.max_steps);
+		let left = search(edges, smp, uv, vec2::new(-smaa.texel.x, 0.0), smaa.max_steps);
+		let right = search(edges, smp, uv, vec2::new(smaa.texel.x, 0.0), smaa.max_steps);
 		let length = left + right + 1.0;
 		// A pixel near either end of a short edge blends more
 		let d = left.min(right);
@@ -89,8 +91,8 @@ pub fun blend_main(
 		weights.y = weights.x;
 	}
 	if e.x > 0.0 {
-		let up = search(edges, uv, vec2::new(0.0, -smaa.texel.y), smaa.max_steps);
-		let down = search(edges, uv, vec2::new(0.0, smaa.texel.y), smaa.max_steps);
+		let up = search(edges, smp, uv, vec2::new(0.0, -smaa.texel.y), smaa.max_steps);
+		let down = search(edges, smp, uv, vec2::new(0.0, smaa.texel.y), smaa.max_steps);
 		let length = up + down + 1.0;
 		let d = up.min(down);
 		weights.z = (0.5 - d / length).max(0.0);

@@ -42,7 +42,8 @@ pub fun histogram_main(
 	![builtin: local_invocation_index] local: u32,
 	![builtin: global_invocation_id] gid: uvec3,
 	![push_constant] push: Push,
-	![group = 0, binding = 0] textures: &[SampledTexture2D],
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] smp: Sampler,
 ) {
 	bins[local as usize] = 0;
 	barrier();
@@ -52,7 +53,7 @@ pub fun histogram_main(
 			(gid.x as f32 + 0.5) * push.inv_sample_size.x,
 			(gid.y as f32 + 0.5) * push.inv_sample_size.y,
 		);
-		let c = textures[push.hdr_tex.nonuniform() as usize].sample_lod(uv, 0.0);
+		let c = textures[push.hdr_tex.nonuniform() as usize].sample_lod(smp, uv, 0.0);
 		let lum = c.x.max(0.0) * 0.2126 + c.y.max(0.0) * 0.7152 + c.z.max(0.0) * 0.0722;
 		var bin: u32 = 0;
 		if lum > 0.00001 {

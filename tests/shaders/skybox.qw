@@ -39,13 +39,14 @@ pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] sky: Sky) ->
 pub fun fs_main(
 	![loc = 0] dir: vec3,
 	![push_constant] sky: Sky,
-	![group = 0, binding = 0] cubes: &[SampledTextureCube],
+	![group = 0, binding = 0] cubes: &[TextureCube],
+	![group = 0, binding = 1] smp: Sampler,
 ) -> ![loc = 0] vec4 {
 	let cube = cubes[sky.cube as usize];
 	let c = if sky.lod > 0.0 {
-		cube.sample_lod(dir.normalize(), sky.lod)
+		cube.sample_lod(smp, dir.normalize(), sky.lod)
 	} else {
-		cube.sample(dir.normalize())
+		cube.sample(smp, dir.normalize())
 	};
 	vec4::new(c.x * sky.tint.x, c.y * sky.tint.y, c.z * sky.tint.z, 1.0)
 }

@@ -33,10 +33,11 @@ fun aces(c: vec3) -> vec3 {
 pub fun fs_main(
 	![loc = 0] uv: vec2,
 	![push_constant] blit: Blit,
-	![group = 0, binding = 0] textures: &[SampledTexture2D],
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] smp: Sampler,
 ) -> ![loc = 0] vec4 {
 	let tex = textures[blit.index.nonuniform() as usize];
-	let c = tex.sample(uv);
+	let c = tex.sample(smp, uv);
 	var rgb = c.:xyz * blit.exposure;
 	if blit.tonemap != 0 {
 		rgb = aces(rgb);

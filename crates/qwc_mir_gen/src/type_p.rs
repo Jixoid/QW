@@ -311,16 +311,6 @@ impl TypeLow {
 			TypeTexture2D => image(ImageDim::D2, f32, None),
 			TypeTextureCube => image(ImageDim::Cube, f32, None),
 			TypeSampler => mir::TypeKind::Sampler,
-			TypeSampledTexture2D | TypeSampledTextureCube => {
-				let dim = if key == TypeSampledTexture2D {
-					ImageDim::D2
-				} else {
-					ImageDim::Cube
-				};
-				let kind = image(dim, f32, None);
-				let layout = Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?;
-				mir::TypeKind::SampledImage(mir::Type { kind, layout }.push(ctx.cre))
-			}
 			TypeRWTexture2D => {
 				let arg = ctx
 					.get(id)

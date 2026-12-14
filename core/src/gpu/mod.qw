@@ -774,10 +774,6 @@ generic<T> {
 ![lang = "type::TextureCube"] pub struct TextureCube {}
 ![cfg(arch = "spirv")]
 ![lang = "type::Sampler"] pub struct Sampler {}
-![cfg(arch = "spirv")]
-![lang = "type::SampledTexture2D"] pub struct SampledTexture2D {}
-![cfg(arch = "spirv")]
-![lang = "type::SampledTextureCube"] pub struct SampledTextureCube {}
 
 // A storage image with texels in the format `F`
 generic<F> {
@@ -789,36 +785,25 @@ generic<F> {
 // Sampling: `sample` and `sample_cmp` take the level of detail from the derivatives, so they are
 // for fragment shaders; the others work in every stage.
 ![cfg(arch = "spirv")]
-impl SampledTexture2D {
-	![lang = "fn::tex::sample"] pub fun sample(self, uv: vec2) -> vec4;
-	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, uv: vec2, lod: f32) -> vec4;
-	/// `offset` is a constant, as `ivec2 { x: 1, y: 0 }`.
-	![lang = "fn::tex::sample_lod_offset"] pub fun sample_lod_offset(self, uv: vec2, lod: f32, offset: ivec2) -> vec4;
-	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, uv: vec2, ddx: vec2, ddy: vec2) -> vec4;
-	![lang = "fn::tex::sample_cmp"] pub fun sample_cmp(self, uv: vec2, reference: f32) -> f32;
-	/// The `component` (a constant) of the four texels around `uv`.
-	![lang = "fn::tex::gather"] pub fun gather(self, uv: vec2, component: u32) -> vec4;
-	![lang = "fn::tex::fetch"] pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
-	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
-}
-
-![cfg(arch = "spirv")]
-impl SampledTextureCube {
-	![lang = "fn::tex::sample"] pub fun sample(self, dir: vec3) -> vec4;
-	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, dir: vec3, lod: f32) -> vec4;
-	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, dir: vec3, ddx: vec3, ddy: vec3) -> vec4;
-	![lang = "fn::tex::gather"] pub fun gather(self, dir: vec3, component: u32) -> vec4;
-	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
-}
-
-![cfg(arch = "spirv")]
 impl Texture2D {
+	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, uv: vec2) -> vec4;
+	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, uv: vec2, lod: f32) -> vec4;
+	/// `offset` is a constant, as `ivec2 { x: 1, y: 0 }`.
+	![lang = "fn::tex::sample_lod_offset"] pub fun sample_lod_offset(self, sampler: Sampler, uv: vec2, lod: f32, offset: ivec2) -> vec4;
+	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, sampler: Sampler, uv: vec2, ddx: vec2, ddy: vec2) -> vec4;
+	![lang = "fn::tex::sample_cmp"] pub fun sample_cmp(self, sampler: Sampler, uv: vec2, reference: f32) -> f32;
+	/// The `component` (a constant) of the four texels around `uv`.
+	![lang = "fn::tex::gather"] pub fun gather(self, sampler: Sampler, uv: vec2, component: u32) -> vec4;
 	![lang = "fn::tex::fetch"] pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
 	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
 }
 
 ![cfg(arch = "spirv")]
 impl TextureCube {
+	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, dir: vec3) -> vec4;
+	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, dir: vec3, lod: f32) -> vec4;
+	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, sampler: Sampler, dir: vec3, ddx: vec3, ddy: vec3) -> vec4;
+	![lang = "fn::tex::gather"] pub fun gather(self, sampler: Sampler, dir: vec3, component: u32) -> vec4;
 	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
 }
 

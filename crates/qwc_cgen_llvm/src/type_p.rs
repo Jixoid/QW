@@ -81,8 +81,7 @@ impl TypeLow {
 
 			TypeKind::RuntimeArray(..)
 			| TypeKind::Image(..)
-			| TypeKind::Sampler
-			| TypeKind::SampledImage(..) => unreachable!("made in GPU dialects only"),
+			| TypeKind::Sampler => unreachable!("made in GPU dialects only"),
 
 			TypeKind::Struct(rng, _) => {
 				let mut types: Vec<BasicTypeEnum> = Vec::new();

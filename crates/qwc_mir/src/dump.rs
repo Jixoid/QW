@@ -218,11 +218,6 @@ impl DumpHandler for Type {
 				write!(f, "{}", punct(">"))?;
 			}
 			TypeKind::Sampler => write!(f, "{}", ty("sampler"))?,
-			TypeKind::SampledImage(image) => {
-				write!(f, "{}{}", ty("sampled"), punct("<"))?;
-				image.dump(cre, sin, f, indent)?;
-				write!(f, "{}", punct(">"))?;
-			}
 
 			TypeKind::Fun { args, ret } => {
 				write!(f, "{}{}", ty("fun"), punct("("))?;

@@ -1330,15 +1330,14 @@ fn spirv_texture_resources() {
 		r#"
 use core::gpu::*;
 
-fun pass(t: SampledTexture2D) -> SampledTexture2D { t }
+fun pass(t: Texture2D) -> Texture2D { t }
 
 ![fragment]
 pub fun fs_main(
-	![group = 0, binding = 0] tex: SampledTexture2D,
-	![group = 0, binding = 1] cube: SampledTextureCube,
-	![group = 0, binding = 2] img: Texture2D,
-	![group = 0, binding = 3] smp: Sampler,
-	![group = 0, binding = 4] out_img: RWTexture2D<format::rgba8>,
+	![group = 0, binding = 0] tex: Texture2D,
+	![group = 0, binding = 1] cube: TextureCube,
+	![group = 0, binding = 2] smp: Sampler,
+	![group = 0, binding = 3] out_img: RWTexture2D<format::rgba8>,
 	![group = 1, binding = 0] counts: RWTexture2D<format::r32ui>,
 ) -> ![loc = 0] vec4 {
 	let _t = pass(tex);
@@ -1352,7 +1351,6 @@ pub fun fs_main(
 		" 2D 0 0 0 2 Rgba8",
 		" 2D 0 0 0 2 R32ui",
 		"OpTypeSampler",
-		"OpTypeSampledImage",
 		"UniformConstant",
 		"DescriptorSet 1",
 	] {
@@ -1376,12 +1374,12 @@ fn spirv_bindless_texture_arrays() {
 		r#"
 use core::gpu::*;
 
-fun pick(texs: &:8 [SampledTexture2D], i: usize) -> SampledTexture2D { texs[i] }
+fun pick(texs: &:8 [Texture2D], i: usize) -> Texture2D { texs[i] }
 
 ![fragment]
 pub fun fs_main(
 	![loc = 0, flat] id: u32,
-	![group = 0, binding = 0] texs: &[SampledTexture2D],
+	![group = 0, binding = 0] texs: &[Texture2D],
 	![group = 1, binding = 0] four: &[Texture2D; 4],
 ) -> ![loc = 0] vec4 {
 	let _t = texs[id as usize];
@@ -1425,7 +1423,7 @@ use core::gpu::*;
 ![fragment]
 pub fun fs_main(
 	![loc = 0, flat] id: u32,
-	![group = 0, binding = 0] texs: &[SampledTexture2D],
+	![group = 0, binding = 0] texs: &[Texture2D],
 	![group = 0, binding = 1] imgs: &[RWTexture2D<format::rgba8>],
 	![group = 1, binding = 0] data: &[f32],
 ) -> ![loc = 0] vec4 {
@@ -1457,21 +1455,22 @@ use core::gpu::*;
 ![fragment]
 pub fun fs_main(
 	![loc = 0] uv: vec2,
-	![group = 0, binding = 0] tex: SampledTexture2D,
-	![group = 0, binding = 1] sky: SampledTextureCube,
+	![group = 0, binding = 0] tex: Texture2D,
+	![group = 0, binding = 1] sky: TextureCube,
 	![group = 0, binding = 2] raw: Texture2D,
-	![group = 0, binding = 3] shadow: SampledTexture2D,
+	![group = 0, binding = 3] shadow: Texture2D,
+	![group = 0, binding = 4] smp: Sampler,
 ) -> ![loc = 0] vec4 {
-	let a = tex.sample(uv);
-	let b = tex.sample_lod(uv, 0.0);
-	let c = tex.sample_lod_offset(uv, 1.0, ivec2 { x: 1, y: 0 });
-	let d = tex.sample_grad(uv, uv.dpdx(), uv.dpdy());
-	let e = tex.gather(uv, 1);
+	let a = tex.sample(smp, uv);
+	let b = tex.sample_lod(smp, uv, 0.0);
+	let c = tex.sample_lod_offset(smp, uv, 1.0, ivec2 { x: 1, y: 0 });
+	let d = tex.sample_grad(smp, uv, uv.dpdx(), uv.dpdy());
+	let e = tex.gather(smp, uv, 1);
 	let f = tex.fetch(ivec2 { x: 3, y: 4 }, 0);
 	let s = tex.size(0);
-	let g = sky.sample(vec3::new(0.0, 1.0, 0.0));
+	let g = sky.sample(smp, vec3::new(0.0, 1.0, 0.0));
 	let h = raw.fetch(ivec2 { x: 0, y: 0 }, 0);
-	let k = shadow.sample_cmp(uv, 0.5);
+	let k = shadow.sample_cmp(smp, uv, 0.5);
 	let w = s.x as f32;
 	a + b + c + d + e + f + g + h + vec4::new(k, w, 0.0, 0.0)
 }
@@ -1479,13 +1478,14 @@ pub fun fs_main(
 ![compute(8, 8)]
 pub fun cs_main(
 	![builtin: global_invocation_id] gid: uvec3,
-	![group = 0, binding = 0] src: SampledTexture2D,
-	![group = 0, binding = 1] dst: RWTexture2D<format::rgba8>,
-	![group = 0, binding = 2] counts: RWTexture2D<format::r32ui>,
+	![group = 0, binding = 0] src: Texture2D,
+	![group = 0, binding = 1] smp: Sampler,
+	![group = 0, binding = 2] dst: RWTexture2D<format::rgba8>,
+	![group = 0, binding = 3] counts: RWTexture2D<format::r32ui>,
 ) {
 	let p = ivec2 { x: gid.x as i32, y: gid.y as i32 };
 	let size = dst.size();
-	let v = src.sample_lod(vec2::new(0.5, 0.5), 0.0);
+	let v = src.sample_lod(smp, vec2::new(0.5, 0.5), 0.0);
 	dst.store(p, v + dst.load(p));
 	let n = counts.load(p);
 	counts.store(p, n + n);
@@ -1514,11 +1514,11 @@ pub fun cs_main(
 fn spirv_texture_method_errors() {
 	let env = ShaderTestEnv::new("texture_method_errors");
 	env.compile_err(
-		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: SampledTexture2D) { let _c = t.sample(vec2::new(0.5, 0.5)); }",
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: Texture2D, ![group = 0, binding = 1] s: Sampler) { let _c = t.sample(s, vec2::new(0.5, 0.5)); }",
 		"E0069",
 	);
 	let (out, _) = env.run_compile(
-		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: SampledTexture2D) { let o = ivec2 { x: 1, y: 0 }; let _c = t.sample_lod_offset(vec2::new(0.5, 0.5), 0.0, o); }",
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: Texture2D, ![group = 0, binding = 1] s: Sampler) { let o = ivec2 { x: 1, y: 0 }; let _c = t.sample_lod_offset(s, vec2::new(0.5, 0.5), 0.0, o); }",
 		&[],
 	);
 	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));

@@ -83,8 +83,6 @@ lang_keys! {
 	Type "type::Texture2D" => TypeTexture2D,
 	Type "type::TextureCube" => TypeTextureCube,
 	Type "type::Sampler" => TypeSampler,
-	Type "type::SampledTexture2D" => TypeSampledTexture2D,
-	Type "type::SampledTextureCube" => TypeSampledTextureCube,
 	Type "type::RWTexture2D" => TypeRWTexture2D,
 	Type "type::format::rgba8" => TypeFormatRgba8,
 	Type "type::format::rgba8_snorm" => TypeFormatRgba8Snorm,
@@ -322,8 +320,6 @@ impl LangKey {
 			Self::TypeTexture2D
 				| Self::TypeTextureCube
 				| Self::TypeSampler
-				| Self::TypeSampledTexture2D
-				| Self::TypeSampledTextureCube
 				| Self::TypeRWTexture2D
 		)
 	}

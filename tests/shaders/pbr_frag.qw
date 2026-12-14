@@ -86,13 +86,13 @@ fun brdf(n: vec3, v: vec3, l: vec3, radiance: vec3, albedo: vec3, metallic: f32,
 }
 
 /// The share of light that reaches `world`, from the four shadow map texels around it.
-fun shadow(map: SampledTexture2D, frame: Frame, world: vec3) -> f32 {
+fun shadow(map: Texture2D, smp: Sampler, frame: Frame, world: vec3) -> f32 {
 	let p = frame.light_view_proj * vec4::new(world.x, world.y, world.z, 1.0);
 	let ndc = p.:xyz * (1.0 / p.w);
 	let uv = vec2::new(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
 	let size = map.size(0);
 	let texel = vec2::new(1.0 / size.x as f32, 1.0 / size.y as f32);
-	let depths = map.gather(uv - texel * 0.5, 0);
+	let depths = map.gather(smp, uv - texel * 0.5, 0);
 	let d = ndc.z - frame.shadow_bias;
 	var lit = 0.0;
 	if d <= depths.x { lit = lit + 0.25; }
@@ -115,23 +115,24 @@ pub fun fs_main(
 	![group = 0, binding = 2] lights: &[Light],
 	![group = 0, binding = 3] clusters: &[Cluster],
 	![group = 0, binding = 4] light_indices: &[u32],
-	![group = 0, binding = 5] shadow_map: SampledTexture2D,
+	![group = 0, binding = 5] shadow_map: Texture2D,
 	![group = 0, binding = 6] ao: Texture2D,
-	![group = 0, binding = 7] env: SampledTextureCube,
-	![group = 1, binding = 0] textures: &[SampledTexture2D],
+	![group = 0, binding = 7] env: TextureCube,
+	![group = 0, binding = 8] smp: Sampler,
+	![group = 1, binding = 0] textures: &[Texture2D],
 ) -> ![loc = 0] vec4 {
 	let f = frame.^;
 	let mat = materials[material as usize];
 
 	// Material
-	let base = textures[mat.albedo_tex.nonuniform() as usize].sample(uv);
+	let base = textures[mat.albedo_tex.nonuniform() as usize].sample(smp, uv);
 	let albedo = vec3::new(base.x * mat.base_color.x, base.y * mat.base_color.y, base.z * mat.base_color.z);
-	let orm = textures[mat.orm_tex.nonuniform() as usize].sample(uv);
+	let orm = textures[mat.orm_tex.nonuniform() as usize].sample(smp, uv);
 	let metallic = orm.z * mat.metallic;
 	var rough = orm.y * mat.roughness;
 
 	// Normal mapping
-	let tn = textures[mat.normal_tex.nonuniform() as usize].sample(uv);
+	let tn = textures[mat.normal_tex.nonuniform() as usize].sample(smp, uv);
 	let tnx = tn.x * 2.0 - 1.0;
 	let tny = tn.y * 2.0 - 1.0;
 	let tnz = (1.0 - tnx * tnx - tny * tny).max(0.0).sqrt();
@@ -169,13 +170,13 @@ pub fun fs_main(
 		i = i + 1;
 	}
 
-	color = color * shadow(shadow_map, f, world);
+	color = color * shadow(shadow_map, smp, f, world);
 
 	// Ambient light from the environment, darkened by ambient occlusion
 	let occlusion = ao.fetch(ivec2 { x: frag.x as i32, y: frag.y as i32 }, 0).x * orm.x;
 	let r = (v * -1.0).reflect(n);
-	let spec_env = env.sample_lod(r, rough * f.env_lod).:xyz;
-	let diff_env = env.sample_lod(n, f.env_lod).:xyz;
+	let spec_env = env.sample_lod(smp, r, rough * f.env_lod).:xyz;
+	let diff_env = env.sample_lod(smp, n, f.env_lod).:xyz;
 	let f0 = lerp3(vec3::splat(0.04), albedo, metallic);
 	let fr = schlick(n.dot(v).max(0.0), f0);
 	let ambient_diffuse = vec3::new(diff_env.x * albedo.x, diff_env.y * albedo.y, diff_env.z * albedo.z) * (1.0 - metallic);

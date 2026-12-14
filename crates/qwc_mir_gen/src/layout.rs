@@ -70,7 +70,7 @@ impl Layouter {
 			}
 
 			// An opaque handle
-			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+			TypeKind::Image(..) | TypeKind::Sampler => {
 				Success(Layout::new_sst(8, 8))
 			}
 

@@ -56,8 +56,6 @@ pub enum TypeKind {
 	/// A texture or storage image; held in descriptor variables and passed as a value.
 	Image(ImageDesc),
 	Sampler,
-	/// An image together with a sampler.
-	SampledImage(TypeId),
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

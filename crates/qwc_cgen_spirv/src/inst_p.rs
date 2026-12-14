@@ -112,7 +112,7 @@ impl InstLow {
 			TypeKind::Ptr { .. } => {
 				return Err("SPIR-V: a variable cannot hold a pointer (logical addressing)".to_string());
 			}
-			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+			TypeKind::Image(..) | TypeKind::Sampler => {
 				fctx.opaque.insert(dest, None);
 				return Ok(());
 			}
@@ -271,7 +271,7 @@ impl InstLow {
 					ws.push(val!(*v, None));
 				}
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let res = Self::texture(b, m, fctx, op, &args, &ws, res_ty)?;
+				let res = Self::texture(b, m, ty_low, fctx, op, &args, &ws, res_ty)?;
 				res.map(|w| Res::val(w, res_ty)).unwrap_or(None)
 			}
 
@@ -490,7 +490,7 @@ impl InstLow {
 						TypeKind::Image(mir::ImageDesc {
 							format: Some(_), ..
 						}) => Some(Capability::StorageImageArrayNonUniformIndexing),
-						TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..) => {
+						TypeKind::Image(..) | TypeKind::Sampler => {
 							Some(Capability::SampledImageArrayNonUniformIndexing)
 						}
 						_ if base.sc == StorageClass::StorageBuffer => {
@@ -841,9 +841,11 @@ impl InstLow {
 	}
 
 	/// An operation on the texture or storage image `ws[0]`.
+	#[allow(clippy::too_many_arguments)]
 	fn texture(
 		b: &mut Builder,
 		m: &mut ModCtx,
+		ty_low: &mut TypeLow,
 		fctx: &FunCtx,
 		op: mir::TexOp,
 		args: &[Value],
@@ -864,21 +866,10 @@ impl InstLow {
 			_ => None,
 		}
 		.ok_or("SPIR-V: a texture operation needs a texture value")?;
-		// The image of a sampled image, for the operations that read texels directly
-		let image_of = |b: &mut Builder| -> Result<Word, String> {
-			let module = b.module_ref();
-			let inst = module
-				.types_global_values
-				.iter()
-				.find(|i| i.result_id == Some(img_ty))
-				.ok_or("SPIR-V: unknown texture type")?;
-			match (inst.class.opcode, inst.operands.first()) {
-				(rspirv::spirv::Op::TypeSampledImage, Some(rspirv::dr::Operand::IdRef(image))) => {
-					let image = *image;
-					b.image(image, None, img).map_err(err)
-				}
-				_ => Ok(img),
-			}
+		let mut combine = |b: &mut Builder| -> Result<Word, String> {
+			let sampler = arg(1)?;
+			let sampled_ty = ty_low.sampled_image_type(b, img_ty);
+			b.sampled_image(sampled_ty, None, img, sampler).map_err(err)
 		};
 		let is_constant = |b: &Builder, w: Word| {
 			b.module_ref()
@@ -888,78 +879,85 @@ impl InstLow {
 		};
 
 		let res = match op {
-			T::Sample => b
-				.image_sample_implicit_lod(res_ty, None, img, arg(1)?, None, [])
-				.map_err(err)?,
-			T::SampleLod => b
-				.image_sample_explicit_lod(
+			T::Sample => {
+				let sampled = combine(b)?;
+				b.image_sample_implicit_lod(res_ty, None, sampled, arg(2)?, None, [])
+					.map_err(err)?
+			}
+			T::SampleLod => {
+				let sampled = combine(b)?;
+				b.image_sample_explicit_lod(
 					res_ty,
 					None,
-					img,
-					arg(1)?,
+					sampled,
+					arg(2)?,
 					IO::LOD,
-					[Operand::IdRef(arg(2)?)],
+					[Operand::IdRef(arg(3)?)],
 				)
-				.map_err(err)?,
+				.map_err(err)?
+			}
 			T::SampleLodOffset => {
-				let offset = arg(3)?;
+				let offset = arg(4)?;
 				if !is_constant(b, offset) {
 					return Err(
 						"SPIR-V: the offset of `sample_lod_offset` must be a constant, as `ivec2 { x: 1, y: 0 }`"
 							.to_string(),
 					);
 				}
+				let sampled = combine(b)?;
 				b.image_sample_explicit_lod(
 					res_ty,
 					None,
-					img,
-					arg(1)?,
+					sampled,
+					arg(2)?,
 					IO::LOD | IO::CONST_OFFSET,
-					[Operand::IdRef(arg(2)?), Operand::IdRef(offset)],
+					[Operand::IdRef(arg(3)?), Operand::IdRef(offset)],
 				)
 				.map_err(err)?
 			}
-			T::SampleGrad => b
-				.image_sample_explicit_lod(
+			T::SampleGrad => {
+				let sampled = combine(b)?;
+				b.image_sample_explicit_lod(
 					res_ty,
 					None,
-					img,
-					arg(1)?,
+					sampled,
+					arg(2)?,
 					IO::GRAD,
-					[Operand::IdRef(arg(2)?), Operand::IdRef(arg(3)?)],
+					[Operand::IdRef(arg(3)?), Operand::IdRef(arg(4)?)],
 				)
-				.map_err(err)?,
-			T::SampleCmp => b
-				.image_sample_dref_implicit_lod(res_ty, None, img, arg(1)?, arg(2)?, None, [])
-				.map_err(err)?,
+				.map_err(err)?
+			}
+			T::SampleCmp => {
+				let sampled = combine(b)?;
+				b.image_sample_dref_implicit_lod(res_ty, None, sampled, arg(2)?, arg(3)?, None, [])
+					.map_err(err)?
+			}
 			T::Gather => {
-				let comp = arg(2)?;
+				let comp = arg(3)?;
 				if !is_constant(b, comp) {
 					return Err("SPIR-V: the component of `gather` must be a constant".to_string());
 				}
-				b.image_gather(res_ty, None, img, arg(1)?, comp, None, [])
+				let sampled = combine(b)?;
+				b.image_gather(res_ty, None, sampled, arg(2)?, comp, None, [])
 					.map_err(err)?
 			}
-			T::Fetch => {
-				let image = image_of(b)?;
-				b.image_fetch(
+			T::Fetch => b
+				.image_fetch(
 					res_ty,
 					None,
-					image,
+					img,
 					arg(1)?,
 					Some(IO::LOD),
 					[Operand::IdRef(arg(2)?)],
 				)
-				.map_err(err)?
-			}
+				.map_err(err)?,
 			T::Size => {
 				m.capability(Capability::ImageQuery);
-				let image = image_of(b)?;
 				match ws.get(1) {
 					Some(&lod) => b
-						.image_query_size_lod(res_ty, None, image, lod)
+						.image_query_size_lod(res_ty, None, img, lod)
 						.map_err(err)?,
-					None => b.image_query_size(res_ty, None, image).map_err(err)?,
+					None => b.image_query_size(res_ty, None, img).map_err(err)?,
 				}
 			}
 			T::Load => b

@@ -26,6 +26,7 @@ pub struct TypeLow {
 	const_cache: FxHashMap<(Word, u64), Word>,
 	bool_cache: FxHashMap<bool, Word>,
 	explicit_cache: FxHashMap<(TypeId, mir::LayoutRule, bool), Word>,
+	sampled_image_cache: FxHashMap<Word, Word>,
 }
 
 impl TypeLow {
@@ -38,7 +39,15 @@ impl TypeLow {
 			bool_cache: FxHashMap::default(),
 			explicit_cache: FxHashMap::default(),
 			block_cache: FxHashMap::default(),
+			sampled_image_cache: FxHashMap::default(),
 		}
+	}
+
+	pub fn sampled_image_type(&mut self, b: &mut Builder, img_ty: Word) -> Word {
+		*self
+			.sampled_image_cache
+			.entry(img_ty)
+			.or_insert_with(|| b.type_sampled_image(img_ty))
 	}
 
 	/// A scalar constant of type `ty` with the given bits. `wide` selects a 64-bit literal
@@ -183,10 +192,6 @@ impl TypeLow {
 				b.type_image(texel, dim, 0, 0, 0, sampled, format, None)
 			}
 			TypeKind::Sampler => b.type_sampler(),
-			TypeKind::SampledImage(image) => {
-				let image = self.low(b, cre, image)?;
-				b.type_sampled_image(image)
-			}
 		};
 
 		self.type_cache.insert(ty, word);
@@ -264,10 +269,7 @@ impl TypeLow {
 	/// Whether memory in `sc` is laid out explicitly, shared with the host.
 	/// A texture or sampler, which only descriptors hold.
 	pub fn is_opaque(cre: &mir::Krate, ty: TypeId) -> bool {
-		matches!(
-			cre.get(ty).kind,
-			TypeKind::Image(..) | TypeKind::Sampler | TypeKind::SampledImage(..)
-		)
+		matches!(cre.get(ty).kind, TypeKind::Image(..) | TypeKind::Sampler)
 	}
 
 	pub fn is_explicit(sc: StorageClass) -> bool {
