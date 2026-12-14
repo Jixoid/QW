@@ -1,0 +1,13 @@
+[package]
+name = "qwc_cgen_hlsl"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+qwc_mir = { path = "../qwc_mir" }
+qwc_target = { path = "../qwc_target" }
+qwc_cgen = { path = "../qwc_cgen" }
+qwc_string_interner = { path = "../qwc_string_interner" }
+rustc-hash = "2.1.3"
+rustc_apfloat = "0.2.3"

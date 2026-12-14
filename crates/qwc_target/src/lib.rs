@@ -22,6 +22,8 @@ pub enum Arch {
 	RiscV64,
 	SpirV32,
 	SpirV64,
+	HLSL,
+	DXIL,
 }
 
 #[derive(Copy, Clone)]
@@ -33,6 +35,7 @@ pub enum Vendor {
 #[derive(Copy, Clone)]
 pub enum Sys {
 	Vulkan,
+	DirectX,
 	OpenCL,
 	Linux,
 	Window,
@@ -59,7 +62,7 @@ pub fn get_dialect(triple: Triple) -> DialectOption {
 	match triple {
 		Triple(X86_64 | I686 | ARM | AArch64 | RiscV32 | RiscV64, ..) => DialectOption::empty(),
 
-		Triple(SpirV32 | SpirV64, ..) => {
+		Triple(SpirV32 | SpirV64 | HLSL | DXIL, ..) => {
 			DialectOption::SPECIFIED_ADDRESS_SPACES
 				| DialectOption::DENY_RECURSIVE_TYPES
 				| DialectOption::DENY_RECURSIVE_CALLS
@@ -88,8 +91,14 @@ impl Arch {
 	pub fn is_spirv(&self) -> bool {
 		matches!(self, Arch::SpirV32 | Arch::SpirV64)
 	}
+	pub fn is_hlsl(&self) -> bool {
+		matches!(self, Arch::HLSL | Arch::DXIL)
+	}
+	pub fn is_gpu(&self) -> bool {
+		self.is_spirv() || self.is_hlsl()
+	}
 	pub fn is_classic(&self) -> bool {
-		!self.is_circt() && !self.is_spirv()
+		!self.is_circt() && !self.is_gpu()
 	}
 
 	pub fn parse_name(s: &str) -> Option<Self> {
@@ -97,6 +106,8 @@ impl Arch {
 			"circt" => Some(Self::CIRCT),
 			"spirv" | "spirv64" => Some(Self::SpirV64),
 			"spirv32" => Some(Self::SpirV32),
+			"hlsl" => Some(Self::HLSL),
+			"dxil" => Some(Self::DXIL),
 			"x86_64" | "amd64" => Some(Self::X86_64),
 			"i686" | "x86" => Some(Self::I686),
 			"arm" => Some(Self::ARM),
@@ -110,7 +121,7 @@ impl Arch {
 	pub fn pointer_bits(&self) -> u32 {
 		match self {
 			Self::I686 | Self::ARM | Self::RiscV32 | Self::SpirV32 => 32,
-			Self::X86_64 | Self::AArch64 | Self::RiscV64 | Self::SpirV64 | Self::CIRCT => 64,
+			Self::X86_64 | Self::AArch64 | Self::RiscV64 | Self::SpirV64 | Self::HLSL | Self::DXIL | Self::CIRCT => 64,
 		}
 	}
 
@@ -125,6 +136,8 @@ impl Arch {
 			Self::RiscV64 => "riscv64",
 			Self::SpirV32 => "spirv32",
 			Self::SpirV64 => "spirv64",
+			Self::HLSL => "hlsl",
+			Self::DXIL => "dxil",
 		}
 	}
 
@@ -137,8 +150,21 @@ impl Arch {
 			Self::AArch64 => s.eq_ignore_ascii_case("aarch64") || s.eq_ignore_ascii_case("arm64"),
 			Self::RiscV32 => s.eq_ignore_ascii_case("riscv32"),
 			Self::RiscV64 => s.eq_ignore_ascii_case("riscv64"),
-			Self::SpirV32 => s.eq_ignore_ascii_case("spirv32") || s.eq_ignore_ascii_case("spirv"),
-			Self::SpirV64 => s.eq_ignore_ascii_case("spirv64") || s.eq_ignore_ascii_case("spirv"),
+			Self::SpirV32 => {
+				s.eq_ignore_ascii_case("spirv32")
+					|| s.eq_ignore_ascii_case("spirv")
+					|| s.eq_ignore_ascii_case("gpu")
+			}
+			Self::SpirV64 => {
+				s.eq_ignore_ascii_case("spirv64")
+					|| s.eq_ignore_ascii_case("spirv")
+					|| s.eq_ignore_ascii_case("gpu")
+			}
+			Self::HLSL | Self::DXIL => {
+				s.eq_ignore_ascii_case("hlsl")
+					|| s.eq_ignore_ascii_case("dxil")
+					|| s.eq_ignore_ascii_case("gpu")
+			}
 		}
 	}
 }
@@ -156,6 +182,7 @@ impl Sys {
 	pub fn as_cfg_str(&self) -> &'static str {
 		match self {
 			Self::Vulkan => "vulkan",
+			Self::DirectX => "directx",
 			Self::OpenCL => "opencl",
 			Self::Linux => "linux",
 			Self::Window => "windows",
@@ -168,6 +195,7 @@ impl Sys {
 	pub fn matches_cfg(&self, s: &str) -> bool {
 		match self {
 			Self::Vulkan => s.eq_ignore_ascii_case("vulkan"),
+			Self::DirectX => s.eq_ignore_ascii_case("directx"),
 			Self::OpenCL => s.eq_ignore_ascii_case("opencl"),
 			Self::Linux => s.eq_ignore_ascii_case("linux"),
 			Self::Window => s.eq_ignore_ascii_case("windows"),
@@ -254,6 +282,7 @@ impl Triple {
 		let has_gnu = parts.contains(&"gnu");
 		let has_linux = parts.contains(&"linux");
 		let has_vulkan = parts.contains(&"vulkan");
+		let has_directx = parts.iter().any(|&p| p == "directx" || p == "dx12" || p == "d3d12");
 		let has_opencl = parts.contains(&"opencl");
 
 		let vendor = if has_apple || has_darwin || has_ios {
@@ -264,6 +293,8 @@ impl Triple {
 
 		let (sys, abi) = if has_vulkan {
 			(Sys::Vulkan, Abi::Unknown)
+		} else if has_directx {
+			(Sys::DirectX, Abi::Unknown)
 		} else if has_opencl {
 			(Sys::OpenCL, Abi::Unknown)
 		} else if has_android {
@@ -297,6 +328,7 @@ impl Triple {
 			(Sys::Darwin, _) => format!("{arch}-{vendor}-darwin"),
 			(Sys::IOS, _) => format!("{arch}-{vendor}-ios"),
 			(Sys::Vulkan, _) => format!("{arch}-{vendor}-vulkan"),
+			(Sys::DirectX, _) => format!("{arch}-{vendor}-directx"),
 			(Sys::OpenCL, _) => format!("{arch}-{vendor}-opencl"),
 		}
 	}

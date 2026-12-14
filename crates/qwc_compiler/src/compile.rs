@@ -323,10 +323,16 @@ pub fn build_link(
 	bld_kind: BuildKind,
 	extra: &[PathBuf],
 ) -> Result<(), Error> {
-	if info.triple.0.is_circt() || info.triple.0.is_spirv() {
+	if info.triple.0.is_circt() || info.triple.0.is_gpu() {
 		if let Some(custom) = &info.outfile {
 			let artifact_name = if info.triple.0.is_spirv() {
 				"out.spv"
+			} else if info.triple.0.is_hlsl() {
+				if outdir.join("out.dxil").exists() {
+					"out.dxil"
+				} else {
+					"out.hlsl"
+				}
 			} else {
 				"out.mlir"
 			};
@@ -623,7 +629,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		ptr: {
 			let mut map = FxHashMap::default();
 			map.insert(0, qwc_mir::Layout::new_sst(8, 8));
-			if info.triple.0.is_spirv() {
+			if info.triple.0.is_gpu() {
 				// Only `PhysicalStorageBuffer` pointers have a size in memory. Logical pointers can
 				// never be stored, so their nominal layout is never observed.
 				let bytes = u64::from(info.triple.0.pointer_bits() / 8);
@@ -842,6 +848,8 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 		Arch::SpirV32 | Arch::SpirV64 => Box::new(qwc_cgen_spirv::Gen),
 
+		Arch::HLSL | Arch::DXIL => Box::new(qwc_cgen_hlsl::Gen),
+
 		Arch::CIRCT => Box::new(qwc_cgen_circt::Gen),
 	};
 
@@ -865,7 +873,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	let mut extra = vec![];
-	if info.dolink && !info.triple.0.is_spirv() && !info.triple.0.is_circt() {
+	if info.dolink && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
 		let (core_mir, _) = build_mir_krate(
@@ -1220,12 +1228,12 @@ pub fn validate_outfile(outfile: &Path, link: LinkMode) -> Result<(), Error> {
 								),
 						);
 					}
-					"elf" | "bin" | "exe" | "out" | "run" | "spv" | "mlir" => {}
+					"elf" | "bin" | "exe" | "out" | "run" | "spv" | "hlsl" | "dxil" | "mlir" => {}
 					_ => {
 						return Err(
 							Error::New
 								| format!(
-									"invalid output file extension '.{}' for executable '{}'; expected no extension or one of: .elf, .bin, .exe, .out, .run, .spv, .mlir",
+									"invalid output file extension '.{}' for executable '{}'; expected no extension or one of: .elf, .bin, .exe, .out, .run, .spv, .hlsl, .dxil, .mlir",
 									e,
 									outfile.display()
 								),

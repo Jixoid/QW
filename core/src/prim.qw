@@ -243,7 +243,7 @@ mod float {
 		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f128, hi: f128) -> f128;
 	}
 
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl f32 {
 		pub fun floor(self) -> f32 {
 			if self.abs() >= 8388608.0 {
@@ -296,7 +296,7 @@ mod float {
 		}
 	}
 
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl f64 {
 		pub fun floor(self) -> f64 {
 			if self.abs() >= 4503599627370496.0 {
@@ -351,7 +351,7 @@ mod float {
 	}
 
 	// GLSL.std.450 has these only for 16- and 32-bit floats.
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl f32 {
 		![lang = "fn::float::floor"] pub fun floor(self) -> f32;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> f32;
@@ -363,19 +363,19 @@ mod float {
 		![lang = "fn::float::log2"] pub fun log2(self) -> f32;
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl f64 {
 		![lang = "fn::float::floor"] pub fun floor(self) -> f64;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> f64;
 	}
 
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl f32 {
 		pub fun to_radians(self) -> f32 { self * (3.141592653589793 / 180.0) }
 		pub fun to_degrees(self) -> f32 { self * (180.0 / 3.141592653589793) }
 	}
 
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl f64 {
 		pub fun to_radians(self) -> f64 { self * (3.14159265358979323846 / 180.0) }
 		pub fun to_degrees(self) -> f64 { self * (180.0 / 3.14159265358979323846) }
@@ -641,7 +641,7 @@ mod by_ref {
 
 	// Pointers need an explicit address space on SPIR-V, whose logical addressing cannot compare
 	// them.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	generic<T> {
 		![derive(PartialEq, Eq)]
 		using Ptr = ^T;
@@ -683,7 +683,7 @@ mod by_ref {
 	}
 
 	// A reference without a reference to take its address space from needs one on SPIR-V.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	generic<T> {
 		impl &[T] {
 			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^T, len: usize) -> &[T];

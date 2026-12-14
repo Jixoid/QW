@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+//! End-to-end tests for the HLSL SM 6.6 / DirectX shader backend (`hlsl-unknown-directx`).
+
+use std::{
+	fs,
+	path::PathBuf,
+	process::Command,
+	sync::atomic::{AtomicU64, Ordering},
+};
+
+
+const HLSL_TRIPLE: &str = "hlsl-unknown-directx";
+
+static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+
+struct HlslTestEnv {
+	dir: PathBuf,
+}
+
+impl HlslTestEnv {
+	fn new(name: &str) -> Self {
+		let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+		let dir = std::env::temp_dir().join(format!("qw_hlsl_e2e_{name}_{}_{id}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(&dir).expect("failed to create temp test dir");
+		Self { dir }
+	}
+
+	fn compile(&self, src: &str) -> String {
+		let main_path = self.dir.join("main.qw");
+		fs::write(&main_path, src).expect("failed to write source file");
+		let outdir = self.dir.join("out");
+		fs::create_dir_all(&outdir).unwrap();
+		let hlsl_path = self.dir.join("main.hlsl");
+
+		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+			.args([
+				"compile",
+				"--path",
+				main_path.to_str().unwrap(),
+				"--outdir",
+				outdir.to_str().unwrap(),
+				"--target",
+				HLSL_TRIPLE,
+				"-o",
+				hlsl_path.to_str().unwrap(),
+			])
+			.output()
+			.expect("failed to invoke qw");
+
+		if !out.status.success() {
+			panic!(
+				"HLSL compilation failed.\nstdout:\n{}\nstderr:\n{}",
+				String::from_utf8_lossy(&out.stdout),
+				String::from_utf8_lossy(&out.stderr)
+			);
+		}
+		fs::read_to_string(&hlsl_path).expect("failed to read main.hlsl")
+	}
+
+	fn compile_dxil(&self, src: &str) -> Vec<u8> {
+		let main_path = self.dir.join("main.qw");
+		fs::write(&main_path, src).expect("failed to write source file");
+		let outdir = self.dir.join("out_dxil");
+		fs::create_dir_all(&outdir).unwrap();
+		let dxil_path = self.dir.join("main.dxil");
+
+		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+			.args([
+				"compile",
+				"--path",
+				main_path.to_str().unwrap(),
+				"--outdir",
+				outdir.to_str().unwrap(),
+				"--target",
+				"dxil-unknown-directx",
+				"-o",
+				dxil_path.to_str().unwrap(),
+			])
+			.output()
+			.expect("failed to invoke qw");
+
+		if !out.status.success() {
+			panic!(
+				"DXIL compilation failed.\nstdout:\n{}\nstderr:\n{}",
+				String::from_utf8_lossy(&out.stdout),
+				String::from_utf8_lossy(&out.stderr)
+			);
+		}
+		fs::read(&dxil_path).expect("failed to read main.dxil")
+	}
+}
+
+impl Drop for HlslTestEnv {
+	fn drop(&mut self) {
+		let _ = fs::remove_dir_all(&self.dir);
+	}
+}
+
+
+#[test]
+fn hlsl_bda_and_bindless_textures() {
+	let env = HlslTestEnv::new("bda_bindless");
+	let hlsl = env.compile(
+		r#"
+use core::gpu::*;
+
+![layout: scalar]
+struct Data {
+	pub color: vec4;
+}
+
+![layout: scalar]
+struct Push {
+	pub data_ptr: BufPtr<Data>;
+	pub tex_id: u32;
+	pub smp_id: u32;
+}
+
+![fragment]
+pub fun fs_main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 2] samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let d = pc.data_ptr.^;
+	let t = textures[pc.tex_id.nonuniform() as usize];
+	let s = samplers[pc.smp_id as usize];
+	let c = t.sample(s, uv);
+	vec4::new(c.x * d.color.x, c.y * d.color.y, c.z * d.color.z, c.w)
+}
+"#,
+	);
+	for needle in [
+		"cbuffer _qw_pc : register(b0, space0)",
+		"uint64_t",
+		"ptr >> 32",
+		"ptr & 0xFFFFFFFFu",
+		"ByteAddressBuffer",
+		"ResourceDescriptorHeap[NonUniformResourceIndex(",
+		"SamplerDescriptorHeap[",
+		".Sample(",
+		"SV_Target0",
+	] {
+		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+	}
+}
+
+#[test]
+fn hlsl_compute_atomics_and_barriers() {
+	let env = HlslTestEnv::new("compute_atomics");
+	let hlsl = env.compile(
+		r#"
+use core::gpu::*;
+
+![layout: scalar]
+struct State {
+	pub total: u32;
+}
+
+![layout: scalar]
+struct Push {
+	pub state: BufPtr<State>;
+}
+
+![workgroup] var local_sum: u32;
+
+![compute(8, 8)]
+pub fun cs_main(
+	![builtin: local_invocation_index] local_idx: u32,
+	![push_constant] pc: Push,
+) {
+	if local_idx == 0 {
+		local_sum = 0;
+	}
+	barrier();
+	local_sum.atomic_add(1);
+	barrier();
+	if local_idx == 0 {
+		var s = pc.state;
+		s.^.total.atomic_add(local_sum);
+	}
+}
+"#,
+	);
+	for needle in [
+		"[numthreads(8, 8, 1)]",
+		"groupshared uint",
+		"GroupMemoryBarrierWithGroupSync();",
+		"InterlockedAdd(",
+		"RWByteAddressBuffer",
+		"+ 1u",
+	] {
+		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+	}
+}
+
+#[test]
+fn hlsl_reference_shaders() {
+	let cases = [
+		("fullscreen", include_str!("../../../tests/shaders/fullscreen.qw")),
+		("fullscreen_blit", include_str!("../../../tests/shaders/fullscreen_blit.qw")),
+		("debug_grid", include_str!("../../../tests/shaders/debug_grid.qw")),
+		("skybox", include_str!("../../../tests/shaders/skybox.qw")),
+		("luminance_histogram", include_str!("../../../tests/shaders/luminance_histogram.qw")),
+		("luminance_avg", include_str!("../../../tests/shaders/luminance_avg.qw")),
+		("pbr_vert", include_str!("../../../tests/shaders/pbr_vert.qw")),
+		("pbr_frag", include_str!("../../../tests/shaders/pbr_frag.qw")),
+		("smaa", include_str!("../../../tests/shaders/smaa.qw")),
+	];
+	for (name, src) in cases {
+		let env = HlslTestEnv::new(name);
+		let hlsl = env.compile(src);
+		assert!(!hlsl.is_empty(), "{name}: empty HLSL");
+	}
+}
+
+#[test]
+fn dxil_reference_shaders() {
+	if Command::new("dxc").arg("--version").output().is_err() {
+		return;
+	}
+	let cases = [
+		("fullscreen", include_str!("../../../tests/shaders/fullscreen.qw")),
+		("fullscreen_blit", include_str!("../../../tests/shaders/fullscreen_blit.qw")),
+		("debug_grid", include_str!("../../../tests/shaders/debug_grid.qw")),
+		("skybox", include_str!("../../../tests/shaders/skybox.qw")),
+		("luminance_histogram", include_str!("../../../tests/shaders/luminance_histogram.qw")),
+		("luminance_avg", include_str!("../../../tests/shaders/luminance_avg.qw")),
+		("pbr_vert", include_str!("../../../tests/shaders/pbr_vert.qw")),
+		("pbr_frag", include_str!("../../../tests/shaders/pbr_frag.qw")),
+		("smaa", include_str!("../../../tests/shaders/smaa.qw")),
+	];
+	for (name, src) in cases {
+		let env = HlslTestEnv::new(&format!("dxil_{name}"));
+		let dxil = env.compile_dxil(src);
+		assert!(dxil.starts_with(b"DXBC"), "{name}: expected DXBC container magic, got {:?}", &dxil[..dxil.len().min(8)]);
+	}
+}

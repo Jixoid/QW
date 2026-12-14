@@ -196,6 +196,8 @@ fn arch_arg(arch: Arch) -> &'static str {
 		Arch::CIRCT => "circt",
 		Arch::SpirV32 => "spirv32",
 		Arch::SpirV64 => "spirv64",
+		Arch::HLSL => "hlsl",
+		Arch::DXIL => "dxil",
 		Arch::X86_64 => "x86_64",
 		Arch::I686 => "i686",
 		Arch::ARM => "arm",

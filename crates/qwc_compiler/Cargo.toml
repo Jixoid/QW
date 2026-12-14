@@ -30,4 +30,5 @@ qwc_mir_gen = { path = "../qwc_mir_gen" }
 qwc_cgen = { path = "../qwc_cgen" }
 qwc_cgen_llvm = { path = "../qwc_cgen_llvm" }
 qwc_cgen_spirv = { path = "../qwc_cgen_spirv" }
+qwc_cgen_hlsl = { path = "../qwc_cgen_hlsl" }
 qwc_cgen_circt = { path = "../qwc_cgen_circt" }

@@ -782,6 +782,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "qwc_cgen_hlsl"
+version = "0.3.0"
+dependencies = [
+ "qwc_cgen",
+ "qwc_mir",
+ "qwc_string_interner",
+ "qwc_target",
+ "rustc-hash 2.1.3",
+ "rustc_apfloat",
+]
+
+[[package]]
 name = "qwc_cgen_llvm"
 version = "0.3.0"
 dependencies = [
@@ -833,6 +845,7 @@ dependencies = [
  "qwc_ast",
  "qwc_cgen",
  "qwc_cgen_circt",
+ "qwc_cgen_hlsl",
  "qwc_cgen_llvm",
  "qwc_cgen_spirv",
  "qwc_diagnostic",

@@ -142,7 +142,7 @@ generic<T> {
 		pub fun extend(self, z: T) -> vec3<T> { vec3::<T> { x: self.x, y: self.y, z: z } }
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl vec2<T> {
 		![lang = "fn::float::floor"] pub fun floor(self) -> vec2<T>;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec2<T>;
@@ -161,7 +161,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat2<T>: Index<usize> {
 		type Output = vec2<T>;
 		fun index(&self, idx: usize) -> &vec2<T> {
@@ -171,7 +171,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat2<T>: IndexMut<usize> {
 		type Output = vec2<T>;
 		fun index_mut(&mut self, idx: usize) -> &mut vec2<T> {
@@ -277,7 +277,7 @@ generic<T> {
 		pub fun extend(self, w: T) -> vec4<T> { vec4::<T> { x: self.x, y: self.y, z: self.z, w: w } }
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl vec3<T> {
 		![lang = "fn::float::floor"] pub fun floor(self) -> vec3<T>;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec3<T>;
@@ -296,7 +296,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat3<T>: Index<usize> {
 		type Output = vec3<T>;
 		fun index(&self, idx: usize) -> &vec3<T> {
@@ -307,7 +307,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat3<T>: IndexMut<usize> {
 		type Output = vec3<T>;
 		fun index_mut(&mut self, idx: usize) -> &mut vec3<T> {
@@ -418,7 +418,7 @@ generic<T> {
 		![lang = "fn::float::clamp"] pub fun clamp(self, lo: vec4<T>, hi: vec4<T>) -> vec4<T>;
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl vec4<T> {
 		![lang = "fn::float::floor"] pub fun floor(self) -> vec4<T>;
 		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec4<T>;
@@ -437,7 +437,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat4<T>: Index<usize> {
 		type Output = vec4<T>;
 		fun index(&self, idx: usize) -> &vec4<T> {
@@ -449,7 +449,7 @@ generic<T> {
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "spirv"))]
+	![cfg(not(arch = "gpu"))]
 	impl mat4<T>: IndexMut<usize> {
 		type Output = vec4<T>;
 		fun index_mut(&mut self, idx: usize) -> &mut vec4<T> {
@@ -539,14 +539,14 @@ impl vec2<f32> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec2<u32>) -> vec2<f32>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat2<f32> {
 	pub fun identity() -> mat2<f32> {
 		mat2::<f32> { c0: vec2::<f32> { x: 1.0, y: 0.0 }, c1: vec2::<f32> { x: 0.0, y: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec2<f32> {
 	pub fun floor(self) -> vec2<f32> { vec2::<f32> { x: self.x.floor(), y: self.y.floor() } }
 	pub fun ceil(self) -> vec2<f32> { vec2::<f32> { x: self.x.ceil(), y: self.y.ceil() } }
@@ -559,14 +559,14 @@ impl vec3<f32> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec3<u32>) -> vec3<f32>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat3<f32> {
 	pub fun identity() -> mat3<f32> {
 		mat3::<f32> { c0: vec3::<f32> { x: 1.0, y: 0.0, z: 0.0 }, c1: vec3::<f32> { x: 0.0, y: 1.0, z: 0.0 }, c2: vec3::<f32> { x: 0.0, y: 0.0, z: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec3<f32> {
 	pub fun floor(self) -> vec3<f32> { vec3::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() } }
 	pub fun ceil(self) -> vec3<f32> { vec3::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() } }
@@ -579,14 +579,14 @@ impl vec4<f32> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec4<u32>) -> vec4<f32>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat4<f32> {
 	pub fun identity() -> mat4<f32> {
 		mat4::<f32> { c0: vec4::<f32> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 }, c1: vec4::<f32> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, c2: vec4::<f32> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 }, c3: vec4::<f32> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec4<f32> {
 	pub fun floor(self) -> vec4<f32> { vec4::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() } }
 	pub fun ceil(self) -> vec4<f32> { vec4::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() } }
@@ -599,14 +599,14 @@ impl vec2<f64> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec2<u64>) -> vec2<f64>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat2<f64> {
 	pub fun identity() -> mat2<f64> {
 		mat2::<f64> { c0: vec2::<f64> { x: 1.0, y: 0.0 }, c1: vec2::<f64> { x: 0.0, y: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec2<f64> {
 	pub fun floor(self) -> vec2<f64> { vec2::<f64> { x: self.x.floor(), y: self.y.floor() } }
 	pub fun ceil(self) -> vec2<f64> { vec2::<f64> { x: self.x.ceil(), y: self.y.ceil() } }
@@ -619,14 +619,14 @@ impl vec3<f64> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec3<u64>) -> vec3<f64>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat3<f64> {
 	pub fun identity() -> mat3<f64> {
 		mat3::<f64> { c0: vec3::<f64> { x: 1.0, y: 0.0, z: 0.0 }, c1: vec3::<f64> { x: 0.0, y: 1.0, z: 0.0 }, c2: vec3::<f64> { x: 0.0, y: 0.0, z: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec3<f64> {
 	pub fun floor(self) -> vec3<f64> { vec3::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() } }
 	pub fun ceil(self) -> vec3<f64> { vec3::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() } }
@@ -639,14 +639,14 @@ impl vec4<f64> {
 	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec4<u64>) -> vec4<f64>;
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl mat4<f64> {
 	pub fun identity() -> mat4<f64> {
 		mat4::<f64> { c0: vec4::<f64> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 }, c1: vec4::<f64> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, c2: vec4::<f64> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 }, c3: vec4::<f64> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
 	}
 }
 
-![cfg(not(arch = "spirv"))]
+![cfg(not(arch = "gpu"))]
 impl vec4<f64> {
 	pub fun floor(self) -> vec4<f64> { vec4::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() } }
 	pub fun ceil(self) -> vec4<f64> { vec4::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() } }
@@ -657,68 +657,68 @@ impl vec4<f64> {
 
 // Shader stage built-ins: each reads the built-in input of the stage it runs in; SPIR-V only
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::vertex_id"] pub fun vertex_id() -> u32;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::instance_id"] pub fun instance_id() -> u32;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::frag_coord"] pub fun frag_coord() -> vec4;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::front_facing"] pub fun front_facing() -> bool;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::global_invocation_id"] pub fun global_invocation_id() -> uvec3;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::local_invocation_id"] pub fun local_invocation_id() -> uvec3;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::local_invocation_index"] pub fun local_invocation_index() -> u32;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::workgroup_id"] pub fun workgroup_id() -> uvec3;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::num_workgroups"] pub fun num_workgroups() -> uvec3;
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 /// Ends the fragment invocation without writing its outputs; derivatives stay defined.
 ![lang = "fn::gpu::discard"] pub fun discard();
 
 // Waits for every invocation of the compute workgroup; their writes to workgroup memory, and to
 // buffers for `storage_barrier`, are then visible.
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::barrier"] pub fun barrier();
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::storage_barrier"] pub fun storage_barrier();
 
 // The subgroup: the invocations a compute shader runs together, and this one's place among them
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::subgroup_size"] pub fun subgroup_size() -> u32;
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::gpu::subgroup_invocation_id"] pub fun subgroup_invocation_id() -> u32;
 // Whether this is the active invocation of the subgroup with the lowest id
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "fn::subgroup::elect"] pub fun subgroup_elect() -> bool;
 
 // Screen-space derivatives, in fragment shaders
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl f32 {
 	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> f32;
 	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> f32;
 	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> f32;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl vec2<f32> {
 	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec2<f32>;
 	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec2<f32>;
 	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec2<f32>;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl vec3<f32> {
 	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec3<f32>;
 	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec3<f32>;
 	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec3<f32>;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl vec4<f32> {
 	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec4<f32>;
 	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec4<f32>;
@@ -728,24 +728,24 @@ impl vec4<f32> {
 
 // A buffer device address seen as a pointer to `T`; `p.^` reads and writes through it.
 generic<T> {
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	pub struct BufPtr { raw: ^:5 mut T; }
 }
 
 generic<T> {
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl BufPtr<T> {
 		pub fun from_addr(addr: u64) -> BufPtr<T> { unsafe { BufPtr::<T> { raw: addr as ^:5 mut T } } }
 		pub fun addr(self) -> u64 { unsafe { self.raw as u64 } }
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl BufPtr<T>: Deref {
 		type Output = T;
 		fun deref(&self) -> &:5 T { unsafe { self.^.raw.^.& } }
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl BufPtr<T>: DerefMut {
 		type Output = T;
 		fun deref_mut(&mut self) -> &:5 mut T { unsafe { self.^.raw.^.&mut } }
@@ -753,13 +753,13 @@ generic<T> {
 }
 
 generic<T> {
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl BufPtr<[T]>: Index<usize> {
 		type Output = T;
 		fun index(&self, idx: usize) -> &:5 T { unsafe { self.^.raw.^[idx].& } }
 	}
 
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	impl BufPtr<[T]>: IndexMut<usize> {
 		type Output = T;
 		fun index_mut(&mut self, idx: usize) -> &:5 mut T { unsafe { self.^.raw.^[idx].&mut } }
@@ -768,23 +768,23 @@ generic<T> {
 
 
 // Textures and samplers, taken by value from `![group, binding]` parameters
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "type::Texture2D"] pub struct Texture2D {}
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "type::TextureCube"] pub struct TextureCube {}
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 ![lang = "type::Sampler"] pub struct Sampler {}
 
 // A storage image with texels in the format `F`
 generic<F> {
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::RWTexture2D"] pub struct RWTexture2D {}
 }
 
 
 // Sampling: `sample` and `sample_cmp` take the level of detail from the derivatives, so they are
 // for fragment shaders; the others work in every stage.
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl Texture2D {
 	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, uv: vec2) -> vec4;
 	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, uv: vec2, lod: f32) -> vec4;
@@ -798,7 +798,7 @@ impl Texture2D {
 	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl TextureCube {
 	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, dir: vec3) -> vec4;
 	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, dir: vec3, lod: f32) -> vec4;
@@ -807,49 +807,49 @@ impl TextureCube {
 	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba8> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba8_snorm> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba16f> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba32f> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32f> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32ui> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> uvec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: uvec4);
 	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32i> {
 	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> ivec4;
 	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: ivec4);
@@ -858,42 +858,42 @@ impl RWTexture2D<format::r32i> {
 
 // Texel formats of storage images
 pub mod format {
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::rgba8"] pub struct rgba8 {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::rgba8_snorm"] pub struct rgba8_snorm {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::rgba16f"] pub struct rgba16f {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::rgba32f"] pub struct rgba32f {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::r32f"] pub struct r32f {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::r32ui"] pub struct r32ui {}
-	![cfg(arch = "spirv")]
+	![cfg(arch = "gpu")]
 	![lang = "type::format::r32i"] pub struct r32i {}
 }
 
 // The value, which may differ between the invocations of a draw or dispatch; arrays of textures
 // are indexed with it.
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl u32 {
 	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> u32;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl i32 {
 	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> i32;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl usize {
 	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> usize;
 }
 
 // Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
 // value it found.
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl u32 {
 	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> u32;
 	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: u32);
@@ -911,7 +911,7 @@ impl u32 {
 
 // Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
 // value it found.
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl i32 {
 	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> i32;
 	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: i32);
@@ -928,7 +928,7 @@ impl i32 {
 }
 
 // Over the active invocations of the subgroup
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl u32 {
 	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> u32;
 	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> u32;
@@ -938,7 +938,7 @@ impl u32 {
 }
 
 // Over the active invocations of the subgroup
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl i32 {
 	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> i32;
 	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> i32;
@@ -948,7 +948,7 @@ impl i32 {
 }
 
 // Over the active invocations of the subgroup
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl f32 {
 	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> f32;
 	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> f32;
@@ -957,7 +957,7 @@ impl f32 {
 	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> f32;
 }
 
-![cfg(arch = "spirv")]
+![cfg(arch = "gpu")]
 impl bool {
 	![lang = "fn::subgroup::all"] pub fun subgroup_all(self) -> bool;
 	![lang = "fn::subgroup::any"] pub fun subgroup_any(self) -> bool;
