@@ -18,6 +18,7 @@ use std::{
 
 
 const HLSL_TRIPLE: &str = "hlsl-unknown-directx";
+const CORE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../core");
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -43,6 +44,7 @@ impl HlslTestEnv {
 		let hlsl_path = self.dir.join("main.hlsl");
 
 		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+			.env("QW_CORE", CORE_DIR)
 			.args([
 				"compile",
 				"--path",
@@ -75,6 +77,7 @@ impl HlslTestEnv {
 		let dxil_path = self.dir.join("main.dxil");
 
 		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+			.env("QW_CORE", CORE_DIR)
 			.args([
 				"compile",
 				"--path",
