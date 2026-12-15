@@ -343,10 +343,7 @@ fn emit_entry(
 				} else {
 					let expr = builtin_in_field
 						.entry(b)
-						.or_insert_with(|| {
-							in_builtin_fields.push(format!("\t{hlsl_ty} {fname} : {sem};\n"));
-							format!("_in.{fname}")
-						})
+						.or_insert_with(|| builtin_input_field(&mut m.needs_sm_6_8, &mut in_builtin_fields, ep.stage, b, hlsl_ty, sem))
 						.clone();
 					fctx.builtins.insert(b, expr.clone());
 					if let mir::IoSlot::Param(idx) = io.slot {
@@ -367,8 +364,8 @@ fn emit_entry(
 			extra_params.push(format!("{hlsl_ty} {fname} : {sem}"));
 			fctx.builtins.insert(b, fname);
 		} else {
-			in_builtin_fields.push(format!("\t{hlsl_ty} {fname} : {sem};\n"));
-			fctx.builtins.insert(b, format!("_in.{fname}"));
+			let expr = builtin_input_field(&mut m.needs_sm_6_8, &mut in_builtin_fields, ep.stage, b, hlsl_ty, sem);
+			fctx.builtins.insert(b, expr);
 		}
 	}
 
@@ -465,6 +462,35 @@ fn ensure_param_slot(params: &mut Vec<(String, TypeId)>, idx: u32, expr: String,
 		params.resize(i + 1, (String::new(), ty));
 	}
 	params[i] = (expr, ty);
+}
+
+/// Declares a builtin input field of a vertex/fragment entry and returns the expression that reads it.
+///
+/// D3D's `SV_VertexID` / `SV_InstanceID` exclude the draw's start vertex/instance, unlike SPIR-V's `VertexIndex` /
+/// `InstanceIndex`, so vertex shaders add the SM 6.8 `SV_Start*Location` values to keep both targets equivalent.
+fn builtin_input_field(
+	needs_sm_6_8: &mut bool,
+	fields: &mut Vec<String>,
+	stage: mir::ShaderStage,
+	b: Builtin,
+	hlsl_ty: &str,
+	sem: &str,
+) -> String {
+	let fname = format!("b_{b:?}");
+	fields.push(format!("\t{hlsl_ty} {fname} : {sem};\n"));
+	let start = match b {
+		Builtin::VertexIndex => Some(("int", "SV_StartVertexLocation")),
+		Builtin::InstanceIndex => Some(("uint", "SV_StartInstanceLocation")),
+		_ => None,
+	};
+	match start {
+		Some((start_ty, start_sem)) if stage == mir::ShaderStage::Vertex => {
+			*needs_sm_6_8 = true;
+			fields.push(format!("\t{start_ty} {fname}_start : {start_sem};\n"));
+			format!("(_in.{fname} + uint(_in.{fname}_start))")
+		}
+		_ => format!("_in.{fname}"),
+	}
 }
 
 fn builtin_semantic(b: Builtin) -> Result<(&'static str, &'static str), String> {

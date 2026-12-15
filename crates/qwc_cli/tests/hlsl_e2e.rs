@@ -160,6 +160,70 @@ pub fun fs_main(
 }
 
 #[test]
+fn hlsl_local_matrix_column_access() {
+	let env = HlslTestEnv::new("mat_column");
+	let hlsl = env.compile(
+		r#"
+use core::gpu::*;
+
+![layout: scalar]
+struct Push {
+	pub m_ptr: BufPtr<mat4>;
+}
+
+fun mul_cols(m: mat4, v: vec4) -> vec4 {
+	vec4::new(m.c0.dot(v), m.c1.dot(v), m.c2.dot(v), m.c3.dot(v))
+}
+
+![vertex]
+pub fun vs_main(![push_constant] pc: Push) -> ![builtin: position] vec4 {
+	let m = pc.m_ptr.^;
+	mul_cols(m, vec4::new(1.0, 2.0, 3.0, 1.0))
+}
+"#,
+	);
+	// HLSL matrices are `M[row][col]`, so `m[i]` is a row; columns must use component swizzles.
+	for needle in ["._m00_m10_m20_m30", "._m01_m11_m21_m31", "._m02_m12_m22_m32", "._m03_m13_m23_m33"] {
+		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+	}
+}
+
+#[test]
+fn hlsl_vertex_and_instance_index_include_draw_base() {
+	let src = r#"
+use core::gpu::*;
+
+![layout: scalar]
+struct Push {
+	pub data: BufPtr<[vec4]>;
+}
+
+![vertex]
+pub fun vs_main(
+	![push_constant] pc: Push,
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+) -> ![builtin: position] vec4 {
+	let buf = pc.data;
+	buf[(vid + iid) as usize]
+}
+"#;
+	let env = HlslTestEnv::new("draw_base");
+	let hlsl = env.compile(src);
+	// D3D's SV_VertexID/SV_InstanceID exclude the draw's start offsets; SPIR-V's VertexIndex/InstanceIndex include them.
+	for needle in [
+		"SV_StartVertexLocation",
+		"SV_StartInstanceLocation",
+		"(_in.b_VertexIndex + uint(_in.b_VertexIndex_start))",
+		"(_in.b_InstanceIndex + uint(_in.b_InstanceIndex_start))",
+	] {
+		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+	}
+	let dxil = env.compile_dxil(src);
+	assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+}
+
+#[test]
 fn hlsl_compute_atomics_and_barriers() {
 	let env = HlslTestEnv::new("compute_atomics");
 	let hlsl = env.compile(

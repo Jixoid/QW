@@ -76,6 +76,8 @@ pub struct ModCtx<'a> {
 	pub helper_protos: String,
 	pub helper_decls: String,
 	pub entry_decls: String,
+	/// Set when the module reads an SM 6.8-only system value (`SV_Start*Location`).
+	pub needs_sm_6_8: bool,
 }
 
 impl<'a> ModCtx<'a> {
@@ -92,6 +94,7 @@ impl<'a> ModCtx<'a> {
 			helper_protos: String::new(),
 			helper_decls: String::new(),
 			entry_decls: String::new(),
+			needs_sm_6_8: false,
 		}
 	}
 }
@@ -497,7 +500,7 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 							let swiz = ["x", "y", "z", "w"][idx as usize];
 							format!("{expr}.{swiz}")
 						}
-						TypeKind::Matrix { .. } => format!("{expr}[{idx}]"),
+						TypeKind::Matrix { col, .. } => matrix_column(cre, &expr, col, idx)?,
 						_ => return Err("HLSL: invalid GEP base".to_string()),
 					};
 					fctx.ptrs.insert(
@@ -607,7 +610,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 				HlslPtr::Local { expr, pointee } => {
 					let access = match cre.get(pointee).kind {
 						TypeKind::Array(..) => format!("{expr}.d[uint({idx_expr})]"),
-						TypeKind::Vector(..) | TypeKind::Matrix { .. } => format!("{expr}[uint({idx_expr})]"),
+						TypeKind::Vector(..) => format!("{expr}[uint({idx_expr})]"),
+						// Swizzles cannot be indexed at runtime, so a dynamic column is read-only (dxc rejects stores).
+						TypeKind::Matrix { .. } => format!("transpose({expr})[uint({idx_expr})]"),
 						_ => return Err("HLSL: invalid local dynamic index".to_string()),
 					};
 					fctx.ptrs.insert(
@@ -1360,4 +1365,17 @@ fn gep_field_info(cre: &mir::Krate, kind: TypeId, idx: u32) -> Result<(TypeId, F
 		)),
 		other => Err(format!("HLSL: GEP target is not an aggregate: {other:?}")),
 	}
+}
+
+
+/// Column `idx` of a local matrix as an lvalue.
+///
+/// HLSL matrices hold `M[row][col]` (loads/stores and `Construct` transpose QW's column-major data),
+/// so `m[idx]` would be a row; a zero-based component swizzle selects the column and stays assignable.
+fn matrix_column(cre: &mir::Krate, expr: &str, col: TypeId, idx: u32) -> Result<String, String> {
+	let TypeKind::Vector(_, rows) = cre.get(col).kind else {
+		return Err("HLSL: matrix column must be a vector".to_string());
+	};
+	let swiz: String = (0..rows).map(|r| format!("_m{r}{idx}")).collect();
+	Ok(format!("{expr}.{swiz}"))
 }

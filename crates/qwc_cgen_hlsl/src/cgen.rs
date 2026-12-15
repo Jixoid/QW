@@ -100,6 +100,7 @@ impl ICodeGen for GenHlsl {
 				.first()
 				.ok_or("DXIL: module has no shader entry point")?;
 			let profile = match ep.stage {
+				mir::ShaderStage::Vertex if m.needs_sm_6_8 => "vs_6_8",
 				mir::ShaderStage::Vertex => "vs_6_6",
 				mir::ShaderStage::Fragment => "ps_6_6",
 				mir::ShaderStage::Compute => "cs_6_6",
