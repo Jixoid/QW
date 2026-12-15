@@ -203,7 +203,8 @@ fn emit_entry(
 	}
 
 	// Build input struct / compute parameters
-	let mut in_fields = String::new();
+	let mut in_loc_fields: Vec<(u32, String)> = Vec::new();
+	let mut in_builtin_fields: Vec<String> = Vec::new();
 	let mut extra_params: Vec<String> = Vec::new();
 	let mut builtin_in_field: FxHashMap<Builtin, String> = FxHashMap::default();
 
@@ -327,7 +328,7 @@ fn emit_entry(
 					mir::Interpolation::Smooth => "",
 				};
 				let fname = format!("l{loc}");
-				let _ = writeln!(in_fields, "\t{interp}{hlsl_ty} {fname} : TEXCOORD{loc};");
+				in_loc_fields.push((loc, format!("\t{interp}{hlsl_ty} {fname} : TEXCOORD{loc};\n")));
 				ensure_param_slot(&mut fctx.params, idx, format!("_in.{fname}"), pty);
 			}
 			IoKind::Builtin(b) => {
@@ -343,7 +344,7 @@ fn emit_entry(
 					let expr = builtin_in_field
 						.entry(b)
 						.or_insert_with(|| {
-							let _ = writeln!(in_fields, "\t{hlsl_ty} {fname} : {sem};");
+							in_builtin_fields.push(format!("\t{hlsl_ty} {fname} : {sem};\n"));
 							format!("_in.{fname}")
 						})
 						.clone();
@@ -366,7 +367,7 @@ fn emit_entry(
 			extra_params.push(format!("{hlsl_ty} {fname} : {sem}"));
 			fctx.builtins.insert(b, fname);
 		} else {
-			let _ = writeln!(in_fields, "\t{hlsl_ty} {fname} : {sem};");
+			in_builtin_fields.push(format!("\t{hlsl_ty} {fname} : {sem};\n"));
 			fctx.builtins.insert(b, format!("_in.{fname}"));
 		}
 	}
@@ -375,7 +376,8 @@ fn emit_entry(
 	let out_struct_name = if ep.outputs.is_empty() {
 		"void".to_string()
 	} else {
-		let mut out_fields = String::new();
+		let mut out_loc_fields: Vec<(u32, String)> = Vec::new();
+		let mut out_builtin_fields: Vec<String> = Vec::new();
 		for io in &ep.outputs {
 			let hlsl_ty = m.types.ty_name(cre, io.ty)?;
 			let out_name = match io.slot {
@@ -388,16 +390,29 @@ fn emit_entry(
 				mir::Interpolation::NoPerspective => "noperspective ",
 				mir::Interpolation::Smooth => "",
 			};
-			let sem = match io.kind {
-				IoKind::Location(loc) => match ep.stage {
-					mir::ShaderStage::Vertex => format!("TEXCOORD{loc}"),
-					mir::ShaderStage::Fragment => format!("SV_Target{loc}"),
-					mir::ShaderStage::Compute => return Err("HLSL: compute cannot have location outputs".to_string()),
-				},
-				IoKind::Builtin(b) => builtin_semantic(b)?.1.to_string(),
+			match io.kind {
+				IoKind::Location(loc) => {
+					let sem = match ep.stage {
+						mir::ShaderStage::Vertex => format!("TEXCOORD{loc}"),
+						mir::ShaderStage::Fragment => format!("SV_Target{loc}"),
+						mir::ShaderStage::Compute => return Err("HLSL: compute cannot have location outputs".to_string()),
+					};
+					out_loc_fields.push((loc, format!("\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n")));
+				}
+				IoKind::Builtin(b) => {
+					let sem = builtin_semantic(b)?.1;
+					out_builtin_fields.push(format!("\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n"));
+				}
 				_ => return Err("HLSL: invalid output kind".to_string()),
-			};
-			let _ = writeln!(out_fields, "\t{precise}{interp}{hlsl_ty} {out_name} : {sem};");
+			}
+		}
+		out_loc_fields.sort_by_key(|(loc, _)| *loc);
+		let mut out_fields = String::new();
+		for (_, line) in out_loc_fields {
+			out_fields.push_str(&line);
+		}
+		for line in out_builtin_fields {
+			out_fields.push_str(&line);
 		}
 		let sname = format!("_qw_Out_{ep_name}");
 		let _ = writeln!(m.entry_decls, "struct {sname} {{\n{out_fields}}};\n");
@@ -410,6 +425,15 @@ fn emit_entry(
 	// Replace generic `_qw_Out` placeholder used in cfg::emit_return with entry-specific struct
 	if !ep.outputs.is_empty() {
 		body = body.replace("_qw_Out", &out_struct_name);
+	}
+
+	in_loc_fields.sort_by_key(|(loc, _)| *loc);
+	let mut in_fields = String::new();
+	for (_, line) in in_loc_fields {
+		in_fields.push_str(&line);
+	}
+	for line in in_builtin_fields {
+		in_fields.push_str(&line);
 	}
 
 	let sig_params = if ep.stage == mir::ShaderStage::Compute {
