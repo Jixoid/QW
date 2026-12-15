@@ -24,6 +24,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends llvm-22-dev libpolly-22-dev lld-22 spirv-tools
           sudo ln -sf /usr/bin/ld.lld-22 /usr/local/bin/ld.lld
 
+      - name: Install DXC
+        run: |
+          curl -fsSL -o dxc.tar.gz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
+          echo "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005  dxc.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TOOL_CACHE/dxc"
+          tar -xzf dxc.tar.gz -C "$RUNNER_TOOL_CACHE/dxc"
+          rm dxc.tar.gz
+          echo "$RUNNER_TOOL_CACHE/dxc/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TOOL_CACHE/dxc/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -63,6 +73,16 @@ jobs:
           echo "RUSTFLAGS=-C link-arg=-L${UCRT_LIB_WIN} -C link-arg=-lffi -C link-arg=-lzstd" >> "${GITHUB_ENV}"
           echo "$(cygpath -w "${LLVM_PREFIX_POSIX}/bin")" >> "${GITHUB_PATH}"
           echo "$(cygpath -w /ucrt64/bin)" >> "${GITHUB_PATH}"
+
+      - name: Install DXC
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip -OutFile dxc.zip
+          if ((Get-FileHash dxc.zip -Algorithm SHA256).Hash -ne "C3A3A2AE487B80907671EB2B141749A875FE316F50DE228D1BF20EB96374F113") { throw "dxc.zip checksum mismatch" }
+          $dest = Join-Path $env:RUNNER_TOOL_CACHE dxc
+          Expand-Archive dxc.zip -DestinationPath $dest -Force
+          Remove-Item dxc.zip
+          Join-Path $dest bin\x64 | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - run: rustup show active-toolchain && rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2

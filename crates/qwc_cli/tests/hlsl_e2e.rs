@@ -23,6 +23,13 @@ const CORE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../core");
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 
+fn has_dxc() -> bool {
+	let found = Command::new("dxc").arg("--version").output().is_ok();
+	assert!(found || std::env::var_os("CI").is_none(), "dxc is required on CI for DXIL tests");
+	found
+}
+
+
 struct HlslTestEnv {
 	dir: PathBuf,
 }
@@ -219,8 +226,10 @@ pub fun vs_main(
 	] {
 		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
 	}
-	let dxil = env.compile_dxil(src);
-	assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+	if has_dxc() {
+		let dxil = env.compile_dxil(src);
+		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+	}
 }
 
 #[test]
@@ -294,7 +303,7 @@ fn hlsl_reference_shaders() {
 
 #[test]
 fn dxil_reference_shaders() {
-	if Command::new("dxc").arg("--version").output().is_err() {
+	if !has_dxc() {
 		return;
 	}
 	let cases = [
