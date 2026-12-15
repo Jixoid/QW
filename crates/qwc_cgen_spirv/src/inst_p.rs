@@ -866,10 +866,16 @@ impl InstLow {
 			_ => None,
 		}
 		.ok_or("SPIR-V: a texture operation needs a texture value")?;
-		let mut combine = |b: &mut Builder| -> Result<Word, String> {
+		let img_nonuniform = fctx.nonuniform.contains(&img);
+		let mut combine = |b: &mut Builder, m: &mut ModCtx| -> Result<Word, String> {
 			let sampler = arg(1)?;
 			let sampled_ty = ty_low.sampled_image_type(b, img_ty);
-			b.sampled_image(sampled_ty, None, img, sampler).map_err(err)
+			let sampled = b.sampled_image(sampled_ty, None, img, sampler).map_err(err)?;
+			if img_nonuniform || fctx.nonuniform.contains(&sampler) {
+				b.decorate(sampled, rspirv::spirv::Decoration::NonUniform, []);
+				m.capability(Capability::ShaderNonUniform);
+			}
+			Ok(sampled)
 		};
 		let is_constant = |b: &Builder, w: Word| {
 			b.module_ref()
@@ -880,12 +886,12 @@ impl InstLow {
 
 		let res = match op {
 			T::Sample => {
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_sample_implicit_lod(res_ty, None, sampled, arg(2)?, None, [])
 					.map_err(err)?
 			}
 			T::SampleLod => {
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_sample_explicit_lod(
 					res_ty,
 					None,
@@ -904,7 +910,7 @@ impl InstLow {
 							.to_string(),
 					);
 				}
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_sample_explicit_lod(
 					res_ty,
 					None,
@@ -916,7 +922,7 @@ impl InstLow {
 				.map_err(err)?
 			}
 			T::SampleGrad => {
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_sample_explicit_lod(
 					res_ty,
 					None,
@@ -928,7 +934,7 @@ impl InstLow {
 				.map_err(err)?
 			}
 			T::SampleCmp => {
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_sample_dref_implicit_lod(res_ty, None, sampled, arg(2)?, arg(3)?, None, [])
 					.map_err(err)?
 			}
@@ -937,7 +943,7 @@ impl InstLow {
 				if !is_constant(b, comp) {
 					return Err("SPIR-V: the component of `gather` must be a constant".to_string());
 				}
-				let sampled = combine(b)?;
+				let sampled = combine(b, m)?;
 				b.image_gather(res_ty, None, sampled, arg(2)?, comp, None, [])
 					.map_err(err)?
 			}
