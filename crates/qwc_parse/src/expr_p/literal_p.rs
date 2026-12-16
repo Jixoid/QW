@@ -12,7 +12,12 @@ use qwc_ast::{Expr, ExprId, ExprKind, IdentSave, PushOkApi};
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
 
-use crate::{ExprParser, ctx, expr_p::{ExprRestriction, postfix_p}, meta_p::WordCheck, parse::Ctx};
+use crate::{
+	ExprParser, ctx,
+	expr_p::{ExprRestriction, postfix_p},
+	meta_p::WordCheck,
+	parse::Ctx,
+};
 
 
 // Nick

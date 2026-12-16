@@ -8,7 +8,10 @@
 // Copyright Kadir Aydın
 
 
-use inkwell::{GlobalVisibility, module::Linkage};
+use inkwell::{
+	DLLStorageClass, GlobalVisibility,
+	module::{Linkage, Module},
+};
 use qwc_mir::{AnyId, SymbId, Symbol, SymbolKind, SymbolStat, Type, Value, id::NodeKind};
 
 use crate::{BlokLow, CtxI, CtxM, TypeLow, cgen::SymbolVal, ValueLow};
@@ -17,6 +20,23 @@ use crate::{BlokLow, CtxI, CtxM, TypeLow, cgen::SymbolVal, ValueLow};
 pub struct SymbLow;
 
 impl SymbLow {
+	pub fn mark_dll_exports(mol: &Module<'_>, cre: &qwc_mir::Krate) {
+		for idx in 0..cre.symbols_len() {
+			let it = cre.get(SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb)));
+			if !matches!(it.stat, SymbolStat::Export) {
+				continue;
+			}
+			let name = cre.sym_str(it.name);
+			let gv = match it.kind {
+				SymbolKind::Function { .. } => mol.get_function(name).map(|f| f.as_global_value()),
+				_ => mol.get_global(name),
+			};
+			if let Some(gv) = gv.filter(|gv| !gv.is_declaration()) {
+				gv.set_dll_storage_class(DLLStorageClass::Export);
+			}
+		}
+	}
+
 	pub fn declare_symbols<'ctx>(uctx: &mut CtxM<'ctx>, ictx: &CtxI<'ctx, '_>) {
 		for idx in 0..ictx.cre.symbols_len() {
 			let symb_id = SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb));

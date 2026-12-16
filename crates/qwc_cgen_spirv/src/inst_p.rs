@@ -870,7 +870,9 @@ impl InstLow {
 		let mut combine = |b: &mut Builder, m: &mut ModCtx| -> Result<Word, String> {
 			let sampler = arg(1)?;
 			let sampled_ty = ty_low.sampled_image_type(b, img_ty);
-			let sampled = b.sampled_image(sampled_ty, None, img, sampler).map_err(err)?;
+			let sampled = b
+				.sampled_image(sampled_ty, None, img, sampler)
+				.map_err(err)?;
 			if img_nonuniform || fctx.nonuniform.contains(&sampler) {
 				b.decorate(sampled, rspirv::spirv::Decoration::NonUniform, []);
 				m.capability(Capability::ShaderNonUniform);

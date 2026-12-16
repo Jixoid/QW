@@ -250,6 +250,7 @@ pub fn build_mir_krate(
 	Ok((mir_cre.unwrap(), time))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_cgen(
 	info: &CompileInfo,
 	backend: &dyn ICodeGen,
@@ -258,6 +259,7 @@ pub fn build_cgen(
 	outdir: &Path,
 	emit_ir: bool,
 	function_sections: bool,
+	dll_export: bool,
 ) -> Result<(Vec<u8>, Option<String>, Duration), Error> {
 	let now = Instant::now();
 
@@ -265,6 +267,7 @@ pub fn build_cgen(
 		triple: Some(info.triple.llvm_triple()),
 		emit_ir,
 		function_sections,
+		dll_export,
 		opt_level: match info.opt_level {
 			OptLevel::O0 => cgen::Optimization::None,
 			OptLevel::O1 => cgen::Optimization::Less,
@@ -388,7 +391,10 @@ pub fn build_link(
 				{
 					for base in [
 						real.parent().and_then(|p| p.parent()),
-						real.parent().and_then(|p| p.parent()).and_then(|p| p.parent()),
+						real
+							.parent()
+							.and_then(|p| p.parent())
+							.and_then(|p| p.parent()),
 					]
 					.into_iter()
 					.flatten()
@@ -406,7 +412,11 @@ pub fn build_link(
 
 	fn find_android_ndk_lib_dirs(triple: Triple) -> Result<Vec<PathBuf>, Error> {
 		let ndk_triple = triple.ndk_triple().ok_or_else(|| {
-			Error::New | format!("unsupported Android architecture: {}", triple.0.as_cfg_str())
+			Error::New
+				| format!(
+					"unsupported Android architecture: {}",
+					triple.0.as_cfg_str()
+				)
 		})?;
 
 		let ndk_root = env::var("ANDROID_NDK_HOME")
@@ -489,7 +499,14 @@ pub fn build_link(
 			BuildStartRoutine::CQRT | BuildStartRoutine::CRT
 		);
 
-	if info.triple.is_android() {
+	let windows = info.triple.is_windows();
+	let rtl_dir = || get_rtl(&info.rtl, &info.triple.rtl_triple());
+
+	if windows {
+		let rtl = rtl_dir()?;
+		owned_args.push(format!("-L{rtl}/obj"));
+		owned_args.push("-lclang_rt.builtins".to_string());
+	} else if info.triple.is_android() {
 		owned_args.push("-z".to_string());
 		owned_args.push("max-page-size=16384".to_string());
 		owned_args.push("-z".to_string());
@@ -510,22 +527,37 @@ pub fn build_link(
 		owned_args.push("-L/usr/lib".to_string());
 	}
 
+	let libc = if windows { "-lmsvcrt" } else { "-lc" };
+
 	let src = if info.link == LinkMode::Exec && bld_kind == BuildKind::Exec {
 		let rt = match info.start_routine {
 			BuildStartRoutine::CQRT => {
-				owned_args.push("-lc".to_string());
+				owned_args.push(libc.to_string());
 				"cqrt"
 			}
 			BuildStartRoutine::CRT => {
-				owned_args.push("-lc".to_string());
+				owned_args.push(libc.to_string());
 				"crt"
 			}
 			BuildStartRoutine::QRT => "qrt",
 		};
+		if windows {
+			owned_args.push("-lkernel32".to_string());
+			owned_args.push("-e".to_string());
+			owned_args.push(
+				if rt == "crt" {
+					"main"
+				} else {
+					"mainCRTStartup"
+				}
+				.to_string(),
+			);
+		}
 
-		let rtl_triple = info.triple.rtl_triple();
-
-		Some(format!("{}/obj/{}.o", get_rtl(&info.rtl, &rtl_triple)?, rt))
+		Some(format!("{}/obj/{}.o", rtl_dir()?, rt))
+	} else if info.link == LinkMode::Shared && windows {
+		owned_args.push("-lkernel32".to_string());
+		Some(format!("{}/obj/dllmain.o", rtl_dir()?))
 	} else {
 		None
 	};
@@ -554,6 +586,11 @@ pub fn build_link(
 	let options = LinkOptions {
 		target: Some(link_target),
 		triple: Some(info.triple.llvm_triple()),
+		flavor: if windows {
+			cgen::LinkFlavor::MinGW
+		} else {
+			cgen::LinkFlavor::Elf
+		},
 		dynamic_linker: info.triple.dynamic_linker().map(String::from),
 		is_dynamic: matches!(info.reloc, RelocMode::PIC),
 		lto: false,
@@ -595,7 +632,7 @@ pub fn build_link(
 
 pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if let Some(outfile) = &info.outfile {
-		validate_outfile(outfile, info.link)?;
+		validate_outfile(outfile, info.link, info.triple)?;
 	}
 
 	let crate_name = if let Some(name) = &info.krate_name {
@@ -871,6 +908,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		outdir,
 		info.dump.contains(&DumpStage::Lir),
 		false,
+		info.link == LinkMode::Shared && info.triple.is_windows(),
 	)?;
 
 	if info.dump.contains(&DumpStage::Lir) {
@@ -898,6 +936,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			&core_dir,
 			false,
 			true,
+			false,
 		)?;
 		extra.push(core_dir);
 	}
@@ -1179,29 +1218,38 @@ fn humanize_size(size: usize) -> String {
 	format!("{:.2}{}", val, letter)
 }
 
-pub fn validate_outfile(outfile: &Path, link: LinkMode) -> Result<(), Error> {
+pub fn validate_outfile(outfile: &Path, link: LinkMode, triple: Triple) -> Result<(), Error> {
 	let file_name = outfile.file_name().and_then(|s| s.to_str()).unwrap_or("");
 	let ext = outfile.extension().and_then(|s| s.to_str());
+	let is_so = ext == Some("so") || file_name.contains(".so.");
 
 	match link {
 		LinkMode::Shared => {
-			let is_so = ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so");
-			if !is_so {
+			let want = triple.shared_lib_ext();
+			let ok = if want == "so" {
+				is_so
+			} else {
+				ext == Some(want)
+			};
+			if !ok {
 				return Err(
 					Error::New
 						| format!(
-							"shared library output file must have a '.so' extension: '{}'",
+							"shared library output file must have a '.{want}' extension: '{}'",
 							outfile.display()
 						),
 				);
 			}
 		}
 		LinkMode::Exec => {
-			if ext == Some("so") || file_name.contains(".so.") || file_name.ends_with(".so") {
+			if let Some(lib_ext) = ext
+				.filter(|e| matches!(*e, "dll" | "dylib"))
+				.or(is_so.then_some("so"))
+			{
 				return Err(
 					Error::New
 						| format!(
-							"output file '{}' has a '.so' extension, but --link exec was specified (did you mean '--link shared'?)",
+							"output file '{}' has a '.{lib_ext}' extension, but --link exec was specified (did you mean '--link shared'?)",
 							outfile.display()
 						),
 				);
@@ -1257,35 +1305,50 @@ mod tests {
 	use super::*;
 	use std::path::Path;
 
+	fn linux() -> Triple {
+		Triple::parse("x86_64-linux-gnu").unwrap()
+	}
+
+	fn windows() -> Triple {
+		Triple::parse("x86_64-windows-gnu").unwrap()
+	}
+
 	#[test]
 	fn test_validate_outfile_shared() {
-		assert!(validate_outfile(Path::new("libtest.so"), LinkMode::Shared).is_ok());
-		assert!(validate_outfile(Path::new("libtest.so.1"), LinkMode::Shared).is_ok());
-		assert!(validate_outfile(Path::new("path/to/libtest.so"), LinkMode::Shared).is_ok());
+		assert!(validate_outfile(Path::new("libtest.so"), LinkMode::Shared, linux()).is_ok());
+		assert!(validate_outfile(Path::new("libtest.so.1"), LinkMode::Shared, linux()).is_ok());
+		assert!(validate_outfile(Path::new("path/to/libtest.so"), LinkMode::Shared, linux()).is_ok());
 
-		assert!(validate_outfile(Path::new("libtest"), LinkMode::Shared).is_err());
-		assert!(validate_outfile(Path::new("libtest.a"), LinkMode::Shared).is_err());
-		assert!(validate_outfile(Path::new("libtest.dll"), LinkMode::Shared).is_err());
-		assert!(validate_outfile(Path::new("libtest.qw"), LinkMode::Shared).is_err());
+		assert!(validate_outfile(Path::new("libtest"), LinkMode::Shared, linux()).is_err());
+		assert!(validate_outfile(Path::new("libtest.a"), LinkMode::Shared, linux()).is_err());
+		assert!(validate_outfile(Path::new("libtest.dll"), LinkMode::Shared, linux()).is_err());
+
+		assert!(validate_outfile(Path::new("test.dll"), LinkMode::Shared, windows()).is_ok());
+		assert!(validate_outfile(Path::new("path/to/test.dll"), LinkMode::Shared, windows()).is_ok());
+		assert!(validate_outfile(Path::new("libtest.so"), LinkMode::Shared, windows()).is_err());
+		assert!(validate_outfile(Path::new("test"), LinkMode::Shared, windows()).is_err());
+		assert!(validate_outfile(Path::new("libtest.qw"), LinkMode::Shared, linux()).is_err());
 	}
 
 	#[test]
 	fn test_validate_outfile_exec() {
-		assert!(validate_outfile(Path::new("myapp"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("path/to/myapp"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.elf"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.bin"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.exe"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.out"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.run"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("myapp.spv"), LinkMode::Exec).is_ok());
-		assert!(validate_outfile(Path::new("app-1.0"), LinkMode::Exec).is_ok());
+		assert!(validate_outfile(Path::new("myapp"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("path/to/myapp"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.elf"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.bin"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.exe"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.out"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.run"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.spv"), LinkMode::Exec, linux()).is_ok());
+		assert!(validate_outfile(Path::new("app-1.0"), LinkMode::Exec, linux()).is_ok());
 
-		assert!(validate_outfile(Path::new("myapp.so"), LinkMode::Exec).is_err());
-		assert!(validate_outfile(Path::new("myapp.qw"), LinkMode::Exec).is_err());
-		assert!(validate_outfile(Path::new("myapp.qwu"), LinkMode::Exec).is_err());
-		assert!(validate_outfile(Path::new("myapp.o"), LinkMode::Exec).is_err());
-		assert!(validate_outfile(Path::new("myapp.a"), LinkMode::Exec).is_err());
-		assert!(validate_outfile(Path::new("myapp.txt"), LinkMode::Exec).is_err());
+		assert!(validate_outfile(Path::new("myapp.so"), LinkMode::Exec, linux()).is_err());
+		assert!(validate_outfile(Path::new("myapp.dll"), LinkMode::Exec, windows()).is_err());
+		assert!(validate_outfile(Path::new("myapp.exe"), LinkMode::Exec, windows()).is_ok());
+		assert!(validate_outfile(Path::new("myapp.qw"), LinkMode::Exec, linux()).is_err());
+		assert!(validate_outfile(Path::new("myapp.qwu"), LinkMode::Exec, linux()).is_err());
+		assert!(validate_outfile(Path::new("myapp.o"), LinkMode::Exec, linux()).is_err());
+		assert!(validate_outfile(Path::new("myapp.a"), LinkMode::Exec, linux()).is_err());
+		assert!(validate_outfile(Path::new("myapp.txt"), LinkMode::Exec, linux()).is_err());
 	}
 }

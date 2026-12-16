@@ -9,7 +9,10 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{self as mir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind, Value};
+use qwc_mir::{
+	self as mir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind,
+	Value,
+};
 use rustc_apfloat::Float;
 use qwc_target::GpuAddrSpace;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -219,7 +222,9 @@ impl FunCtx {
 					.cloned()
 					.ok_or_else(|| format!("HLSL: undefined global {sym:?}"))?;
 				let pointee = match m.cre.get(ty).kind {
-					TypeKind::Ptr { pointee: Some(p), .. } => p,
+					TypeKind::Ptr {
+						pointee: Some(p), ..
+					} => p,
 					_ => ty,
 				};
 				if space == GpuAddrSpace::PhysicalStorageBuffer.as_u16() {
@@ -231,7 +236,10 @@ impl FunCtx {
 						row_major: rule.row_major,
 					})
 				} else {
-					Ok(HlslPtr::Local { expr: name, pointee })
+					Ok(HlslPtr::Local {
+						expr: name,
+						pointee,
+					})
 				}
 			}
 			Value::Const(c) => Err(format!("HLSL: constant {c:?} cannot be dereferenced")),
@@ -353,7 +361,13 @@ fn bind_val(
 	Ok(())
 }
 
-pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut String, indent: &str) -> Result<(), String> {
+pub fn emit_inst(
+	m: &mut ModCtx,
+	fctx: &mut FunCtx,
+	inst: &mir::Inst,
+	out: &mut String,
+	indent: &str,
+) -> Result<(), String> {
 	use mir::Expr as E;
 	let cre = m.cre;
 	let bind = |m: &mut ModCtx, fctx: &mut FunCtx, expr: String, ty: TypeId, out: &mut String| {
@@ -403,7 +417,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					rule,
 					row_major,
 				} => {
-					let load_fn = m.bda.load_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
+					let load_fn = m
+						.bda
+						.load_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
 					bind(m, fctx, format!("{load_fn}({addr_expr})"), kind, out)?;
 				}
 				HlslPtr::PushConst {
@@ -412,7 +428,14 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					rule,
 					row_major,
 				} => {
-					let load_fn = m.bda.load_fn(cre, &mut m.types, BufKind::PushConst, pointee, rule, row_major)?;
+					let load_fn = m.bda.load_fn(
+						cre,
+						&mut m.types,
+						BufKind::PushConst,
+						pointee,
+						rule,
+						row_major,
+					)?;
 					bind(m, fctx, format!("{load_fn}({off_expr})"), kind, out)?;
 				}
 				HlslPtr::ResourceBuf {
@@ -423,9 +446,21 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					rule,
 					row_major,
 				} => {
-					let bk = if writable { BufKind::ResWrite } else { BufKind::ResRead };
-					let load_fn = m.bda.load_fn(cre, &mut m.types, bk, pointee, rule, row_major)?;
-					bind(m, fctx, format!("{load_fn}({var_name}, {off_expr})"), kind, out)?;
+					let bk = if writable {
+						BufKind::ResWrite
+					} else {
+						BufKind::ResRead
+					};
+					let load_fn = m
+						.bda
+						.load_fn(cre, &mut m.types, bk, pointee, rule, row_major)?;
+					bind(
+						m,
+						fctx,
+						format!("{load_fn}({var_name}, {off_expr})"),
+						kind,
+						out,
+					)?;
 				}
 				HlslPtr::DescriptorArray {
 					kind: dkind,
@@ -435,7 +470,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					let idx = index_expr.ok_or("HLSL: descriptor array loaded without index")?;
 					let expr = match dkind {
 						DescriptorKind::Sampler => format!("SamplerDescriptorHeap[{idx}]"),
-						DescriptorKind::Texture2D | DescriptorKind::TextureCube | DescriptorKind::RWTexture2D => {
+						DescriptorKind::Texture2D
+						| DescriptorKind::TextureCube
+						| DescriptorKind::RWTexture2D => {
 							format!("ResourceDescriptorHeap[{idx}]")
 						}
 					};
@@ -451,7 +488,11 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 			}
 		}
 
-		E::HeapStore { target, kind: _, value } => {
+		E::HeapStore {
+			target,
+			kind: _,
+			value,
+		} => {
 			let ptr = fctx.ptr_of(m, target)?;
 			let val_expr = fctx.value_expr(m, value)?;
 			match ptr {
@@ -467,7 +508,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					rule,
 					row_major,
 				} => {
-					let st_fn = m.bda.store_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
+					let st_fn = m
+						.bda
+						.store_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
 					let _ = writeln!(out, "{indent}{st_fn}({addr_expr}, {val_expr});");
 				}
 				HlslPtr::ResourceBuf {
@@ -478,7 +521,14 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					rule,
 					row_major,
 				} => {
-					let st_fn = m.bda.store_fn(cre, &mut m.types, BufKind::ResWrite, pointee, rule, row_major)?;
+					let st_fn = m.bda.store_fn(
+						cre,
+						&mut m.types,
+						BufKind::ResWrite,
+						pointee,
+						rule,
+						row_major,
+					)?;
 					let _ = writeln!(out, "{indent}{st_fn}({var_name}, {off_expr}, {val_expr});");
 				}
 				_ => return Err("HLSL: cannot store to read-only resource".to_string()),
@@ -518,9 +568,16 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					row_major,
 					..
 				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural { rule } else { inner_rule };
+					let eff_rule = if inner_rule == LayoutRule::Natural {
+						rule
+					} else {
+						inner_rule
+					};
 					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout { cre, default: eff_rule };
+					let layout = ExplicitLayout {
+						cre,
+						default: eff_rule,
+					};
 					let off = elem_offset(&layout, eff_rule, eff_rm);
 					let new_addr = if off == 0 {
 						addr_expr
@@ -544,9 +601,16 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					row_major,
 					..
 				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural { rule } else { inner_rule };
+					let eff_rule = if inner_rule == LayoutRule::Natural {
+						rule
+					} else {
+						inner_rule
+					};
 					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout { cre, default: eff_rule };
+					let layout = ExplicitLayout {
+						cre,
+						default: eff_rule,
+					};
 					let off = elem_offset(&layout, eff_rule, eff_rm);
 					let new_off = if off == 0 {
 						off_expr
@@ -571,9 +635,16 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					row_major,
 					..
 				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural { rule } else { inner_rule };
+					let eff_rule = if inner_rule == LayoutRule::Natural {
+						rule
+					} else {
+						inner_rule
+					};
 					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout { cre, default: eff_rule };
+					let layout = ExplicitLayout {
+						cre,
+						default: eff_rule,
+					};
 					let off = elem_offset(&layout, eff_rule, eff_rm);
 					let new_off = if off == 0 {
 						off_expr
@@ -741,7 +812,11 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 				None => match builtin {
 					mir::Builtin::SubgroupSize => "WaveGetLaneCount()".to_string(),
 					mir::Builtin::SubgroupInvocationId => "WaveGetLaneIndex()".to_string(),
-					other => return Err(format!("HLSL: builtin {other:?} is not available in this stage")),
+					other => {
+						return Err(format!(
+							"HLSL: builtin {other:?} is not available in this stage"
+						));
+					}
 				},
 			};
 			bind(m, fctx, expr, kind, out)?;
@@ -836,10 +911,22 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 			bind(m, fctx, expr, kind, out)?;
 		}
 
-		E::IntCast { kind, val, signed: _ }
+		E::IntCast {
+			kind,
+			val,
+			signed: _,
+		}
 		| E::FloatCast { kind, val }
-		| E::IntToFloatCast { kind, val, signed: _ }
-		| E::FloatToIntCast { kind, val, signed: _ } => {
+		| E::IntToFloatCast {
+			kind,
+			val,
+			signed: _,
+		}
+		| E::FloatToIntCast {
+			kind,
+			val,
+			signed: _,
+		} => {
 			if fctx.is_nonuniform(val)
 				&& let Some(d) = inst.dest
 			{
@@ -963,14 +1050,19 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 			len,
 		} => {
 			let l = fctx.value_expr(m, lhs)?;
-			let l_ty = fctx.value_ty(m, lhs).ok_or("HLSL: shuffle lhs needs type")?;
+			let l_ty = fctx
+				.value_ty(m, lhs)
+				.ok_or("HLSL: shuffle lhs needs type")?;
 			let l_len = match cre.get(l_ty).kind {
 				TypeKind::Vector(_, n) => n,
 				_ => 1,
 			};
 			let swiz = ["x", "y", "z", "w"];
 			if mask[..len as usize].iter().all(|&i| (i as u32) < l_len) {
-				let chars: String = mask[..len as usize].iter().map(|&i| swiz[i as usize]).collect();
+				let chars: String = mask[..len as usize]
+					.iter()
+					.map(|&i| swiz[i as usize])
+					.collect();
 				bind(m, fctx, format!("{l}.{chars}"), kind, out)?;
 			} else {
 				let r = fctx.value_expr(m, rhs)?;
@@ -1052,16 +1144,31 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 			let tex = &es[0];
 			match op {
 				mir::TexOp::Sample => {
-					bind(m, fctx, format!("{tex}.Sample({}, {})", es[1], es[2]), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("{tex}.Sample({}, {})", es[1], es[2]),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::SampleLod => {
-					bind(m, fctx, format!("{tex}.SampleLevel({}, {}, {})", es[1], es[2], es[3]), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("{tex}.SampleLevel({}, {}, {})", es[1], es[2], es[3]),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::SampleLodOffset => {
 					bind(
 						m,
 						fctx,
-						format!("{tex}.SampleLevel({}, {}, {}, {})", es[1], es[2], es[3], es[4]),
+						format!(
+							"{tex}.SampleLevel({}, {}, {}, {})",
+							es[1], es[2], es[3], es[4]
+						),
 						kind,
 						out,
 					)?;
@@ -1070,25 +1177,52 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					bind(
 						m,
 						fctx,
-						format!("{tex}.SampleGrad({}, {}, {}, {})", es[1], es[2], es[3], es[4]),
+						format!(
+							"{tex}.SampleGrad({}, {}, {}, {})",
+							es[1], es[2], es[3], es[4]
+						),
 						kind,
 						out,
 					)?;
 				}
 				mir::TexOp::SampleCmp => {
-					bind(m, fctx, format!("{tex}.SampleCmp({}, {}, {})", es[1], es[2], es[3]), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("{tex}.SampleCmp({}, {}, {})", es[1], es[2], es[3]),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::Gather => {
 					let gather_fn = match arg_vals.get(3) {
-						Some(Value::Const(mir::Const::I32(1) | mir::Const::I8(1) | mir::Const::I16(1))) => "GatherGreen",
-						Some(Value::Const(mir::Const::I32(2) | mir::Const::I8(2) | mir::Const::I16(2))) => "GatherBlue",
-						Some(Value::Const(mir::Const::I32(3) | mir::Const::I8(3) | mir::Const::I16(3))) => "GatherAlpha",
+						Some(Value::Const(mir::Const::I32(1) | mir::Const::I8(1) | mir::Const::I16(1))) => {
+							"GatherGreen"
+						}
+						Some(Value::Const(mir::Const::I32(2) | mir::Const::I8(2) | mir::Const::I16(2))) => {
+							"GatherBlue"
+						}
+						Some(Value::Const(mir::Const::I32(3) | mir::Const::I8(3) | mir::Const::I16(3))) => {
+							"GatherAlpha"
+						}
 						_ => "GatherRed",
 					};
-					bind(m, fctx, format!("{tex}.{gather_fn}({}, {})", es[1], es[2]), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("{tex}.{gather_fn}({}, {})", es[1], es[2]),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::Fetch => {
-					bind(m, fctx, format!("{tex}.Load(int3({}, {}))", es[1], es[2]), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("{tex}.Load(int3({}, {}))", es[1], es[2]),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::Size => {
 					let w = fctx.fresh("w");
@@ -1097,7 +1231,10 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					if let Some(lod) = es.get(1) {
 						let lv = fctx.fresh("lv");
 						let _ = writeln!(out, "{indent}uint {lv} = 0u;");
-						let _ = writeln!(out, "{indent}{tex}.GetDimensions(uint({lod}), {w}, {h}, {lv});");
+						let _ = writeln!(
+							out,
+							"{indent}{tex}.GetDimensions(uint({lod}), {w}, {h}, {lv});"
+						);
 					} else {
 						let _ = writeln!(out, "{indent}{tex}.GetDimensions({w}, {h});");
 					}
@@ -1112,7 +1249,12 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 			}
 		}
 
-		E::Atomic { op, kind, ptr, args } => {
+		E::Atomic {
+			op,
+			kind,
+			ptr,
+			args,
+		} => {
 			let arg_exprs: Vec<String> = cre
 				.extra_get(args)
 				.map(|id| fctx.value_expr(m, *cre.get(id)))
@@ -1127,7 +1269,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 						"{indent}RWByteAddressBuffer {b} = ResourceDescriptorHeap[NonUniformResourceIndex(uint({addr_expr} >> 32) + 1u)];"
 					);
 					let _ = writeln!(out, "{indent}uint {off} = uint({addr_expr} & 0xFFFFFFFFu);");
-					emit_byte_atomic(op, &b, &off, &arg_exprs, kind, inst.dest, fctx, m, out, indent)?;
+					emit_byte_atomic(
+						op, &b, &off, &arg_exprs, kind, inst.dest, fctx, m, out, indent,
+					)?;
 				}
 				HlslPtr::ResourceBuf {
 					var_name,
@@ -1135,7 +1279,9 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 					off_expr,
 					..
 				} => {
-					emit_byte_atomic(op, &var_name, &off_expr, &arg_exprs, kind, inst.dest, fctx, m, out, indent)?;
+					emit_byte_atomic(
+						op, &var_name, &off_expr, &arg_exprs, kind, inst.dest, fctx, m, out, indent,
+					)?;
 				}
 				HlslPtr::Local { expr, .. } => {
 					let old = fctx.fresh("old");
@@ -1146,35 +1292,67 @@ pub fn emit_inst(m: &mut ModCtx, fctx: &mut FunCtx, inst: &mir::Inst, out: &mut 
 							let _ = writeln!(out, "{indent}{expr} = {};", arg_exprs[0]);
 						}
 						mir::AtomicOp::Add => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedAdd({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedAdd({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Sub => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedAdd({expr}, -({}), {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedAdd({expr}, -({}), {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Min => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedMin({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedMin({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Max => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedMax({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedMax({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::And => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedAnd({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedAnd({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Or => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedOr({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedOr({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Xor => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedXor({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedXor({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::Exchange => {
-							let _ = writeln!(out, "{indent}{ty} {old}; InterlockedExchange({expr}, {}, {old});", arg_exprs[0]);
+							let _ = writeln!(
+								out,
+								"{indent}{ty} {old}; InterlockedExchange({expr}, {}, {old});",
+								arg_exprs[0]
+							);
 							bind(m, fctx, old, kind, out)?;
 						}
 						mir::AtomicOp::CompareExchange => {
@@ -1257,8 +1435,20 @@ fn emit_byte_atomic(
 ) -> Result<(), String> {
 	let ty_name = m.types.ty_name(m.cre, kind)?;
 	let is_signed = matches!(m.cre.get(kind).kind, TypeKind::Int(_, true));
-	let cast_in = |e: &str| if is_signed { format!("uint({e})") } else { e.to_string() };
-	let cast_out = |e: &str| if is_signed { format!("int({e})") } else { e.to_string() };
+	let cast_in = |e: &str| {
+		if is_signed {
+			format!("uint({e})")
+		} else {
+			e.to_string()
+		}
+	};
+	let cast_out = |e: &str| {
+		if is_signed {
+			format!("int({e})")
+		} else {
+			e.to_string()
+		}
+	};
 
 	let bind_res = |fctx: &mut FunCtx, expr: String, out: &mut String| {
 		if let Some(d) = dest {
@@ -1287,28 +1477,60 @@ fn emit_byte_atomic(
 	let _ = writeln!(out, "{indent}uint {old} = 0u;");
 	match op {
 		mir::AtomicOp::Add => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedAdd({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedAdd({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::Sub => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedAdd({off}, uint(-int({})), {old});", args[0]);
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedAdd({off}, uint(-int({})), {old});",
+				args[0]
+			);
 		}
 		mir::AtomicOp::Min => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedMin({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedMin({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::Max => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedMax({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedMax({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::And => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedAnd({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedAnd({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::Or => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedOr({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedOr({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::Xor => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedXor({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedXor({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::Exchange => {
-			let _ = writeln!(out, "{indent}{buf}.InterlockedExchange({off}, {}, {old});", cast_in(&args[0]));
+			let _ = writeln!(
+				out,
+				"{indent}{buf}.InterlockedExchange({off}, {}, {old});",
+				cast_in(&args[0])
+			);
 		}
 		mir::AtomicOp::CompareExchange => {
 			let _ = writeln!(
@@ -1326,7 +1548,11 @@ fn emit_byte_atomic(
 
 type FieldInfoFn = Box<dyn Fn(&ExplicitLayout<'_>, LayoutRule, bool) -> u64>;
 
-fn gep_field_info(cre: &mir::Krate, kind: TypeId, idx: u32) -> Result<(TypeId, FieldInfoFn, LayoutRule, bool), String> {
+fn gep_field_info(
+	cre: &mir::Krate,
+	kind: TypeId,
+	idx: u32,
+) -> Result<(TypeId, FieldInfoFn, LayoutRule, bool), String> {
 	match cre.get(kind).kind {
 		TypeKind::Struct(fields, own) => {
 			let field_ty = cre
@@ -1336,7 +1562,13 @@ fn gep_field_info(cre: &mir::Krate, kind: TypeId, idx: u32) -> Result<(TypeId, F
 			Ok((
 				field_ty,
 				Box::new(move |layout, rule, rm| {
-					layout.offsets(fields, StructRule { rule, row_major: rm })[idx as usize]
+					layout.offsets(
+						fields,
+						StructRule {
+							rule,
+							row_major: rm,
+						},
+					)[idx as usize]
 				}),
 				own.rule,
 				own.row_major,

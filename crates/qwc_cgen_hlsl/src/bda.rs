@@ -119,10 +119,12 @@ impl BdaHelpers {
 			TypeKind::Float(fk) => {
 				let expr = match (kind, fk) {
 					(BufKind::PushConst, FloatKind::F32) => format!("asfloat(_qw_pc_u32({off_var}))"),
-					(BufKind::PushConst, FloatKind::F16) => format!("min16float(asfloat(_qw_pc_u32({off_var})))"),
-					(BufKind::PushConst, FloatKind::F64) => format!(
-						"asdouble(_qw_pc_u32({off_var}), _qw_pc_u32({off_var} + 4u))"
-					),
+					(BufKind::PushConst, FloatKind::F16) => {
+						format!("min16float(asfloat(_qw_pc_u32({off_var})))")
+					}
+					(BufKind::PushConst, FloatKind::F64) => {
+						format!("asdouble(_qw_pc_u32({off_var}), _qw_pc_u32({off_var} + 4u))")
+					}
 					(_, FloatKind::F32) => format!("asfloat({buf_arg}.Load({off_var}))"),
 					(_, FloatKind::F16) => format!("{buf_arg}.Load<min16float>({off_var})"),
 					(_, FloatKind::F64) => format!("{buf_arg}.Load<double>({off_var})"),
@@ -179,7 +181,11 @@ impl BdaHelpers {
 						col_exprs.push(format!("{elem_ty}{rows}({})", comps.join(", ")));
 					}
 					let trans_ty = format!("{elem_ty}{cols}x{rows}");
-					let _ = writeln!(body, "\treturn transpose({trans_ty}({}));", col_exprs.join(", "));
+					let _ = writeln!(
+						body,
+						"\treturn transpose({trans_ty}({}));",
+						col_exprs.join(", ")
+					);
 				}
 			}
 			TypeKind::Array(elem, len) => {
@@ -194,7 +200,11 @@ impl BdaHelpers {
 				let _ = writeln!(body, "\treturn _res;");
 			}
 			TypeKind::Struct(fields, own) => {
-				let eff_rule = if own.rule == LayoutRule::Natural { rule } else { own.rule };
+				let eff_rule = if own.rule == LayoutRule::Natural {
+					rule
+				} else {
+					own.rule
+				};
 				let eff_rm = row_major || own.row_major;
 				let offsets = layout.offsets(
 					fields,
@@ -215,10 +225,18 @@ impl BdaHelpers {
 				}
 				let _ = writeln!(body, "\treturn _res;");
 			}
-			_ => return Err(format!("HLSL: cannot load type {:?} from buffer", cre.get(ty).kind)),
+			_ => {
+				return Err(format!(
+					"HLSL: cannot load type {:?} from buffer",
+					cre.get(ty).kind
+				));
+			}
 		}
 
-		let _ = writeln!(self.decls, "{hlsl_ty} {fn_name}({sig_param}) {{\n{body}}}\n");
+		let _ = writeln!(
+			self.decls,
+			"{hlsl_ty} {fn_name}({sig_param}) {{\n{body}}}\n"
+		);
 		Ok(fn_name)
 	}
 
@@ -254,7 +272,10 @@ impl BdaHelpers {
 				);
 				(format!("uint64_t ptr, {hlsl_ty} val"), "_off")
 			}
-			BufKind::ResWrite => (format!("RWByteAddressBuffer _b, uint _off, {hlsl_ty} val"), "_off"),
+			BufKind::ResWrite => (
+				format!("RWByteAddressBuffer _b, uint _off, {hlsl_ty} val"),
+				"_off",
+			),
 			_ => return Err("HLSL: cannot store to read-only buffer".to_string()),
 		};
 
@@ -318,11 +339,18 @@ impl BdaHelpers {
 				let stride = layout.array_stride(elem, rule, row_major);
 				let elem_fn = self.store_fn(cre, types, inner_kind, elem, rule, row_major)?;
 				let _ = writeln!(body, "\t[unroll] for (uint _i = 0u; _i < {len}u; ++_i) {{");
-				let _ = writeln!(body, "\t\t{elem_fn}(_b, {off_var} + (_i * {stride}u), val.d[_i]);");
+				let _ = writeln!(
+					body,
+					"\t\t{elem_fn}(_b, {off_var} + (_i * {stride}u), val.d[_i]);"
+				);
 				let _ = writeln!(body, "\t}}");
 			}
 			TypeKind::Struct(fields, own) => {
-				let eff_rule = if own.rule == LayoutRule::Natural { rule } else { own.rule };
+				let eff_rule = if own.rule == LayoutRule::Natural {
+					rule
+				} else {
+					own.rule
+				};
 				let eff_rm = row_major || own.row_major;
 				let offsets = layout.offsets(
 					fields,
@@ -339,7 +367,12 @@ impl BdaHelpers {
 					let _ = writeln!(body, "\t{ffn}(_b, {off_var} + {foff}u, val.f{i});");
 				}
 			}
-			_ => return Err(format!("HLSL: cannot store type {:?} to buffer", cre.get(ty).kind)),
+			_ => {
+				return Err(format!(
+					"HLSL: cannot store type {:?} to buffer",
+					cre.get(ty).kind
+				));
+			}
 		}
 
 		let _ = writeln!(self.decls, "void {fn_name}({sig_param}) {{\n{body}}}\n");

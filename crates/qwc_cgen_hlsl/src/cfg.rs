@@ -64,16 +64,52 @@ pub fn emit_cfg(
 					let c = fctx.value_expr(m, cond)?;
 					if then_bb == merge_bb {
 						let _ = writeln!(out, "{inner_indent}if ({c}) {{ break; }}");
-						emit_cfg(m, fctx, else_bb, Some(continue_bb), Some(lctx), false, out, &inner_indent)?;
+						emit_cfg(
+							m,
+							fctx,
+							else_bb,
+							Some(continue_bb),
+							Some(lctx),
+							false,
+							out,
+							&inner_indent,
+						)?;
 					} else if else_bb == merge_bb {
 						let _ = writeln!(out, "{inner_indent}if (!({c})) {{ break; }}");
-						emit_cfg(m, fctx, then_bb, Some(continue_bb), Some(lctx), false, out, &inner_indent)?;
+						emit_cfg(
+							m,
+							fctx,
+							then_bb,
+							Some(continue_bb),
+							Some(lctx),
+							false,
+							out,
+							&inner_indent,
+						)?;
 					} else {
 						let _ = writeln!(out, "{inner_indent}if ({c}) {{");
 						let i2 = format!("{inner_indent}\t");
-						emit_cfg(m, fctx, then_bb, Some(continue_bb), Some(lctx), false, out, &i2)?;
+						emit_cfg(
+							m,
+							fctx,
+							then_bb,
+							Some(continue_bb),
+							Some(lctx),
+							false,
+							out,
+							&i2,
+						)?;
 						let _ = writeln!(out, "{inner_indent}}} else {{");
-						emit_cfg(m, fctx, else_bb, Some(continue_bb), Some(lctx), false, out, &i2)?;
+						emit_cfg(
+							m,
+							fctx,
+							else_bb,
+							Some(continue_bb),
+							Some(lctx),
+							false,
+							out,
+							&i2,
+						)?;
 						let _ = writeln!(out, "{inner_indent}}}");
 					}
 				}
@@ -81,7 +117,16 @@ pub fn emit_cfg(
 					if next == merge_bb {
 						let _ = writeln!(out, "{inner_indent}break;");
 					} else if next != continue_bb {
-						emit_cfg(m, fctx, next, Some(continue_bb), Some(lctx), false, out, &inner_indent)?;
+						emit_cfg(
+							m,
+							fctx,
+							next,
+							Some(continue_bb),
+							Some(lctx),
+							false,
+							out,
+							&inner_indent,
+						)?;
 					}
 				}
 				Terminator::Return(val) => {
@@ -93,7 +138,16 @@ pub fn emit_cfg(
 			}
 			// Emit the continue block before looping back to `cur`
 			if continue_bb != cur {
-				emit_cfg(m, fctx, continue_bb, Some(cur), Some(lctx), true, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					continue_bb,
+					Some(cur),
+					Some(lctx),
+					true,
+					out,
+					&inner_indent,
+				)?;
 			}
 			let _ = writeln!(out, "{indent}}}");
 			cur = merge_bb;
@@ -115,17 +169,53 @@ pub fn emit_cfg(
 			let inner_indent = format!("{indent}\t");
 			if else_bb == merge_bb {
 				let _ = writeln!(out, "{indent}if ({c}) {{");
-				emit_cfg(m, fctx, then_bb, Some(merge_bb), active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					then_bb,
+					Some(merge_bb),
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}}");
 			} else if then_bb == merge_bb {
 				let _ = writeln!(out, "{indent}if (!({c})) {{");
-				emit_cfg(m, fctx, else_bb, Some(merge_bb), active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					else_bb,
+					Some(merge_bb),
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}}");
 			} else {
 				let _ = writeln!(out, "{indent}if ({c}) {{");
-				emit_cfg(m, fctx, then_bb, Some(merge_bb), active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					then_bb,
+					Some(merge_bb),
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}} else {{");
-				emit_cfg(m, fctx, else_bb, Some(merge_bb), active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					else_bb,
+					Some(merge_bb),
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}}");
 			}
 			cur = merge_bb;
@@ -166,9 +256,27 @@ pub fn emit_cfg(
 				let c = fctx.value_expr(m, cond)?;
 				let inner_indent = format!("{indent}\t");
 				let _ = writeln!(out, "{indent}if ({c}) {{");
-				emit_cfg(m, fctx, then_bb, stop, active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					then_bb,
+					stop,
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}} else {{");
-				emit_cfg(m, fctx, else_bb, stop, active_loop, in_continue, out, &inner_indent)?;
+				emit_cfg(
+					m,
+					fctx,
+					else_bb,
+					stop,
+					active_loop,
+					in_continue,
+					out,
+					&inner_indent,
+				)?;
 				let _ = writeln!(out, "{indent}}}");
 				return Ok(());
 			}
@@ -183,7 +291,13 @@ pub fn emit_cfg(
 	}
 }
 
-fn emit_block_insts(m: &mut ModCtx, fctx: &mut FunCtx, block: &mir::Block, out: &mut String, indent: &str) -> Result<(), String> {
+fn emit_block_insts(
+	m: &mut ModCtx,
+	fctx: &mut FunCtx,
+	block: &mir::Block,
+	out: &mut String,
+	indent: &str,
+) -> Result<(), String> {
 	for id in m.cre.extra_get(block.insts) {
 		let inst = *m.cre.get(id);
 		emit_inst(m, fctx, &inst, out, indent)?;
@@ -191,7 +305,13 @@ fn emit_block_insts(m: &mut ModCtx, fctx: &mut FunCtx, block: &mir::Block, out: 
 	Ok(())
 }
 
-fn emit_return(m: &mut ModCtx, fctx: &mut FunCtx, val: Option<mir::Value>, out: &mut String, indent: &str) -> Result<(), String> {
+fn emit_return(
+	m: &mut ModCtx,
+	fctx: &mut FunCtx,
+	val: Option<mir::Value>,
+	out: &mut String,
+	indent: &str,
+) -> Result<(), String> {
 	if !fctx.is_entry {
 		match val {
 			Some(v) => {

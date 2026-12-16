@@ -6,7 +6,6 @@
 #
 # Copyright Kadir Aydın
 
-
 .text
 .globl _start
 .def _start; .scl 2; .type 32; .endef
@@ -17,17 +16,13 @@ mainCRTStartup:
 	# Frame pointer'ı sıfırla (GDB standardı için)
 	xorq %rbp, %rbp
 
-	# Stack'i 16-byte hizala (cdecl)
-	subq $8, %rsp
+	# 32 byte shadow space + 16-byte hizalama (Win64 ABI)
+	subq $40, %rsp
 
-	# Tam hazır olmasa bile girişi tetikle (cdecl)
+	# Tam hazır olmasa bile girişi tetikle
 	call qw_entry
 
-	# Stack'i geri yükle (cdecl caller cleanup)
-	addq $8, %rsp
-
 	# 0 ile çıkış yap (kernel32.dll ExitProcess(0))
-	subq $40, %rsp
 	xorl %ecx, %ecx
 	call ExitProcess
 

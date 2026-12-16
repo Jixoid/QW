@@ -1,0 +1,91 @@
+; SPDX-License-Identifier: MPL-2.0
+;
+; This Source Code Form is subject to the terms of the Mozilla Public
+; License, v. 2.0. If a copy of the MPL was not distributed with this
+; file, You can obtain one at https://mozilla.org/MPL/2.0/.
+;
+; Copyright Kadir Aydın
+
+LIBRARY kernel32.dll
+EXPORTS
+  ExitProcess
+  GetLastError
+  SetLastError
+  GetStdHandle
+  WriteFile
+  ReadFile
+  WriteConsoleA
+  WriteConsoleW
+  CreateFileA
+  CreateFileW
+  CloseHandle
+  DeleteFileA
+  DeleteFileW
+  GetFileSizeEx
+  SetFilePointerEx
+  FlushFileBuffers
+  CreateDirectoryA
+  CreateDirectoryW
+  GetCurrentDirectoryW
+  SetCurrentDirectoryW
+  GetModuleHandleA
+  GetModuleHandleW
+  GetModuleFileNameW
+  LoadLibraryA
+  LoadLibraryW
+  FreeLibrary
+  GetProcAddress
+  GetProcessHeap
+  HeapAlloc
+  HeapReAlloc
+  HeapFree
+  VirtualAlloc
+  VirtualFree
+  VirtualProtect
+  GetCommandLineA
+  GetCommandLineW
+  GetEnvironmentVariableA
+  GetEnvironmentVariableW
+  SetEnvironmentVariableW
+  GetCurrentProcess
+  GetCurrentProcessId
+  GetCurrentThread
+  GetCurrentThreadId
+  TerminateProcess
+  CreateThread
+  ExitThread
+  WaitForSingleObject
+  WaitForMultipleObjects
+  Sleep
+  SwitchToThread
+  CreateEventW
+  SetEvent
+  ResetEvent
+  CreateMutexW
+  ReleaseMutex
+  InitializeCriticalSection
+  EnterCriticalSection
+  LeaveCriticalSection
+  DeleteCriticalSection
+  InitializeSRWLock
+  AcquireSRWLockExclusive
+  ReleaseSRWLockExclusive
+  AcquireSRWLockShared
+  ReleaseSRWLockShared
+  TlsAlloc
+  TlsFree
+  TlsGetValue
+  TlsSetValue
+  QueryPerformanceCounter
+  QueryPerformanceFrequency
+  GetTickCount
+  GetTickCount64
+  GetSystemTimeAsFileTime
+  GetSystemInfo
+  MultiByteToWideChar
+  WideCharToMultiByte
+  SetConsoleOutputCP
+  GetConsoleMode
+  SetConsoleMode
+  FlushInstructionCache
+  RaiseException

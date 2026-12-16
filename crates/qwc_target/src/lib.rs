@@ -121,7 +121,13 @@ impl Arch {
 	pub fn pointer_bits(&self) -> u32 {
 		match self {
 			Self::I686 | Self::ARM | Self::RiscV32 | Self::SpirV32 => 32,
-			Self::X86_64 | Self::AArch64 | Self::RiscV64 | Self::SpirV64 | Self::HLSL | Self::DXIL | Self::CIRCT => 64,
+			Self::X86_64
+			| Self::AArch64
+			| Self::RiscV64
+			| Self::SpirV64
+			| Self::HLSL
+			| Self::DXIL
+			| Self::CIRCT => 64,
 		}
 	}
 
@@ -282,7 +288,9 @@ impl Triple {
 		let has_gnu = parts.contains(&"gnu");
 		let has_linux = parts.contains(&"linux");
 		let has_vulkan = parts.contains(&"vulkan");
-		let has_directx = parts.iter().any(|&p| p == "directx" || p == "dx12" || p == "d3d12");
+		let has_directx = parts
+			.iter()
+			.any(|&p| p == "directx" || p == "dx12" || p == "d3d12");
 		let has_opencl = parts.contains(&"opencl");
 
 		let vendor = if has_apple || has_darwin || has_ios {
@@ -357,6 +365,18 @@ impl Triple {
 
 	pub fn is_android(&self) -> bool {
 		matches!(self.2, Sys::Android) || matches!(self.3, Abi::Android)
+	}
+
+	pub fn is_windows(&self) -> bool {
+		matches!(self.2, Sys::Window)
+	}
+
+	pub fn shared_lib_ext(&self) -> &'static str {
+		match self.2 {
+			Sys::Window => "dll",
+			Sys::Darwin | Sys::IOS => "dylib",
+			_ => "so",
+		}
 	}
 }
 

@@ -317,10 +317,7 @@ impl LangKey {
 	pub fn is_resource(self) -> bool {
 		matches!(
 			self,
-			Self::TypeTexture2D
-				| Self::TypeTextureCube
-				| Self::TypeSampler
-				| Self::TypeRWTexture2D
+			Self::TypeTexture2D | Self::TypeTextureCube | Self::TypeSampler | Self::TypeRWTexture2D
 		)
 	}
 

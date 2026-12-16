@@ -94,12 +94,20 @@ pub fn low_number(
 	let Some((begin, suffix)) = extract_suffix(str) else {
 		// Unsuffixed integer literal -> Kademe A `{integer}` inference variable
 		let clean = str.replace('_', "");
-		let (radix, digits) = if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X"))
+		let (radix, digits) = if let Some(d) = clean
+			.strip_prefix("0x")
+			.or_else(|| clean.strip_prefix("0X"))
 		{
 			(16, d)
-		} else if let Some(d) = clean.strip_prefix("0b").or_else(|| clean.strip_prefix("0B")) {
+		} else if let Some(d) = clean
+			.strip_prefix("0b")
+			.or_else(|| clean.strip_prefix("0B"))
+		{
 			(2, d)
-		} else if let Some(d) = clean.strip_prefix("0o").or_else(|| clean.strip_prefix("0O")) {
+		} else if let Some(d) = clean
+			.strip_prefix("0o")
+			.or_else(|| clean.strip_prefix("0O"))
+		{
 			(8, d)
 		} else {
 			(10, clean.as_str())
@@ -135,7 +143,8 @@ pub fn low_number(
 			ety,
 		});
 
-		ctx.cmap
+		ctx
+			.cmap
 			.lit_infer
 			.borrow_mut()
 			.int_lits
@@ -183,12 +192,20 @@ pub fn low_number(
 	let str = begin;
 
 	let clean = str.replace('_', "");
-	let (radix, digits) = if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X"))
+	let (radix, digits) = if let Some(d) = clean
+		.strip_prefix("0x")
+		.or_else(|| clean.strip_prefix("0X"))
 	{
 		(16, d)
-	} else if let Some(d) = clean.strip_prefix("0b").or_else(|| clean.strip_prefix("0B")) {
+	} else if let Some(d) = clean
+		.strip_prefix("0b")
+		.or_else(|| clean.strip_prefix("0B"))
+	{
 		(2, d)
-	} else if let Some(d) = clean.strip_prefix("0o").or_else(|| clean.strip_prefix("0O")) {
+	} else if let Some(d) = clean
+		.strip_prefix("0o")
+		.or_else(|| clean.strip_prefix("0O"))
+	{
 		(8, d)
 	} else {
 		(10, clean.as_str())
@@ -297,7 +314,8 @@ pub fn low_float(
 			ety,
 		});
 
-		ctx.cmap
+		ctx
+			.cmap
 			.lit_infer
 			.borrow_mut()
 			.float_lits

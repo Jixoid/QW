@@ -28,11 +28,7 @@ impl ItemLow {
 		lang_p::LangBind::traits_first(ctx, sum, rng)
 	}
 
-	pub fn generic_header(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		id: ast::ItemId,
-	) -> Status<hir::ItemId> {
+	pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Status<hir::ItemId> {
 		ns_p::generic_header(ctx, sum, id)
 	}
 
@@ -391,7 +387,10 @@ impl ItemLow {
 		{
 			ret_err!(
 				sum,
-				Message::error(FUNCTION_WITHOUT_BODY_MUST_BE_C_OR_LANG, Label::new_pos(it.pos))
+				Message::error(
+					FUNCTION_WITHOUT_BODY_MUST_BE_C_OR_LANG,
+					Label::new_pos(it.pos)
+				)
 			);
 		}
 
@@ -613,7 +612,9 @@ impl ItemLow {
 			attr,
 		}
 		.push(ctx.cre);
-		ctx.cre.set_pos(method_item.to_any(), it.name.unwrap().into());
+		ctx
+			.cre
+			.set_pos(method_item.to_any(), it.name.unwrap().into());
 		HiddenSpace::bind(ctx, hidden, method_item);
 		lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), method_item)?;
 

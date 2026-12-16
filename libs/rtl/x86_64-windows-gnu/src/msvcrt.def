@@ -1,0 +1,90 @@
+; SPDX-License-Identifier: MPL-2.0
+;
+; This Source Code Form is subject to the terms of the Mozilla Public
+; License, v. 2.0. If a copy of the MPL was not distributed with this
+; file, You can obtain one at https://mozilla.org/MPL/2.0/.
+;
+; Copyright Kadir Aydın
+
+LIBRARY msvcrt.dll
+EXPORTS
+  exit
+  _exit
+  abort
+  atexit
+  malloc
+  calloc
+  realloc
+  free
+  memcpy
+  memmove
+  memset
+  memcmp
+  memchr
+  strlen
+  strcmp
+  strncmp
+  strcpy
+  strncpy
+  strcat
+  strncat
+  strchr
+  strrchr
+  strstr
+  strdup
+  _strdup
+  strtol
+  strtoul
+  strtoll
+  strtoull
+  strtod
+  atoi
+  atol
+  atof
+  abs
+  labs
+  printf
+  fprintf
+  sprintf
+  snprintf
+  _snprintf
+  vprintf
+  vfprintf
+  vsprintf
+  vsnprintf
+  _vsnprintf
+  puts
+  putchar
+  fputs
+  fputc
+  getchar
+  fgets
+  fgetc
+  fopen
+  fclose
+  fread
+  fwrite
+  fflush
+  fseek
+  ftell
+  feof
+  ferror
+  remove
+  rename
+  getenv
+  system
+  rand
+  srand
+  qsort
+  bsearch
+  time
+  clock
+  _errno
+  __iob_func
+  __acrt_iob_func
+  _fileno
+  _setmode
+  _write
+  _read
+  _open
+  _close

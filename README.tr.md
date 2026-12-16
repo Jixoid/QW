@@ -1,4 +1,5 @@
 [![CI](https://github.com/Jixoid/QW/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/QW/actions/workflows/ci.yml)
+[![Sürüm](https://img.shields.io/github/v/release/Jixoid/QW)](https://github.com/Jixoid/QW/releases/latest)
 [![Lisans](https://img.shields.io/github/license/Jixoid/QW)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
 

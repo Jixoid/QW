@@ -249,7 +249,11 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 	}
 
 	pub fn spec_of_type(&self, ty: hir::TypeId) -> Option<SpecInfo> {
-		self.get(ty).kind.path().and_then(|path| self.spec_of_path(path))
+		self
+			.get(ty)
+			.kind
+			.path()
+			.and_then(|path| self.spec_of_path(path))
 	}
 
 	pub fn base_path(&self, mut path: hir::DefPathId) -> hir::DefPathId {
@@ -269,12 +273,9 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 	pub fn resolve_infer(&self, ty: hir::TypeId) -> hir::TypeId {
 		match self.get(ty).kind {
-			hir::TypeKind::InferInt(v) | hir::TypeKind::InferFloat(v) => self
-				.cmap
-				.lit_infer
-				.borrow_mut()
-				.resolve(v)
-				.unwrap_or(ty),
+			hir::TypeKind::InferInt(v) | hir::TypeKind::InferFloat(v) => {
+				self.cmap.lit_infer.borrow_mut().resolve(v).unwrap_or(ty)
+			}
 			_ => ty,
 		}
 	}

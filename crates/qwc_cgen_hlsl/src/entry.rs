@@ -9,7 +9,10 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{self as mir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind, TypeId, TypeKind, id::NodeKind};
+use qwc_mir::{
+	self as mir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind,
+	TypeId, TypeKind, id::NodeKind,
+};
 use qwc_target::GpuAddrSpace;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -21,7 +24,13 @@ use crate::{
 
 fn sanitize_ident(s: &str) -> String {
 	s.chars()
-		.map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+		.map(|c| {
+			if c.is_ascii_alphanumeric() || c == '_' {
+				c
+			} else {
+				'_'
+			}
+		})
 		.collect()
 }
 
@@ -34,9 +43,15 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 		let sym_id = SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb));
 		let name = cre.sym_str(sym.name).to_string();
 		match sym.kind {
-			SymbolKind::Variable { value, ism: _, space } => {
+			SymbolKind::Variable {
+				value,
+				ism: _,
+				space,
+			} => {
 				let pointee = match cre.get(sym.ety).kind {
-					TypeKind::Ptr { pointee: Some(p), .. } => p,
+					TypeKind::Ptr {
+						pointee: Some(p), ..
+					} => p,
 					_ => sym.ety,
 				};
 				let hlsl_ty = m.types.ty_name(cre, pointee)?;
@@ -194,7 +209,10 @@ fn emit_entry(
 		let b = cre.get(b_id);
 		for i_id in cre.extra_get(b.insts) {
 			if let mir::Expr::ReadBuiltin { builtin, kind } = cre.get(i_id).kind
-				&& !matches!(builtin, Builtin::SubgroupSize | Builtin::SubgroupInvocationId)
+				&& !matches!(
+					builtin,
+					Builtin::SubgroupSize | Builtin::SubgroupInvocationId
+				)
 				&& !used_builtins.iter().any(|(x, _)| *x == builtin)
 			{
 				used_builtins.push((builtin, kind));
@@ -223,7 +241,14 @@ fn emit_entry(
 					continue;
 				};
 				let rule = struct_rule(cre, io.ty);
-				let load_fn = m.bda.load_fn(cre, &mut m.types, crate::bda::BufKind::PushConst, io.ty, rule.rule, rule.row_major)?;
+				let load_fn = m.bda.load_fn(
+					cre,
+					&mut m.types,
+					crate::bda::BufKind::PushConst,
+					io.ty,
+					rule.rule,
+					rule.row_major,
+				)?;
 				let pc_ty = m.types.ty_name(cre, io.ty)?;
 				let pc_var = format!("_pc{idx}");
 				let _ = writeln!(fctx.locals_decl, "\t{pc_ty} {pc_var} = {load_fn}(0u);");
@@ -274,7 +299,10 @@ fn emit_entry(
 							},
 						);
 					} else {
-						let var_name = format!("_res_g{group}_b{binding}_{}", if writable { "u" } else { "t" });
+						let var_name = format!(
+							"_res_g{group}_b{binding}_{}",
+							if writable { "u" } else { "t" }
+						);
 						if declared_res.insert((group, binding, writable)) {
 							let (ty_kw, reg) = if writable {
 								("RWByteAddressBuffer", "u")
@@ -328,7 +356,10 @@ fn emit_entry(
 					mir::Interpolation::Smooth => "",
 				};
 				let fname = format!("l{loc}");
-				in_loc_fields.push((loc, format!("\t{interp}{hlsl_ty} {fname} : TEXCOORD{loc};\n")));
+				in_loc_fields.push((
+					loc,
+					format!("\t{interp}{hlsl_ty} {fname} : TEXCOORD{loc};\n"),
+				));
 				ensure_param_slot(&mut fctx.params, idx, format!("_in.{fname}"), pty);
 			}
 			IoKind::Builtin(b) => {
@@ -343,7 +374,16 @@ fn emit_entry(
 				} else {
 					let expr = builtin_in_field
 						.entry(b)
-						.or_insert_with(|| builtin_input_field(&mut m.needs_sm_6_8, &mut in_builtin_fields, ep.stage, b, hlsl_ty, sem))
+						.or_insert_with(|| {
+							builtin_input_field(
+								&mut m.needs_sm_6_8,
+								&mut in_builtin_fields,
+								ep.stage,
+								b,
+								hlsl_ty,
+								sem,
+							)
+						})
 						.clone();
 					fctx.builtins.insert(b, expr.clone());
 					if let mir::IoSlot::Param(idx) = io.slot {
@@ -364,7 +404,14 @@ fn emit_entry(
 			extra_params.push(format!("{hlsl_ty} {fname} : {sem}"));
 			fctx.builtins.insert(b, fname);
 		} else {
-			let expr = builtin_input_field(&mut m.needs_sm_6_8, &mut in_builtin_fields, ep.stage, b, hlsl_ty, sem);
+			let expr = builtin_input_field(
+				&mut m.needs_sm_6_8,
+				&mut in_builtin_fields,
+				ep.stage,
+				b,
+				hlsl_ty,
+				sem,
+			);
 			fctx.builtins.insert(b, expr);
 		}
 	}
@@ -392,13 +439,20 @@ fn emit_entry(
 					let sem = match ep.stage {
 						mir::ShaderStage::Vertex => format!("TEXCOORD{loc}"),
 						mir::ShaderStage::Fragment => format!("SV_Target{loc}"),
-						mir::ShaderStage::Compute => return Err("HLSL: compute cannot have location outputs".to_string()),
+						mir::ShaderStage::Compute => {
+							return Err("HLSL: compute cannot have location outputs".to_string());
+						}
 					};
-					out_loc_fields.push((loc, format!("\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n")));
+					out_loc_fields.push((
+						loc,
+						format!("\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n"),
+					));
 				}
 				IoKind::Builtin(b) => {
 					let sem = builtin_semantic(b)?.1;
-					out_builtin_fields.push(format!("\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n"));
+					out_builtin_fields.push(format!(
+						"\t{precise}{interp}{hlsl_ty} {out_name} : {sem};\n"
+					));
 				}
 				_ => return Err("HLSL: invalid output kind".to_string()),
 			}
@@ -507,9 +561,13 @@ fn builtin_semantic(b: Builtin) -> Result<(&'static str, &'static str), String> 
 		Builtin::LocalInvocationId => ("uint3", "SV_GroupThreadID"),
 		Builtin::LocalInvocationIndex => ("uint", "SV_GroupIndex"),
 		Builtin::WorkgroupId => ("uint3", "SV_GroupID"),
-		Builtin::NumWorkgroups => return Err("HLSL: num_workgroups builtin is not directly supported in SM 6.6".to_string()),
+		Builtin::NumWorkgroups => {
+			return Err("HLSL: num_workgroups builtin is not directly supported in SM 6.6".to_string());
+		}
 		Builtin::SubgroupSize | Builtin::SubgroupInvocationId => {
-			return Err("HLSL: subgroup builtin must be read via WaveGetLaneCount/WaveGetLaneIndex".to_string());
+			return Err(
+				"HLSL: subgroup builtin must be read via WaveGetLaneCount/WaveGetLaneIndex".to_string(),
+			);
 		}
 	})
 }

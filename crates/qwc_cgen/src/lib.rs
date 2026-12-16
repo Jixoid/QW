@@ -42,6 +42,14 @@ pub enum LinkTarget {
 	Exec,
 }
 
+#[derive(Copy, Clone, Default, PartialEq, Eq)]
+pub enum LinkFlavor {
+	#[default]
+	Elf,
+	/// PE/COFF output through the MinGW driver of lld.
+	MinGW,
+}
+
 
 pub struct GenOutput {
 	pub binary: Vec<u8>,
@@ -54,6 +62,8 @@ pub struct GenOptions {
 	pub emit_ir: bool,
 	/// Each function in its own section, so the linker can drop the unused ones.
 	pub function_sections: bool,
+	/// Mark exported symbols `dllexport`, so a DLL exports only them.
+	pub dll_export: bool,
 
 	pub reloc_mode: Option<RelocMode>,
 	pub code_model: Option<CodeModel>,
@@ -61,6 +71,7 @@ pub struct GenOptions {
 
 pub struct LinkOptions {
 	pub triple: Option<String>,
+	pub flavor: LinkFlavor,
 	pub dynamic_linker: Option<String>,
 
 	pub lto: bool,

@@ -23,8 +23,8 @@ use inkwell::{
 };
 use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
 use qwc_cgen::{
-	CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions, LinkTarget,
-	Optimization, RelocMode,
+	CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkFlavor, LinkOptions,
+	LinkTarget, Optimization, RelocMode,
 };
 use qwc_mir::{Krate, SymbId, TypeId};
 use qwc_string_interner::StrInterner;
@@ -66,6 +66,10 @@ impl ICodeGen for GenLLVM {
 
 		let ctx = Context::create();
 		let mol = Self::compile_to_module(&ctx, "main", cre, sin, Some(&triple));
+
+		if options.dll_export {
+			SymbLow::mark_dll_exports(&mol, cre);
+		}
 
 		mol.verify().map_err(|err| err.to_string())?;
 
@@ -118,41 +122,75 @@ impl ILinkObj for GenLLVM {
 		options: &LinkOptions,
 	) -> Result<(), String> {
 		let mut cmd = Command::new("ld.lld");
+		let mingw = options.flavor == LinkFlavor::MinGW;
+		let target_kind = options.target.unwrap_or(LinkTarget::Exec);
 
-		// target / reloc mode
-		match options.target {
-			Some(LinkTarget::Shared) => {
-				cmd.arg("-shared");
+		let out_path = if let Some(custom) = &options.output {
+			custom.clone()
+		} else {
+			match (target_kind, mingw) {
+				(LinkTarget::Shared, false) => out.join("out.so"),
+				(LinkTarget::Exec, false) => out.join("out"),
+				(LinkTarget::Shared, true) => out.join("out.dll"),
+				(LinkTarget::Exec, true) => out.join("out.exe"),
 			}
-			_ => {
-				if let Some(reloc_mode) = &options.reloc_mode {
-					cmd.arg(match reloc_mode {
-						RelocMode::PIC => "--pie",
-						RelocMode::Static => "--static",
-					});
-				}
+		};
 
-				if options.is_dynamic {
-					let dyn_linker = options
-						.dynamic_linker
-						.as_deref()
-						.unwrap_or("/lib64/ld-linux-x86-64.so.2");
-					cmd.arg("-dynamic-linker").arg(dyn_linker);
+		if mingw {
+			let is_32 = options
+				.triple
+				.as_deref()
+				.is_some_and(|t| t.starts_with("i686"));
+			cmd.arg("-m").arg(if is_32 { "i386pe" } else { "i386pep" });
+
+			match target_kind {
+				LinkTarget::Shared => {
+					let mut implib = out_path.clone().into_os_string();
+					implib.push(".a");
+					cmd.arg("--shared").arg("--out-implib").arg(implib);
+				}
+				LinkTarget::Exec => {
+					cmd.arg("--subsystem").arg("console");
+					if matches!(options.reloc_mode, Some(RelocMode::Static)) {
+						cmd.arg("--disable-dynamicbase");
+					}
 				}
 			}
-		}
-
-		// code model
-		if let Some(code_model) = &options.code_model {
-			cmd.arg("-mllvm").arg(format!(
-				"-code-model={}",
-				match code_model {
-					CodeModel::Kernel => "kernel",
-					CodeModel::Small => "small",
-					CodeModel::Medium => "medium",
-					CodeModel::Large => "large",
+		} else {
+			match target_kind {
+				LinkTarget::Shared => {
+					cmd.arg("-shared");
 				}
-			));
+				LinkTarget::Exec => {
+					if let Some(reloc_mode) = &options.reloc_mode {
+						cmd.arg(match reloc_mode {
+							RelocMode::PIC => "--pie",
+							RelocMode::Static => "--static",
+						});
+					}
+
+					if options.is_dynamic {
+						let dyn_linker = options
+							.dynamic_linker
+							.as_deref()
+							.unwrap_or("/lib64/ld-linux-x86-64.so.2");
+						cmd.arg("-dynamic-linker").arg(dyn_linker);
+					}
+				}
+			}
+
+			// code model
+			if let Some(code_model) = &options.code_model {
+				cmd.arg("-mllvm").arg(format!(
+					"-code-model={}",
+					match code_model {
+						CodeModel::Kernel => "kernel",
+						CodeModel::Small => "small",
+						CodeModel::Medium => "medium",
+						CodeModel::Large => "large",
+					}
+				));
+			}
 		}
 
 		// lto
@@ -167,16 +205,6 @@ impl ILinkObj for GenLLVM {
 
 		// main
 		cmd.arg(target.join("out.o"));
-
-		// out
-		let out_path = if let Some(custom) = &options.output {
-			custom.clone()
-		} else {
-			match options.target.unwrap_or(LinkTarget::Exec) {
-				LinkTarget::Shared => out.join("out.so"),
-				LinkTarget::Exec => out.join("out"),
-			}
-		};
 
 		if let Some(parent) = out_path.parent()
 			&& !parent.as_os_str().is_empty()

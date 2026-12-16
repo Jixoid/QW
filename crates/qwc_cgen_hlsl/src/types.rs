@@ -110,16 +110,19 @@ impl HlslTypes {
 					(ImageDim::Cube, None) => format!("TextureCube<{texel}4>"),
 					(ImageDim::D2, Some(fmt)) => {
 						let t = match fmt {
-							ImageFormat::Rgba8 | ImageFormat::Rgba8Snorm | ImageFormat::Rgba16f | ImageFormat::Rgba32f => {
-								"float4"
-							}
+							ImageFormat::Rgba8
+							| ImageFormat::Rgba8Snorm
+							| ImageFormat::Rgba16f
+							| ImageFormat::Rgba32f => "float4",
 							ImageFormat::R32f => "float",
 							ImageFormat::R32ui => "uint",
 							ImageFormat::R32i => "int",
 						};
 						format!("RWTexture2D<{t}>")
 					}
-					(ImageDim::Cube, Some(_)) => return Err("HLSL: storage cubemap is not supported".to_string()),
+					(ImageDim::Cube, Some(_)) => {
+						return Err("HLSL: storage cubemap is not supported".to_string());
+					}
 				}
 			}
 			TypeKind::Sampler => "SamplerState".to_string(),

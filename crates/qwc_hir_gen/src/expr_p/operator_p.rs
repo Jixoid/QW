@@ -203,8 +203,8 @@ fn low_trait_op(
 	}
 	fix_literal_lhs(ctx, sum, op_trt, sid, lhs, rhs, pos)?;
 
-	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, sid, pos).map_err(|| {
+	let (op_fun, op_ret) = Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, sid, pos)
+		.map_err(|| {
 			send_err!(
 				sum,
 				Message::error(
@@ -243,8 +243,7 @@ fn low_trait_op(
 	let lhs_arg = by_param(ctx, self_kind, lhs, pos);
 	let rhs_arg = by_param(ctx, param_ty, rhs, pos);
 
-	let (op_fun, op_ret) =
-		HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[lhs_arg, rhs_arg], pos)?;
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[lhs_arg, rhs_arg], pos)?;
 	let args = ctx.cre.extra(&[lhs_arg, rhs_arg]);
 
 	hir::Expr {
@@ -740,7 +739,9 @@ pub fn index_place(
 				hir::TypeKind::Slice(elem_ty) => Some((elem_ty, ExprCategory::lvalue(ism))),
 				_ => None,
 			},
-			hir::TypeKind::Ref { kind: inner, ism, .. } => match ctx.get(inner).kind {
+			hir::TypeKind::Ref {
+				kind: inner, ism, ..
+			} => match ctx.get(inner).kind {
 				hir::TypeKind::Array(elem_ty, _) | hir::TypeKind::Slice(elem_ty) => Some((
 					elem_ty,
 					if ism {

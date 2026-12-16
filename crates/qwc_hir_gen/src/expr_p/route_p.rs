@@ -8,9 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_diagnostic::{
-	Label, Message, Status, StatusApi, StatusApi2, Summary, msg::*, send_err,
-};
+use qwc_diagnostic::{Label, Message, Status, StatusApi, StatusApi2, Summary, msg::*, send_err};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 

@@ -71,7 +71,7 @@ pub enum ExprKind {
 	Nick(Ident),
 	Path(ExprRng),
 	Member(ExprRng),
-	
+
 	/// A property access, `target.:name`.
 	Prop {
 		target: ExprId,

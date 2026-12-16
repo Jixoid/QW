@@ -151,6 +151,90 @@ impl QwTestEnv {
 	}
 }
 
+impl QwTestEnv {
+	fn compile_windows(&self, src: &str, link: &str, out_name: &str) -> PathBuf {
+		let main_path = self.write_src("main.qw", src);
+		let outdir = self.dir.join("out");
+		fs::create_dir_all(&outdir).unwrap();
+		let out_path = self.dir.join(out_name);
+		let rtl = Self::rtl_dir().parent().unwrap().join("x86_64-windows-gnu");
+
+		let compile = Command::new(Self::qw_bin())
+			.args([
+				"compile",
+				"--path",
+				main_path.to_str().unwrap(),
+				"--outdir",
+				outdir.to_str().unwrap(),
+				"--target",
+				"x86_64-windows-gnu",
+				"--link",
+				link,
+				"--start-routine",
+				"cqrt",
+				"--rtl",
+				rtl.to_str().unwrap(),
+				"-o",
+				out_path.to_str().unwrap(),
+			])
+			.output()
+			.expect("failed to execute QW compiler");
+
+		assert!(
+			compile.status.success(),
+			"compilation failed.\nstdout:\n{}\nstderr:\n{}",
+			String::from_utf8_lossy(&compile.stdout),
+			String::from_utf8_lossy(&compile.stderr)
+		);
+		out_path
+	}
+}
+
+/// Reads a PE32+ image: whether it is a DLL, and the names in its export table.
+fn pe_exports(bytes: &[u8]) -> (bool, Vec<String>) {
+	let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]) as usize;
+	let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap()) as usize;
+
+	assert_eq!(&bytes[..2], b"MZ", "not a PE image");
+	let pe = u32_at(0x3c);
+	assert_eq!(&bytes[pe..pe + 4], b"PE\0\0", "missing PE signature");
+	let coff = pe + 4;
+	let n_sections = u16_at(coff + 2);
+	let opt = coff + 20;
+	let is_dll = u16_at(coff + 18) & 0x2000 != 0;
+	assert_eq!(u16_at(opt), 0x20b, "not PE32+");
+
+	let sections = opt + u16_at(coff + 16);
+	let to_off = |rva: usize| {
+		(0..n_sections)
+			.map(|i| sections + i * 40)
+			.find_map(|h| {
+				let (va, size, raw) = (
+					u32_at(h + 12),
+					u32_at(h + 8).max(u32_at(h + 16)),
+					u32_at(h + 20),
+				);
+				(va..va + size).contains(&rva).then(|| rva - va + raw)
+			})
+			.expect("rva outside sections")
+	};
+	let cstr = |o: usize| {
+		let end = bytes[o..].iter().position(|&b| b == 0).unwrap();
+		String::from_utf8_lossy(&bytes[o..o + end]).into_owned()
+	};
+
+	let export_rva = u32_at(opt + 112);
+	if export_rva == 0 {
+		return (is_dll, vec![]);
+	}
+	let dir = to_off(export_rva);
+	let names = to_off(u32_at(dir + 32));
+	let exports = (0..u32_at(dir + 24))
+		.map(|i| cstr(to_off(u32_at(names + i * 4))))
+		.collect();
+	(is_dll, exports)
+}
+
 impl Drop for QwTestEnv {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.dir);
@@ -843,7 +927,9 @@ pub fun main() {
 		String::from_utf8_lossy(&compile.stdout),
 		String::from_utf8_lossy(&compile.stderr)
 	);
-	let run = Command::new(&out_bin).status().expect("failed to run std::math bin");
+	let run = Command::new(&out_bin)
+		.status()
+		.expect("failed to run std::math bin");
 	assert_eq!(run.code(), Some(55));
 }
 
@@ -1721,7 +1807,10 @@ pub fun main() {
 		"compiler crashed instead of emitting a diagnostic:\n{stderr}"
 	);
 	assert!(stderr.contains("E0033"), "expected E0033:\n{stderr}");
-	assert!(stderr.contains("core::size_of::"), "expected turbofish suggestion:\n{stderr}");
+	assert!(
+		stderr.contains("core::size_of::"),
+		"expected turbofish suggestion:\n{stderr}"
+	);
 }
 
 #[test]
@@ -3681,4 +3770,74 @@ fn e2e_shader_stage_functions_are_gpu_only() {
 	] {
 		env.check_err(body, code);
 	}
+}
+
+
+#[test]
+fn e2e_windows_exec_links_pe() {
+	let env = QwTestEnv::new("win_exec");
+	let exe = env.compile_windows(
+		r#"
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	exit(42);
+}
+"#,
+		"exec",
+		"prog.exe",
+	);
+	let (is_dll, _) = pe_exports(&fs::read(exe).unwrap());
+	assert!(!is_dll);
+}
+
+#[test]
+fn e2e_windows_shared_exports_only_pub() {
+	let env = QwTestEnv::new("win_dll");
+	let dll = env.compile_windows(
+		r#"
+pub fun add(a: i32, b: i32) -> i32 { a + b }
+
+fun twice(a: i32) -> i32 { a * 2 }
+
+pub fun quad(a: i32) -> i32 { twice(twice(a)) }
+
+![C]
+pub fun qw_c_add(a: i32, b: i32) -> i32 { a + b }
+"#,
+		"shared",
+		"mylib.dll",
+	);
+	let (is_dll, mut exports) = pe_exports(&fs::read(&dll).unwrap());
+	exports.sort();
+	assert!(is_dll);
+	assert_eq!(exports, ["qw_4main3add", "qw_4main4quad", "qw_c_add"]);
+	assert!(
+		dll.with_file_name("mylib.dll.a").is_file(),
+		"import library missing"
+	);
+}
+
+#[test]
+fn e2e_windows_shared_rejects_so_name() {
+	let env = QwTestEnv::new("win_dll_name");
+	let main_path = env.write_src("main.qw", "pub fun f() {}\n");
+	let out = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			main_path.to_str().unwrap(),
+			"--target",
+			"x86_64-windows-gnu",
+			"--link",
+			"shared",
+			"-o",
+			env.dir.join("libf.so").to_str().unwrap(),
+		])
+		.output()
+		.expect("failed to execute QW compiler");
+	assert!(!out.status.success());
+	assert!(String::from_utf8_lossy(&out.stderr).contains("'.dll' extension"));
 }

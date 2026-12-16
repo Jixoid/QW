@@ -65,7 +65,10 @@ impl DefaultDep {
 		{
 			for base in [
 				real.parent().and_then(|p| p.parent()),
-				real.parent().and_then(|p| p.parent()).and_then(|p| p.parent()),
+				real
+					.parent()
+					.and_then(|p| p.parent())
+					.and_then(|p| p.parent()),
 			]
 			.into_iter()
 			.flatten()

@@ -6,19 +6,17 @@
 #
 # Copyright Kadir Aydın
 
-
 .text
 .globl main
 .def main; .scl 2; .type 32; .endef
 main:
-	# Stack'i 16-byte hizala (cdecl)
-	subq $8, %rsp
+	# 32 byte shadow space + 16-byte hizalama (Win64 ABI)
+	subq $40, %rsp
 
-	# Girişi tetikle (cdecl)
+	# Girişi tetikle
 	call qw_entry
 
-	# Stack'i geri yükle (cdecl caller cleanup)
-	addq $8, %rsp
+	addq $40, %rsp
 
 	# 0 ile Çıkış yap
 	xorl %eax, %eax

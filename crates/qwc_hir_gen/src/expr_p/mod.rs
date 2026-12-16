@@ -320,9 +320,7 @@ impl ExprLow {
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
 			NamedArg { .. } => unreachable!("the parser makes these only among call arguments"),
-			Index { callee, args } => {
-				operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?
-			}
+			Index { callee, args } => operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?,
 
 			FieldCreate {
 				lhs,

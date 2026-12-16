@@ -99,6 +99,16 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw
 - **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).
 - **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary.
 
+#### Shared libraries
+
+`qw compile --link shared` builds a shared library. The output name must carry the target's extension: `.so` on Linux and Android, `.dll` on Windows.
+
+```bash
+qw compile --path mylib.qw --target x86_64-windows-gnu --link shared --rtl libs/rtl -o mylib.dll
+```
+
+A Windows build also writes the import library `mylib.dll.a` next to the DLL. The DLL exports only the crate's `pub` functions and globals, under their mangled names; mark a function `![C]` to export it under its plain name. The Windows runtime in `libs/rtl/x86_64-windows-gnu/` provides the DLL entry point, the `kernel32`/`msvcrt` import libraries and the compiler-rt builtins; its `build.sh` regenerates them.
+
 ---
 
 ## 3. Intermediate Representation Dumps (`--dump`)

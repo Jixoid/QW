@@ -101,12 +101,15 @@ impl LitInferTable {
 			return Ok(());
 		}
 
-		let (LitVarEntry::Root {
-			kind,
-			resolved: res_a,
-		}, LitVarEntry::Root {
-			resolved: res_b, ..
-		}) = (self.vars[ra as usize], self.vars[rb as usize])
+		let (
+			LitVarEntry::Root {
+				kind,
+				resolved: res_a,
+			},
+			LitVarEntry::Root {
+				resolved: res_b, ..
+			},
+		) = (self.vars[ra as usize], self.vars[rb as usize])
 		else {
 			unreachable!()
 		};
@@ -148,11 +151,20 @@ impl LitInferTable {
 
 
 fn split_radix(clean: &str) -> (u32, &str) {
-	if let Some(d) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X")) {
+	if let Some(d) = clean
+		.strip_prefix("0x")
+		.or_else(|| clean.strip_prefix("0X"))
+	{
 		(16, d)
-	} else if let Some(d) = clean.strip_prefix("0b").or_else(|| clean.strip_prefix("0B")) {
+	} else if let Some(d) = clean
+		.strip_prefix("0b")
+		.or_else(|| clean.strip_prefix("0B"))
+	{
 		(2, d)
-	} else if let Some(d) = clean.strip_prefix("0o").or_else(|| clean.strip_prefix("0O")) {
+	} else if let Some(d) = clean
+		.strip_prefix("0o")
+		.or_else(|| clean.strip_prefix("0O"))
+	{
 		(8, d)
 	} else {
 		(10, clean)

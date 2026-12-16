@@ -25,7 +25,10 @@ static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn has_dxc() -> bool {
 	let found = Command::new("dxc").arg("--version").output().is_ok();
-	assert!(found || std::env::var_os("CI").is_none(), "dxc is required on CI for DXIL tests");
+	assert!(
+		found || std::env::var_os("CI").is_none(),
+		"dxc is required on CI for DXIL tests"
+	);
 	found
 }
 
@@ -162,7 +165,10 @@ pub fun fs_main(
 		".Sample(",
 		"SV_Target0",
 	] {
-		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+		assert!(
+			hlsl.contains(needle),
+			"expected `{needle}` in HLSL:\n{hlsl}"
+		);
 	}
 }
 
@@ -190,8 +196,16 @@ pub fun vs_main(![push_constant] pc: Push) -> ![builtin: position] vec4 {
 "#,
 	);
 	// HLSL matrices are `M[row][col]`, so `m[i]` is a row; columns must use component swizzles.
-	for needle in ["._m00_m10_m20_m30", "._m01_m11_m21_m31", "._m02_m12_m22_m32", "._m03_m13_m23_m33"] {
-		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+	for needle in [
+		"._m00_m10_m20_m30",
+		"._m01_m11_m21_m31",
+		"._m02_m12_m22_m32",
+		"._m03_m13_m23_m33",
+	] {
+		assert!(
+			hlsl.contains(needle),
+			"expected `{needle}` in HLSL:\n{hlsl}"
+		);
 	}
 }
 
@@ -224,7 +238,10 @@ pub fun vs_main(
 		"(_in.b_VertexIndex + uint(_in.b_VertexIndex_start))",
 		"(_in.b_InstanceIndex + uint(_in.b_InstanceIndex_start))",
 	] {
-		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+		assert!(
+			hlsl.contains(needle),
+			"expected `{needle}` in HLSL:\n{hlsl}"
+		);
 	}
 	if has_dxc() {
 		let dxil = env.compile_dxil(src);
@@ -277,21 +294,45 @@ pub fun cs_main(
 		"RWByteAddressBuffer",
 		"+ 1u",
 	] {
-		assert!(hlsl.contains(needle), "expected `{needle}` in HLSL:\n{hlsl}");
+		assert!(
+			hlsl.contains(needle),
+			"expected `{needle}` in HLSL:\n{hlsl}"
+		);
 	}
 }
 
 #[test]
 fn hlsl_reference_shaders() {
 	let cases = [
-		("fullscreen", include_str!("../../../tests/shaders/fullscreen.qw")),
-		("fullscreen_blit", include_str!("../../../tests/shaders/fullscreen_blit.qw")),
-		("debug_grid", include_str!("../../../tests/shaders/debug_grid.qw")),
+		(
+			"fullscreen",
+			include_str!("../../../tests/shaders/fullscreen.qw"),
+		),
+		(
+			"fullscreen_blit",
+			include_str!("../../../tests/shaders/fullscreen_blit.qw"),
+		),
+		(
+			"debug_grid",
+			include_str!("../../../tests/shaders/debug_grid.qw"),
+		),
 		("skybox", include_str!("../../../tests/shaders/skybox.qw")),
-		("luminance_histogram", include_str!("../../../tests/shaders/luminance_histogram.qw")),
-		("luminance_avg", include_str!("../../../tests/shaders/luminance_avg.qw")),
-		("pbr_vert", include_str!("../../../tests/shaders/pbr_vert.qw")),
-		("pbr_frag", include_str!("../../../tests/shaders/pbr_frag.qw")),
+		(
+			"luminance_histogram",
+			include_str!("../../../tests/shaders/luminance_histogram.qw"),
+		),
+		(
+			"luminance_avg",
+			include_str!("../../../tests/shaders/luminance_avg.qw"),
+		),
+		(
+			"pbr_vert",
+			include_str!("../../../tests/shaders/pbr_vert.qw"),
+		),
+		(
+			"pbr_frag",
+			include_str!("../../../tests/shaders/pbr_frag.qw"),
+		),
 		("smaa", include_str!("../../../tests/shaders/smaa.qw")),
 	];
 	for (name, src) in cases {
@@ -307,19 +348,44 @@ fn dxil_reference_shaders() {
 		return;
 	}
 	let cases = [
-		("fullscreen", include_str!("../../../tests/shaders/fullscreen.qw")),
-		("fullscreen_blit", include_str!("../../../tests/shaders/fullscreen_blit.qw")),
-		("debug_grid", include_str!("../../../tests/shaders/debug_grid.qw")),
+		(
+			"fullscreen",
+			include_str!("../../../tests/shaders/fullscreen.qw"),
+		),
+		(
+			"fullscreen_blit",
+			include_str!("../../../tests/shaders/fullscreen_blit.qw"),
+		),
+		(
+			"debug_grid",
+			include_str!("../../../tests/shaders/debug_grid.qw"),
+		),
 		("skybox", include_str!("../../../tests/shaders/skybox.qw")),
-		("luminance_histogram", include_str!("../../../tests/shaders/luminance_histogram.qw")),
-		("luminance_avg", include_str!("../../../tests/shaders/luminance_avg.qw")),
-		("pbr_vert", include_str!("../../../tests/shaders/pbr_vert.qw")),
-		("pbr_frag", include_str!("../../../tests/shaders/pbr_frag.qw")),
+		(
+			"luminance_histogram",
+			include_str!("../../../tests/shaders/luminance_histogram.qw"),
+		),
+		(
+			"luminance_avg",
+			include_str!("../../../tests/shaders/luminance_avg.qw"),
+		),
+		(
+			"pbr_vert",
+			include_str!("../../../tests/shaders/pbr_vert.qw"),
+		),
+		(
+			"pbr_frag",
+			include_str!("../../../tests/shaders/pbr_frag.qw"),
+		),
 		("smaa", include_str!("../../../tests/shaders/smaa.qw")),
 	];
 	for (name, src) in cases {
 		let env = HlslTestEnv::new(&format!("dxil_{name}"));
 		let dxil = env.compile_dxil(src);
-		assert!(dxil.starts_with(b"DXBC"), "{name}: expected DXBC container magic, got {:?}", &dxil[..dxil.len().min(8)]);
+		assert!(
+			dxil.starts_with(b"DXBC"),
+			"{name}: expected DXBC container magic, got {:?}",
+			&dxil[..dxil.len().min(8)]
+		);
 	}
 }

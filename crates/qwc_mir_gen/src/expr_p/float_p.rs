@@ -130,9 +130,7 @@ pub fn low_float_unary(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
-	let this = mir::Expr::FloatUnary { op, kind, val }
-		.emit(bbld)
-		.unwrap();
+	let this = mir::Expr::FloatUnary { op, kind, val }.emit(bbld).unwrap();
 
 	Success(this.into())
 }

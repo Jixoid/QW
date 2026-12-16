@@ -49,8 +49,14 @@ fn core() -> Arc<CoreUnit> {
 					"QW_CORE",
 					concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/core"),
 				);
-				std::env::set_var("QW_SYS", concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/sys"));
-				std::env::set_var("QW_STD", concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/std"));
+				std::env::set_var(
+					"QW_SYS",
+					concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/sys"),
+				);
+				std::env::set_var(
+					"QW_STD",
+					concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/std"),
+				);
 			}
 			Arc::new(CoreUnit::new().unwrap())
 		})
