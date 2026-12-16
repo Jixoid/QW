@@ -18,7 +18,7 @@ use std::{
 
 
 const HLSL_TRIPLE: &str = "hlsl-unknown-directx";
-const CORE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../core");
+const CORE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../libs/core");
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 

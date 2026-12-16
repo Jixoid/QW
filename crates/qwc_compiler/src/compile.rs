@@ -385,14 +385,19 @@ pub fn build_link(
 				}
 				if let Ok(exe) = std::env::current_exe()
 					&& let Ok(real) = fs::canonicalize(exe)
-					&& let Some(dev_rtl) = real
-						.parent()
-						.and_then(|p| p.parent())
-						.and_then(|p| p.parent())
-						.map(|p| p.join("rtl"))
-					&& dev_rtl.exists()
 				{
-					return Ok(resolve_base(&dev_rtl));
+					for base in [
+						real.parent().and_then(|p| p.parent()),
+						real.parent().and_then(|p| p.parent()).and_then(|p| p.parent()),
+					]
+					.into_iter()
+					.flatten()
+					{
+						let cand_rtl = base.join("libs").join("rtl");
+						if cand_rtl.exists() {
+							return Ok(resolve_base(&cand_rtl));
+						}
+					}
 				}
 				Err(Error::New | "rtl sources not found")
 			}

@@ -51,6 +51,7 @@ impl QwTestEnv {
 			.unwrap()
 			.parent()
 			.unwrap()
+			.join("libs")
 			.join("rtl")
 			.join("x86_64-linux-gnu")
 	}
@@ -733,17 +734,17 @@ fn e2e_sys_crate_builds_cleanly() {
 		.unwrap()
 		.parent()
 		.unwrap();
-	let sys_dir = workspace_root.join("sys");
+	let sys_dir = workspace_root.join("libs").join("sys");
 
 	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
 		.arg("build")
 		.current_dir(&sys_dir)
 		.output()
-		.expect("failed to execute qw build in sys/");
+		.expect("failed to execute qw build in libs/sys/");
 
 	assert!(
 		out.status.success(),
-		"qw build in sys/ failed.\nstdout:\n{}\nstderr:\n{}",
+		"qw build in libs/sys/ failed.\nstdout:\n{}\nstderr:\n{}",
 		String::from_utf8_lossy(&out.stdout),
 		String::from_utf8_lossy(&out.stderr)
 	);
@@ -756,19 +757,19 @@ fn e2e_std_crate_builds_cleanly() {
 		.unwrap()
 		.parent()
 		.unwrap();
-	let std_dir = workspace_root.join("std");
-	let sys_dir = workspace_root.join("sys");
+	let std_dir = workspace_root.join("libs").join("std");
+	let sys_dir = workspace_root.join("libs").join("sys");
 
 	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
 		.arg("build")
 		.env("QW_SYS", &sys_dir)
 		.current_dir(&std_dir)
 		.output()
-		.expect("failed to execute qw build in std/");
+		.expect("failed to execute qw build in libs/std/");
 
 	assert!(
 		out.status.success(),
-		"qw build in std/ failed.\nstdout:\n{}\nstderr:\n{}",
+		"qw build in libs/std/ failed.\nstdout:\n{}\nstderr:\n{}",
 		String::from_utf8_lossy(&out.stdout),
 		String::from_utf8_lossy(&out.stderr)
 	);

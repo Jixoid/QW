@@ -93,8 +93,8 @@ jobs:
           PKG_DIR="qw-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR/bin" dist
           cp target/${{ matrix.target }}/release/qw target/${{ matrix.target }}/release/qw-compiler target/${{ matrix.target }}/release/qw-lsp "$PKG_DIR/bin/"
-          cp -r rtl core std sys "$PKG_DIR/"
-          rm -rf "$PKG_DIR/core/build" "$PKG_DIR/std/build" "$PKG_DIR/sys/build"
+          cp -r libs "$PKG_DIR/"
+          rm -rf "$PKG_DIR/libs/core/build" "$PKG_DIR/libs/std/build" "$PKG_DIR/libs/sys/build"
           cp LICENSE LICENSE-MPL-2.0 README.md README.tr.md "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
 
@@ -105,10 +105,31 @@ jobs:
           $pkgDir = "qw-$env:RELEASE_TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "$pkgDir/bin", dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/qw.exe, target/${{ matrix.target }}/release/qw-compiler.exe, target/${{ matrix.target }}/release/qw-lsp.exe "$pkgDir/bin/"
-          Copy-Item -Recurse rtl, core, std, sys "$pkgDir/"
-          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/core/build", "$pkgDir/std/build", "$pkgDir/sys/build"
+          Copy-Item -Recurse libs "$pkgDir/"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/libs/core/build", "$pkgDir/libs/std/build", "$pkgDir/libs/sys/build"
           Copy-Item LICENSE, LICENSE-MPL-2.0, README.md, README.tr.md "$pkgDir/"
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          $iscc = if ($isccCmd) { $isccCmd.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $appVersion = $env:RELEASE_TAG -replace '^v', ''
+          $outBase = "qw-$env:RELEASE_TAG-${{ matrix.target }}-setup"
+          & $iscc `
+            "/DMyAppVersion=$appVersion" `
+            "/DSourceDir=$PWD\target\${{ matrix.target }}\release" `
+            "/DRepoRoot=$PWD" `
+            "/DOutputDir=$PWD\dist" `
+            "/DOutputBaseFilename=$outBase" `
+            packaging\windows\qw.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -121,10 +142,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Generate AUR PKGBUILD
+        run: |
+          PKGVER="${RELEASE_TAG#v}"
+          SHA256="$(sha256sum "dist/qw-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz" | awk '{print $1}')"
+          cp packaging/arch/qw-bin/PKGBUILD dist/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" dist/PKGBUILD
+          sed -i "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('${SHA256}')/" dist/PKGBUILD
 
       - name: Generate SHA256 checksums
         working-directory: dist

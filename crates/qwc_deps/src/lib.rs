@@ -60,12 +60,24 @@ impl DefaultDep {
 			return Ok(sys_path);
 		}
 
-		std::env::current_exe()
-			.ok()
-			.and_then(|exe| fs::canonicalize(exe).ok())
-			.and_then(|real| Some(real.parent()?.parent()?.parent()?.join(name)))
-			.filter(|dir| dir.is_dir())
-			.ok_or_else(|| env_key.to_string())
+		if let Ok(exe) = std::env::current_exe()
+			&& let Ok(real) = fs::canonicalize(exe)
+		{
+			for base in [
+				real.parent().and_then(|p| p.parent()),
+				real.parent().and_then(|p| p.parent()).and_then(|p| p.parent()),
+			]
+			.into_iter()
+			.flatten()
+			{
+				let dir = base.join("libs").join(name);
+				if dir.is_dir() {
+					return Ok(dir);
+				}
+			}
+		}
+
+		Err(env_key.to_string())
 	}
 }
 

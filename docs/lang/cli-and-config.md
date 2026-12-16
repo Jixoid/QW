@@ -1,0 +1,205 @@
+# QW CLI & Configuration Reference
+
+This document covers the command-line interface (`qw`), compiler diagnostic and dumping flags, package configuration (`qw.conf`), and standard project structure.
+
+---
+
+## 1. CLI Commands Overview
+
+The `qw` binary is the package manager and driver:
+
+```bash
+qw <command> [OPTIONS]
+```
+
+| Command | Description |
+| :--- | :--- |
+| **`init`** | Initializes a new QW package with `qw.conf` and a starter `src/main.qw`. |
+| **`build`** | Compiles and links the package (or emits shader/HW artifacts for GPU/CIRCT targets) alongside its `.qwu` unit. |
+| **`run`** | Compiles, links, and executes the package natively. |
+| **`check`** | Rapidly verifies syntax, scoping, and type validity without generating code. |
+| **`clean`** | Removes generated build artifacts (`build/`). |
+| **`compile`** | Compiles a single crate directly (forwards remaining arguments to `qw-compiler`). |
+| **`explain`** | Displays detailed explanation and examples for an error code (e.g. `qw explain E000c`). |
+| **`lsp`** | Starts the QW language server (forwards remaining arguments to `qw-lsp`). |
+
+---
+
+## 2. Command Details & Flags
+
+### 2.1 `qw init`
+Initializes a new QW package in the target directory:
+
+```bash
+qw init [OPTIONS]
+```
+
+**Options:**
+- `--path <PATH>`: Directory to initialize (default: current working directory `.`).
+- `-n, --name <NAME>`: Package name (default: directory name).
+- `-d, --desc <DESC>`: Package description string.
+- `--no-git`: Skip automatic `git init` and `.gitignore` creation.
+- `-f, --force`: Force initialization even if the destination directory is not empty.
+
+**Example:**
+```bash
+qw init --name my_app --desc "Demo application" --path ./my_app
+```
+
+---
+
+### 2.2 `qw build`
+Orchestrates dependency resolution, compilation (`qw-compiler`), and linking (`ld.lld` for native targets) to produce binaries, shader/hardware outputs, and `.qwu` unit files:
+
+```bash
+qw build [OPTIONS]
+```
+
+**Options:**
+- `--path <PATH>`: Path to the package root containing `qw.conf` (default: `.`).
+- `-O <LEVEL>`: Optimization level: `O0` (default), `O1`, `O2`, or `O3`.
+- `--variant <VARIANT>`: Build variant: `debug` (default), `release`, or `relwithdebinfo`.
+- `--target <TRIPLE>`: Target triple (e.g. `x86_64-linux-gnu`, `aarch64-linux-android`, `spirv64-unknown-vulkan`, `hlsl-unknown-directx`, `circt-unknown-mlir`).
+- `--start-routine <ROUTINE>`: Start routine for native executables: `crt`, `qrt`, or `cqrt` (default).
+- `--rtl <PATH>`: Override path to runtime start objects (`libs/rtl`).
+- `--reloc <MODE>`: Relocation mode: `pic` (default) or `static`.
+- `--mcmodel <MODEL>`: Code model: `small` (default), `medium`, `large`, or `kernel`.
+- `--dump <STAGES>`: Comma-separated list of compiler stages to dump (see [Section 3](#3-intermediate-representation-dumps---dump)).
+- `--timings`: Displays execution duration for each compilation phase.
+- `--usages`: Displays memory allocation and node counts across AST, HIR, and MIR arenas.
+- `-v, --verbose`: Enables verbose compiler output. Can be passed multiple times (`-vv`) for granular phase metrics.
+
+---
+
+### 2.3 `qw run`
+Compiles and links the package into a native executable and runs it immediately, returning its exit code:
+
+```bash
+qw run [OPTIONS]
+```
+
+Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`.
+
+---
+
+### 2.4 `qw check`
+Runs Pass 1 (Lexing, Parsing, Scoping) and Pass 2 (HIR Lowering and Type Checking) without invoking MIR generation, codegen, or linking:
+
+```bash
+qw check [OPTIONS]
+```
+
+Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw check` in editor integrations and CI/CD pipelines for fast feedback on syntax and type errors.
+
+---
+
+### 2.5 `qw clean`, `qw compile`, `qw explain`, `qw lsp`
+- **`qw clean [--path <PATH>]`**: Cleans generated `build/` outputs.
+- **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.).
+- **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).
+- **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary.
+
+---
+
+## 3. Intermediate Representation Dumps (`--dump`)
+
+The compiler allows inspecting internal state at each compilation phase via `--dump`:
+
+```bash
+qw build --dump ast,hir,mir
+```
+
+| Stage | Output | Description |
+| :--- | :--- | :--- |
+| **`ast`** | AST Tree | Formatted Abstract Syntax Tree with span locations and node IDs. |
+| **`scope`** | Scope Map | Lexical scopes, identifier bindings, and resolved import paths. |
+| **`hir`** | HIR Representation | High-level IR with resolved types, expressions, and namespace roots. |
+| **`export`** | Export Map | Public, private, and internal symbol visibility table. |
+| **`mir`** | MIR Control Flow Graph | Mid-level IR basic blocks, SSA instructions, and memory layouts. |
+| **`lir`** | LLVM IR | Emitted textual LLVM IR (`out.ll`). |
+
+---
+
+## 4. Compiler Performance Profiling
+
+### Timing Diagnostics (`--timings`)
+Passing `--timings` reports wall-clock execution time for each compilation pass:
+
+```
+timings: 2.14ms
+  pass 1: 850µs
+    parse: 620µs
+    scope: 230µs
+  pass 2: 710µs
+    hgen: 540µs
+    export: 170µs
+  pass 3: 280µs
+    mgen: 280µs
+  pass 4: 300µs
+    cgen: 300µs
+```
+
+### Memory & Arena Usage (`--usages -vv`)
+Passing `--usages` displays active node memory vs allocated arena capacity:
+
+```
+usages: 34.20kb / 128.00kb
+  ast: 14.10kb / 64.00kb
+    type: 3.20kb
+    expr: 7.10kb
+    item: 2.40kb
+  hir: 11.30kb / 32.00kb
+  mir: 8.80kb / 32.00kb
+```
+
+---
+
+## 5. Package Configuration (`qw.conf`)
+
+QW projects are configured using a `qw.conf` file placed at the root of the project. The configuration format uses the Data Structure (`qwc_ds`) syntax:
+
+```conf
+name: "demo_project"
+desc: "A high-performance systems service"
+vers: "0.1.0"
+
+deps: {
+  std: "default"
+  utils: { path: "../utils" }
+  subpkg: { wspace: "subpkg" }
+  external: {
+    git: { repo: "https://example.com/pkg.git", tag: "v1.0.0" }
+    feat: ["simd"]
+  }
+}
+```
+
+### Top-Level Configuration Keys
+- **`name`** *(String, Required)*: Package identifier.
+- **`vers`** *(String, Required)*: Semantic version string (e.g. `"0.1.0"`).
+- **`desc`** *(String, Optional)*: Package description.
+- **`arch`** *(String, Optional)*: Default target architecture (defaults to host architecture).
+- **`feat`** *(Array of Strings, Optional)*: Enabled feature flags for this package.
+- **`deps`** *(Struct, Optional)*: Package dependencies. Each entry accepts `"default"` (supported for `sys` and `std`), or a struct with one source (`default: true`, `path: "..."`, `wspace: "..."`, or `git: { repo: "...", branch/tag/rev: "..." }`) and optional `feat: [...]`.
+
+---
+
+## 6. Standard Package Directory Layout
+
+A standard QW project follows this structure:
+
+```
+my_project/
+├── qw.conf              # Package manifest
+├── src/
+│   ├── main.qw          # Application entry point (or lib.qw for libraries)
+│   ├── utils.qw         # Submodule (declared via `mod utils;`)
+│   └── network/
+│       └── mod.qw       # Nested directory module (declared via `mod network;`)
+└── build/               # Generated build artifacts (ignored in git)
+    └── debug/           # Variant directory (`debug`, `release`, `relwithdebinfo`)
+        ├── out.o        # Native object file (LLVM backend)
+        ├── out.ll       # Emitted textual LLVM IR (when --dump lir is passed)
+        ├── out.qwu      # Compiled binary QW Unit
+        └── ...          # Linked executable, or `out.spv` / `out.hlsl` / `out.mlir`
+```

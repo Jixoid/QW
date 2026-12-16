@@ -1,0 +1,32 @@
+# Maintainer: Kadir Aydın <jixoid@gmail.com>
+
+pkgname=qw-bin
+pkgver=0.4.2
+pkgrel=1
+pkgdesc='Minimalist, modern systems programming language and modular compiler toolchain'
+arch=('x86_64')
+url='https://github.com/Jixoid/QW'
+license=('GPL-3.0-only' 'MPL-2.0')
+depends=('gcc-libs' 'glibc' 'lld' 'zlib' 'zstd' 'libxml2' 'libffi')
+optdepends=('spirv-tools: SPIR-V validation and tooling for Vulkan shaders')
+provides=('qw')
+conflicts=('qw')
+options=('!strip' '!debug')
+source_x86_64=("https://github.com/Jixoid/QW/releases/download/v${pkgver}/qw-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('SKIP')
+
+package() {
+  cd "${srcdir}/qw-v${pkgver}-x86_64-unknown-linux-gnu"
+
+  install -Dm755 bin/qw "${pkgdir}/usr/bin/qw"
+  install -Dm755 bin/qw-compiler "${pkgdir}/usr/bin/qw-compiler"
+  install -Dm755 bin/qw-lsp "${pkgdir}/usr/bin/qw-lsp"
+
+  install -dm755 "${pkgdir}/usr/lib/qwc"
+  cp -r libs/rtl libs/core libs/std libs/sys "${pkgdir}/usr/lib/qwc/"
+
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 LICENSE-MPL-2.0 "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MPL-2.0"
+  install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 README.tr.md "${pkgdir}/usr/share/doc/${pkgname}/README.tr.md"
+}

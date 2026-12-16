@@ -17,11 +17,13 @@ The QW type system is designed for high-performance systems programming:
 
 ## 2. Primitive Types
 
-All primitive types are declared in the `core` library (`core/src/types.qw`) with `![lang = "type::…"]` and are in scope everywhere through the `core::types` prelude:
+All primitive types are declared in the `core` library (`libs/core/src/types.qw`) with `![lang = "type::…"]` and are in scope everywhere through the `core::types` prelude:
 
 | Type | Bit Width | Description | Example Literal |
 | :--- | :---: | :--- | :--- |
 | **`bool`** | 1 | Boolean value (`true` or `false`) | `true`, `false` |
+| **`char`** | 32 | Unicode scalar value | `'a'`, `'\n'` |
+| **`str`** | unsized | UTF-8 string slice (typically used as `&str`) | `"hello"` |
 | **`i8`** | 8 | 8-bit signed two's-complement integer | `127_i8`, `-12` |
 | **`i16`** | 16 | 16-bit signed integer | `32000_i16` |
 | **`i32`** | 32 | 32-bit signed integer (default integer) | `42`, `-100` |
@@ -32,12 +34,11 @@ All primitive types are declared in the `core` library (`core/src/types.qw`) wit
 | **`u32`** | 32 | 32-bit unsigned integer | `4000000_u32` |
 | **`u64`** | 64 | 64-bit unsigned integer | `18446744073709551615_u64` |
 | **`u128`** | 128 | 128-bit unsigned integer | `..._u128` |
-| **`b8` .. `b128`** | 8..128 | Bit-exact, untyped bit-pattern integers | `0xFF_b8` |
 | **`isize` / `usize`**| 32/64 | Target platform pointer-sized signed/unsigned int | `0_usize` |
-| **`f16`** | 16 | IEEE 754 half-precision float | `1.5_f16` |
-| **`f32`** | 32 | IEEE 754 single-precision float | `3.14159_f32` |
-| **`f64`** | 64 | IEEE 754 double-precision float | `2.718281828459` |
-| **`f128`** | 128 | IEEE 754 quad-precision float | `1.0_f128` |
+| **`f16`** | 16 | IEEE 754 half-precision float *(not on `circt`)* | `1.5_f16` |
+| **`f32`** | 32 | IEEE 754 single-precision float *(not on `circt`)* | `3.14159_f32` |
+| **`f64`** | 64 | IEEE 754 double-precision float *(not on `circt`)* | `2.718281828459` |
+| **`f128`** | 128 | IEEE 754 quad-precision float *(not on `circt`)* | `1.0_f128` |
 | **`()` (Unit)** | 0 | Zero-sized type representing the absence of a value | `()` |
 
 ---
@@ -126,7 +127,7 @@ impl Point: Equal {
   ![derive(PartialEq)]
   enum Status { Pending, Running }
   ```
-- **Ordering of primitives:** `core` implements `PartialOrd` for the integers, floats, `char` and raw pointers, and `Ord` for all of them but the floats. `lt`/`le`/`gt`/`ge` are bound to operations; `partial_cmp` and `cmp` have QW bodies (`core/src/prim.qw`). On floats `partial_cmp` gives no value when either side is NaN.
+- **Ordering of primitives:** `core` implements `PartialOrd` for the integers, floats, `char` and raw pointers, and `Ord` for all of them but the floats. `lt`/`le`/`gt`/`ge` are bound to operations; `partial_cmp` and `cmp` have QW bodies (`libs/core/src/prim.qw`). On floats `partial_cmp` gives no value when either side is NaN.
 
 ### Variants (`variant`)
 Variants represent tagged unions (sum types) capable of carrying tuple payloads:
@@ -241,7 +242,7 @@ var c = vec4::new(1.0, 0.5, 0.25, 1.0);
 c.:rg = c.:gr;                           // swizzle properties: xyzw, rgba, stpq
 ```
 
-Swizzles are generated properties (`core/gen/swizzle.py`); those without a repeated component can be assigned. On SPIR-V the column index `m[i]` and `matN::identity()` are not declared (functions cannot return references there, and `core`'s non-generic bodies are not part of a shader module); use `m.c0` ….
+Swizzles are generated properties (`libs/core/gen/swizzle.py`); those without a repeated component can be assigned. On GPU shader targets (`cfg(arch = "gpu")`: SPIR-V and HLSL SM 6.6), the column index `m[i]` and `matN::identity()` are not declared (shader modules do not include `core`'s non-generic bodies, and SPIR-V cannot return references); use `m.c0` ….
 
 ### Shader entry points and the pipeline interface
 A `![vertex]`, `![fragment]` or `![compute]` function is an entry point. It is an ordinary function: its parameters are the values the pipeline passes in, and its result is what it passes on. Each parameter carries one pipeline attribute, written before its name. A single result carries its attribute on the return type. Several results are the fields of a returned struct, each with its own attribute.
@@ -276,13 +277,13 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
   - `group = G, binding = B`: a buffer, taken by reference. Without a written space, `&T` (not a slice) is a uniform buffer (std140), and `&mut T`, `&[T]` and `&mut [T]` are storage buffers (std430); a shared reference is read-only. A slice is the buffer's runtime array, and `.len()` is its length.
 - **Errors.** A location, built-in or push constant may appear once among the inputs and once among the outputs. Diagnostics: E0063–E0068 for the attributes themselves, E006a–E006d for the rules above.
 - **Struct layout.** `![layout: scalar | std430 | std140]` and `![matrix: row_major | column_major]` on a struct set the layout it has in memory shared with the host. A nested struct without its own rule takes the rule of the struct around it, and a push constant without one is std430. The CPU layout of the struct is not affected.
-- **Stage functions (`core::gpu`, SPIR-V only).**
+- **Stage functions (`core::gpu`, GPU targets: SPIR-V & HLSL).**
   - Built-in inputs: `vertex_id()`, `instance_id()`, `frag_coord()`, `front_facing()`, `global_invocation_id()`, `local_invocation_id()`, `local_invocation_index()`, `workgroup_id()`, `num_workgroups()`.
   - `discard()`.
   - The derivatives `fwidth()`, `dpdx()` and `dpdy()` on `f32` and on `vecN<f32>`.
 
   A call is rejected (E0069) when an entry point of another stage reaches it.
-- **Textures (`core::gpu`, SPIR-V only).**
+- **Textures (`core::gpu`, GPU targets: SPIR-V & HLSL).**
   - Types: `Texture2D`, `TextureCube`, `Sampler`, and the storage image `RWTexture2D<F>` with a format `F` from `core::gpu::format` (`rgba8`, `rgba8_snorm`, `rgba16f`, `rgba32f`, `r32f`, `r32ui`, `r32i`; E006e otherwise).
   - A `![group, binding]` parameter takes one by value, or an array of them by reference (`&[Texture2D]`, `&[Texture2D; 4]`). A runtime array has no `.len()`.
   - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`).
@@ -398,7 +399,7 @@ generic<T, E> {
   - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
   - **`!!` (Force Unwrap):** the present value; traps if absent.
   - A type without a present case cannot use either (`E005a`).
-- **Methods** (`core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
+- **Methods** (`libs/core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
 - **Layout:** `?&T` is one pointer, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ### Ranges and iterators (`core::iter`)

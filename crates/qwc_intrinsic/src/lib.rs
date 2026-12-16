@@ -27,7 +27,7 @@ mod tests {
 
 	/// The keys `core` binds when built for `triple`, with how many times each is bound.
 	fn bound_keys(triple: &str) -> Vec<(LangKey, usize)> {
-		let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core");
+		let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs/core");
 		let triple = Triple::parse(triple).unwrap();
 		let mut deps = Deps::default();
 		let core = CoreKrate::build_from(
