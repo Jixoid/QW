@@ -848,6 +848,7 @@ dependencies = [
  "qwc_cgen_hlsl",
  "qwc_cgen_llvm",
  "qwc_cgen_spirv",
+ "qwc_deps",
  "qwc_diagnostic",
  "qwc_ds",
  "qwc_hir",

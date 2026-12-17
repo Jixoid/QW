@@ -60,27 +60,23 @@ impl DefaultDep {
 			return Ok(sys_path);
 		}
 
-		if let Ok(exe) = std::env::current_exe()
-			&& let Ok(real) = fs::canonicalize(exe)
-		{
-			for base in [
-				real.parent().and_then(|p| p.parent()),
-				real
-					.parent()
-					.and_then(|p| p.parent())
-					.and_then(|p| p.parent()),
-			]
-			.into_iter()
-			.flatten()
-			{
-				let dir = base.join("libs").join(name);
-				if dir.is_dir() {
-					return Ok(dir);
-				}
-			}
+		if let Some(dir) = Self::beside_exe(name) {
+			return Ok(dir);
 		}
 
 		Err(env_key.to_string())
+	}
+
+	/// `libs/<name>` of the tree the running binary was built in: `target/debug`, or
+	/// `target/<triple>/debug` when cargo builds for an explicit target.
+	pub fn beside_exe(name: &str) -> Option<PathBuf> {
+		let exe = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+		exe
+			.ancestors()
+			.skip(1)
+			.take(4)
+			.map(|base| base.join("libs").join(name))
+			.find(|dir| dir.is_dir())
 	}
 }
 

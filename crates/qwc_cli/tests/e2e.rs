@@ -3951,6 +3951,8 @@ impl QwTestEnv {
 	}
 }
 
+// Runs a Linux executable.
+#[cfg(target_os = "linux")]
 #[test]
 fn e2e_sys_reexports_platform_io_linux() {
 	let env = QwTestEnv::new("sys_linux");
@@ -3974,8 +3976,13 @@ fn e2e_sys_windows_imports_kernel32() {
 		);
 	}
 
-	// Runs it too where Wine is installed.
-	if let Ok(run) = Command::new("wine").arg(&exe).env("WINEDEBUG", "-all").output() {
+	// Runs it too: directly on Windows, elsewhere where Wine is installed.
+	let run = if cfg!(windows) {
+		Command::new(&exe).output()
+	} else {
+		Command::new("wine").arg(&exe).env("WINEDEBUG", "-all").output()
+	};
+	if let Ok(run) = run {
 		assert_eq!(run.stdout, b"h");
 		assert_eq!(run.status.code(), Some(41));
 	}

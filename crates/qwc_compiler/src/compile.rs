@@ -390,24 +390,8 @@ pub fn build_link(
 				if sys_path.exists() {
 					return Ok(resolve_base(sys_path));
 				}
-				if let Ok(exe) = std::env::current_exe()
-					&& let Ok(real) = fs::canonicalize(exe)
-				{
-					for base in [
-						real.parent().and_then(|p| p.parent()),
-						real
-							.parent()
-							.and_then(|p| p.parent())
-							.and_then(|p| p.parent()),
-					]
-					.into_iter()
-					.flatten()
-					{
-						let cand_rtl = base.join("libs").join("rtl");
-						if cand_rtl.exists() {
-							return Ok(resolve_base(&cand_rtl));
-						}
-					}
+				if let Some(rtl) = qwc_deps::DefaultDep::beside_exe("rtl") {
+					return Ok(resolve_base(&rtl));
 				}
 				Err(Error::New | "rtl sources not found")
 			}
