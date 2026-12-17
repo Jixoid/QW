@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use crate::base::io::{FD, OpenFlags, IO as BaseIO};
+use crate::base::io::{OpenFlags, IO as BaseIO};
 use crate::linux::SysCall;
 
 pub struct IO {}
@@ -15,7 +15,14 @@ pub struct IO {}
 
 // function
 impl IO: BaseIO {
-  pub fun open(path: ^u8, flag: OpenFlags) -> ?FD {
+  type FD = i32;
+
+  pub fun stdin() -> i32 { 0 }
+  pub fun stdout() -> i32 { 1 }
+  pub fun stderr() -> i32 { 2 }
+
+
+  pub fun open(path: ^u8, flag: OpenFlags) -> ?i32 {
     let at_fdcwd: isize = -100 as isize;
     let fd = core::syscall4(
       SysCall::NR_openat as usize,
@@ -29,20 +36,20 @@ impl IO: BaseIO {
   }
 
 
-  pub fun read(fd: FD, buf: ^mut u8, count: usize) -> ?usize {
+  pub fun read(fd: i32, buf: ^mut u8, count: usize) -> ?usize {
     let res = core::syscall3(SysCall::NR_read as usize, fd as usize, unsafe { buf as usize }, count);
 
     if res >= 0 as isize { res as usize }
   }
 
-  pub fun write(fd: FD, buf: ^u8, count: usize) -> ?usize {
+  pub fun write(fd: i32, buf: ^u8, count: usize) -> ?usize {
     let res = core::syscall3(SysCall::NR_write as usize, fd as usize, unsafe { buf as usize }, count);
 
     if res >= 0 as isize { res as usize }
   }
 
 
-  pub fun close(fd: FD) -> bool {
+  pub fun close(fd: i32) -> bool {
     let res = core::syscall1(SysCall::NR_close as usize, fd as usize);
 
     res >= 0 as isize

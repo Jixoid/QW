@@ -149,6 +149,8 @@ pub struct ImportDef {
 	pub glob: bool,
 	pub alias: Option<Ident>,
 	pub status: ImportStatus,
+	/// The names this import put into its scope.
+	pub bound: Vec<Sid>,
 }
 
 impl ImportDef {
@@ -166,6 +168,7 @@ impl ImportDef {
 			glob,
 			alias,
 			status: ImportStatus::Unsolved,
+			bound: vec![],
 		}
 	}
 

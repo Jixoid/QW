@@ -121,22 +121,22 @@ impl ILinkObj for GenLLVM {
 		args: &[&str],
 		options: &LinkOptions,
 	) -> Result<(), String> {
-		let mut cmd = Command::new("ld.lld");
-		let mingw = options.flavor == LinkFlavor::MinGW;
+		let mut cmd = Command::new(if cfg!(windows) { "ld.lld.exe" } else { "ld.lld" });
 		let target_kind = options.target.unwrap_or(LinkTarget::Exec);
 
 		let out_path = if let Some(custom) = &options.output {
 			custom.clone()
 		} else {
-			match (target_kind, mingw) {
-				(LinkTarget::Shared, false) => out.join("out.so"),
-				(LinkTarget::Exec, false) => out.join("out"),
-				(LinkTarget::Shared, true) => out.join("out.dll"),
-				(LinkTarget::Exec, true) => out.join("out.exe"),
+			match (options.flavor, target_kind) {
+				(LinkFlavor::Elf, LinkTarget::Shared) => out.join("out.so"),
+				(LinkFlavor::Elf, LinkTarget::Exec) => out.join("out"),
+				
+				(LinkFlavor::MinGW, LinkTarget::Shared) => out.join("out.dll"),
+				(LinkFlavor::MinGW, LinkTarget::Exec) => out.join("out.exe"),
 			}
 		};
 
-		if mingw {
+		if options.flavor == LinkFlavor::MinGW {
 			let is_32 = options
 				.triple
 				.as_deref()
@@ -157,6 +157,25 @@ impl ILinkObj for GenLLVM {
 				}
 			}
 		} else {
+			if let Some(triple) = options.triple.as_deref() {
+				let emul = if triple.starts_with("aarch64") {
+					Some("aarch64linux")
+				} else if triple.starts_with("x86_64") {
+					Some("elf_x86_64")
+				} else if triple.starts_with("i686") || triple.starts_with("i386") {
+					Some("elf_i386")
+				} else if triple.starts_with("riscv64") {
+					Some("elf64lriscv")
+				} else if triple.starts_with("arm") {
+					Some("armelf_linux_eabi")
+				} else {
+					None
+				};
+				if let Some(m) = emul {
+					cmd.arg("-m").arg(m);
+				}
+			}
+
 			match target_kind {
 				LinkTarget::Shared => {
 					cmd.arg("-shared");

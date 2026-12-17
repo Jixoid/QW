@@ -8,7 +8,7 @@
 
 
 use sys::base::mem::{ProtFlags, MapFlags};
-use sys::linux::mem::{Mem};
+use sys::Mem;
 use crate::alloc::layout::{Layout, Allocator};
 
 

@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::Summary;
-use qwc_hir::{AnyId, Deps, ItemAttr, ItemId, ItemKind, Krate};
+use qwc_hir::{AnyId, Deps, ItemAttr, ItemId, ItemKind, ItemVis, Krate, ReExport};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 
 use qwc_string_interner::StrInterner;
@@ -82,14 +82,15 @@ impl<'a> ExportCollector<'a> {
 		for &id in &item_ids {
 			let it = self.cre.get(id);
 
-			// if !item.is_public() { continue; }
-
 			let (name_sid, kind) = match it.kind {
 				// Modüller / İsim Alanları
 				ItemKind::NameSpace { .. } => (it.name.unwrap(), ExportKind::NameSpace(id)),
 				ItemKind::GenericNS { rng, .. } => {
 					for sub_id in self.cre.extra_get(rng) {
 						let sub = self.cre.get(sub_id);
+						if matches!(sub.vis, ItemVis::Private) {
+							continue;
+						}
 						if let ItemKind::Using { kind } = sub.kind
 							&& let Some(sub_name) = sub.name
 						{
@@ -170,8 +171,23 @@ impl<'a> ExportCollector<'a> {
 				_ => continue,
 			};
 
+			if matches!(it.vis, ItemVis::Private) {
+				continue;
+			}
 			let name = self.sin.str(name_sid).to_string();
 			current_exports.insert(name, kind);
+		}
+
+		let ns = ItemId::from_any(container_id);
+		for &(_, name, kind) in self.cre.reexports().iter().filter(|r| r.0 == ns) {
+			let kind = match kind {
+				ReExport::Type(ty) => ExportKind::Type(ty),
+				ReExport::GenericType(generic, ty) => ExportKind::GenericType(generic, ty),
+				ReExport::Expr(id, ty) => ExportKind::Expr(id, ty),
+				ReExport::GenericExpr(generic, id, ty) => ExportKind::GenericExpr(generic, id, ty),
+				ReExport::NameSpace(id) => ExportKind::NameSpace(id),
+			};
+			current_exports.map.entry(self.sin.str(name).to_string()).or_insert(kind);
 		}
 
 		// Kapsamı kaydet

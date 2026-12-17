@@ -359,16 +359,20 @@ pub fn build_link(
 
 	fn get_rtl(rtl: &Option<String>, triple: &str) -> Result<String, Error> {
 		let resolve_base = |base: &Path| -> String {
+			let normalize = |p: &Path| -> String {
+				let s = p.to_string_lossy();
+				s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned()
+			};
 			let short = triple.replace("-unknown-", "-");
 			let cand = base.join(&short);
 			if cand.exists() {
-				return cand.to_string_lossy().into_owned();
+				return normalize(&cand);
 			}
 			let cand_full = base.join(triple);
 			if cand_full.exists() {
-				return cand_full.to_string_lossy().into_owned();
+				return normalize(&cand_full);
 			}
-			base.to_string_lossy().into_owned()
+			normalize(base)
 		};
 
 		match rtl {
@@ -916,7 +920,8 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	let mut extra = vec![];
-	if info.dolink && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
+	let should_link = info.dolink && (bld_kind == BuildKind::Exec || info.link == LinkMode::Shared);
+	if should_link && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
 		let (core_mir, _) = build_mir_krate(
@@ -941,7 +946,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		extra.push(core_dir);
 	}
 
-	if info.dolink {
+	if should_link {
 		build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind, &extra)?;
 	}
 

@@ -7,12 +7,11 @@
 //
 // Copyright Kadir Aydın
 
-#![cfg(target_os = "linux")]
-
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 use std::{
 	fs,
 	path::{Path, PathBuf},
-	os::unix::process::ExitStatusExt,
 	process::{Command, ExitStatus, Output},
 	sync::atomic::{AtomicU64, Ordering},
 };
@@ -46,6 +45,11 @@ impl QwTestEnv {
 	}
 
 	fn rtl_dir() -> PathBuf {
+		let target = if cfg!(target_os = "windows") {
+			"x86_64-windows-gnu"
+		} else {
+			"x86_64-linux-gnu"
+		};
 		Path::new(env!("CARGO_MANIFEST_DIR"))
 			.parent()
 			.unwrap()
@@ -53,7 +57,7 @@ impl QwTestEnv {
 			.unwrap()
 			.join("libs")
 			.join("rtl")
-			.join("x86_64-linux-gnu")
+			.join(target)
 	}
 
 	fn check_cmd(&self, src: &str) -> Command {
@@ -115,7 +119,7 @@ impl QwTestEnv {
 		let main_path = self.write_src("main.qw", src);
 		let outdir = self.dir.join("out");
 		fs::create_dir_all(&outdir).unwrap();
-		let bin_path = self.dir.join("prog");
+		let bin_path = self.dir.join(format!("prog{}", std::env::consts::EXE_SUFFIX));
 
 		let compile = Command::new(Self::qw_bin())
 			.args([
@@ -834,6 +838,8 @@ fn e2e_sys_crate_builds_cleanly() {
 	);
 }
 
+// `std` reaches the system through `sys`, built here for the host.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn e2e_std_crate_builds_cleanly() {
 	let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1119,10 +1125,10 @@ fn e2e_cfg_conditional_compilation() {
 ![C]
 fun exit(code: i32);
 
-![cfg(os = "windows")]
-pub mod nonexistent_windows_mod;
+![cfg(os = "macos")]
+pub mod nonexistent_macos_mod;
 
-![cfg(os = "windows")]
+![cfg(os = "macos")]
 fun target_val() -> i32 {
 	99
 }
@@ -1132,7 +1138,12 @@ fun target_val() -> i32 {
 	30
 }
 
-![cfg(any(os = "windows", not(os = "windows")))]
+![cfg(all(os = "windows", arch = "x86_64"))]
+fun target_val() -> i32 {
+	30
+}
+
+![cfg(any(os = "macos", not(os = "macos")))]
 fun bonus_val() -> i32 {
 	12
 }
@@ -1140,12 +1151,12 @@ fun bonus_val() -> i32 {
 struct Helper {}
 
 impl Helper {
-	![cfg(os = "windows")]
+	![cfg(os = "macos")]
 	pub fun extra() -> i32 {
 		100
 	}
 
-	![cfg(not(os = "windows"))]
+	![cfg(not(os = "macos"))]
 	pub fun extra() -> i32 {
 		5
 	}
@@ -2160,7 +2171,7 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join("app_bin");
+	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -2362,7 +2373,7 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join("app_bin");
+	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -2953,7 +2964,7 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join("app_bin");
+	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -3374,7 +3385,10 @@ pub fun main() {
 }
 "#,
 	);
+	#[cfg(unix)]
 	assert!(status.signal().is_some(), "expected a trap, got {status:?}");
+	#[cfg(not(unix))]
+	assert!(!status.success(), "expected a trap, got {status:?}");
 }
 
 #[test]
@@ -3840,4 +3854,149 @@ fn e2e_windows_shared_rejects_so_name() {
 		.expect("failed to execute QW compiler");
 	assert!(!out.status.success());
 	assert!(String::from_utf8_lossy(&out.stderr).contains("'.dll' extension"));
+}
+
+
+// `sys` shows only its platform-neutral face: `sys::IO` and `sys::Mem` come from a private
+// module through `pub use`, so a dependent crate must see re-exports.
+const SYS_USER: &str = r#"
+use sys::{IO, Mem};
+use sys::base::mem::{ProtFlags, MapFlags};
+
+![C]
+fun exit(code: i32);
+
+![entry]
+pub fun main() {
+	let size: usize = 4096;
+	let p = Mem::map(size, ProtFlags::Read | ProtFlags::Write, MapFlags::Private | MapFlags::Anonymous);
+	unsafe { p.^ = 104 as u8; }
+	let n = IO::write(IO::stdout(), unsafe { p as ^u8 }, 1 as usize);
+	Mem::unmap(p, size);
+	exit(n.unwrap_or(0 as usize) as i32 + 40);
+}
+"#;
+
+impl QwTestEnv {
+	/// Builds a copy of `libs/sys` for `target` and returns the directory dependents link against.
+	fn build_sys(&self, target: &str) -> PathBuf {
+		let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs/sys");
+		let dir = self.dir.join("sys");
+		fs::create_dir_all(&dir).unwrap();
+		fs::copy(src.join("qw.conf"), dir.join("qw.conf")).unwrap();
+		let status = Command::new("cp")
+			.arg("-r")
+			.arg(src.join("src"))
+			.arg(&dir)
+			.status()
+			.unwrap();
+		assert!(status.success());
+
+		let out = Command::new(Self::qw_bin())
+			.args(["build", "--target", target])
+			.current_dir(&dir)
+			.output()
+			.expect("failed to execute qw build for sys");
+		assert!(
+			out.status.success(),
+			"qw build of sys failed.\nstdout:\n{}\nstderr:\n{}",
+			String::from_utf8_lossy(&out.stdout),
+			String::from_utf8_lossy(&out.stderr)
+		);
+		dir.join("build").join(target).join("debug")
+	}
+
+	fn compile_against_sys(&self, target: &str, src: &str, out_name: &str) -> (Output, PathBuf) {
+		let sys = self.build_sys(target);
+		let main_path = self.write_src("main.qw", src);
+		let outdir = self.dir.join("out");
+		fs::create_dir_all(&outdir).unwrap();
+		let out_path = self.dir.join(out_name);
+		let rtl = Self::rtl_dir().parent().unwrap().join(target);
+
+		let out = Command::new(Self::qw_bin())
+			.args([
+				"compile",
+				"--path",
+				main_path.to_str().unwrap(),
+				"--outdir",
+				outdir.to_str().unwrap(),
+				"--target",
+				target,
+				"--link",
+				"exec",
+				"--start-routine",
+				"cqrt",
+				"--rtl",
+				rtl.to_str().unwrap(),
+				"--dep",
+				&format!("sys={}", sys.display()),
+				"-o",
+				out_path.to_str().unwrap(),
+			])
+			.output()
+			.expect("failed to execute QW compiler");
+		(out, out_path)
+	}
+
+	fn compile_with_sys(&self, target: &str, out_name: &str) -> PathBuf {
+		let (compile, out_path) = self.compile_against_sys(target, SYS_USER, out_name);
+		assert!(
+			compile.status.success(),
+			"compilation failed.\nstdout:\n{}\nstderr:\n{}",
+			String::from_utf8_lossy(&compile.stdout),
+			String::from_utf8_lossy(&compile.stderr)
+		);
+		out_path
+	}
+}
+
+#[test]
+fn e2e_sys_reexports_platform_io_linux() {
+	let env = QwTestEnv::new("sys_linux");
+	let exe = env.compile_with_sys("x86_64-linux-gnu", "prog");
+	let run = Command::new(&exe).output().unwrap();
+	assert_eq!(run.stdout, b"h");
+	assert_eq!(run.status.code(), Some(41));
+}
+
+#[test]
+fn e2e_sys_windows_imports_kernel32() {
+	let env = QwTestEnv::new("sys_windows");
+	let exe = env.compile_with_sys("x86_64-windows-gnu", "prog.exe");
+	let bytes = fs::read(&exe).unwrap();
+	let (is_dll, _) = pe_exports(&bytes);
+	assert!(!is_dll);
+	for name in ["GetStdHandle", "WriteFile", "VirtualAlloc", "VirtualFree"] {
+		assert!(
+			bytes.windows(name.len()).any(|w| w == name.as_bytes()),
+			"`{name}` is not imported"
+		);
+	}
+
+	// Runs it too where Wine is installed.
+	if let Ok(run) = Command::new("wine").arg(&exe).env("WINEDEBUG", "-all").output() {
+		assert_eq!(run.stdout, b"h");
+		assert_eq!(run.status.code(), Some(41));
+	}
+}
+
+#[test]
+fn e2e_private_module_is_not_exported() {
+	let env = QwTestEnv::new("sys_private");
+	let (out, _) = env.compile_against_sys(
+		"x86_64-linux-gnu",
+		r#"
+use sys::linux::IO;
+
+![entry]
+pub fun main() {
+	IO::stdout();
+}
+"#,
+		"prog",
+	);
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(!out.status.success());
+	assert!(stderr.contains("E0006") && stderr.contains("`linux`"), "{stderr}");
 }

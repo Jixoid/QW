@@ -21,7 +21,7 @@ use qwc_diagnostic::{
 	ret_err,
 };
 use qwc_hir::{self as hir, CID, Deps, HPoit, PathApi, PrimTypes};
-use qwc_resolve::{ImplFor, LocalScopeManager, Scope, ScopeMap};
+use qwc_resolve::{self as resolve, ImplFor, LocalScopeManager, Scope, ScopeMap};
 use qwc_string_interner::{Sid, StrInterner};
 use qwc_target::DialectOption;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -749,6 +749,8 @@ impl<'ast, 'imod> HGen {
 			cre.set_root(root);
 		}
 
+		Self::reexports(&mut cre, &cmap, scp);
+
 		crate::infer_lit::zonk_krate(
 			&mut cre,
 			ideps,
@@ -794,6 +796,80 @@ impl<'ast, 'imod> HGen {
 		ideps.add(cre);
 
 		(Some(cid), sum)
+	}
+
+
+	/// Records what each namespace exports through `pub use`.
+	fn reexports(cre: &mut hir::Krate, cmap: &CacheMap, scp: &ScopeMap) {
+		let namespaces = cmap
+			.cache_item
+			.iter()
+			.filter_map(|(&ast_id, &id)| Some((ast_id, id?)))
+			.filter(|&(_, id)| {
+				matches!(
+					cre.get(id).kind,
+					hir::ItemKind::RootNS { .. } | hir::ItemKind::NameSpace { .. }
+				)
+			})
+			.collect::<Vec<_>>();
+
+		for (ast_id, ns) in namespaces {
+			let Some(scope) = scp.get(&ast_id.to_any()) else {
+				continue;
+			};
+			for import in scope.import.iter().filter(|i| i.vis == ast::Visibility::Public) {
+				for &name in &import.bound {
+					let Some(&(kind, _)) = scope.get(&name) else {
+						continue;
+					};
+					if let Some(kind) = Self::reexport_of(cre, cmap, kind) {
+						cre.push_reexport(ns, name, kind);
+					}
+				}
+			}
+		}
+	}
+
+	fn reexport_of(
+		cre: &hir::Krate,
+		cmap: &CacheMap,
+		kind: resolve::ScopeKind,
+	) -> Option<hir::ReExport> {
+		let item = |id: &ast::ItemId| cmap.cache_item.get(id).copied().flatten();
+		let symbol = |id: hir::ItemId| cre.get(id).symbol_kind();
+
+		Some(match kind {
+			resolve::ScopeKind::Ast(kind) => match kind {
+				resolve::ScopeKindAst::Type(id) => {
+					let hir::ItemKind::Using { kind } = cre.get(item(&id)?).kind else {
+						return None;
+					};
+					hir::ReExport::Type(kind)
+				}
+				resolve::ScopeKindAst::GenericType(generic, ty) => {
+					hir::ReExport::GenericType(item(&generic)?, *cmap.cache_type.get(&ty)?)
+				}
+				resolve::ScopeKindAst::Expr(id) => {
+					let id = item(&id)?;
+					hir::ReExport::Expr(id, symbol(id)?)
+				}
+				resolve::ScopeKindAst::GenericExpr(generic, id) => {
+					let id = item(&id)?;
+					hir::ReExport::GenericExpr(item(&generic)?, id, symbol(id)?)
+				}
+				resolve::ScopeKindAst::Module(id) => hir::ReExport::NameSpace(item(&id)?),
+				_ => return None,
+			},
+			resolve::ScopeKind::Hir(kind) => match kind {
+				resolve::ScopeKindHir::Type(ty) => hir::ReExport::Type(ty),
+				resolve::ScopeKindHir::GenericType(generic, ty) => hir::ReExport::GenericType(generic, ty),
+				resolve::ScopeKindHir::Expr(id, ty) => hir::ReExport::Expr(id, ty),
+				resolve::ScopeKindHir::GenericExpr(generic, id, ty) => {
+					hir::ReExport::GenericExpr(generic, id, ty)
+				}
+				resolve::ScopeKindHir::Module(id) => hir::ReExport::NameSpace(id),
+			},
+		})
 	}
 
 

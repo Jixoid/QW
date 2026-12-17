@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::cmp::*;
+use crate::base::mem::{ProtFlags, MapFlags, Mem as BaseMem};
+use crate::windows::kernel32::*;
+
+
+pub struct Mem {}
+
+impl Mem: BaseMem {
+  // Windows has no shared or file-less distinction here: `map_flags` is not used.
+  pub fun map(size: usize, perm: ProtFlags, map_flags: MapFlags) -> ^mut u8 {
+    let res = VirtualAlloc(0 as usize, size, MEM_COMMIT | MEM_RESERVE, protect(perm));
+    unsafe { res as ^mut u8 }
+  }
+
+  pub fun unmap(ptr: ^mut u8, size: usize) -> bool {
+    VirtualFree(unsafe { ptr as usize }, 0 as usize, MEM_RELEASE) != 0
+  }
+}
+
+
+fun protect(perm: ProtFlags) -> u32 {
+  let read = perm >< ProtFlags::Read;
+  let write = perm >< ProtFlags::Write;
+
+  if perm >< ProtFlags::Exec {
+    if write { ret PAGE_EXECUTE_READWRITE; }
+    if read { ret PAGE_EXECUTE_READ; }
+    ret PAGE_EXECUTE;
+  }
+  if write { ret PAGE_READWRITE; }
+  if read { ret PAGE_READONLY; }
+  PAGE_NOACCESS
+}

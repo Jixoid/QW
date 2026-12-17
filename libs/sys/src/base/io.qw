@@ -12,14 +12,18 @@ use core::cmp::*;
 
 
 // types
-pub using FD = i32;
-
 ![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags OpenFlags { Read, Write, Create }
 
 
 // function
 pub trait IO {
+  type FD;
+
+  fun stdin() -> FD;
+  fun stdout() -> FD;
+  fun stderr() -> FD;
+
   fun open(path: ^u8, flag: OpenFlags) -> ?FD;
 
   fun read(fd: FD, buf: ^mut u8, count: usize) -> ?usize;

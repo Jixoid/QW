@@ -14,7 +14,7 @@ use qwc_string_interner::Sid;
 use qwc_serial::{Decoder, Encoder};
 use qwc_serial_macro::{Decode, Encode};
 
-use crate::{DefPathId, ExprId, ItemRng, PathApi, ThingRng, TypeId};
+use crate::{DefPathId, ExprId, ItemId, ItemRng, PathApi, ThingRng, TypeId};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
@@ -110,6 +110,17 @@ impl Decoder for ItemAttr {
 		let bits = u16::decode(ctx)?;
 		Ok(Self::from_bits_truncate(bits))
 	}
+}
+
+
+/// What a `pub use` makes a module export under another name.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ReExport {
+	Type(TypeId),
+	GenericType(ItemId, TypeId),
+	Expr(ItemId, TypeId),
+	GenericExpr(ItemId, ItemId, TypeId),
+	NameSpace(ItemId),
 }
 
 

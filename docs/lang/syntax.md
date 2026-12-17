@@ -285,6 +285,8 @@ UseDecl       <- Use UsePath ';' Spacing
 UsePath       <- ( Crate / Super / Identifier ) ( "::" Spacing ( Identifier / '*' ) )*
 ```
 
+A `pub use` re-exports what it imports: the names it binds are part of the module's exports, also for crates that depend on it (`pub use linux::{IO, Mem};` in `sys` makes `sys::IO` usable from `std`). A name defined in the module wins over a re-exported one. Only `pub` items and `pub use` names are exported: a crate that depends on another cannot name its private items or modules (`E0006`), though a `pub use` can export a private item under the module's own path.
+
 ---
 
 ## 6. Type Grammar

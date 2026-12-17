@@ -11,7 +11,7 @@ This document covers the `core::*` namespace, built-in primitive methods, compil
 Every QW crate automatically has access to the `core` library (`libs/core/`), which is compiled from QW source before your crate. Alongside `core`, the repository ships:
 
 - **`libs/core`**: Primitive types, operator/comparison/conversion traits, `Option` / `Result`, primitive methods, layout queries, GPU vector/matrix/shader helpers, and direct syscalls.
-- **`libs/sys`**: Low-level OS/platform bindings.
+- **`libs/sys`**: Low-level OS/platform bindings. It exports only a platform-neutral surface: the traits and flags in `sys::base` (`base::io::IO` with its `FD` type, `base::mem::Mem`) and `sys::IO` / `sys::Mem`, which implement them for the target (Linux and Android through system calls, Windows through `kernel32.dll`). The platform modules themselves are private.
 - **`libs/std`**: Standard library (allocators, I/O, strings, math), built on top of `sys`.
 - **`libs/rtl`**: Per-target runtime start objects (`crt.o`, `qrt.o`, `cqrt.o`).
 

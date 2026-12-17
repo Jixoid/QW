@@ -157,6 +157,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 						match scope.insert_import(name, kind, span) {
 							InsertResult::Inserted => {
 								progress = true;
+								scope.import[import_idx].bound.push(name);
 							}
 							InsertResult::AlreadyPresentSame => {}
 							InsertResult::Conflict(first_span) => {
@@ -179,6 +180,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 						for (name, kind, span) in items {
 							if !scope.contains_key(&name) {
 								scope.insert_import(name, kind, span);
+								scope.import[import_idx].bound.push(name);
 								progress = true;
 							}
 						}

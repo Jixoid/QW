@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use sys::linux::io::{IO};
+use sys::IO;
 
 
 pub iface Read {
@@ -25,18 +25,18 @@ pub struct Stderr {}
 
 impl Stdin: Read {
   pub fun read(&mut self, buf: &mut [u8]) -> ?usize {
-    IO::read(0, unsafe { buf.mut_ptr() }, buf.len())
+    IO::read(IO::stdin(), unsafe { buf.mut_ptr() }, buf.len())
   }
 }
 
 impl Stdout: Write {
   pub fun write(&mut self, buf: &[u8]) -> ?usize {
-    IO::write(1, unsafe { buf.ptr() }, buf.len())
+    IO::write(IO::stdout(), unsafe { buf.ptr() }, buf.len())
   }
 }
 
 impl Stderr: Write {
   pub fun write(&mut self, buf: &[u8]) -> ?usize {
-    IO::write(2, unsafe { buf.ptr() }, buf.len())
+    IO::write(IO::stderr(), unsafe { buf.ptr() }, buf.len())
   }
 }

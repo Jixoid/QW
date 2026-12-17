@@ -13,8 +13,6 @@
 //! `spirv-val --target-env vulkan1.3`. When `spirv-val` is not installed the validation step is
 //! skipped with a warning, and only the compilation is checked.
 
-#![cfg(target_os = "linux")]
-
 
 use std::{
 	fs,

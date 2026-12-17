@@ -12,6 +12,7 @@ use std::{num::NonZero, slice};
 use qwc_serial_macro::Encode;
 
 use qwc_arena::Arena;
+use qwc_string_interner::Sid;
 
 use crate::{
 	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimTypes, Rng, Thing, ThingId,
@@ -120,6 +121,7 @@ pub struct EagerData {
 	shader_meta: Vec<crate::ShaderMeta>,
 	local_tables: Vec<(ItemId, crate::LocalTable)>,
 	positions: rustc_hash::FxHashMap<AnyId, qwc_diagnostic::Span>,
+	reexports: Vec<(ItemId, Sid, crate::ReExport)>,
 }
 
 #[derive(Clone)]
@@ -156,6 +158,7 @@ impl Krate {
 				shader_meta: Vec::new(),
 				local_tables: Vec::new(),
 				positions: Default::default(),
+				reexports: Vec::new(),
 			})),
 		}
 	}
@@ -411,6 +414,21 @@ impl Krate {
 		match &mut self.data {
 			KrateData::Eager(eager) => eager.shader_meta.push(meta),
 			KrateData::Lazy(_) => panic!("cannot add shader metadata to a loaded crate"),
+		}
+	}
+
+	/// The names each namespace exports through `pub use`; a loaded crate has them in its exports.
+	pub fn reexports(&self) -> &[(ItemId, Sid, crate::ReExport)] {
+		match &self.data {
+			KrateData::Eager(eager) => &eager.reexports,
+			KrateData::Lazy(_) => &[],
+		}
+	}
+
+	pub fn push_reexport(&mut self, ns: ItemId, name: Sid, kind: crate::ReExport) {
+		match &mut self.data {
+			KrateData::Eager(eager) => eager.reexports.push((ns, name, kind)),
+			KrateData::Lazy(_) => panic!("cannot add a re-export to a loaded crate"),
 		}
 	}
 

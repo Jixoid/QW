@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// types
+pub using HANDLE = usize;
+pub using DWORD = u32;
+pub using BOOL = i32;
+
+
+// constants
+pub let STD_INPUT_HANDLE: u32 = 4294967286;
+pub let STD_OUTPUT_HANDLE: u32 = 4294967285;
+pub let STD_ERROR_HANDLE: u32 = 4294967284;
+
+pub let GENERIC_READ: u32 = 2147483648;
+pub let GENERIC_WRITE: u32 = 1073741824;
+
+pub let FILE_SHARE_READ: u32 = 1;
+pub let FILE_SHARE_WRITE: u32 = 2;
+
+pub let OPEN_EXISTING: u32 = 3;
+pub let OPEN_ALWAYS: u32 = 4;
+
+pub let FILE_ATTRIBUTE_NORMAL: u32 = 128;
+
+pub let MEM_COMMIT: u32 = 4096;
+pub let MEM_RESERVE: u32 = 8192;
+pub let MEM_RELEASE: u32 = 32768;
+
+pub let PAGE_NOACCESS: u32 = 1;
+pub let PAGE_READONLY: u32 = 2;
+pub let PAGE_READWRITE: u32 = 4;
+pub let PAGE_EXECUTE: u32 = 16;
+pub let PAGE_EXECUTE_READ: u32 = 32;
+pub let PAGE_EXECUTE_READWRITE: u32 = 64;
+
+
+// functions
+![C]
+pub fun GetStdHandle(std_handle: u32) -> usize;
+
+![C]
+pub fun CreateFileA(
+  name: ^u8,
+  access: u32,
+  share: u32,
+  security: usize,
+  disposition: u32,
+  attributes: u32,
+  template: usize,
+) -> usize;
+
+![C]
+pub fun ReadFile(file: usize, buf: ^mut u8, count: u32, read: usize, overlapped: usize) -> i32;
+
+![C]
+pub fun WriteFile(file: usize, buf: ^u8, count: u32, written: usize, overlapped: usize) -> i32;
+
+![C]
+pub fun CloseHandle(handle: usize) -> i32;
+
+![C]
+pub fun VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize;
+
+![C]
+pub fun VirtualFree(addr: usize, size: usize, free_type: u32) -> i32;

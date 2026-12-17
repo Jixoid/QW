@@ -495,7 +495,7 @@ fun use_them(s: String, o: ?i32) {
 }
 "#;
 
-// `std` reaches the system through `sys::linux`.
+// `std` reaches the system through `sys`, built here for the host.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[tokio::test]
 async fn members_of_library_and_generic_types() {

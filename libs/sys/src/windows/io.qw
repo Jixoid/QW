@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::cmp::*;
+use crate::base::io::{OpenFlags, IO as BaseIO};
+use crate::windows::kernel32::*;
+
+
+pub struct IO {}
+
+
+// function
+impl IO: BaseIO {
+  type FD = usize;
+
+  pub fun stdin() -> usize { GetStdHandle(STD_INPUT_HANDLE) }
+  pub fun stdout() -> usize { GetStdHandle(STD_OUTPUT_HANDLE) }
+  pub fun stderr() -> usize { GetStdHandle(STD_ERROR_HANDLE) }
+
+
+  pub fun open(path: ^u8, flag: OpenFlags) -> ?usize {
+    var access: u32 = 0 as u32;
+    if flag >< OpenFlags::Read { access = access | GENERIC_READ; }
+    if flag >< OpenFlags::Write { access = access | GENERIC_WRITE; }
+
+    var disposition: u32 = OPEN_EXISTING;
+    if flag >< OpenFlags::Create { disposition = OPEN_ALWAYS; }
+
+    let handle = CreateFileA(
+      path,
+      access,
+      FILE_SHARE_READ | FILE_SHARE_WRITE,
+      0 as usize,
+      disposition,
+      FILE_ATTRIBUTE_NORMAL,
+      0 as usize,
+    );
+
+    // INVALID_HANDLE_VALUE is -1.
+    if handle as isize != -1 as isize { handle }
+  }
+
+
+  pub fun read(fd: usize, buf: ^mut u8, count: usize) -> ?usize {
+    var done: u32 = 0 as u32;
+    let ok = ReadFile(fd, buf, clamp(count), unsafe { done.&mut as usize }, 0 as usize);
+
+    if ok != 0 { done as usize }
+  }
+
+  pub fun write(fd: usize, buf: ^u8, count: usize) -> ?usize {
+    var done: u32 = 0 as u32;
+    let ok = WriteFile(fd, buf, clamp(count), unsafe { done.&mut as usize }, 0 as usize);
+
+    if ok != 0 { done as usize }
+  }
+
+
+  pub fun close(fd: usize) -> bool {
+    CloseHandle(fd) != 0
+  }
+}
+
+
+// ReadFile / WriteFile move at most a DWORD of bytes in one call.
+fun clamp(count: usize) -> u32 {
+  let max: usize = 4294967295;
+  if count > max { ret max as u32; }
+  count as u32
+}

@@ -10,7 +10,6 @@
 
 //! Runs compute shaders written in QW on a Vulkan device and checks what they write. Each test
 //! is skipped, with a note, when the machine has no Vulkan 1.3 device.
-#![cfg(target_os = "linux")]
 
 
 use std::ffi::CStr;
