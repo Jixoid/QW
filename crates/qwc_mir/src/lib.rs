@@ -15,6 +15,7 @@ pub use dump::Dump;
 use qwc_diagnostic::Span;
 use qwc_hir as hir;
 use qwc_string_interner::Sid;
+use rustc_hash::FxHashMap;
 
 
 /// Index of a local variable or compiler temporary in a [`Body`].
@@ -34,6 +35,8 @@ pub struct LocalDecl {
 	pub span: Span,
 	pub is_param: bool,
 	pub is_temp: bool,
+	/// If `Some(item)`, this local aliases a module-level global variable (`ItemKind::Variable`).
+	pub global: Option<hir::ItemId>,
 }
 
 
@@ -84,7 +87,17 @@ pub enum BorrowKind {
 pub enum Operand {
 	Copy(Place),
 	Move(Place),
-	Const,
+	/// Constant/global/fn-item/builtin leaf expression from HIR (`None` = unit).
+	Const(Option<hir::ExprId>),
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum AggregateKind {
+	Struct,
+	Tuple,
+	Array,
+	Variant(u32),
 }
 
 
@@ -104,12 +117,26 @@ pub enum Rvalue {
 	},
 	Aggregate {
 		ty: hir::TypeId,
+		kind: AggregateKind,
 		operands: Vec<Operand>,
 	},
-	Unary(Operand),
-	Binary(Operand, Operand),
-	Cast(Operand),
-	Op(Vec<Operand>),
+	Unary {
+		expr: hir::ExprId,
+		op: Operand,
+	},
+	Binary {
+		expr: hir::ExprId,
+		lhs: Operand,
+		rhs: Operand,
+	},
+	Cast {
+		expr: hir::ExprId,
+		op: Operand,
+	},
+	Op {
+		expr: hir::ExprId,
+		ops: Vec<Operand>,
+	},
 }
 
 
@@ -136,6 +163,18 @@ pub struct Statement {
 }
 
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum MergeInfo {
+	Selection {
+		merge_bb: BlockId,
+	},
+	Loop {
+		merge_bb: BlockId,
+		continue_bb: BlockId,
+	},
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminatorKind {
 	Goto(BlockId),
@@ -150,8 +189,11 @@ pub enum TerminatorKind {
 		dest: Option<Place>,
 		target: Option<BlockId>,
 		ret_lifetime: hir::Lifetime,
+		call_expr: hir::ExprId,
 	},
-	Return,
+	Return(Option<Operand>),
+	Trap,
+	GpuDiscard,
 	Unreachable,
 }
 
@@ -166,6 +208,7 @@ pub struct Terminator {
 pub struct BasicBlock {
 	pub stmts: Vec<Statement>,
 	pub term: Terminator,
+	pub merge: Option<MergeInfo>,
 }
 
 
@@ -192,12 +235,20 @@ pub struct Body {
 #[derive(Debug, Default)]
 pub struct Krate {
 	pub bodies: Vec<Body>,
+	pub item_to_body: FxHashMap<hir::ItemId, usize>,
+	/// Maps a struct/variant `DefPathId` implementing `Drop` to its `Drop::drop(self)` `ItemId`.
+	pub drop_fns: FxHashMap<hir::DefPathId, hir::ItemId>,
 }
 
 impl Krate {
 	pub fn push_body(&mut self, body: Body) -> usize {
 		let idx = self.bodies.len();
+		self.item_to_body.insert(body.item, idx);
 		self.bodies.push(body);
 		idx
+	}
+
+	pub fn body_for(&self, item: hir::ItemId) -> Option<&Body> {
+		self.item_to_body.get(&item).map(|&idx| &self.bodies[idx])
 	}
 }

@@ -9,6 +9,7 @@
 
 
 use core::gpu::*;
+use core::marker::Copy;
 
 
 // The vertex stage of a PBR mesh: vertices, instances and joint matrices are pulled from buffer
@@ -27,6 +28,9 @@ struct Instance {
 	pub first_joint: u32;
 	pub material: u32;
 }
+
+impl Vertex: Copy {}
+impl Instance: Copy {}
 
 struct Camera {
 	pub view_proj: mat4;

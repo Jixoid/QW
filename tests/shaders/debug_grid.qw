@@ -9,6 +9,7 @@
 
 
 use core::gpu::*;
+use core::marker::Copy;
 
 
 // An infinite grid on the ground plane: each pixel finds where its view ray meets `y = 0`, draws
@@ -19,6 +20,8 @@ struct Scene {
 	pub inv_view_proj: mat4;
 	pub camera: vec4;
 }
+
+impl Scene: Copy {}
 
 struct Push {
 	pub scene: BufPtr<Scene>;

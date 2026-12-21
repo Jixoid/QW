@@ -24,6 +24,7 @@ use crate::{SymbLow, ty_interner::TypeInterner};
 pub struct Ctx<'ast, 'hir, 'mir, 'a> {
 	pub src: &'hir hir::Krate,
 	pub deps: &'hir hir::Deps,
+	pub mir: Option<&'hir qwc_mir::Krate>,
 	pub sin: &'ast StrInterner,
 	pub cre: &'mir mut mir::Krate,
 	pub tin: &'mir mut TypeInterner<'a>,
@@ -83,9 +84,11 @@ pub struct CacheMap {
 pub struct LGen;
 
 impl<'ast, 'hir, 'a> LGen {
+	#[allow(clippy::too_many_arguments)]
 	pub fn low(
 		src: &'hir hir::Krate,
 		deps: &'hir hir::Deps,
+		hmir: Option<&'hir qwc_mir::Krate>,
 		sin: &'ast StrInterner,
 		layinfo: &'a LayoutInfo,
 		expmaps: &'hir [ExportMap],
@@ -121,6 +124,7 @@ impl<'ast, 'hir, 'a> LGen {
 			dialect,
 			src,
 			deps,
+			mir: hmir,
 			sin,
 			expmaps,
 		};

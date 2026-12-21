@@ -657,7 +657,7 @@ impl ExprLow {
 
 
 	// MemRef
-	fn low_global_ref(ctx: &mut Ctx, sum: &mut Summary, item: hir::ItemId) -> Status<Value> {
+	pub(crate) fn low_global_ref(ctx: &mut Ctx, sum: &mut Summary, item: hir::ItemId) -> Status<Value> {
 		let item = SymbLow::low(ctx, sum, item)?.unwrap();
 
 

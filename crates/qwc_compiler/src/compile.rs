@@ -251,9 +251,11 @@ pub fn build_mir_krate(
 	Ok((mir_cre, time))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_lir_krate(
 	hir_cre: &hir::Krate,
 	deps: &hir::Deps,
+	mir_cre: Option<&mir::Krate>,
 	sin: &StrInterner,
 	far: &Files,
 	layinfo: &lir::LayoutInfo,
@@ -261,7 +263,7 @@ pub fn build_lir_krate(
 	dialect: DialectOption,
 ) -> Result<(lir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let (lir_cre, sum) = LGen::low(hir_cre, deps, sin, layinfo, expmaps, dialect);
+	let (lir_cre, sum) = LGen::low(hir_cre, deps, mir_cre, sin, layinfo, expmaps, dialect);
 	let time = now.elapsed();
 
 	if !sum.is_empty() {
@@ -898,6 +900,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	let (lir_cre, time_pass4_lgen) = build_lir_krate(
 		hir_cre,
 		&deps,
+		Some(&mir_cre),
 		&sin,
 		&far,
 		&lir_layinfo,
@@ -952,9 +955,11 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if should_link && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
+		let (core_mir, _) = build_mir_krate(deps.get(core_cid), &deps, &sin, &far)?;
 		let (core_lir, _) = build_lir_krate(
 			deps.get(core_cid),
 			&deps,
+			Some(&core_mir),
 			&sin,
 			&far,
 			&lir_layinfo,

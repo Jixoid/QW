@@ -11,8 +11,8 @@
 use qwc_diagnostic::Span;
 use qwc_hir as hir;
 use qwc_mir::{
-	BasicBlock, BlockId, Body, LocalDecl, LocalId, Place, Rvalue, Statement, StatementKind,
-	Terminator, TerminatorKind,
+	BasicBlock, BlockId, Body, LocalDecl, LocalId, MergeInfo, Operand, Place, Rvalue, Statement,
+	StatementKind, Terminator, TerminatorKind,
 };
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
@@ -66,6 +66,7 @@ impl MirBuilder {
 				kind: TerminatorKind::Unreachable,
 				span,
 			},
+			merge: None,
 		};
 		let mut root_scope = Vec::new();
 		for idx in 0..param_count {
@@ -97,6 +98,7 @@ impl MirBuilder {
 				kind: TerminatorKind::Unreachable,
 				span,
 			},
+			merge: None,
 		});
 		self.terminated.push(false);
 		id
@@ -119,8 +121,25 @@ impl MirBuilder {
 			span,
 			is_param: false,
 			is_temp: true,
+			global: None,
 		});
 		self.push_stmt(StatementKind::StorageLive(id), span);
+		id
+	}
+
+	/// Creates a synthetic local aliasing a module-level global variable (`ItemKind::Variable`)
+	/// so assignments, field/index projections, and borrows of globals work uniformly.
+	pub fn global_local(&mut self, item: hir::ItemId, ty: hir::TypeId, span: Span) -> LocalId {
+		let id = LocalId(self.locals.len() as u32);
+		self.locals.push(LocalDecl {
+			name: None,
+			ty,
+			ism: true,
+			span,
+			is_param: false,
+			is_temp: true,
+			global: Some(item),
+		});
 		id
 	}
 
@@ -200,6 +219,10 @@ impl MirBuilder {
 		self.push_stmt(StatementKind::Assign { place, rvalue }, span);
 	}
 
+	pub fn set_merge(&mut self, merge: MergeInfo) {
+		self.blocks[self.cur_bb.0 as usize].merge = Some(merge);
+	}
+
 	pub fn terminate(&mut self, kind: TerminatorKind, span: Span) {
 		if self.is_terminated() {
 			return;
@@ -212,10 +235,10 @@ impl MirBuilder {
 		self.return_locals.push(local);
 	}
 
-	pub fn finish(mut self) -> Body {
+	pub fn finish(mut self, tail_ret: Option<Operand>) -> Body {
 		if !self.is_terminated() {
 			self.emit_unwind_scopes(0, self.span);
-			self.terminate(TerminatorKind::Return, self.span);
+			self.terminate(TerminatorKind::Return(tail_ret), self.span);
 		}
 		Body {
 			item: self.item,

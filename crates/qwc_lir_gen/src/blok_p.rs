@@ -27,10 +27,21 @@ impl BlokLow {
 	pub fn low_fn(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
+		item_id: hir::ItemId,
 		id: hir::ExprId,
 		is_ret_unit: bool,
 		param_tys: &[mir::TypeId],
 	) -> Status<(mir::BlokId, mir::BlokRng)> {
+		// Lower CPU/LLVM function bodies directly from high-level `qwc_mir` (with Drop elaboration).
+		if !ctx.dialect.intersects(
+			qwc_target::DialectOption::DENY_STACK
+				| qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES,
+		) && let Some(mir_krate) = ctx.mir
+			&& let Some(body) = mir_krate.body_for(item_id)
+		{
+			return crate::mir_body::low_mir_body(ctx, sum, body, is_ret_unit, param_tys);
+		}
+
 		let mut fbld = FunBuilder::new(ctx);
 
 		// Args

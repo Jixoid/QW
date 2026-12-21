@@ -270,7 +270,7 @@ impl SymbLow {
 				ctx.cre.set_param_alias(symb, aliases);
 			}
 		}
-		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
+		let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &param_tys)?;
 		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
 		if let Some(stage) = shader {
 			Self::entry_point(ctx, sum, id, kind, symb, stage)?;
@@ -469,7 +469,7 @@ impl SymbLow {
 		};
 
 		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, None);
-		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
+		let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &param_tys)?;
 		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
 
 		Success(symb)

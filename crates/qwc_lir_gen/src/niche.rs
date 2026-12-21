@@ -801,6 +801,7 @@ mod tests {
 		let mut ctx = Ctx {
 			src: &hcre,
 			deps: &deps,
+			mir: None,
 			sin: &sin,
 			cre: &mut mcre,
 			tin: &mut tin,

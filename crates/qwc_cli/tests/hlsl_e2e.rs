@@ -126,11 +126,14 @@ fn hlsl_bda_and_bindless_textures() {
 	let hlsl = env.compile(
 		r#"
 use core::gpu::*;
+use core::marker::Copy;
 
 ![layout: scalar]
 struct Data {
 	pub color: vec4;
 }
+
+impl Data: Copy {}
 
 ![layout: scalar]
 struct Push {

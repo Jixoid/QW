@@ -1,0 +1,1487 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use qwc_diagnostic::{
+	Status::{self, Success},
+	Summary,
+};
+use qwc_hir as hir;
+use qwc_lir::{self as lir, PushOkApi, Value};
+use qwc_mir as hmir;
+use rustc_hash::FxHashMap;
+
+use crate::{
+	Ctx, ExprLow, SymbLow,
+	builder::{BlockHandle, ExprEmit, FunBuilder, LocalBinding, RawMerge, RawTerminator},
+	type_p::TypeLow,
+};
+
+
+/// Lowers a high-level `qwc_mir::Body` (including elaborated `Drop` statements and conditional
+/// drop flags) directly into SSA `qwc_lir` basic blocks.
+pub fn low_mir_body(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	body: &hmir::Body,
+	is_ret_unit: bool,
+	param_tys: &[lir::TypeId],
+) -> Status<(lir::BlokId, lir::BlokRng)> {
+	let mut fbld = FunBuilder::new(ctx);
+
+	// 1. Pre-create LIR basic block handles matching `body.blocks` 1-to-1.
+	let mut bb_handles = Vec::with_capacity(body.blocks.len());
+	bb_handles.push(BlockHandle(0));
+	for _ in 1..body.blocks.len() {
+		bb_handles.push(fbld.create_block());
+	}
+
+	// 2. Bind parameters and allocate stack slots for non-ZST locals in entry block (bb0).
+	fbld.switch_to(bb_handles[0]);
+	let mut local_hir_tys: Vec<hir::TypeId> = Vec::with_capacity(body.locals.len());
+	let mut local_lir_tys: Vec<lir::TypeId> = Vec::with_capacity(body.locals.len());
+
+	for (idx, loc) in body.locals.iter().enumerate() {
+		local_hir_tys.push(loc.ty);
+		let lir_ty = if idx < param_tys.len() {
+			param_tys[idx]
+		} else {
+			TypeLow::low(ctx, sum, loc.ty)?
+		};
+		local_lir_tys.push(lir_ty);
+
+		if let Some(g_item) = loc.global {
+			let gptr = ExprLow::low_global_ref(ctx, sum, g_item)?;
+			fbld.set_local_slot(idx as u32, gptr);
+		} else if idx < param_tys.len() {
+			if fbld.binds_as_value(ctx, lir_ty) {
+				fbld.set_local_value(idx as u32, Value::Param(idx as u32));
+			} else {
+				let slot = fbld.build_alloca(lir_ty);
+				fbld.set_local_slot(idx as u32, slot);
+				fbld.build_store(slot, lir_ty, Value::Param(idx as u32));
+			}
+		} else if !is_zst_hir(ctx, loc.ty) {
+			let slot = fbld.build_alloca(lir_ty);
+			fbld.set_local_slot(idx as u32, slot);
+		} else {
+			fbld.set_local_value(idx as u32, Value::Const(lir::Const::Unit));
+		}
+	}
+
+	// 3. Allocate runtime `bool` drop flags for any local with a conditional `Drop`.
+	let bool_ty = ctx.tin.ty_bool();
+	let mut drop_flags: FxHashMap<u32, Value> = FxHashMap::default();
+	for bb in &body.blocks {
+		for stmt in &bb.stmts {
+			if let hmir::StatementKind::Drop {
+				place,
+				conditional: true,
+			} = &stmt.kind
+				&& place.is_local()
+			{
+				let lidx = place.local.0;
+				drop_flags.entry(lidx).or_insert_with(|| {
+					let slot = fbld.build_alloca(bool_ty);
+					let init = lidx < body.param_count;
+					fbld.build_store(slot, bool_ty, Value::Const(lir::Const::Bool(init)));
+					slot
+				});
+			}
+		}
+	}
+
+	// 4. Lower every MIR basic block in order.
+	for (bi, bb) in body.blocks.iter().enumerate() {
+		fbld.switch_to(bb_handles[bi]);
+
+		if let Some(m) = bb.merge {
+			let raw = match m {
+				hmir::MergeInfo::Selection { merge_bb } => RawMerge::Selection {
+					merge_bb: bb_handles[merge_bb.0 as usize],
+				},
+				hmir::MergeInfo::Loop {
+					merge_bb,
+					continue_bb,
+				} => RawMerge::Loop {
+					merge_bb: bb_handles[merge_bb.0 as usize],
+					continue_bb: bb_handles[continue_bb.0 as usize],
+				},
+			};
+			fbld.set_merge(raw);
+		}
+
+		for stmt in &bb.stmts {
+			if fbld.is_current_terminated() {
+				break;
+			}
+			match &stmt.kind {
+				hmir::StatementKind::StorageLive(_)
+				| hmir::StatementKind::StorageDead(_)
+				| hmir::StatementKind::Nop => {}
+
+				hmir::StatementKind::Drop { place, conditional } => {
+					if let Some(&flag_slot) = place
+						.is_local()
+						.then(|| drop_flags.get(&place.local.0))
+						.flatten()
+					{
+						if *conditional {
+							let flag = fbld.build_load(flag_slot, bool_ty);
+							let drop_bb = fbld.create_block();
+							let cont_bb = fbld.create_block();
+							fbld.terminate(RawTerminator::Branch {
+								cond: flag,
+								then_bb: drop_bb,
+								else_bb: cont_bb,
+							});
+							fbld.switch_to(drop_bb);
+							fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
+							let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
+							emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
+							if !fbld.is_current_terminated() {
+								fbld.terminate(RawTerminator::Jump(cont_bb));
+							}
+							fbld.switch_to(cont_bb);
+						} else {
+							fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
+							let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
+							emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
+						}
+					} else {
+						let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
+						emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
+					}
+				}
+
+				hmir::StatementKind::Assign { place, rvalue } => {
+					let val = eval_rvalue(ctx, sum, &mut fbld, &local_hir_tys, rvalue)?;
+					clear_moved_rvalue_flags(&mut fbld, &drop_flags, bool_ty, rvalue);
+
+					if let Some(v) = val {
+						store_place(ctx, sum, &mut fbld, &local_hir_tys, &local_lir_tys, place, v)?;
+					}
+					if place.is_local()
+						&& let Some(&flag_slot) = drop_flags.get(&place.local.0)
+					{
+						fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(true)));
+					}
+				}
+			}
+		}
+
+		if fbld.is_current_terminated() {
+			continue;
+		}
+
+		match &bb.term.kind {
+			hmir::TerminatorKind::Goto(target) => {
+				fbld.terminate(RawTerminator::Jump(bb_handles[target.0 as usize]));
+			}
+			hmir::TerminatorKind::Switch {
+				discr,
+				then_bb,
+				else_bb,
+			} => {
+				let cond = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, discr)?
+					.unwrap_or(Value::Const(lir::Const::Bool(false)));
+				clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, discr);
+				fbld.terminate(RawTerminator::Branch {
+					cond,
+					then_bb: bb_handles[then_bb.0 as usize],
+					else_bb: bb_handles[else_bb.0 as usize],
+				});
+			}
+			hmir::TerminatorKind::Call {
+				callee,
+				args,
+				dest,
+				target,
+				call_expr,
+				..
+			} => {
+				let ret_val = match ctx.src.get(*call_expr).kind {
+					hir::ExprKind::IfaceCall {
+						iface_ty,
+						method_idx,
+						fn_ty,
+						..
+					} => {
+						let mut evaled = Vec::with_capacity(args.len());
+						for a in args {
+							evaled.push(
+								eval_operand(ctx, sum, &mut fbld, &local_hir_tys, a)?
+									.unwrap_or(Value::Const(lir::Const::Unit)),
+							);
+							clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, a);
+						}
+						let this_ty = operand_hir_ty(ctx, &local_hir_tys, &args[0]);
+						let res = emit_iface_call(
+							ctx, sum, &mut fbld, evaled[0], this_ty, iface_ty, method_idx, fn_ty,
+							&evaled[1..],
+						)?;
+						Some(res)
+					}
+					_ => {
+						let callee_val = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, callee)?.unwrap();
+						clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, callee);
+						let mut call_args = Vec::with_capacity(args.len());
+						for a in args {
+							let v = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, a)?
+								.unwrap_or(Value::Const(lir::Const::Unit));
+							clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, a);
+							call_args.push(v.push(ctx.cre));
+						}
+						let args_rng = ctx.cre.extra(&call_args);
+						let res = lir::Expr::Call {
+							callee: callee_val,
+							args: args_rng,
+						}
+						.emit(&mut fbld)
+						.unwrap();
+						Some(res.into())
+					}
+				};
+
+				if let (Some(d), Some(v)) = (dest, ret_val) {
+					store_place(ctx, sum, &mut fbld, &local_hir_tys, &local_lir_tys, d, v)?;
+					if d.is_local()
+						&& let Some(&flag_slot) = drop_flags.get(&d.local.0)
+					{
+						fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(true)));
+					}
+				}
+
+				if let Some(t) = target {
+					fbld.terminate(RawTerminator::Jump(bb_handles[t.0 as usize]));
+				} else {
+					fbld.terminate(RawTerminator::Unreachable);
+				}
+			}
+			hmir::TerminatorKind::Return(val) => {
+				let ret_val = if is_ret_unit {
+					None
+				} else if let Some(op) = val {
+					eval_operand(ctx, sum, &mut fbld, &local_hir_tys, op)?
+				} else {
+					None
+				};
+				fbld.terminate(RawTerminator::Return(ret_val));
+			}
+			hmir::TerminatorKind::Trap => {
+				fbld.terminate(RawTerminator::Trap);
+			}
+			hmir::TerminatorKind::GpuDiscard => {
+				lir::Expr::Demote.emit(&mut fbld);
+				fbld.terminate(RawTerminator::Unreachable);
+			}
+			hmir::TerminatorKind::Unreachable => {
+				fbld.terminate(RawTerminator::Unreachable);
+			}
+		}
+	}
+
+	Success(fbld.finish(ctx.cre, is_ret_unit))
+}
+
+
+fn is_zst_hir(ctx: &Ctx, ty: hir::TypeId) -> bool {
+	matches!(ctx.get(ty).kind, hir::TypeKind::Unit | hir::TypeKind::Never)
+}
+
+fn clear_moved_operand_flag(
+	fbld: &mut FunBuilder,
+	drop_flags: &FxHashMap<u32, Value>,
+	bool_ty: lir::TypeId,
+	op: &hmir::Operand,
+) {
+	if let hmir::Operand::Move(p) = op
+		&& p.is_local()
+		&& let Some(&flag_slot) = drop_flags.get(&p.local.0)
+	{
+		fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
+	}
+}
+
+fn clear_moved_rvalue_flags(
+	fbld: &mut FunBuilder,
+	drop_flags: &FxHashMap<u32, Value>,
+	bool_ty: lir::TypeId,
+	rv: &hmir::Rvalue,
+) {
+	match rv {
+		hmir::Rvalue::Use(op) | hmir::Rvalue::Unary { op, .. } | hmir::Rvalue::Cast { op, .. } => {
+			clear_moved_operand_flag(fbld, drop_flags, bool_ty, op);
+		}
+		hmir::Rvalue::Binary { lhs, rhs, .. } => {
+			clear_moved_operand_flag(fbld, drop_flags, bool_ty, lhs);
+			clear_moved_operand_flag(fbld, drop_flags, bool_ty, rhs);
+		}
+		hmir::Rvalue::Aggregate { operands, .. } | hmir::Rvalue::Op { ops: operands, .. } => {
+			for op in operands {
+				clear_moved_operand_flag(fbld, drop_flags, bool_ty, op);
+			}
+		}
+		hmir::Rvalue::Ref { .. } | hmir::Rvalue::Reborrow { .. } => {}
+	}
+}
+
+/// Emits runtime `Drop::drop(self)` calls for `hir_ty` stored at `place_ptr`.
+fn emit_drop_place(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	place_ptr: Value,
+	hir_ty: hir::TypeId,
+) -> Status<()> {
+	let Some(mir_krate) = ctx.mir else {
+		return Success(());
+	};
+	let ty_node = *ctx.get(hir_ty);
+
+	// 1. Direct `impl T: Drop` -> call `Drop::drop(val)`.
+	if let Some(path) = ty_node.path() {
+		let drop_item = mir_krate.drop_fns.get(&path).copied().or_else(|| {
+			if let hir::DefPath::Spec { origin, .. } = *ctx.get(path) {
+				let orig_path = match origin {
+					hir::SpecOrigin::Item(id) => Some(ctx.get(id).path),
+					hir::SpecOrigin::Type(id) => ctx.get(id).path(),
+				};
+				orig_path.and_then(|p| mir_krate.drop_fns.get(&p).copied())
+			} else {
+				None
+			}
+		});
+		if let Some(drop_fn_id) = drop_item {
+			let lir_ty = TypeLow::low(ctx, sum, hir_ty)?;
+			let val = if is_zst_hir(ctx, hir_ty) {
+				Value::Const(lir::Const::Unit)
+			} else {
+				fbld.build_load(place_ptr, lir_ty)
+			};
+			let callee = ExprLow::low_global_ref(ctx, sum, drop_fn_id)?;
+			let arg_id = val.push(ctx.cre);
+			let args = ctx.cre.extra(&[arg_id]);
+			lir::Expr::Call { callee, args }.emit(fbld);
+			return Success(());
+		}
+	}
+
+	// 2. Structural field/element drops (structs & tuples).
+	match ty_node.kind {
+		hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
+			let lir_struct_ty = TypeLow::low(ctx, sum, hir_ty)?;
+			let field_tys: Vec<hir::TypeId> = {
+				let krate = ctx.get_krate(hir_ty.cid());
+				krate
+					.extra_get(fields)
+					.filter_map(|fid| match *krate.get(fid) {
+						hir::Thing::NamedType(_, fty) => Some(fty),
+						_ => None,
+					})
+					.collect()
+			};
+			for (idx, fty) in field_tys.into_iter().enumerate() {
+				let fptr = fbld
+					.emit(lir::Expr::Gep {
+						target: place_ptr,
+						kind: lir_struct_ty,
+						idx: idx as u32,
+					})
+					.unwrap();
+				emit_drop_place(ctx, sum, fbld, fptr.into(), fty)?;
+			}
+		}
+		hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => {
+			let lir_tuple_ty = TypeLow::low(ctx, sum, hir_ty)?;
+			let elem_tys: Vec<hir::TypeId> = ctx.get_krate(hir_ty.cid()).extra_get(elems).collect();
+			for (idx, ety) in elem_tys.into_iter().enumerate() {
+				let eptr = fbld
+					.emit(lir::Expr::Gep {
+						target: place_ptr,
+						kind: lir_tuple_ty,
+						idx: idx as u32,
+					})
+					.unwrap();
+				emit_drop_place(ctx, sum, fbld, eptr.into(), ety)?;
+			}
+		}
+		_ => {}
+	}
+
+	Success(())
+}
+
+fn operand_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], op: &hmir::Operand) -> hir::TypeId {
+	match op {
+		hmir::Operand::Copy(p) | hmir::Operand::Move(p) => place_hir_ty(ctx, local_hir_tys, p),
+		hmir::Operand::Const(Some(eid)) => ctx.src.get(*eid).ety,
+		hmir::Operand::Const(None) => local_hir_tys[0],
+	}
+}
+
+fn place_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], place: &hmir::Place) -> hir::TypeId {
+	let mut cur_ty = local_hir_tys[place.local.0 as usize];
+	for proj in &place.proj {
+		let krate = ctx.get_krate(cur_ty.cid());
+		match (proj, krate.get(cur_ty).kind) {
+			(hmir::Projection::Deref, hir::TypeKind::Ref { kind, .. } | hir::TypeKind::Ptr { kind, .. }) => {
+				cur_ty = kind;
+			}
+			(
+				hmir::Projection::Field(idx),
+				hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. },
+			) => {
+				let fid = krate.extra_get(fields).nth(*idx as usize).unwrap();
+				let hir::Thing::NamedType(_, fty) = *ctx.get(fid) else {
+					unreachable!()
+				};
+				cur_ty = fty;
+			}
+			(
+				hmir::Projection::Field(idx),
+				hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. },
+			) => {
+				cur_ty = krate.extra_get(elems).nth(*idx as usize).unwrap();
+			}
+			(
+				hmir::Projection::Index(_),
+				hir::TypeKind::Array(elem, _) | hir::TypeKind::Slice(elem),
+			) => {
+				cur_ty = elem;
+			}
+			(hmir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
+				cur_ty = crate::niche::variant_payloads(ctx, cur_ty)[*case as usize];
+			}
+			_ => break,
+		}
+	}
+	cur_ty
+}
+
+/// Computes the address (`Value` pointer) of `place` and its HIR type.
+fn lower_place_ptr(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	place: &hmir::Place,
+) -> Status<(Value, hir::TypeId)> {
+	let mut cur_ty = local_hir_tys[place.local.0 as usize];
+	let mut cur_ptr = match fbld.get_local(place.local.0) {
+		Some(LocalBinding::StackSlot(slot)) => slot,
+		Some(LocalBinding::Value(val)) => {
+			if place.proj.is_empty() {
+				return Success((val, cur_ty));
+			}
+			// Spill value to temp slot if we need to project through it.
+			let lty = TypeLow::low(ctx, sum, cur_ty)?;
+			let slot = fbld.build_alloca(lty);
+			fbld.build_store(slot, lty, val);
+			slot
+		}
+		None => panic!("MIR local _{} not bound in LIR builder", place.local.0),
+	};
+
+	for proj in &place.proj {
+		let cur_kind = ctx.get(cur_ty).kind;
+		match (proj, cur_kind) {
+			(
+				hmir::Projection::Deref,
+				hir::TypeKind::Ref { kind: inner, .. } | hir::TypeKind::Ptr { kind: inner, .. },
+			) => {
+				let ref_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
+				let ref_val = fbld.build_load(cur_ptr, ref_lir_ty);
+				if matches!(ctx.get(inner).kind, hir::TypeKind::Slice(..) | hir::TypeKind::Str) {
+					// Fat pointer: extract data pointer (field 0).
+					let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+					let slot = fbld.build_alloca(ref_lir_ty);
+					fbld.build_store(slot, ref_lir_ty, ref_val);
+					let f0 = fbld
+						.emit(lir::Expr::Gep {
+							target: slot,
+							kind: ref_lir_ty,
+							idx: 0,
+						})
+						.unwrap();
+					cur_ptr = fbld.build_load(f0.into(), ptr_ty);
+				} else {
+					cur_ptr = ref_val;
+				}
+				cur_ty = inner;
+			}
+			(
+				hmir::Projection::Field(idx),
+				hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. },
+			) => {
+				let struct_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
+				let fptr = fbld
+					.emit(lir::Expr::Gep {
+						target: cur_ptr,
+						kind: struct_lir_ty,
+						idx: *idx,
+					})
+					.unwrap();
+				cur_ptr = fptr.into();
+				let fid = ctx
+					.get_krate(cur_ty.cid())
+					.extra_get(fields)
+					.nth(*idx as usize)
+					.unwrap();
+				let hir::Thing::NamedType(_, fty) = *ctx.get(fid) else {
+					unreachable!()
+				};
+				cur_ty = fty;
+			}
+			(
+				hmir::Projection::Field(idx),
+				hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. },
+			) => {
+				let tup_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
+				let fptr = fbld
+					.emit(lir::Expr::Gep {
+						target: cur_ptr,
+						kind: tup_lir_ty,
+						idx: *idx,
+					})
+					.unwrap();
+				cur_ptr = fptr.into();
+				cur_ty = ctx
+					.get_krate(cur_ty.cid())
+					.extra_get(elems)
+					.nth(*idx as usize)
+					.unwrap();
+			}
+			(
+				hmir::Projection::Index(idx_local),
+				hir::TypeKind::Array(elem, _) | hir::TypeKind::Slice(elem),
+			) => {
+				let idx_val = eval_operand(
+					ctx,
+					sum,
+					fbld,
+					local_hir_tys,
+					&hmir::Operand::Copy(hmir::Place::from_local(*idx_local)),
+				)?
+				.unwrap();
+				let elem_lir_ty = TypeLow::low(ctx, sum, elem)?;
+				let eptr = fbld
+					.emit(lir::Expr::GepDyn {
+						target: cur_ptr,
+						kind: elem_lir_ty,
+						idx: idx_val,
+					})
+					.unwrap();
+				cur_ptr = eptr.into();
+				cur_ty = elem;
+			}
+			(hmir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
+				let shape = crate::VariantShape::of(ctx, sum, cur_ty)?;
+				let cty = crate::niche::variant_payloads(ctx, cur_ty)[*case as usize];
+				let cty_lir = TypeLow::low(ctx, sum, cty)?;
+				if is_zst_hir(ctx, cty) || ctx.cre.get(cty_lir).layout.is_zst() {
+					cur_ptr = Value::Const(lir::Const::Unit);
+				} else {
+					let payload_val = shape.payload(ctx, fbld, cur_ptr, *case);
+					let slot = fbld.build_alloca(cty_lir);
+					fbld.build_store(slot, cty_lir, payload_val);
+					cur_ptr = slot;
+				}
+				cur_ty = cty;
+			}
+			_ => panic!("unsupported MIR projection {proj:?} on {cur_kind:?}"),
+		}
+	}
+
+	Success((cur_ptr, cur_ty))
+}
+
+fn store_place(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	local_lir_tys: &[lir::TypeId],
+	place: &hmir::Place,
+	val: Value,
+) -> Status<()> {
+	if place.is_local() {
+		let lidx = place.local.0 as usize;
+		if is_zst_hir(ctx, local_hir_tys[lidx]) {
+			return Success(());
+		}
+		match fbld.get_local(place.local.0) {
+			Some(LocalBinding::StackSlot(slot)) => {
+				fbld.build_store(slot, local_lir_tys[lidx], val);
+			}
+			Some(LocalBinding::Value(_)) => {
+				fbld.set_local_value(place.local.0, val);
+			}
+			None => panic!("MIR local _{} not bound", place.local.0),
+		}
+		return Success(());
+	}
+	let (ptr, hty) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
+	if !is_zst_hir(ctx, hty) {
+		let lty = TypeLow::low(ctx, sum, hty)?;
+		fbld.build_store(ptr, lty, val);
+	}
+	Success(())
+}
+
+fn eval_operand(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	op: &hmir::Operand,
+) -> Status<Option<Value>> {
+	match op {
+		hmir::Operand::Const(None) => Success(Some(Value::Const(lir::Const::Unit))),
+		hmir::Operand::Const(Some(eid)) => ExprLow::low(ctx, sum, fbld, *eid),
+		hmir::Operand::Copy(place) | hmir::Operand::Move(place) => {
+			if place.is_local() {
+				let lidx = place.local.0 as usize;
+				let hty = local_hir_tys[lidx];
+				if is_zst_hir(ctx, hty) {
+					return Success(Some(Value::Const(lir::Const::Unit)));
+				}
+				return match fbld.get_local(place.local.0) {
+					Some(LocalBinding::Value(v)) => Success(Some(v)),
+					Some(LocalBinding::StackSlot(slot)) => {
+						let lty = TypeLow::low(ctx, sum, hty)?;
+						Success(Some(fbld.build_load(slot, lty)))
+					}
+					None => panic!("MIR local _{} not bound", place.local.0),
+				};
+			}
+			let (ptr, hty) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
+			if matches!(ptr, Value::Const(lir::Const::Unit)) || is_zst_hir(ctx, hty) {
+				Success(Some(Value::Const(lir::Const::Unit)))
+			} else {
+				let lty = TypeLow::low(ctx, sum, hty)?;
+				Success(Some(fbld.build_load(ptr, lty)))
+			}
+		}
+	}
+}
+
+fn eval_rvalue(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	rv: &hmir::Rvalue,
+) -> Status<Option<Value>> {
+	match rv {
+		hmir::Rvalue::Use(op) => eval_operand(ctx, sum, fbld, local_hir_tys, op),
+
+		hmir::Rvalue::Ref { place, .. } => {
+			let (ptr, _) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
+			Success(Some(ptr))
+		}
+
+		hmir::Rvalue::Reborrow { place, .. } => {
+			eval_operand(ctx, sum, fbld, local_hir_tys, &hmir::Operand::Copy(place.clone()))
+		}
+
+		hmir::Rvalue::Aggregate { ty, kind, operands } => match kind {
+			hmir::AggregateKind::Variant(case) => {
+				let shape = crate::VariantShape::of(ctx, sum, *ty)?;
+				let val = if let Some(op) = operands.first() {
+					eval_operand(ctx, sum, fbld, local_hir_tys, op)?
+						.unwrap_or(Value::Const(lir::Const::Unit))
+				} else {
+					Value::Const(lir::Const::Unit)
+				};
+				let slot = fbld.build_alloca(shape.ty());
+				shape.store(ctx, fbld, slot, *case, val);
+				Success(Some(fbld.build_load(slot, shape.ty())))
+			}
+			hmir::AggregateKind::Array => {
+				let arr_ty = TypeLow::low(ctx, sum, *ty)?;
+				let elem_hir_ty = match ctx.get(*ty).kind {
+					hir::TypeKind::Array(e, _) => e,
+					_ => unreachable!(),
+				};
+				let elem_lir_ty = TypeLow::low(ctx, sum, elem_hir_ty)?;
+				let slot = fbld.build_alloca(arr_ty);
+				for (i, op) in operands.iter().enumerate() {
+					let v = eval_operand(ctx, sum, fbld, local_hir_tys, op)?
+						.unwrap_or(Value::Const(lir::Const::Unit));
+					let eptr = fbld
+						.emit(lir::Expr::Gep {
+							target: slot,
+							kind: arr_ty,
+							idx: i as u32,
+						})
+						.unwrap();
+					fbld.build_store(eptr.into(), elem_lir_ty, v);
+				}
+				Success(Some(fbld.build_load(slot, arr_ty)))
+			}
+			hmir::AggregateKind::Struct | hmir::AggregateKind::Tuple => {
+				let agg_ty = TypeLow::low(ctx, sum, *ty)?;
+				if is_zst_hir(ctx, *ty) {
+					return Success(Some(Value::Const(lir::Const::Unit)));
+				}
+				let field_hir_tys: Vec<hir::TypeId> = match ctx.get(*ty).kind {
+					hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => ctx
+						.get_krate(ty.cid())
+						.extra_get(fields)
+						.filter_map(|fid| match *ctx.get(fid) {
+							hir::Thing::NamedType(_, fty) => Some(fty),
+							_ => None,
+						})
+						.collect(),
+					hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => {
+						ctx.get_krate(ty.cid()).extra_get(elems).collect()
+					}
+					_ => Vec::new(),
+				};
+				let slot = fbld.build_alloca(agg_ty);
+				for (i, (op, fty)) in operands.iter().zip(field_hir_tys.iter()).enumerate() {
+					let v = eval_operand(ctx, sum, fbld, local_hir_tys, op)?
+						.unwrap_or(Value::Const(lir::Const::Unit));
+					if !is_zst_hir(ctx, *fty) {
+						let f_lir_ty = TypeLow::low(ctx, sum, *fty)?;
+						let fptr = fbld
+							.emit(lir::Expr::Gep {
+								target: slot,
+								kind: agg_ty,
+								idx: i as u32,
+							})
+							.unwrap();
+						fbld.build_store(fptr.into(), f_lir_ty, v);
+					}
+				}
+				Success(Some(fbld.build_load(slot, agg_ty)))
+			}
+		},
+
+		hmir::Rvalue::Unary { expr, op } => eval_unary(ctx, sum, fbld, local_hir_tys, *expr, op),
+
+		hmir::Rvalue::Binary { expr, lhs, rhs } => {
+			eval_binary(ctx, sum, fbld, local_hir_tys, *expr, lhs, rhs)
+		}
+
+		hmir::Rvalue::Cast { expr, op } => eval_cast(ctx, sum, fbld, local_hir_tys, *expr, op),
+
+		hmir::Rvalue::Op { expr, ops } => eval_op(ctx, sum, fbld, local_hir_tys, *expr, ops),
+	}
+}
+
+fn eval_unary(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	expr_id: hir::ExprId,
+	op: &hmir::Operand,
+) -> Status<Option<Value>> {
+	let it = *ctx.src.get(expr_id);
+	let val = eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap();
+	let op_hir_ty = operand_hir_ty(ctx, local_hir_tys, op);
+	let kind = TypeLow::low(ctx, sum, it.ety)?;
+
+	match it.kind {
+		hir::ExprKind::IntNeg(_) => {
+			let zero = int_zero(ctx, op_hir_ty);
+			let res = lir::Expr::IntArithmetic {
+				op: lir::IntArithmeticOp::Sub,
+				flg: lir::IntArithmeticFlg::Overflow,
+				flg2: lir::IntArithmeticFlg2::Signed,
+				kind,
+				lhs: zero,
+				rhs: val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntNot(_) | hir::ExprKind::BoolNot(_) => {
+			let res = lir::Expr::IntUnary {
+				op: lir::IntUnaryOp::Not,
+				kind,
+				val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntAbs(_) => {
+			let is_signed = matches!(
+				ctx.get(op_hir_ty).kind,
+				hir::TypeKind::Int(_, true) | hir::TypeKind::ArchInt(true)
+			);
+			if !is_signed {
+				return Success(Some(val));
+			}
+			let zero = int_zero(ctx, op_hir_ty);
+			let neg = lir::Expr::IntArithmetic {
+				op: lir::IntArithmeticOp::Sub,
+				flg: lir::IntArithmeticFlg::Overflow,
+				flg2: lir::IntArithmeticFlg2::Signed,
+				kind,
+				lhs: zero,
+				rhs: val,
+			}
+			.emit(fbld)
+			.unwrap();
+			let is_neg = lir::Expr::IntCondition {
+				op: lir::IntConditionOp::Lt,
+				flg2: lir::IntConditionFlg2::Signed,
+				kind,
+				lhs: val,
+				rhs: zero,
+			}
+			.emit(fbld)
+			.unwrap();
+			let slot = fbld.build_alloca(kind);
+			let then_bb = fbld.create_block();
+			let else_bb = fbld.create_block();
+			let merge_bb = fbld.create_block();
+			fbld.terminate(RawTerminator::Branch {
+				cond: is_neg.into(),
+				then_bb,
+				else_bb,
+			});
+			fbld.switch_to(then_bb);
+			fbld.build_store(slot, kind, neg.into());
+			fbld.terminate(RawTerminator::Jump(merge_bb));
+			fbld.switch_to(else_bb);
+			fbld.build_store(slot, kind, val);
+			fbld.terminate(RawTerminator::Jump(merge_bb));
+			fbld.switch_to(merge_bb);
+			Success(Some(fbld.build_load(slot, kind)))
+		}
+		hir::ExprKind::FloatNeg(_) => {
+			let res = lir::Expr::FloatUnary {
+				op: lir::FloatUnaryOp::Neg,
+				kind,
+				val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatAbs(_) => {
+			let res = lir::Expr::FloatUnary {
+				op: lir::FloatUnaryOp::Abs,
+				kind,
+				val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatSqrt(_) => {
+			let res = lir::Expr::FloatUnary {
+				op: lir::FloatUnaryOp::Sqrt,
+				kind,
+				val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatFn(f, _) => {
+			let mop = match f {
+				hir::FloatFn::Floor => lir::FloatUnaryOp::Floor,
+				hir::FloatFn::Ceil => lir::FloatUnaryOp::Ceil,
+				hir::FloatFn::Sin => lir::FloatUnaryOp::Sin,
+				hir::FloatFn::Cos => lir::FloatUnaryOp::Cos,
+				hir::FloatFn::Exp => lir::FloatUnaryOp::Exp,
+				hir::FloatFn::Exp2 => lir::FloatUnaryOp::Exp2,
+				hir::FloatFn::Log => lir::FloatUnaryOp::Log,
+				hir::FloatFn::Log2 => lir::FloatUnaryOp::Log2,
+				hir::FloatFn::Fwidth => lir::FloatUnaryOp::Fwidth,
+				hir::FloatFn::Dpdx => lir::FloatUnaryOp::Dpdx,
+				hir::FloatFn::Dpdy => lir::FloatUnaryOp::Dpdy,
+			};
+			let res = lir::Expr::FloatUnary {
+				op: mop,
+				kind,
+				val,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FatPtrLen(_) => {
+			let fatptr = TypeLow::low(ctx, sum, op_hir_ty)?;
+			let arch_uint = ctx.tin.ty_arch_uint();
+			let slot = fbld.build_alloca(fatptr);
+			fbld.build_store(slot, fatptr, val);
+			let f1 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 1,
+				})
+				.unwrap();
+			Success(Some(fbld.build_load(f1.into(), arch_uint)))
+		}
+		hir::ExprKind::FatPtrData(_) => {
+			let fatptr = TypeLow::low(ctx, sum, op_hir_ty)?;
+			let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+			let slot = fbld.build_alloca(fatptr);
+			fbld.build_store(slot, fatptr, val);
+			let f0 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 0,
+				})
+				.unwrap();
+			Success(Some(fbld.build_load(f0.into(), ptr_ty)))
+		}
+		hir::ExprKind::StrAsBytes(_) => Success(Some(val)),
+		hir::ExprKind::VariantIs { case, .. } => {
+			let shape = crate::VariantShape::of(ctx, sum, op_hir_ty)?;
+			let slot = fbld.build_alloca(shape.ty());
+			fbld.build_store(slot, shape.ty(), val);
+			Success(Some(shape.is(ctx, fbld, slot, case)))
+		}
+		hir::ExprKind::GpuNonUniform(_) => {
+			let res = lir::Expr::NonUniform { kind, val }.emit(fbld).unwrap();
+			Success(Some(res.into()))
+		}
+		other => unreachable!("unexpected MIR Unary expr: {other:?}"),
+	}
+}
+
+fn eval_binary(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	expr_id: hir::ExprId,
+	lhs_op: &hmir::Operand,
+	rhs_op: &hmir::Operand,
+) -> Status<Option<Value>> {
+	let it = *ctx.src.get(expr_id);
+	let lhs = eval_operand(ctx, sum, fbld, local_hir_tys, lhs_op)?.unwrap();
+	let rhs = eval_operand(ctx, sum, fbld, local_hir_tys, rhs_op)?.unwrap();
+	let lhs_hir_ty = operand_hir_ty(ctx, local_hir_tys, lhs_op);
+	let lhs_lir_ty = TypeLow::low(ctx, sum, lhs_hir_ty)?;
+	let is_signed = matches!(
+		ctx.get(lhs_hir_ty).kind,
+		hir::TypeKind::Int(_, true) | hir::TypeKind::ArchInt(true)
+	);
+
+	match it.kind {
+		hir::ExprKind::IntArithmetic { op, flg, .. }
+		| hir::ExprKind::AssignIntArithmetic { op, flg, .. } => {
+			let mop = match op {
+				hir::IntArithmeticOp::Add => lir::IntArithmeticOp::Add,
+				hir::IntArithmeticOp::Sub => lir::IntArithmeticOp::Sub,
+				hir::IntArithmeticOp::Mul => lir::IntArithmeticOp::Mul,
+				hir::IntArithmeticOp::Div => lir::IntArithmeticOp::Div,
+				hir::IntArithmeticOp::Rem => lir::IntArithmeticOp::Rem,
+			};
+			let flg = match flg {
+				hir::IntArithmeticFlg::Overflow => lir::IntArithmeticFlg::Overflow,
+				hir::IntArithmeticFlg::Checked => lir::IntArithmeticFlg::Checked,
+				hir::IntArithmeticFlg::Saturating => lir::IntArithmeticFlg::Saturating,
+			};
+			let flg2 = if is_signed {
+				lir::IntArithmeticFlg2::Signed
+			} else {
+				lir::IntArithmeticFlg2::Unsigned
+			};
+			let res = lir::Expr::IntArithmetic {
+				op: mop,
+				flg,
+				flg2,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntLogic { op, .. } | hir::ExprKind::AssignIntLogic { op, .. } => {
+			let mop = match op {
+				hir::IntLogicOp::And => lir::IntLogicOp::And,
+				hir::IntLogicOp::Or => lir::IntLogicOp::Or,
+				hir::IntLogicOp::Xor => lir::IntLogicOp::Xor,
+				hir::IntLogicOp::Shl => lir::IntLogicOp::Shl,
+				hir::IntLogicOp::Shr => lir::IntLogicOp::Shr,
+			};
+			let res = lir::Expr::IntLogic {
+				op: mop,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntCondition { op, .. } => {
+			let mop = match op {
+				hir::IntConditionOp::Eq => lir::IntConditionOp::Eq,
+				hir::IntConditionOp::Ne => lir::IntConditionOp::Ne,
+				hir::IntConditionOp::Lt => lir::IntConditionOp::Lt,
+				hir::IntConditionOp::Gt => lir::IntConditionOp::Gt,
+				hir::IntConditionOp::LtEq => lir::IntConditionOp::LtEq,
+				hir::IntConditionOp::GtEq => lir::IntConditionOp::GtEq,
+			};
+			let flg2 = if is_signed {
+				lir::IntConditionFlg2::Signed
+			} else {
+				lir::IntConditionFlg2::Unsigned
+			};
+			let res = lir::Expr::IntCondition {
+				op: mop,
+				flg2,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntMin(..) | hir::ExprKind::IntMax(..) => {
+			let is_min = matches!(it.kind, hir::ExprKind::IntMin(..));
+			let flg2 = if is_signed {
+				lir::IntConditionFlg2::Signed
+			} else {
+				lir::IntConditionFlg2::Unsigned
+			};
+			let cmp = lir::Expr::IntCondition {
+				op: if is_min {
+					lir::IntConditionOp::Lt
+				} else {
+					lir::IntConditionOp::Gt
+				},
+				flg2,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			let slot = fbld.build_alloca(lhs_lir_ty);
+			let then_bb = fbld.create_block();
+			let else_bb = fbld.create_block();
+			let merge_bb = fbld.create_block();
+			fbld.terminate(RawTerminator::Branch {
+				cond: cmp.into(),
+				then_bb,
+				else_bb,
+			});
+			fbld.switch_to(then_bb);
+			fbld.build_store(slot, lhs_lir_ty, lhs);
+			fbld.terminate(RawTerminator::Jump(merge_bb));
+			fbld.switch_to(else_bb);
+			fbld.build_store(slot, lhs_lir_ty, rhs);
+			fbld.terminate(RawTerminator::Jump(merge_bb));
+			fbld.switch_to(merge_bb);
+			Success(Some(fbld.build_load(slot, lhs_lir_ty)))
+		}
+		hir::ExprKind::FloatArithmetic { op, .. }
+		| hir::ExprKind::AssignFloatArithmetic { op, .. } => {
+			let mop = match op {
+				hir::FloatArithmeticOp::Add => lir::FloatArithmeticOp::Add,
+				hir::FloatArithmeticOp::Sub => lir::FloatArithmeticOp::Sub,
+				hir::FloatArithmeticOp::Mul => lir::FloatArithmeticOp::Mul,
+				hir::FloatArithmeticOp::Div => lir::FloatArithmeticOp::Div,
+				hir::FloatArithmeticOp::Rem => lir::FloatArithmeticOp::Rem,
+			};
+			let res = lir::Expr::FloatArithmetic {
+				op: mop,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatMin(..) => {
+			let res = lir::Expr::FloatArithmetic {
+				op: lir::FloatArithmeticOp::Min,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatMax(..) => {
+			let res = lir::Expr::FloatArithmetic {
+				op: lir::FloatArithmeticOp::Max,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatCondition { op, .. } => {
+			let (mop, flg) = match op {
+				hir::FloatConditionOp::Eq => (lir::FloatConditionOp::Eq, lir::FloatConditionFlg::Ordered),
+				hir::FloatConditionOp::Ne => (lir::FloatConditionOp::Ne, lir::FloatConditionFlg::Unordered),
+				hir::FloatConditionOp::Lt => (lir::FloatConditionOp::Lt, lir::FloatConditionFlg::Ordered),
+				hir::FloatConditionOp::Gt => (lir::FloatConditionOp::Gt, lir::FloatConditionFlg::Ordered),
+				hir::FloatConditionOp::LtEq => {
+					(lir::FloatConditionOp::LtEq, lir::FloatConditionFlg::Ordered)
+				}
+				hir::FloatConditionOp::GtEq => {
+					(lir::FloatConditionOp::GtEq, lir::FloatConditionFlg::Ordered)
+				}
+			};
+			let res = lir::Expr::FloatCondition {
+				op: mop,
+				flg,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::BoolCondition { op, .. } => {
+			let mop = match op {
+				hir::BoolConditionOp::Eq => lir::IntConditionOp::Eq,
+				hir::BoolConditionOp::Ne => lir::IntConditionOp::Ne,
+			};
+			let res = lir::Expr::IntCondition {
+				op: mop,
+				flg2: lir::IntConditionFlg2::Unsigned,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::BoolLogic { op, .. } => {
+			let mop = match op {
+				hir::BoolLogicOp::And => lir::IntLogicOp::And,
+				hir::BoolLogicOp::Or => lir::IntLogicOp::Or,
+				hir::BoolLogicOp::Xor => lir::IntLogicOp::Xor,
+			};
+			let res = lir::Expr::IntLogic {
+				op: mop,
+				kind: lhs_lir_ty,
+				lhs,
+				rhs,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::SliceFromRaw { .. } => {
+			let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
+			let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+			let arch_uint = ctx.tin.ty_arch_uint();
+			let slot = fbld.build_alloca(fatptr);
+			let f0 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 0,
+				})
+				.unwrap();
+			fbld.build_store(f0.into(), ptr_ty, lhs);
+			let f1 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 1,
+				})
+				.unwrap();
+			fbld.build_store(f1.into(), arch_uint, rhs);
+			Success(Some(fbld.build_load(slot, fatptr)))
+		}
+		other => unreachable!("unexpected MIR Binary expr: {other:?}"),
+	}
+}
+
+fn eval_cast(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	expr_id: hir::ExprId,
+	op: &hmir::Operand,
+) -> Status<Option<Value>> {
+	let it = *ctx.src.get(expr_id);
+	let val = eval_operand(ctx, sum, fbld, local_hir_tys, op)?;
+	let src_hir_ty = operand_hir_ty(ctx, local_hir_tys, op);
+	let dst_lir_ty = TypeLow::low(ctx, sum, it.ety)?;
+
+	match it.kind {
+		hir::ExprKind::IntCast(_) => {
+			let v = val.unwrap();
+			let signed = match ctx.get(src_hir_ty).kind {
+				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => signed,
+				_ => false,
+			};
+			let res = lir::Expr::IntCast {
+				kind: dst_lir_ty,
+				val: v,
+				signed,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatCast(_) => {
+			let v = val.unwrap();
+			let res = lir::Expr::FloatCast {
+				kind: dst_lir_ty,
+				val: v,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::IntToFloatCast(_) => {
+			let v = val.unwrap();
+			let signed = match ctx.get(src_hir_ty).kind {
+				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => signed,
+				_ => false,
+			};
+			let res = lir::Expr::IntToFloatCast {
+				kind: dst_lir_ty,
+				val: v,
+				signed,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::FloatToIntCast(_) => {
+			let v = val.unwrap();
+			let signed = match ctx.get(it.ety).kind {
+				hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => signed,
+				_ => false,
+			};
+			let res = lir::Expr::FloatToIntCast {
+				kind: dst_lir_ty,
+				val: v,
+				signed,
+			}
+			.emit(fbld)
+			.unwrap();
+			Success(Some(res.into()))
+		}
+		hir::ExprKind::CastToIfaceRef {
+			ref_of_type,
+			target_iface,
+			..
+		} => {
+			let data_ptr = val.unwrap();
+			let vmt = Value::GlobalRef(SymbLow::get_or_low_vmt(ctx, sum, ref_of_type, target_iface)?);
+			let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+			let fatptr = ctx.tin.ty_fatptr(ctx.cre, sum, 0)?;
+			let slot = fbld.build_alloca(fatptr);
+			let f0 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 0,
+				})
+				.unwrap();
+			fbld.build_store(f0.into(), ptr_ty, data_ptr);
+			let f1 = fbld
+				.emit(lir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: 1,
+				})
+				.unwrap();
+			fbld.build_store(f1.into(), ptr_ty, vmt);
+			Success(Some(fbld.build_load(slot, fatptr)))
+		}
+		hir::ExprKind::CastToTrait { .. } => Success(val),
+		hir::ExprKind::CastToPtr { .. } => {
+			if let hir::TypeKind::Ref { kind: inner, .. } = ctx.get(src_hir_ty).kind
+				&& matches!(ctx.get(inner).kind, hir::TypeKind::Str)
+				&& let Some(fat_val) = val
+			{
+				let fatptr = TypeLow::low(ctx, sum, src_hir_ty)?;
+				let ptr = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+				let slot = fbld.build_alloca(fatptr);
+				fbld.build_store(slot, fatptr, fat_val);
+				let f0 = fbld
+					.emit(lir::Expr::Gep {
+						target: slot,
+						kind: fatptr,
+						idx: 0,
+					})
+					.unwrap();
+				Success(Some(fbld.build_load(f0.into(), ptr)))
+			} else if matches!(
+				ctx.get(src_hir_ty).kind,
+				hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..)
+			) && let Some(int_val) = val
+			{
+				let res = lir::Expr::IntToPtr {
+					kind: dst_lir_ty,
+					val: int_val,
+				}
+				.emit(fbld)
+				.unwrap();
+				Success(Some(res.into()))
+			} else {
+				Success(val)
+			}
+		}
+		other => unreachable!("unexpected MIR Cast expr: {other:?}"),
+	}
+}
+
+fn eval_op(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	expr_id: hir::ExprId,
+	ops: &[hmir::Operand],
+) -> Status<Option<Value>> {
+	let it = *ctx.src.get(expr_id);
+	match it.kind {
+		hir::ExprKind::Syscall { .. } => {
+			let mut vals = Vec::with_capacity(ops.len());
+			for op in ops {
+				vals.push(eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap());
+			}
+			let nr = vals[0];
+			let rest: Vec<_> = vals.into_iter().skip(1).map(|v| v.push(ctx.cre)).collect();
+			let args = ctx.cre.extra(&rest);
+			let ret = ctx.tin.ty_arch_int();
+			let res = lir::Expr::Syscall { nr, args, ret }.emit(fbld).unwrap();
+			Success(Some(res.into()))
+		}
+		_ => ExprLow::low(ctx, sum, fbld, expr_id),
+	}
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_iface_call(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	fat_val: Value,
+	this_hir_ty: hir::TypeId,
+	iface_ty: hir::TypeId,
+	method_idx: u32,
+	fn_ty: hir::TypeId,
+	user_args: &[Value],
+) -> Status<Value> {
+	let fatptr_ty = TypeLow::low(ctx, sum, this_hir_ty)?;
+	let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
+
+	let slot = fbld.build_alloca(fatptr_ty);
+	fbld.build_store(slot, fatptr_ty, fat_val);
+	let f0 = fbld
+		.emit(lir::Expr::Gep {
+			target: slot,
+			kind: fatptr_ty,
+			idx: 0,
+		})
+		.unwrap();
+	let data_ptr = fbld.build_load(f0.into(), ptr_ty);
+	let f1 = fbld
+		.emit(lir::Expr::Gep {
+			target: slot,
+			kind: fatptr_ty,
+			idx: 1,
+		})
+		.unwrap();
+	let vmt_ptr = fbld.build_load(f1.into(), ptr_ty);
+
+	let vmt_ty = TypeLow::low(ctx, sum, iface_ty)?;
+	let fn_slot = fbld
+		.emit(lir::Expr::Gep {
+			target: vmt_ptr,
+			kind: vmt_ty,
+			idx: 3 + method_idx,
+		})
+		.unwrap();
+	let fn_ptr = fbld.build_load(fn_slot.into(), ptr_ty);
+
+	let hir::TypeKind::Fun {
+		args: param_rng,
+		ret: ret_hir,
+		..
+	} = ctx.get(fn_ty).kind
+	else {
+		unreachable!()
+	};
+	let param_hirs: Vec<hir::TypeId> = {
+		let krate = ctx.get_krate(fn_ty.cid());
+		krate
+			.extra_get(param_rng)
+			.map(|pid| {
+				let hir::Thing::NamedType(_, pty) = *krate.get(pid) else {
+					unreachable!()
+				};
+				pty
+			})
+			.collect()
+	};
+	let mut mir_param_tys = Vec::with_capacity(1 + param_hirs.len());
+	mir_param_tys.push(ptr_ty);
+	for pty in param_hirs {
+		mir_param_tys.push(TypeLow::low(ctx, sum, pty)?);
+	}
+	let mir_ret_ty = TypeLow::low(ctx, sum, ret_hir)?;
+	let mir_args_rng = ctx.cre.extra(&mir_param_tys);
+	let mir_fn_ty = lir::Type {
+		kind: lir::TypeKind::Fun {
+			args: mir_args_rng,
+			ret: mir_ret_ty,
+		},
+		layout: lir::Layout::new_sst(8, 8),
+	}
+	.push(ctx.cre);
+
+	let mut call_args = Vec::with_capacity(1 + user_args.len());
+	call_args.push(data_ptr.push(ctx.cre));
+	for &v in user_args {
+		call_args.push(v.push(ctx.cre));
+	}
+	let args_rng = ctx.cre.extra(&call_args);
+
+	let res = lir::Expr::CallIndirect {
+		callee: fn_ptr,
+		fn_ty: mir_fn_ty,
+		args: args_rng,
+	}
+	.emit(fbld)
+	.unwrap();
+	Success(res.into())
+}
+
+fn int_zero(ctx: &Ctx, ty: hir::TypeId) -> Value {
+	match ctx.get(ty).kind {
+		hir::TypeKind::Int(8, _) => Value::Const(lir::Const::I8(0)),
+		hir::TypeKind::Int(16, _) => Value::Const(lir::Const::I16(0)),
+		hir::TypeKind::Int(32, _) => Value::Const(lir::Const::I32(0)),
+		hir::TypeKind::Int(64, _) => Value::Const(lir::Const::I64(0)),
+		hir::TypeKind::Int(128, _) => Value::Const(lir::Const::I128(0)),
+		hir::TypeKind::ArchInt(_) => match ctx.cre.get(ctx.tin.ty_arch_int()).layout.size() {
+			Some(4) => Value::Const(lir::Const::I32(0)),
+			_ => Value::Const(lir::Const::I64(0)),
+		},
+		_ => Value::Const(lir::Const::I32(0)),
+	}
+}

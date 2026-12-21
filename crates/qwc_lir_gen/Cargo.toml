@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 qwc_hir = { path = "../qwc_hir" }
+qwc_mir = { path = "../qwc_mir" }
 qwc_lir = { path = "../qwc_lir" }
 qwc_target = { path = "../qwc_target" }
 qwc_resolve = { path = "../qwc_resolve" }

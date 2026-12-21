@@ -58,7 +58,7 @@ fn dump_operand(op: &Operand, f: &mut fmt::Formatter) -> fmt::Result {
 			write!(f, "{} ", kw("move"))?;
 			dump_place(p, f)
 		}
-		Operand::Const => write!(f, "{}", "const".bright_black()),
+		Operand::Const(_) => write!(f, "{}", "const".bright_black()),
 	}
 }
 
@@ -100,24 +100,24 @@ fn dump_rvalue(rv: &Rvalue, f: &mut fmt::Formatter) -> fmt::Result {
 			}
 			write!(f, ")")
 		}
-		Rvalue::Unary(op) => {
+		Rvalue::Unary { op, .. } => {
 			write!(f, "unary(")?;
 			dump_operand(op, f)?;
 			write!(f, ")")
 		}
-		Rvalue::Binary(a, b) => {
+		Rvalue::Binary { lhs, rhs, .. } => {
 			write!(f, "binary(")?;
-			dump_operand(a, f)?;
+			dump_operand(lhs, f)?;
 			write!(f, ", ")?;
-			dump_operand(b, f)?;
+			dump_operand(rhs, f)?;
 			write!(f, ")")
 		}
-		Rvalue::Cast(op) => {
+		Rvalue::Cast { op, .. } => {
 			write!(f, "cast(")?;
 			dump_operand(op, f)?;
 			write!(f, ")")
 		}
-		Rvalue::Op(ops) => {
+		Rvalue::Op { ops, .. } => {
 			write!(f, "op(")?;
 			for (i, op) in ops.iter().enumerate() {
 				if i > 0 {
@@ -194,7 +194,16 @@ fn dump_block(idx: usize, bb: &BasicBlock, f: &mut fmt::Formatter) -> fmt::Resul
 				writeln!(f, " -> !;")
 			}
 		}
-		TerminatorKind::Return => writeln!(f, "{};", kw("ret")),
+		TerminatorKind::Return(val) => {
+			write!(f, "{}", kw("ret"))?;
+			if let Some(op) = val {
+				write!(f, " ")?;
+				dump_operand(op, f)?;
+			}
+			writeln!(f, ";")
+		}
+		TerminatorKind::Trap => writeln!(f, "{};", kw("trap")),
+		TerminatorKind::GpuDiscard => writeln!(f, "{};", kw("discard")),
 		TerminatorKind::Unreachable => writeln!(f, "{};", kw("unreachable")),
 	}
 }

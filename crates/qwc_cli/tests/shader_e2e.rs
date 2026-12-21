@@ -1276,8 +1276,10 @@ fn spirv_bufptr_device_address() {
 	let dis = env.compile_validate_disasm(
 		r#"
 use core::gpu::*;
+use core::marker::Copy;
 
 struct Particle { pub pos: vec3; pub life: f32; }
+impl Particle: Copy {}
 
 struct Push { pub parts: BufPtr<[Particle]>; pub one: BufPtr<Particle>; pub dt: f32; }
 

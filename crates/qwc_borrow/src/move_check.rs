@@ -238,7 +238,11 @@ pub fn check_and_elaborate_body(
 					);
 				}
 			}
-			TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+			TerminatorKind::Goto(_)
+			| TerminatorKind::Return(_)
+			| TerminatorKind::Trap
+			| TerminatorKind::GpuDiscard
+			| TerminatorKind::Unreachable => {}
 		}
 
 		body.blocks[bb_idx].stmts = new_stmts;
@@ -256,7 +260,9 @@ fn successors(term: &TerminatorKind) -> Vec<BlockId> {
 			target: Some(b), ..
 		} => vec![b],
 		TerminatorKind::Call { target: None, .. }
-		| TerminatorKind::Return
+		| TerminatorKind::Return(_)
+		| TerminatorKind::Trap
+		| TerminatorKind::GpuDiscard
 		| TerminatorKind::Unreachable => Vec::new(),
 	}
 }
@@ -277,14 +283,14 @@ fn transfer_operand(state: &mut [MoveState], op: &Operand, span: Span, body: &Bo
 
 fn transfer_rvalue(state: &mut [MoveState], rv: &Rvalue, span: Span, body: &Body) {
 	match rv {
-		Rvalue::Use(op) | Rvalue::Unary(op) | Rvalue::Cast(op) => {
+		Rvalue::Use(op) | Rvalue::Unary { op, .. } | Rvalue::Cast { op, .. } => {
 			transfer_operand(state, op, span, body);
 		}
-		Rvalue::Binary(a, b) => {
-			transfer_operand(state, a, span, body);
-			transfer_operand(state, b, span, body);
+		Rvalue::Binary { lhs, rhs, .. } => {
+			transfer_operand(state, lhs, span, body);
+			transfer_operand(state, rhs, span, body);
 		}
-		Rvalue::Aggregate { operands, .. } | Rvalue::Op(operands) => {
+		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
 			for op in operands {
 				transfer_operand(state, op, span, body);
 			}
@@ -324,7 +330,11 @@ fn transfer_term(state: &mut [MoveState], term: &TerminatorKind, span: Span, bod
 				state[d.local.0 as usize] = MoveState::Init;
 			}
 		}
-		TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+		TerminatorKind::Goto(_)
+		| TerminatorKind::Return(_)
+		| TerminatorKind::Trap
+		| TerminatorKind::GpuDiscard
+		| TerminatorKind::Unreachable => {}
 	}
 }
 
@@ -497,7 +507,7 @@ fn check_operand(
 				state[idx] = state[idx].apply_move(place, span);
 			}
 		}
-		Operand::Const => {}
+		Operand::Const(_) => {}
 	}
 }
 
@@ -514,14 +524,14 @@ fn check_rvalue(
 	sum: &mut Summary,
 ) {
 	match rv {
-		Rvalue::Use(op) | Rvalue::Unary(op) | Rvalue::Cast(op) => {
+		Rvalue::Use(op) | Rvalue::Unary { op, .. } | Rvalue::Cast { op, .. } => {
 			check_operand(state, op, span, hir_cre, deps, body, ty_info, sin, sum);
 		}
-		Rvalue::Binary(a, b) => {
-			check_operand(state, a, span, hir_cre, deps, body, ty_info, sin, sum);
-			check_operand(state, b, span, hir_cre, deps, body, ty_info, sin, sum);
+		Rvalue::Binary { lhs, rhs, .. } => {
+			check_operand(state, lhs, span, hir_cre, deps, body, ty_info, sin, sum);
+			check_operand(state, rhs, span, hir_cre, deps, body, ty_info, sin, sum);
 		}
-		Rvalue::Aggregate { operands, .. } | Rvalue::Op(operands) => {
+		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
 			for op in operands {
 				check_operand(state, op, span, hir_cre, deps, body, ty_info, sin, sum);
 			}

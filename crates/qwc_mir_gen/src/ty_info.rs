@@ -22,6 +22,7 @@ pub struct TypeInfo {
 	copy_paths: FxHashSet<DefPathId>,
 	drop_paths: FxHashSet<DefPathId>,
 	drop_fn_items: FxHashSet<ItemId>,
+	drop_fn_by_type: FxHashMap<DefPathId, ItemId>,
 	/// Structural `Copy` lang types (`Option`, `Result`, `Range`, `vecN`, `matN`).
 	structural_copy_paths: FxHashSet<DefPathId>,
 	copy_cache: FxHashMap<TypeId, bool>,
@@ -125,6 +126,7 @@ impl TypeInfo {
 				self.drop_paths.insert(ty_path);
 				for mid in cre.extra_get(methods) {
 					self.drop_fn_items.insert(mid);
+					self.drop_fn_by_type.entry(ty_path).or_insert(mid);
 				}
 				if self.copy_paths.contains(&ty_path)
 					&& let Some(s) = sum.as_deref_mut()
@@ -140,6 +142,10 @@ impl TypeInfo {
 
 	pub fn is_drop_fn(&self, item: ItemId) -> bool {
 		self.drop_fn_items.contains(&item)
+	}
+
+	pub fn drop_fns(&self) -> &FxHashMap<DefPathId, ItemId> {
+		&self.drop_fn_by_type
 	}
 
 	pub fn is_copy(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {

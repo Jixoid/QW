@@ -15,6 +15,7 @@ mod builder;
 mod expr_p;
 mod layout;
 mod lgen;
+mod mir_body;
 mod niche;
 mod symb_p;
 mod ty_interner;

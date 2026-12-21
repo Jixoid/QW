@@ -31,7 +31,10 @@ impl MirGen {
 	) -> (mir::Krate, TypeInfo, Summary) {
 		let mut sum = Summary::default();
 		let ty_info = TypeInfo::build(hir_cre, deps, &mut sum);
-		let mut mir_cre = mir::Krate::default();
+		let mut mir_cre = mir::Krate {
+			drop_fns: ty_info.drop_fns().clone(),
+			..Default::default()
+		};
 
 		if let Some(root) = hir_cre.root() {
 			lower::lower_item(hir_cre, deps, &ty_info, sin, &mut mir_cre, root, false);

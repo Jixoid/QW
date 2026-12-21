@@ -579,7 +579,7 @@ pub fn check_borrows(
 					}
 				}
 			}
-			TerminatorKind::Return => {
+			TerminatorKind::Return(_) => {
 				for &ret_loc in &body.return_locals {
 					let idx = ret_loc.0 as usize;
 					if idx >= n_locals {
@@ -624,7 +624,10 @@ pub fn check_borrows(
 					}
 				}
 			}
-			TerminatorKind::Goto(_) | TerminatorKind::Unreachable => {}
+			TerminatorKind::Goto(_)
+			| TerminatorKind::Trap
+			| TerminatorKind::GpuDiscard
+			| TerminatorKind::Unreachable => {}
 		}
 	}
 }
@@ -700,12 +703,18 @@ fn add_term_uses(live: &mut BitSet, term: &TerminatorKind, body: &Body) {
 				add_operand_uses(live, a);
 			}
 		}
-		TerminatorKind::Return => {
+		TerminatorKind::Return(val) => {
+			if let Some(op) = val {
+				add_operand_uses(live, op);
+			}
 			for &r in &body.return_locals {
 				live.insert(r.0 as usize);
 			}
 		}
-		TerminatorKind::Goto(_) | TerminatorKind::Unreachable => {}
+		TerminatorKind::Goto(_)
+		| TerminatorKind::Trap
+		| TerminatorKind::GpuDiscard
+		| TerminatorKind::Unreachable => {}
 	}
 }
 
@@ -1248,12 +1257,12 @@ fn local_name<'a>(body: &Body, local: LocalId, sin: &'a StrInterner) -> &'a str 
 
 fn for_each_rvalue_operand(rv: &Rvalue, mut f: impl FnMut(&Operand)) {
 	match rv {
-		Rvalue::Use(op) | Rvalue::Unary(op) | Rvalue::Cast(op) => f(op),
-		Rvalue::Binary(a, b) => {
-			f(a);
-			f(b);
+		Rvalue::Use(op) | Rvalue::Unary { op, .. } | Rvalue::Cast { op, .. } => f(op),
+		Rvalue::Binary { lhs, rhs, .. } => {
+			f(lhs);
+			f(rhs);
 		}
-		Rvalue::Aggregate { operands, .. } | Rvalue::Op(operands) => {
+		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
 			for op in operands {
 				f(op);
 			}
@@ -1272,7 +1281,9 @@ fn successors(term: &TerminatorKind) -> Vec<BlockId> {
 			target: Some(b), ..
 		} => vec![b],
 		TerminatorKind::Call { target: None, .. }
-		| TerminatorKind::Return
+		| TerminatorKind::Return(_)
+		| TerminatorKind::Trap
+		| TerminatorKind::GpuDiscard
 		| TerminatorKind::Unreachable => Vec::new(),
 	}
 }

@@ -1561,6 +1561,8 @@ struct Point {
 	pub y: i32;
 }
 
+impl Point: core::marker::Copy {}
+
 struct Holder {
 	inner: Point;
 }
@@ -4587,4 +4589,78 @@ pub fun bad(v: &{data} State) -> i32 {
 "#,
 		"mismatched types",
 	);
+}
+
+
+#[test]
+fn e2e_mir_runtime_drop_and_drop_flags() {
+	let env = QwTestEnv::new("mir_runtime_drop");
+
+	// Verifies that `qwc_lir_gen` executes MIR-elaborated `Drop::drop(self)`:
+	// 1. LIFO scope-exit drops (b then a)
+	// 2. Overwrite drops previous value
+	// 3. Conditional move uses runtime drop flag (no double-drop, no leak)
+	// 4. Early return drops live locals before returning
+	let code = env.compile_and_run(
+		r#"
+use core::ops::Drop;
+
+![C]
+fun exit(code: i32);
+
+var SCORE: i32 = 0;
+
+struct Guard {
+	id: i32;
+}
+
+impl Guard: Drop {
+	fun drop(self) {
+		SCORE = SCORE + self.id;
+	}
+}
+
+fun consume(_g: Guard) {}
+
+fun maybe_consume(cond: bool, id: i32) {
+	let g = Guard { id: id };
+	if cond {
+		consume(g);
+	}
+}
+
+fun early_ret(id: i32) -> i32 {
+	let g = Guard { id: id };
+	ret 7;
+}
+
+![entry]
+pub fun main() {
+	// 1. Scope exit drops a (1) and b (2) -> +3
+	{
+		let _a = Guard { id: 1 };
+		let _b = Guard { id: 2 };
+	}
+
+	// 2. Overwrite drops old (4), scope exit drops new (8) -> +12
+	{
+		var x = Guard { id: 4 };
+		x = Guard { id: 8 };
+	}
+
+	// 3. Conditional drop flag:
+	//    cond=true  -> consumed & dropped once (+16)
+	//    cond=false -> dropped at scope exit once (+32)
+	maybe_consume(true, 16);
+	maybe_consume(false, 32);
+
+	// 4. Early return drops g (+64) and returns 7
+	let r = early_ret(64);
+
+	// Total: 1 + 2 + 4 + 8 + 16 + 32 + 64 + 7 = 134
+	exit(SCORE + r);
+}
+"#,
+	);
+	assert_eq!(code, 134);
 }
