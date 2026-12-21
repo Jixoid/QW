@@ -34,6 +34,7 @@ pub struct MirBuilder {
 	span: Span,
 	is_drop_fn: bool,
 	discharges_linear_self: bool,
+	return_locals: Vec<LocalId>,
 
 	locals: Vec<LocalDecl>,
 	blocks: Vec<BasicBlock>,
@@ -74,6 +75,7 @@ impl MirBuilder {
 			span,
 			is_drop_fn,
 			discharges_linear_self,
+			return_locals: Vec::new(),
 			locals,
 			blocks: vec![entry],
 			cur_bb: BlockId(0),
@@ -192,6 +194,10 @@ impl MirBuilder {
 		self.terminated[self.cur_bb.0 as usize] = true;
 	}
 
+	pub fn set_return_local(&mut self, local: LocalId) {
+		self.return_locals.push(local);
+	}
+
 	pub fn finish(mut self) -> Body {
 		if !self.is_terminated() {
 			self.emit_unwind_scopes(0, self.span);
@@ -206,6 +212,7 @@ impl MirBuilder {
 			span: self.span,
 			is_drop_fn: self.is_drop_fn,
 			discharges_linear_self: self.discharges_linear_self,
+			return_locals: self.return_locals,
 		}
 	}
 }

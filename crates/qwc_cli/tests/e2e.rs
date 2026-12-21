@@ -4170,3 +4170,134 @@ impl S: Drop { fun drop(self) {} }
 		"E0074",
 	);
 }
+
+#[test]
+fn e2e_phase3_borrow_checker() {
+	let env = QwTestEnv::new("phase3_borrowck");
+
+	// Valid: Polonius non-lexical borrow ends after last use, disjoint field borrows, and two-phase borrow.
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Pair {
+	a: i32;
+	b: i32;
+}
+
+struct Bag {
+	total: i32;
+	count: i32;
+}
+
+impl Bag {
+	fun len(&self) -> i32 { self.count }
+	fun push(&uniq self, v: i32) {
+		self.total += v;
+		self.count += 1;
+	}
+}
+
+fun read_two(x: &i32, y: &i32) -> i32 {
+	x.^ + y.^
+}
+
+fun bump(p: &uniq i32, by: i32) {
+	p.^ += by;
+}
+
+![entry]
+pub fun main() {
+	// 1. Non-lexical lifetime: `r` is dead after `bump`, so `x` can be mutated again.
+	var x = 10;
+	let r = x.&uniq;
+	bump(r, 5);
+	x += 5;
+
+	// 2. Disjoint field borrows (`p.a.&uniq` and `p.b.&uniq` coexist).
+	var p = Pair { a: 10, b: 11 };
+	let pa = p.a.&uniq;
+	let pb = p.b.&uniq;
+	bump(pa, 1);
+	bump(pb, 0);
+	let sum_p = pa.^ + pb.^; // 11 + 11 = 22
+	var bag = Bag { total: 0, count: 1 };
+	// 3. Two-phase borrow: `bag.push(bag.len())`
+	bag.push(bag.len()); // total = 1, count = 2
+	exit(x + sum_p - bag.total + 1); // 20 + 22 - 1 + 1 = 42
+}
+"#,
+	);
+	assert_eq!(code, 42);
+
+	// Conflicting unique + shared borrow while both are live (E0075).
+	env.check_err(
+		r#"
+fun use_both(a: &i32, b: &uniq i32) -> i32 { a.^ + b.^ }
+pub fun f() {
+	var x = 1;
+	let r1 = x.&;
+	let r2 = x.&uniq;
+	let _ = use_both(r1, r2);
+}
+"#,
+		"E0075",
+	);
+
+	// Conflicting unique + unique borrow while both are live (E0075).
+	env.check_err(
+		r#"
+fun use_both(a: &uniq i32, b: &uniq i32) -> i32 { a.^ + b.^ }
+pub fun f() {
+	var x = 1;
+	let r1 = x.&uniq;
+	let r2 = x.&uniq;
+	let _ = use_both(r1, r2);
+}
+"#,
+		"E0075",
+	);
+
+	// Mutating a borrowed variable while its reference is still live (E0076).
+	env.check_err(
+		r#"
+pub fun f() -> i32 {
+	var x = 1;
+	let r = x.&;
+	x = 2;
+	r.^
+}
+"#,
+		"E0076",
+	);
+
+	// Returning a reference to a local variable or by-value parameter (E0077).
+	env.check_err(
+		r#"
+pub fun dangling() -> &i32 {
+	let x = 42;
+	x.&
+}
+"#,
+		"E0077",
+	);
+	env.check_err(
+		r#"
+pub fun dangling_param(a: i32) -> &i32 {
+	a.&
+}
+"#,
+		"E0077",
+	);
+	env.check_err(
+		r#"
+pub fun dangling_reborrow() -> &uniq i32 {
+	var x = 42;
+	let r = x.&uniq;
+	r
+}
+"#,
+		"E0077",
+	);
+}

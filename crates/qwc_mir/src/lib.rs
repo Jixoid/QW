@@ -75,6 +75,8 @@ impl Place {
 pub enum BorrowKind {
 	Shared,
 	Unique,
+	/// Reserved unique borrow (e.g. receiver of `vec.push(vec.len())`), activated at the call.
+	UniqueTwoPhase,
 }
 
 
@@ -177,6 +179,8 @@ pub struct Body {
 	pub is_drop_fn: bool,
 	/// True if this body is an inherent by-value `self` method on a `![linear]` type.
 	pub discharges_linear_self: bool,
+	/// Locals holding values returned from this function (for return-ref-to-local checks).
+	pub return_locals: Vec<LocalId>,
 }
 
 

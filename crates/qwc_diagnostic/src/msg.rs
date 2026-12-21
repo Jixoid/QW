@@ -305,7 +305,15 @@ pub const LINEAR_CANNOT_IMPL_X: CodedMsg =
 	CodedMsg::new(0x0073, "`![linear]` type cannot implement `{}`");
 pub const COPY_AND_DROP_CONFLICT: CodedMsg =
 	CodedMsg::new(0x0074, "type cannot implement both `Copy` and `Drop`");
+pub const BORROW_CONFLICT: CodedMsg =
+	CodedMsg::new(0x0075, "cannot borrow `{}` as {} because it is already borrowed as {}");
+pub const CANNOT_USE_BORROWED: CodedMsg =
+	CodedMsg::new(0x0076, "cannot {} `{}` because it is borrowed");
+pub const RETURN_REF_TO_LOCAL: CodedMsg =
+	CodedMsg::new(0x0077, "cannot return reference to local variable `{}`");
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
+pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
+pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");
 
 
 // Non Coded Messages

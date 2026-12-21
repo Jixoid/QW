@@ -69,6 +69,7 @@ fn dump_rvalue(rv: &Rvalue, f: &mut fmt::Formatter) -> fmt::Result {
 			match kind {
 				BorrowKind::Shared => write!(f, "&")?,
 				BorrowKind::Unique => write!(f, "&{} ", kw("uniq"))?,
+				BorrowKind::UniqueTwoPhase => write!(f, "&{}(2p) ", kw("uniq"))?,
 			}
 			dump_place(place, f)
 		}
@@ -76,6 +77,7 @@ fn dump_rvalue(rv: &Rvalue, f: &mut fmt::Formatter) -> fmt::Result {
 			match kind {
 				BorrowKind::Shared => write!(f, "reborrow(&")?,
 				BorrowKind::Unique => write!(f, "reborrow(&{} ", kw("uniq"))?,
+				BorrowKind::UniqueTwoPhase => write!(f, "reborrow(&{}(2p) ", kw("uniq"))?,
 			}
 			dump_place(place, f)?;
 			write!(f, ")")

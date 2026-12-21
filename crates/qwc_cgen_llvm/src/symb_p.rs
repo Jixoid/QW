@@ -10,9 +10,10 @@
 
 use inkwell::{
 	DLLStorageClass, GlobalVisibility,
+	attributes::{Attribute, AttributeLoc},
 	module::{Linkage, Module},
 };
-use qwc_lir::{AnyId, SymbId, Symbol, SymbolKind, SymbolStat, Type, Value, id::NodeKind};
+use qwc_lir::{AnyId, ParamAlias, SymbId, Symbol, SymbolKind, SymbolStat, Type, Value, id::NodeKind};
 
 use crate::{BlokLow, CtxI, CtxM, TypeLow, cgen::SymbolVal, ValueLow};
 
@@ -77,6 +78,23 @@ impl SymbLow {
 					let fn_ty = fn_any_ty.into_function_type();
 					let fv = ictx.mol.add_function(name, fn_ty, None);
 					fv.set_call_conventions(0);
+
+					if let Some(aliases) = ictx.cre.param_alias(symb_id) {
+						let noalias_id = Attribute::get_named_enum_kind_id("noalias");
+						let readonly_id = Attribute::get_named_enum_kind_id("readonly");
+						for (pi, &alias) in aliases.iter().enumerate() {
+							let loc = AttributeLoc::Param(pi as u32);
+							match alias {
+								ParamAlias::NoAlias => {
+									fv.add_attribute(loc, ictx.ctx.create_enum_attribute(noalias_id, 0));
+								}
+								ParamAlias::ReadOnly => {
+									fv.add_attribute(loc, ictx.ctx.create_enum_attribute(readonly_id, 0));
+								}
+								ParamAlias::None => {}
+							}
+						}
+					}
 
 					match it.stat {
 						SymbolStat::Private => {

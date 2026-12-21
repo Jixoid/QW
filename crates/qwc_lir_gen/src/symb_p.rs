@@ -264,6 +264,12 @@ impl SymbLow {
 		};
 
 		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, shader);
+		if !it.attr.contains(ItemAttr::C) && shader.is_none() {
+			let aliases = compute_param_aliases(ctx, kind, &param_tys);
+			if aliases.iter().any(|a| *a != mir::ParamAlias::None) {
+				ctx.cre.set_param_alias(symb, aliases);
+			}
+		}
 		let (entry, blocks) = BlokLow::low_fn(ctx, sum, expr, is_ret_unit, &param_tys)?;
 		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
 		if let Some(stage) = shader {
@@ -696,5 +702,150 @@ fn convert_vis(it: &hir::Item) -> mir::SymbolStat {
 			hir::SymVis::Export => mir::SymbolStat::Export,
 			hir::SymVis::Internal => mir::SymbolStat::Internal,
 		},
+	}
+}
+
+fn compute_param_aliases(
+	ctx: &Ctx,
+	hir_fn_ty: hir::TypeId,
+	lir_param_tys: &[mir::TypeId],
+) -> Vec<mir::ParamAlias> {
+	let unsafe_cell_path = ctx
+		.src
+		.lang_item(hir::LangKey::TypeUnsafeCell)
+		.or_else(|| ctx.deps.lang_item(hir::LangKey::TypeUnsafeCell))
+		.and_then(|item_id| {
+			let item = ctx.get(item_id);
+			if let hir::ItemKind::Using { kind } = item.kind {
+				unwrap_hir_type_path(ctx, kind).or(Some(item.path))
+			} else {
+				Some(item.path)
+			}
+		});
+
+	let fn_owner = hir_krate(ctx, hir_fn_ty.cid());
+	let hir::TypeKind::Fun {
+		self_kind, args, ..
+	} = fn_owner.get(hir_fn_ty).kind
+	else {
+		return Vec::new();
+	};
+
+	let mut hir_params = Vec::new();
+	if let Some(st) = self_kind {
+		hir_params.push(st);
+	}
+	for arg_id in fn_owner.extra_get(args) {
+		if let hir::Thing::NamedType(_, t) = *ctx.get(arg_id) {
+			hir_params.push(t);
+		}
+	}
+
+	hir_params
+		.iter()
+		.zip(lir_param_tys.iter())
+		.map(|(&hty, &lty)| {
+			// Only emit LLVM pointer attributes on thin LIR pointer parameters.
+			if !matches!((ctx.cre.get(lty) as &mir::Type).kind, mir::TypeKind::Ptr { .. }) {
+				return mir::ParamAlias::None;
+			}
+			match ctx.get(hty).kind {
+				hir::TypeKind::Ref { ism: true, .. } => mir::ParamAlias::NoAlias,
+				hir::TypeKind::Ref {
+					kind: inner,
+					ism: false,
+					..
+				} => {
+					if contains_unsafe_cell(ctx, inner, unsafe_cell_path) {
+						mir::ParamAlias::None
+					} else {
+						mir::ParamAlias::ReadOnly
+					}
+				}
+				_ => mir::ParamAlias::None,
+			}
+		})
+		.collect()
+}
+
+fn hir_krate<'a>(ctx: &'a Ctx, cid: hir::CID) -> &'a hir::Krate {
+	if cid == ctx.src.cid() {
+		ctx.src
+	} else {
+		ctx.deps.get(cid)
+	}
+}
+
+fn unwrap_hir_type_path(ctx: &Ctx, mut ty: hir::TypeId) -> Option<hir::DefPathId> {
+	loop {
+		let node = ctx.get(ty);
+		match node.kind {
+			hir::TypeKind::GenericRaw { kind, .. } => ty = kind,
+			_ => return node.path(),
+		}
+	}
+}
+
+fn contains_unsafe_cell(
+	ctx: &Ctx,
+	ty: hir::TypeId,
+	unsafe_cell_path: Option<hir::DefPathId>,
+) -> bool {
+	let Some(uc_path) = unsafe_cell_path else {
+		return false;
+	};
+	let mut visiting = rustc_hash::FxHashSet::default();
+	contains_unsafe_cell_inner(ctx, ty, uc_path, &mut visiting)
+}
+
+fn contains_unsafe_cell_inner(
+	ctx: &Ctx,
+	ty: hir::TypeId,
+	uc_path: hir::DefPathId,
+	visiting: &mut rustc_hash::FxHashSet<hir::TypeId>,
+) -> bool {
+	if !visiting.insert(ty) {
+		return false;
+	}
+	let node = ctx.get(ty);
+	if let Some(p) = node.path() {
+		if p == uc_path {
+			return true;
+		}
+		if let hir::DefPath::Spec { origin, .. } = *ctx.get(p) {
+			let orig = match origin {
+				hir::SpecOrigin::Item(id) => Some(ctx.get(id).path),
+				hir::SpecOrigin::Type(id) => ctx.get(id).path(),
+			};
+			if orig == Some(uc_path) {
+				return true;
+			}
+		}
+	}
+	let owner = hir_krate(ctx, ty.cid());
+	match node.kind {
+		hir::TypeKind::Array(elem, _) | hir::TypeKind::Range(elem) => {
+			contains_unsafe_cell_inner(ctx, elem, uc_path, visiting)
+		}
+		hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => owner
+			.extra_get(elems)
+			.any(|e| contains_unsafe_cell_inner(ctx, e, uc_path, visiting)),
+		hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
+			owner.extra_get(fields).any(|fid| {
+				if let hir::Thing::NamedType(_, fty) = *ctx.get(fid) {
+					contains_unsafe_cell_inner(ctx, fty, uc_path, visiting)
+				} else {
+					false
+				}
+			})
+		}
+		hir::TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
+			if let hir::Thing::NamedType(_, cty) = *ctx.get(cid) {
+				contains_unsafe_cell_inner(ctx, cty, uc_path, visiting)
+			} else {
+				false
+			}
+		}),
+		_ => false,
 	}
 }

@@ -363,6 +363,51 @@ impl TypeInfo {
 		}
 	}
 
+	/// Returns true if `ty` is or may contain a safe reference (`&T` or `&uniq T`).
+	pub fn may_contain_ref(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
+		let mut visiting = FxHashSet::default();
+		self.may_contain_ref_inner(cre, deps, ty, &mut visiting)
+	}
+
+	fn may_contain_ref_inner(
+		&self,
+		cre: &hir::Krate,
+		deps: &hir::Deps,
+		ty: TypeId,
+		visiting: &mut FxHashSet<TypeId>,
+	) -> bool {
+		if !visiting.insert(ty) {
+			return false;
+		}
+		let owner = krate_of(cre, deps, ty.cid());
+		match owner.get(ty).kind {
+			TypeKind::Ref { .. } => true,
+			TypeKind::Array(elem, _) | TypeKind::Range(elem) | TypeKind::Slice(elem) => {
+				self.may_contain_ref_inner(cre, deps, elem, visiting)
+			}
+			TypeKind::Tuple(elems) | TypeKind::ItemTuple { fields: elems, .. } => owner
+				.extra_get(elems)
+				.any(|e| self.may_contain_ref_inner(cre, deps, e, visiting)),
+			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
+				owner.extra_get(fields).any(|fid| {
+					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid)
+					else {
+						return false;
+					};
+					self.may_contain_ref_inner(cre, deps, fty, visiting)
+				})
+			}
+			TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
+				let hir::Thing::NamedType(_, cty) = *krate_of(cre, deps, cid.cid()).get(cid)
+				else {
+					return false;
+				};
+				self.may_contain_ref_inner(cre, deps, cty, visiting)
+			}),
+			_ => false,
+		}
+	}
+
 	fn has_path_or_origin(
 		&self,
 		cre: &hir::Krate,

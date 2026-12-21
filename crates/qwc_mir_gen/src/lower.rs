@@ -210,7 +210,13 @@ fn lower_fn(
 		locals,
 	);
 
-	let _ = lower_expr(cre, deps, ty_info, &mut bld, body_expr);
+	let tail_op = lower_expr(cre, deps, ty_info, &mut bld, body_expr);
+	if !bld.is_terminated()
+		&& let Operand::Copy(p) | Operand::Move(p) = tail_op
+		&& p.is_local()
+	{
+		bld.set_return_local(p.local);
+	}
 
 	bld.finish()
 }
@@ -310,6 +316,38 @@ fn place_to_operand(
 
 fn ty_kind(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) -> TypeKind {
 	krate_of(cre, deps, ty.cid()).get(ty).kind
+}
+
+fn lower_two_phase_receiver(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	id: ExprId,
+) -> Operand {
+	let e = cre.get(id);
+	if let ExprKind::Ref(inner, true) = e.kind {
+		let place = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
+			p
+		} else {
+			let op = lower_expr(cre, deps, ty_info, bld, inner);
+			let tmp = bld.new_temp(cre.get(inner).ety, cre.get(inner).pos);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
+			Place::from_local(tmp)
+		};
+		let tmp = bld.new_temp(e.ety, e.pos);
+		bld.push_assign(
+			Place::from_local(tmp),
+			Rvalue::Ref {
+				kind: BorrowKind::UniqueTwoPhase,
+				place,
+			},
+			e.pos,
+		);
+		Operand::Move(Place::from_local(tmp))
+	} else {
+		lower_expr(cre, deps, ty_info, bld, id)
+	}
 }
 
 fn lower_expr(
@@ -607,7 +645,14 @@ fn lower_expr(
 		}
 
 		ExprKind::Return(val) => {
-			let _ = lower_expr(cre, deps, ty_info, bld, val);
+			let ret_op = lower_expr(cre, deps, ty_info, bld, val);
+			// Record return value in a dedicated temp before unwinding so borrowck checks
+			// whether the returned reference borrows any local variable.
+			if !matches!(ret_op, Operand::Const) {
+				let tmp = bld.new_temp(cre.get(val).ety, span);
+				bld.push_assign(Place::from_local(tmp), Rvalue::Use(ret_op), span);
+				bld.set_return_local(tmp);
+			}
 			bld.emit_unwind_scopes(0, span);
 			bld.terminate(TerminatorKind::Return, span);
 			Operand::Const
@@ -619,20 +664,26 @@ fn lower_expr(
 		}
 
 		ExprKind::Call { callee, args } => {
-			// Handle `BoundSelfMethod` so receiver is evaluated left-to-right before args.
+			// Handle `BoundSelfMethod` so receiver is evaluated left-to-right before args,
+			// using Two-Phase Borrow when auto-referencing `&uniq self`.
 			let (callee_op, mut arg_ops) = match cre.get(callee).kind {
 				ExprKind::BoundSelfMethod {
 					callee: inner_callee,
 					this,
 				} => {
-					let this_op = lower_expr(cre, deps, ty_info, bld, this);
+					let this_op = lower_two_phase_receiver(cre, deps, ty_info, bld, this);
 					let c_op = lower_expr(cre, deps, ty_info, bld, inner_callee);
 					(c_op, vec![this_op])
 				}
 				_ => (lower_expr(cre, deps, ty_info, bld, callee), Vec::new()),
 			};
-			for arg in cre.extra_get(args) {
-				arg_ops.push(lower_expr(cre, deps, ty_info, bld, arg));
+			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
+			for (i, arg) in arg_list.iter().enumerate() {
+				if i == 0 && arg_ops.is_empty() && arg_list.len() > 1 {
+					arg_ops.push(lower_two_phase_receiver(cre, deps, ty_info, bld, *arg));
+				} else {
+					arg_ops.push(lower_expr(cre, deps, ty_info, bld, *arg));
+				}
 			}
 
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
@@ -669,8 +720,13 @@ fn lower_expr(
 
 		ExprKind::IfaceCall { this, args, .. } => {
 			let mut arg_ops = vec![lower_expr(cre, deps, ty_info, bld, this)];
-			for arg in cre.extra_get(args) {
-				arg_ops.push(lower_expr(cre, deps, ty_info, bld, arg));
+			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
+			for (i, arg) in arg_list.iter().enumerate() {
+				if i == 0 && arg_ops.is_empty() && arg_list.len() > 1 {
+					arg_ops.push(lower_two_phase_receiver(cre, deps, ty_info, bld, *arg));
+				} else {
+					arg_ops.push(lower_expr(cre, deps, ty_info, bld, *arg));
+				}
 			}
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
 			let dest = if matches!(ty_kind(cre, deps, ty), TypeKind::Unit | TypeKind::Never) {

@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+mod loan_check;
 mod move_check;
 
 use qwc_diagnostic::Summary;
@@ -20,7 +21,8 @@ use qwc_string_interner::StrInterner;
 pub struct BorrowChecker;
 
 impl BorrowChecker {
-	/// Runs Move/Copy/`![linear]` analysis and Drop elaboration on every MIR body in `mir_cre`.
+	/// Runs Move/Copy/`![linear]` analysis, Drop elaboration, and Polonius borrow checking on every
+	/// MIR body in `mir_cre`.
 	pub fn check(
 		hir_cre: &hir::Krate,
 		deps: &hir::Deps,
@@ -31,6 +33,7 @@ impl BorrowChecker {
 	) {
 		for body in &mut mir_cre.bodies {
 			move_check::check_and_elaborate_body(hir_cre, deps, body, ty_info, sin, sum);
+			loan_check::check_borrows(hir_cre, deps, body, ty_info, sin, sum);
 		}
 	}
 }

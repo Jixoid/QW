@@ -11,6 +11,7 @@
 use core::slice;
 
 use qwc_arena::Arena;
+use rustc_hash::FxHashMap;
 
 use crate::{
 	AnyId, AnyRng, Block, BlokId, Inst, Rng, SymbId, Symbol, Type, TypeId, Value, ValueId,
@@ -33,6 +34,7 @@ pub struct Krate {
 	symbols: Vec<String>,
 
 	entries: Vec<crate::EntryPoint>,
+	param_aliases: FxHashMap<SymbId, Vec<crate::ParamAlias>>,
 }
 
 
@@ -55,6 +57,14 @@ impl Krate {
 
 	pub fn push_entry(&mut self, entry: crate::EntryPoint) {
 		self.entries.push(entry);
+	}
+
+	pub fn set_param_alias(&mut self, symb: SymbId, aliases: Vec<crate::ParamAlias>) {
+		self.param_aliases.insert(symb, aliases);
+	}
+
+	pub fn param_alias(&self, symb: SymbId) -> Option<&[crate::ParamAlias]> {
+		self.param_aliases.get(&symb).map(Vec::as_slice)
 	}
 
 	// Extra

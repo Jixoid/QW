@@ -32,6 +32,15 @@ pub enum SymbolKind {
 }
 
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum ParamAlias {
+	None,
+	/// `&T` where `T` contains no `UnsafeCell` -> LLVM `readonly`.
+	ReadOnly,
+	/// `&uniq T` -> LLVM `noalias`.
+	NoAlias,
+}
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum SymbolStat {
 	Private,  // Private, only in module
