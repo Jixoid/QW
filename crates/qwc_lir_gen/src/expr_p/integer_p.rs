@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_mir::{self as mir, Value};
+use qwc_lir::{self as mir, Value};
 
 use crate::{Ctx, ExprLow, FunBuilder, TypeLow, ExprEmit};
 

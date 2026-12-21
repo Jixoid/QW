@@ -9,7 +9,7 @@
 
 
 use inkwell::values::FunctionValue;
-use qwc_mir::{Block, BlokId, BlokRng, Inst, Terminator, Type, TypeKind};
+use qwc_lir::{Block, BlokId, BlokRng, Inst, Terminator, Type, TypeKind};
 use rustc_hash::FxHashMap;
 
 use crate::{

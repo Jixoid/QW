@@ -181,8 +181,8 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 				DumpStage::Scope => "scope",
 				DumpStage::Hir => "hir",
 				DumpStage::Export => "export",
-				DumpStage::Mir => "mir",
 				DumpStage::Lir => "lir",
+				DumpStage::Target => "target",
 			}
 			.into(),
 		);

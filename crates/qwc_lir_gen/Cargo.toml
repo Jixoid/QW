@@ -1,12 +1,12 @@
 [package]
-name = "qwc_mir_gen"
+name = "qwc_lir_gen"
 edition = "2024"
 version.workspace = true
 license.workspace = true
 
 [dependencies]
 qwc_hir = { path = "../qwc_hir" }
-qwc_mir = { path = "../qwc_mir" }
+qwc_lir = { path = "../qwc_lir" }
 qwc_target = { path = "../qwc_target" }
 qwc_resolve = { path = "../qwc_resolve" }
 qwc_mangling = { path = "../qwc_mangling" }

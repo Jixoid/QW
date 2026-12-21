@@ -26,7 +26,7 @@ use qwc_cgen::{
 	CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkFlavor, LinkOptions,
 	LinkTarget, Optimization, RelocMode,
 };
-use qwc_mir::{Krate, SymbId, TypeId};
+use qwc_lir::{Krate, SymbId, TypeId};
 use qwc_string_interner::StrInterner;
 use rustc_hash::FxHashMap;
 

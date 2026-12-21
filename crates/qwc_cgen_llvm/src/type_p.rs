@@ -13,7 +13,7 @@ use inkwell::{
 	types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicType, BasicTypeEnum},
 };
 
-use qwc_mir::{FloatKind, Type, TypeId, TypeKind};
+use qwc_lir::{FloatKind, Type, TypeId, TypeKind};
 
 use crate::cgen::{CtxI, CtxM};
 

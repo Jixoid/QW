@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{
+use qwc_lir::{
 	self as mir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind,
 	TypeId, TypeKind, id::NodeKind,
 };

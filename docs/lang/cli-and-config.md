@@ -116,7 +116,7 @@ A Windows build also writes the import library `mylib.dll.a` next to the DLL. Th
 The compiler allows inspecting internal state at each compilation phase via `--dump`:
 
 ```bash
-qw build --dump ast,hir,mir
+qw build --dump ast,hir,lir
 ```
 
 | Stage | Output | Description |
@@ -125,8 +125,8 @@ qw build --dump ast,hir,mir
 | **`scope`** | Scope Map | Lexical scopes, identifier bindings, and resolved import paths. |
 | **`hir`** | HIR Representation | High-level IR with resolved types, expressions, and namespace roots. |
 | **`export`** | Export Map | Public, private, and internal symbol visibility table. |
-| **`mir`** | MIR Control Flow Graph | Mid-level IR basic blocks, SSA instructions, and memory layouts. |
-| **`lir`** | LLVM IR | Emitted textual LLVM IR (`out.ll`). |
+| **`lir`** | LIR Control Flow Graph | Low-level SSA IR basic blocks, instructions, and memory layouts. |
+| **`target`** | Target Backend Output | Emitted backend IR/source (textual LLVM IR `out.ll`, SPIR-V disassembly, HLSL, or CIRCT MLIR). |
 
 ---
 
@@ -209,7 +209,7 @@ my_project/
 └── build/               # Generated build artifacts (ignored in git)
     └── debug/           # Variant directory (`debug`, `release`, `relwithdebinfo`)
         ├── out.o        # Native object file (LLVM backend)
-        ├── out.ll       # Emitted textual LLVM IR (when --dump lir is passed)
+        ├── out.ll       # Emitted textual LLVM IR (when --dump target is passed)
         ├── out.qwu      # Compiled binary QW Unit
         └── ...          # Linked executable, or `out.spv` / `out.hlsl` / `out.mlir`
 ```

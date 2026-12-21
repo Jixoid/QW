@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, SymbolKind, TypeKind, Value};
+use qwc_lir::{self as mir, SymbolKind, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{FunctionControl, StorageClass};
 use rustc_hash::{FxHashMap, FxHashSet};

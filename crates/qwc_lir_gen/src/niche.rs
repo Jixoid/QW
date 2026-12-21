@@ -14,7 +14,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_mir::{self as mir, Layout, PushOkApi};
+use qwc_lir::{self as mir, Layout, PushOkApi};
 
 use crate::{Ctx, Layouter, TypeLow};
 
@@ -632,13 +632,13 @@ mod tests {
 
 	use qwc_diagnostic::Summary;
 	use qwc_hir::{self as hir, TypeAttr};
-	use qwc_mir::{self as mir, FloatKind, Layout, LayoutInfo};
+	use qwc_lir::{self as mir, FloatKind, Layout, LayoutInfo};
 	use qwc_string_interner::StrInterner;
 	use qwc_target::DialectOption;
 	use rustc_hash::FxHashMap;
 
 	use super::*;
-	use crate::{CacheMap, mgen::Ctx, ty_interner::TypeInterner};
+	use crate::{CacheMap, lgen::Ctx, ty_interner::TypeInterner};
 
 	fn test_layinfo() -> LayoutInfo {
 		let mut ptr = FxHashMap::default();

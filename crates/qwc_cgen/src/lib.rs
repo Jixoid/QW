@@ -10,7 +10,7 @@
 
 use std::{io::Write, path::Path};
 
-use qwc_mir::Krate;
+use qwc_lir::Krate;
 use qwc_string_interner::StrInterner;
 
 
@@ -104,7 +104,7 @@ pub trait IBackend {
 pub trait ICodeGen {
 	fn generate(
 		&self,
-		mir: &Krate,
+		lir: &Krate,
 		sin: &StrInterner,
 		outdir: &Path,
 		options: &GenOptions,

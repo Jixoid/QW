@@ -11,7 +11,7 @@
 use std::{fmt::Write, fs, path::Path, process::Command};
 
 use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
-use qwc_mir as mir;
+use qwc_lir as mir;
 use qwc_string_interner::StrInterner;
 
 use crate::{entry::emit_module, inst::ModCtx};

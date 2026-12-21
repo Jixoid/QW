@@ -17,7 +17,7 @@ use qwc_diagnostic::{
 	msg::THE_ADDRESS_SPACE_X_WAS_NOT_FOUND_IN_THIS_TARGET,
 	ret_err,
 };
-use qwc_mir::{
+use qwc_lir::{
 	self as mir, FloatKind, Krate, Layout, LayoutInfo, Type, TypeId, TypeKind, id::PushOkApi,
 };
 use rustc_hash::FxHashMap;
@@ -227,7 +227,7 @@ impl<'a> TypeInterner<'a> {
 
 			Vacant(entry) => {
 				let id = {
-					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_ptr]), qwc_mir::StructRule::NATURAL);
+					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_ptr]), qwc_lir::StructRule::NATURAL);
 					let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
 
 					Type { kind, layout }.push(cre)
@@ -243,7 +243,7 @@ impl<'a> TypeInterner<'a> {
 		*self.ty_runtime_array.entry(elem).or_insert_with(|| {
 			Type {
 				kind: TypeKind::RuntimeArray(elem),
-				layout: qwc_mir::Layout::new_dsat(),
+				layout: qwc_lir::Layout::new_dsat(),
 			}
 			.push(cre)
 		})
@@ -264,7 +264,7 @@ impl<'a> TypeInterner<'a> {
 
 			Vacant(entry) => {
 				let id = {
-					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_int]), qwc_mir::StructRule::NATURAL);
+					let kind = TypeKind::Struct(cre.extra(&[ty_ptr, ty_int]), qwc_lir::StructRule::NATURAL);
 					let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
 
 					Type { kind, layout }.push(cre)

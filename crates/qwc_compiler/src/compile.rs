@@ -19,11 +19,11 @@ use qwc_arena::Files;
 use qwc_ast as ast;
 use qwc_cgen::{self as cgen, GenOptions, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
 use qwc_hir as hir;
-use qwc_mir as mir;
+use qwc_lir as lir;
 use qwc_parse::Parse;
 use qwc_hir_gen::HGen;
 use qwc_intrinsic::CoreKrate;
-use qwc_mir_gen::MGen;
+use qwc_lir_gen::LGen;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
 use qwc_target::{Arch, DialectOption, Triple};
@@ -222,17 +222,17 @@ pub fn build_hir_export(
 	}
 }
 
-pub fn build_mir_krate(
+pub fn build_lir_krate(
 	hir_cre: &hir::Krate,
 	deps: &hir::Deps,
 	sin: &StrInterner,
 	far: &Files,
-	layinfo: &mir::LayoutInfo,
+	layinfo: &lir::LayoutInfo,
 	expmaps: &[ExportMap],
 	dialect: DialectOption,
-) -> Result<(mir::Krate, Duration), Error> {
+) -> Result<(lir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let (mir_cre, sum) = MGen::low(hir_cre, deps, sin, layinfo, expmaps, dialect);
+	let (lir_cre, sum) = LGen::low(hir_cre, deps, sin, layinfo, expmaps, dialect);
 	let time = now.elapsed();
 
 	if !sum.is_empty() {
@@ -247,14 +247,14 @@ pub fn build_mir_krate(
 		}
 	}
 
-	Ok((mir_cre.unwrap(), time))
+	Ok((lir_cre.unwrap(), time))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_cgen(
 	info: &CompileInfo,
 	backend: &dyn ICodeGen,
-	mir_cre: &mir::Krate,
+	lir_cre: &lir::Krate,
 	sin: &StrInterner,
 	outdir: &Path,
 	emit_ir: bool,
@@ -287,7 +287,7 @@ pub fn build_cgen(
 	};
 
 	let out = backend
-		.generate(mir_cre, sin, outdir, &options)
+		.generate(lir_cre, sin, outdir, &options)
 		.map_err(Error::Str)?;
 
 	let time = now.elapsed();
@@ -654,11 +654,11 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 	// Layout
 
-	let mir_layinfo = mir::LayoutInfo {
+	let lir_layinfo = lir::LayoutInfo {
 		fun: 0,
 		ptr: {
 			let mut map = FxHashMap::default();
-			map.insert(0, qwc_mir::Layout::new_sst(8, 8));
+			map.insert(0, qwc_lir::Layout::new_sst(8, 8));
 			if info.triple.0.is_gpu() {
 				// Only `PhysicalStorageBuffer` pointers have a size in memory. Logical pointers can
 				// never be stored, so their nominal layout is never observed.
@@ -666,7 +666,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 				for space in qwc_target::GpuAddrSpace::ALL {
 					map.insert(
 						space.as_u16(),
-						qwc_mir::Layout::new_sst(bytes, bytes as u32),
+						qwc_lir::Layout::new_sst(bytes, bytes as u32),
 					);
 				}
 			}
@@ -674,20 +674,20 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		},
 		int: {
 			let mut map = FxHashMap::default();
-			map.insert(128, qwc_mir::Layout::new_sst(16, 16));
-			map.insert(64, qwc_mir::Layout::new_sst(8, 8));
-			map.insert(32, qwc_mir::Layout::new_sst(4, 4));
-			map.insert(16, qwc_mir::Layout::new_sst(2, 2));
-			map.insert(8, qwc_mir::Layout::new_sst(1, 1));
+			map.insert(128, qwc_lir::Layout::new_sst(16, 16));
+			map.insert(64, qwc_lir::Layout::new_sst(8, 8));
+			map.insert(32, qwc_lir::Layout::new_sst(4, 4));
+			map.insert(16, qwc_lir::Layout::new_sst(2, 2));
+			map.insert(8, qwc_lir::Layout::new_sst(1, 1));
 			map
 		},
 		float: {
 			let mut map = FxHashMap::default();
-			map.insert(mir::FloatKind::F128, qwc_mir::Layout::new_sst(16, 16));
-			map.insert(mir::FloatKind::F64, qwc_mir::Layout::new_sst(8, 8));
-			map.insert(mir::FloatKind::F32, qwc_mir::Layout::new_sst(4, 4));
-			map.insert(mir::FloatKind::F16, qwc_mir::Layout::new_sst(2, 2));
-			map.insert(mir::FloatKind::BF16, qwc_mir::Layout::new_sst(2, 2));
+			map.insert(lir::FloatKind::F128, qwc_lir::Layout::new_sst(16, 16));
+			map.insert(lir::FloatKind::F64, qwc_lir::Layout::new_sst(8, 8));
+			map.insert(lir::FloatKind::F32, qwc_lir::Layout::new_sst(4, 4));
+			map.insert(lir::FloatKind::F16, qwc_lir::Layout::new_sst(2, 2));
+			map.insert(lir::FloatKind::BF16, qwc_lir::Layout::new_sst(2, 2));
 			map
 		},
 		nint: Some(64),
@@ -847,24 +847,24 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	Unit::serialize(&mut qwu, hir_cre, &exp, &sin)?;
 	qwu.flush()?;
 
-	// PASS 3 (mgen)
+	// PASS 3 (lgen)
 	if info.verbose > 1 {
-		eprintln!("{}", "PASS 3 (mgen)".red().bold())
+		eprintln!("{}", "PASS 3 (lgen)".red().bold())
 	}
-	let (mir_cre, time_pass3_mgen) = build_mir_krate(
+	let (lir_cre, time_pass3_lgen) = build_lir_krate(
 		hir_cre,
 		&deps,
 		&sin,
 		&far,
-		&mir_layinfo,
+		&lir_layinfo,
 		&all_exps,
 		info.dialect,
 	)?;
-	if info.dump.contains(&DumpStage::Mir) {
+	if info.dump.contains(&DumpStage::Lir) {
 		eprint!(
 			"{}",
-			mir::Dump {
-				cre: &mir_cre,
+			lir::Dump {
+				cre: &lir_cre,
 				sin: &sin
 			}
 		)
@@ -888,19 +888,19 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 4 (cgen)".red().bold())
 	}
-	let (_out, llir, time_pass4_cgen) = build_cgen(
+	let (_out, target_ir, time_pass4_cgen) = build_cgen(
 		&info,
 		backend.code_gen().as_ref(),
-		&mir_cre,
+		&lir_cre,
 		&sin,
 		outdir,
-		info.dump.contains(&DumpStage::Lir),
+		info.dump.contains(&DumpStage::Target),
 		false,
 		info.link == LinkMode::Shared && info.triple.is_windows(),
 	)?;
 
-	if info.dump.contains(&DumpStage::Lir) {
-		eprintln!("{}", llir.unwrap());
+	if info.dump.contains(&DumpStage::Target) {
+		eprintln!("{}", target_ir.unwrap());
 	}
 
 	let mut extra = vec![];
@@ -908,19 +908,19 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if should_link && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
-		let (core_mir, _) = build_mir_krate(
+		let (core_lir, _) = build_lir_krate(
 			deps.get(core_cid),
 			&deps,
 			&sin,
 			&far,
-			&mir_layinfo,
+			&lir_layinfo,
 			&[],
 			info.dialect,
 		)?;
 		build_cgen(
 			&info,
 			backend.code_gen().as_ref(),
-			&core_mir,
+			&core_lir,
 			&sin,
 			&core_dir,
 			false,
@@ -966,7 +966,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.timings {
 		let pass1 = time_pass1_parse + time_pass1_scope;
 		let pass2 = time_pass2_hgen + time_pass2_export;
-		let pass3 = time_pass3_mgen;
+		let pass3 = time_pass3_lgen;
 		let pass4 = time_pass4_cgen;
 
 		eprintln!(
@@ -1013,9 +1013,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			if info.verbose > 2 {
 				eprintln!(
 					"    {}{} {:?}",
-					"mgen".cyan(),
+					"lgen".cyan(),
 					":".bright_black(),
-					time_pass3_mgen
+					time_pass3_lgen
 				);
 			}
 
@@ -1037,14 +1037,14 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.usages {
 		let (ast_used, ast_alloc) = (ast_cre.size_all_used(), ast_cre.size_all_alloc());
 		let (hir_used, hir_alloc) = (hir_cre.size_all_used(), hir_cre.size_all_alloc());
-		let (mir_used, mir_alloc) = (mir_cre.size_all_used(), mir_cre.size_all_alloc());
+		let (lir_used, lir_alloc) = (lir_cre.size_all_used(), lir_cre.size_all_alloc());
 
 		eprintln!(
 			"{}: {} {} {}",
 			"usages".yellow().bold(),
-			humanize_size(ast_used + hir_used + mir_used),
+			humanize_size(ast_used + hir_used + lir_used),
 			"/".bright_black(),
-			humanize_size(ast_alloc + hir_alloc + mir_alloc)
+			humanize_size(ast_alloc + hir_alloc + lir_alloc)
 		);
 
 		if info.verbose > 1 {
@@ -1135,41 +1135,41 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 			eprintln!(
 				"  {}: {} {} {}",
-				"mir".yellow(),
-				humanize_size(mir_used),
+				"lir".yellow(),
+				humanize_size(lir_used),
 				"/".bright_black(),
-				humanize_size(mir_alloc)
+				humanize_size(lir_alloc)
 			);
 			if info.verbose > 2 {
 				eprintln!(
 					"    {}: {}",
 					"type".cyan(),
-					humanize_size(mir_cre.size_used::<mir::Type>())
+					humanize_size(lir_cre.size_used::<lir::Type>())
 				);
 				eprintln!(
 					"    {}: {}",
 					"symb".cyan(),
-					humanize_size(mir_cre.size_used::<mir::Symbol>())
+					humanize_size(lir_cre.size_used::<lir::Symbol>())
 				);
 				eprintln!(
 					"    {}: {}",
 					"blok".cyan(),
-					humanize_size(mir_cre.size_used::<mir::Block>())
+					humanize_size(lir_cre.size_used::<lir::Block>())
 				);
 				eprintln!(
 					"    {}: {}",
 					"inst".cyan(),
-					humanize_size(mir_cre.size_used::<mir::Inst>())
+					humanize_size(lir_cre.size_used::<lir::Inst>())
 				);
 				eprintln!(
 					"    {}: {}",
 					"value".cyan(),
-					humanize_size(mir_cre.size_used::<mir::Value>())
+					humanize_size(lir_cre.size_used::<lir::Value>())
 				);
 				eprintln!(
 					"    {}: {}",
 					"extra".cyan(),
-					humanize_size(mir_cre.size_used::<mir::AnyId>())
+					humanize_size(lir_cre.size_used::<lir::AnyId>())
 				);
 			}
 

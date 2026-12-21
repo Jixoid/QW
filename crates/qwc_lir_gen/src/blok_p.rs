@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_mir as mir;
+use qwc_lir as mir;
 
 use crate::{
 	builder::{FunBuilder, RawTerminator},

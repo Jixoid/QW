@@ -74,17 +74,17 @@ The QW compiler is designed around four foundational principles:
 - **Export Resolution (`qwc_resolve::ExportMap`):** Determines the visibility of all top-level items (Internal, Export, Import).
 - **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`.
 
-### Pass 3: Mid-Level Intermediate Representation (MIR) & Layout
+### Pass 3: Low-Level Intermediate Representation (LIR) & Layout
 
-- **MIR Lowering (`qwc_mir_gen`):** Translates high-level language constructs into a linear, control-flow graph (CFG) representation with explicit basic blocks (`mir::Block`) and instructions (`mir::Inst`).
+- **LIR Lowering (`qwc_lir_gen`):** Translates high-level language constructs into a linear, control-flow graph (CFG) representation with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`).
 - **Control Flow Linearization:** Transforms `if/else`, `match`, `while`, `for`, and `loop` into basic block jumps and conditional branch terminators.
-- **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `mir::LayoutInfo`).
+- **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
 - **VMT Construction:** Generates Virtual Method Tables for types that implement interfaces, allocating negative metadata slots and positive method pointer tables.
 - **Fat Pointer Generation:** Lowers dynamic interface casts (`struct as Iface`) into `{ data_ptr, vmt_ptr }` fat pointer tuples.
 
 ### Pass 4: Code Generation & Linking
 
-- **LLVM Backend (`qwc_cgen_llvm`):** Lowers MIR into LLVM IR via `inkwell`, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump lir`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` compiles, links, and executes the resulting native binary.
+- **LLVM Backend (`qwc_cgen_llvm`):** Lowers LIR into LLVM IR via `inkwell`, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump target`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` compiles, links, and executes the resulting native binary.
 - **SPIR-V Backend (`qwc_cgen_spirv`):** Emits SPIR-V shader modules (`out.spv`) for Vulkan targets (`spirv*-unknown-vulkan`).
 - **HLSL Backend (`qwc_cgen_hlsl`):** Emits HLSL Shader Model 6.6 source (`out.hlsl`) for DirectX targets (`hlsl-unknown-directx`).
 - **CIRCT Backend (`qwc_cgen_circt`):** Emits MLIR/CIRCT output (`out.mlir`) for hardware targets (`circt-unknown-mlir`).
@@ -112,7 +112,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_deps`** | `crates/qwc_deps` | Dependency resolver (`default`, `path`, `wspace`, `git`) and `DefaultDep` (`core`, `sys`, `std`) lookup. |
 | **`qwc_diagnostic`** | `crates/qwc_diagnostic` | Compiler diagnostics, span tracking, error codes (`CodedMsg`), and formatted snippet rendering. |
 | **`qwc_ds`** | `crates/qwc_ds` | Data structure loader and parser for `qw.conf` and structured metadata. |
-| **`qwc_dump`** | `crates/qwc_dump` | Pretty printers and textual dumpers for AST, Scope, HIR, and MIR representations. |
+| **`qwc_dump`** | `crates/qwc_dump` | Pretty printers and textual dumpers for AST, Scope, HIR, and LIR representations. |
 | **`qwc_explain`** | `crates/qwc_explain` | Diagnostic error code explanation database backing `qw explain`. |
 | **`qwc_hir`** | `crates/qwc_hir` | High-level Intermediate Representation structures and types. |
 | **`qwc_hir_gen`** | `crates/qwc_hir_gen` | AST-to-HIR lowering, semantic analysis, type inference, and generic specialization. |
@@ -120,8 +120,8 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_lexer`** | `crates/qwc_lexer` | High-throughput lexical analyzer producing `Word` tokens and `WK` word kinds. |
 | **`qwc_lsp`** | `crates/qwc_lsp` | `qw-lsp` Language Server Protocol implementation. |
 | **`qwc_mangling`** | `crates/qwc_mangling` | ABI name mangling engine for symbols, method implementations, and VMTs. |
-| **`qwc_mir`** | `crates/qwc_mir` | Mid-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |
-| **`qwc_mir_gen`** | `crates/qwc_mir_gen` | HIR-to-MIR lowering pass, VMT/niche layout, and control-flow graph builder. |
+| **`qwc_lir`** | `crates/qwc_lir` | Low-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |
+| **`qwc_lir_gen`** | `crates/qwc_lir_gen` | HIR-to-LIR lowering pass, VMT/niche layout, and control-flow graph builder. |
 | **`qwc_parse`** | `crates/qwc_parse` | Recursive descent and Pratt parser constructing AST nodes from tokens. |
 | **`qwc_resolve`** | `crates/qwc_resolve` | Lexical scope resolution, module import binding, and symbol export mapping. |
 | **`qwc_self_test`** | `crates/qwc_self_test` | Workspace CI gate runner (`cargo self-test`). |
@@ -138,7 +138,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 
 To maximize cache locality and eliminate pointer-chasing overhead:
 
-- Nodes of each IR type (`ast::Item`, `hir::Expr`, `mir::Block`, etc.) are held in separate continuous vectors inside their respective `Krate` structures.
+- Nodes of each IR type (`ast::Item`, `hir::Expr`, `lir::Block`, etc.) are held in separate continuous vectors inside their respective `Krate` structures.
 - References between nodes use strongly typed identifiers rather than heap pointers:
   ```rust
   pub struct ItemId(NonZeroU32);

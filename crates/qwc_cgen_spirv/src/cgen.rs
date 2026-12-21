@@ -11,7 +11,7 @@
 use std::{fs, path::Path};
 
 use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
-use qwc_mir as mir;
+use qwc_lir as mir;
 use qwc_string_interner::StrInterner;
 use rspirv::binary::{Assemble, Disassemble};
 use rspirv::dr::{self, Builder};

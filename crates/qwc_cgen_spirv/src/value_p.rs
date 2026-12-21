@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, Const, TypeKind, Value};
+use qwc_lir::{self as mir, Const, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{Capability, StorageClass, Word};
 use rustc_apfloat::Float;

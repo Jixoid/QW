@@ -12,7 +12,7 @@ use inkwell::{
 	DLLStorageClass, GlobalVisibility,
 	module::{Linkage, Module},
 };
-use qwc_mir::{AnyId, SymbId, Symbol, SymbolKind, SymbolStat, Type, Value, id::NodeKind};
+use qwc_lir::{AnyId, SymbId, Symbol, SymbolKind, SymbolStat, Type, Value, id::NodeKind};
 
 use crate::{BlokLow, CtxI, CtxM, TypeLow, cgen::SymbolVal, ValueLow};
 
@@ -20,7 +20,7 @@ use crate::{BlokLow, CtxI, CtxM, TypeLow, cgen::SymbolVal, ValueLow};
 pub struct SymbLow;
 
 impl SymbLow {
-	pub fn mark_dll_exports(mol: &Module<'_>, cre: &qwc_mir::Krate) {
+	pub fn mark_dll_exports(mol: &Module<'_>, cre: &qwc_lir::Krate) {
 		for idx in 0..cre.symbols_len() {
 			let it = cre.get(SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb)));
 			if !matches!(it.stat, SymbolStat::Export) {

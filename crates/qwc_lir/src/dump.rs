@@ -17,7 +17,7 @@ use qwc_string_interner::StrInterner;
 use crate::{
 	AnyId, Block, BlokId, Const, Expr, Inst, Krate, Layout, Merge, SymbId, Symbol, SymbolKind,
 	SymbolStat, Terminator, Type, TypeId, TypeKind, Value, ValueId,
-	id::{InstId, MirId, NodeKind, SpecAny},
+	id::{InstId, LirId, NodeKind, SpecAny},
 	types::FloatKind,
 };
 
@@ -1081,7 +1081,7 @@ impl_dump_id!(BlokId, Block);
 impl_dump_id!(InstId, Inst);
 impl_dump_id!(ValueId, Value);
 
-impl DumpHandler for (MirId<SpecAny>, NodeKind) {
+impl DumpHandler for (LirId<SpecAny>, NodeKind) {
 	fn dump(
 		&self,
 		cre: &Krate,

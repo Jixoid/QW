@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{self as mir, BlokId, Merge, Terminator};
+use qwc_lir::{self as mir, BlokId, Merge, Terminator};
 
 use crate::inst::{FunCtx, ModCtx, emit_inst};
 

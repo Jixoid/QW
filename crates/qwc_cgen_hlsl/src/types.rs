@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{self as mir, FloatKind, ImageDim, ImageFormat, TypeId, TypeKind};
+use qwc_lir::{self as mir, FloatKind, ImageDim, ImageFormat, TypeId, TypeKind};
 use rustc_hash::FxHashMap;
 
 

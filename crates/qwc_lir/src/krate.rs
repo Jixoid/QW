@@ -14,7 +14,7 @@ use qwc_arena::Arena;
 
 use crate::{
 	AnyId, AnyRng, Block, BlokId, Inst, Rng, SymbId, Symbol, Type, TypeId, Value, ValueId,
-	id::{InstId, MirId, MirKind, NodeKind, SpecAny},
+	id::{InstId, LirId, LirKind, NodeKind, SpecAny},
 };
 
 
@@ -27,7 +27,7 @@ pub struct Krate {
 	list_inst: Arena<Inst>,
 	list_valu: Arena<Value>,
 
-	extra_data: (Arena<MirId<SpecAny>>, Arena<NodeKind>),
+	extra_data: (Arena<LirId<SpecAny>>, Arena<NodeKind>),
 
 	// Symbol String
 	symbols: Vec<String>,
@@ -38,7 +38,7 @@ pub struct Krate {
 
 impl Krate {
 	// Arena
-	pub fn push<T: MirKind, P: PushApi<T>>(&mut self, obj: P) -> MirId<T> {
+	pub fn push<T: LirKind, P: PushApi<T>>(&mut self, obj: P) -> LirId<T> {
 		P::push(self, obj)
 	}
 	pub fn get<I: GetApi>(&self, id: I) -> &I::Node {
@@ -58,10 +58,10 @@ impl Krate {
 	}
 
 	// Extra
-	pub fn extra<T: MirKind>(&mut self, vec: &[MirId<T>]) -> Rng<T> {
+	pub fn extra<T: LirKind>(&mut self, vec: &[LirId<T>]) -> Rng<T> {
 		let (ids, kds) = &mut self.extra_data;
 
-		let vec = unsafe { slice::from_raw_parts(vec.as_ptr() as *const MirId<SpecAny>, vec.len()) };
+		let vec = unsafe { slice::from_raw_parts(vec.as_ptr() as *const LirId<SpecAny>, vec.len()) };
 
 		let irng = ids.extend_from_slice(vec);
 		let krng = kds.extend_fill(T::kind(), vec.len());
@@ -86,12 +86,12 @@ impl Krate {
 		)
 	}
 
-	pub fn extra_get<T: MirKind>(&self, rng: Rng<T>) -> impl Iterator<Item = MirId<T>> {
+	pub fn extra_get<T: LirKind>(&self, rng: Rng<T>) -> impl Iterator<Item = LirId<T>> {
 		let (ids, kinds) = &self.extra_data;
 		let range = rng.range();
 
 		std::iter::zip(ids.range(range.clone()), kinds.range(range))
-			.map(|(&id, &kind)| MirId::<T>::new_from((id, kind)))
+			.map(|(&id, &kind)| LirId::<T>::new_from((id, kind)))
 	}
 
 	pub fn extra_any_get(&self, rng: AnyRng) -> impl Iterator<Item = AnyId> {
@@ -159,8 +159,8 @@ impl Krate {
 
 
 // push & get
-pub trait PushApi<T: MirKind> {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T>;
+pub trait PushApi<T: LirKind> {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T>;
 }
 
 pub trait GetApi {
@@ -170,9 +170,9 @@ pub trait GetApi {
 	fn get_mut(krate: &mut Krate, id: Self) -> &mut Self::Node;
 }
 
-impl<T: MirKind> PushApi<T> for Type {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T> {
-		MirId::<T>::new(u32::try_from(krate.list_type.push(obj)).unwrap())
+impl<T: LirKind> PushApi<T> for Type {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T> {
+		LirId::<T>::new(u32::try_from(krate.list_type.push(obj)).unwrap())
 	}
 }
 
@@ -187,9 +187,9 @@ impl GetApi for TypeId {
 	}
 }
 
-impl<T: MirKind> PushApi<T> for Symbol {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T> {
-		MirId::<T>::new(u32::try_from(krate.list_symb.push(obj)).unwrap())
+impl<T: LirKind> PushApi<T> for Symbol {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T> {
+		LirId::<T>::new(u32::try_from(krate.list_symb.push(obj)).unwrap())
 	}
 }
 
@@ -204,9 +204,9 @@ impl GetApi for SymbId {
 	}
 }
 
-impl<T: MirKind> PushApi<T> for Block {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T> {
-		MirId::<T>::new(u32::try_from(krate.list_blok.push(obj)).unwrap())
+impl<T: LirKind> PushApi<T> for Block {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T> {
+		LirId::<T>::new(u32::try_from(krate.list_blok.push(obj)).unwrap())
 	}
 }
 
@@ -221,9 +221,9 @@ impl GetApi for BlokId {
 	}
 }
 
-impl<T: MirKind> PushApi<T> for Inst {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T> {
-		MirId::<T>::new(u32::try_from(krate.list_inst.push(obj)).unwrap())
+impl<T: LirKind> PushApi<T> for Inst {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T> {
+		LirId::<T>::new(u32::try_from(krate.list_inst.push(obj)).unwrap())
 	}
 }
 
@@ -238,9 +238,9 @@ impl GetApi for InstId {
 	}
 }
 
-impl<T: MirKind> PushApi<T> for Value {
-	fn push(krate: &mut Krate, obj: Self) -> MirId<T> {
-		MirId::<T>::new(u32::try_from(krate.list_valu.push(obj)).unwrap())
+impl<T: LirKind> PushApi<T> for Value {
+	fn push(krate: &mut Krate, obj: Self) -> LirId<T> {
+		LirId::<T>::new(u32::try_from(krate.list_valu.push(obj)).unwrap())
 	}
 }
 
@@ -309,11 +309,11 @@ impl SizeApi for Value {
 
 impl SizeApi for AnyId {
 	fn size_used(cre: &Krate) -> usize {
-		(size_of::<MirId<SpecAny>>() * cre.extra_data.0.len())
+		(size_of::<LirId<SpecAny>>() * cre.extra_data.0.len())
 			+ (size_of::<NodeKind>() * cre.extra_data.1.len())
 	}
 	fn size_alloc(cre: &Krate) -> usize {
-		(size_of::<MirId<SpecAny>>() * cre.extra_data.0.allocated_len())
+		(size_of::<LirId<SpecAny>>() * cre.extra_data.0.allocated_len())
 			+ (size_of::<NodeKind>() * cre.extra_data.1.allocated_len())
 	}
 }

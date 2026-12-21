@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_mir::{self as mir, Value};
+use qwc_lir::{self as mir, Value};
 use qwc_hir as hir;
 
 use crate::{Ctx, ExprLow, FunBuilder, TypeLow, ExprEmit};

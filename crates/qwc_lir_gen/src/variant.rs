@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_mir::{self as mir, PushOkApi, Value};
+use qwc_lir::{self as mir, PushOkApi, Value};
 
 use crate::{Ctx, FunBuilder, Niche, TypeLow, VariantEncoding, niche::variant_payloads};
 

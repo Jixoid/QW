@@ -16,7 +16,7 @@ use inkwell::{
 	},
 };
 use itertools::Itertools;
-use qwc_mir::{Const, SymbId, Value};
+use qwc_lir::{Const, SymbId, Value};
 use rustc_apfloat::Float;
 
 use crate::{
@@ -173,8 +173,8 @@ impl ValueLow {
 					.collect_vec();
 
 				match ictx.cre.get(kind).kind {
-					qwc_mir::TypeKind::Vector(..) => VectorType::const_vector(&vals).as_basic_value_enum(),
-					qwc_mir::TypeKind::Matrix { col, .. } => {
+					qwc_lir::TypeKind::Vector(..) => VectorType::const_vector(&vals).as_basic_value_enum(),
+					qwc_lir::TypeKind::Matrix { col, .. } => {
 						let col_ty = any_type_to_basic(TypeLow::low(ictx, ictx.cre.get(col)));
 						unsafe { ArrayValue::new_const_array(&col_ty, &vals) }.as_basic_value_enum()
 					}

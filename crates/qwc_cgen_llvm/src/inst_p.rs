@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, Expr, SSA};
+use qwc_lir::{self as mir, Expr, SSA};
 
 use crate::{
 	FunCtx, TypeLow, ValueLow,

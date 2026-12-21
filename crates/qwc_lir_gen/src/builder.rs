@@ -9,7 +9,7 @@
 
 
 use qwc_hir as hir;
-use qwc_mir::{self as mir, PushOkApi, SSA, TypeId, Value};
+use qwc_lir::{self as mir, PushOkApi, SSA, TypeId, Value};
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
 
@@ -315,7 +315,7 @@ pub trait ExprEmit {
 }
 
 impl ExprEmit for mir::Expr {
-	fn emit(self, bbld: &mut FunBuilder) -> Option<qwc_mir::SSA> {
+	fn emit(self, bbld: &mut FunBuilder) -> Option<qwc_lir::SSA> {
 		bbld.emit(self)
 	}
 }

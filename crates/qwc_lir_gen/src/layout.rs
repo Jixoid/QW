@@ -15,7 +15,7 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err,
 };
-use qwc_mir::{Krate, Layout, LayoutInfo, Type, TypeId, TypeKind, TypeRng};
+use qwc_lir::{Krate, Layout, LayoutInfo, Type, TypeId, TypeKind, TypeRng};
 
 
 pub struct Layouter;

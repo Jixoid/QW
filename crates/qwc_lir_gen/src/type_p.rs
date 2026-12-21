@@ -17,7 +17,7 @@ use qwc_diagnostic::{
 	ret_err,
 };
 use qwc_hir as hir;
-use qwc_mir::{self as mir, PushOkApi};
+use qwc_lir::{self as mir, PushOkApi};
 use qwc_target::DialectOption;
 
 use crate::{Ctx, Layouter};

@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_mir::{self as mir, Value};
+use qwc_lir::{self as mir, Value};
 use qwc_hir as hir;
 
 use crate::{
@@ -44,7 +44,7 @@ pub fn low_bool_condition(
 	// Post
 	let this = mir::Expr::IntCondition {
 		op,
-		flg2: qwc_mir::IntConditionFlg2::Unsigned,
+		flg2: qwc_lir::IntConditionFlg2::Unsigned,
 		kind,
 		lhs,
 		rhs,
@@ -93,7 +93,7 @@ pub fn low_bool_not(
 
 	// Post
 	let this = mir::Expr::IntUnary {
-		op: qwc_mir::IntUnaryOp::Not,
+		op: qwc_lir::IntUnaryOp::Not,
 		kind,
 		val,
 	}

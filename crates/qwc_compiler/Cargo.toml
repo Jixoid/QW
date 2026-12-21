@@ -14,7 +14,7 @@ owo-colors = "4.4.0"
 rustc-hash = "2.1.3"
 qwc_ast = { path = "../qwc_ast" }
 qwc_hir = { path = "../qwc_hir" }
-qwc_mir = { path = "../qwc_mir" }
+qwc_lir = { path = "../qwc_lir" }
 qwc_ds = { path = "../qwc_ds" }
 qwc_unit = { path = "../qwc_unit" }
 qwc_arena = { path = "../qwc_arena" }
@@ -27,7 +27,7 @@ qwc_parse = { path = "../qwc_parse" }
 qwc_resolve = { path = "../qwc_resolve" }
 qwc_mangling = { path = "../qwc_mangling" }
 qwc_hir_gen = { path = "../qwc_hir_gen" }
-qwc_mir_gen = { path = "../qwc_mir_gen" }
+qwc_lir_gen = { path = "../qwc_lir_gen" }
 qwc_cgen = { path = "../qwc_cgen" }
 qwc_cgen_llvm = { path = "../qwc_cgen_llvm" }
 qwc_cgen_spirv = { path = "../qwc_cgen_spirv" }

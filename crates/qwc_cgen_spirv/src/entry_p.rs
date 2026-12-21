@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, TypeKind};
+use qwc_lir::{self as mir, TypeKind};
 use rspirv::dr::{self, Builder, Operand};
 use rspirv::spirv::{
 	BuiltIn, Capability, Decoration, ExecutionMode, ExecutionModel, Op, StorageClass, Word,

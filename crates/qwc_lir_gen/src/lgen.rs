@@ -10,7 +10,7 @@
 
 use qwc_diagnostic::Summary;
 use qwc_hir::{self as hir, CID};
-use qwc_mir::{self as mir, LayoutInfo};
+use qwc_lir::{self as mir, LayoutInfo};
 use qwc_string_interner::StrInterner;
 
 use qwc_target::DialectOption;
@@ -80,9 +80,9 @@ pub struct CacheMap {
 }
 
 
-pub struct MGen;
+pub struct LGen;
 
-impl<'ast, 'hir, 'a> MGen {
+impl<'ast, 'hir, 'a> LGen {
 	pub fn low(
 		src: &'hir hir::Krate,
 		deps: &'hir hir::Deps,

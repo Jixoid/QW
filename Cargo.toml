@@ -32,8 +32,8 @@ qwc_hir_gen = { path = "crates/qwc_hir_gen" }
 qwc_intrinsic = { path = "crates/qwc_intrinsic" }
 qwc_lexer = { path = "crates/qwc_lexer" }
 qwc_mangling = { path = "crates/qwc_mangling" }
-qwc_mir = { path = "crates/qwc_mir" }
-qwc_mir_gen = { path = "crates/qwc_mir_gen" }
+qwc_lir = { path = "crates/qwc_lir" }
+qwc_lir_gen = { path = "crates/qwc_lir_gen" }
 qwc_parse = { path = "crates/qwc_parse" }
 qwc_resolve = { path = "crates/qwc_resolve" }
 qwc_serial = { path = "crates/qwc_serial" }

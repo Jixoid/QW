@@ -95,9 +95,9 @@ impl ShaderTestEnv {
 		spv_path
 	}
 
-	/// Compiles `src` to SPIR-V and returns the MIR dump printed by the compiler.
-	fn dump_mir(&self, src: &str) -> String {
-		let (out, _) = self.run_compile(src, &["--dump", "mir"]);
+	/// Compiles `src` to SPIR-V and returns the LIR dump printed by the compiler.
+	fn dump_lir(&self, src: &str) -> String {
+		let (out, _) = self.run_compile(src, &["--dump", "lir"]);
 		strip_ansi(&String::from_utf8_lossy(&out.stderr))
 	}
 
@@ -107,14 +107,14 @@ impl ShaderTestEnv {
 		assert_spirv_valid(&spv);
 	}
 
-	/// Compiles `src`, validates the module and returns its disassembly (`--dump lir`).
+	/// Compiles `src`, validates the module and returns its disassembly (`--dump target`).
 	fn compile_validate_disasm(&self, src: &str) -> String {
 		self.compile_validate_disasm_with(src, &[])
 	}
 
 	/// As `compile_validate_disasm`, passing `val_args` to `spirv-val`.
 	fn compile_validate_disasm_with(&self, src: &str, val_args: &[&str]) -> String {
-		let (out, spv_path) = self.run_compile(src, &["--dump", "lir"]);
+		let (out, spv_path) = self.run_compile(src, &["--dump", "target"]);
 		assert!(
 			out.status.success(),
 			"SPIR-V compilation failed.\nstderr:\n{}",
@@ -213,7 +213,7 @@ pub fun cs_main() {
 #[test]
 fn spirv_reference_carries_pointee_type() {
 	let env = ShaderTestEnv::new("typed_ptr");
-	let mir = env.dump_mir(
+	let mir = env.dump_lir(
 		r#"
 fun read(p: &:0 i32) -> i32 {
 	p.^
@@ -669,7 +669,7 @@ pub fun cs_main() {
 #[test]
 fn spirv_return_space_follows_single_input() {
 	let env = ShaderTestEnv::new("ret_elision");
-	let mir = env.dump_mir(
+	let mir = env.dump_lir(
 		r#"
 fun first(p: &:0 i32, n: i32) -> &i32 {
 	p

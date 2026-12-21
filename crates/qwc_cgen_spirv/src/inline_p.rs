@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, SymbolKind, Terminator, TypeKind, Value};
+use qwc_lir::{self as mir, SymbolKind, Terminator, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{LoopControl, StorageClass, Word};
 use rustc_hash::FxHashMap;

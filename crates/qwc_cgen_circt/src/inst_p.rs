@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir as mir;
+use qwc_lir as mir;
 
 use crate::{
 	adapter::{low_type, low_val},

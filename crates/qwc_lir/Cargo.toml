@@ -1,5 +1,5 @@
 [package]
-name = "qwc_mir"
+name = "qwc_lir"
 edition = "2024"
 version.workspace = true
 license.workspace = true

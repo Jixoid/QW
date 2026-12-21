@@ -5,5 +5,5 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-qwc_mir = { path = "../qwc_mir" }
+qwc_lir = { path = "../qwc_lir" }
 qwc_string_interner = { path = "../qwc_string_interner" }

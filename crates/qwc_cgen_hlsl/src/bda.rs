@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_mir::{self as mir, ExplicitLayout, FloatKind, LayoutRule, StructRule, TypeId, TypeKind};
+use qwc_lir::{self as mir, ExplicitLayout, FloatKind, LayoutRule, StructRule, TypeId, TypeKind};
 use qwc_target::GpuAddrSpace;
 use rustc_hash::FxHashMap;
 

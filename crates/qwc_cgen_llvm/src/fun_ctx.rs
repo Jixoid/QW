@@ -10,7 +10,7 @@
 
 use rustc_hash::FxHashMap;
 use inkwell::values::BasicValueEnum;
-use qwc_mir::SSA;
+use qwc_lir::SSA;
 
 
 pub struct FunCtx<'ctx> {

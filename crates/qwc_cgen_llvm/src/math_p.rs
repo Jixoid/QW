@@ -13,7 +13,7 @@ use inkwell::{
 	types::{BasicTypeEnum, VectorType},
 	values::{BasicValue, BasicValueEnum, InstructionOpcode, IntValue},
 };
-use qwc_mir::MathOp;
+use qwc_lir::MathOp;
 
 use crate::cgen::CtxI;
 

@@ -18,30 +18,30 @@ use crate::{Block, Inst, Krate, PushApi, Symbol, Type, Value};
 // AstId
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone)]
-pub struct MirId<T>
+pub struct LirId<T>
 where
-	T: MirKind,
+	T: LirKind,
 {
 	idx: NonZeroU32,
 	pkind: PhantomData<T>,
 }
 
-impl<T: MirKind> PartialEq for MirId<T> {
+impl<T: LirKind> PartialEq for LirId<T> {
 	fn eq(&self, other: &Self) -> bool {
 		self.idx == other.idx
 	}
 }
 
-impl<T: MirKind> Eq for MirId<T> {}
+impl<T: LirKind> Eq for LirId<T> {}
 
-impl<T: MirKind> std::hash::Hash for MirId<T> {
+impl<T: LirKind> std::hash::Hash for LirId<T> {
 	fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
 		self.idx.hash(state);
 	}
 }
 
 
-impl<T: MirKind> MirId<T> {
+impl<T: LirKind> LirId<T> {
 	pub(crate) fn new(idx: u32) -> Self {
 		Self {
 			idx: NonZeroU32::new(idx + 1).unwrap(),
@@ -49,9 +49,9 @@ impl<T: MirKind> MirId<T> {
 		}
 	}
 
-	pub fn new_from(id: (MirId<SpecAny>, NodeKind)) -> Self {
+	pub fn new_from(id: (LirId<SpecAny>, NodeKind)) -> Self {
 		assert_eq!(T::kind(), id.1);
-		MirId::<T>::new(id.0.idx())
+		LirId::<T>::new(id.0.idx())
 	}
 
 	pub fn idx(&self) -> u32 {
@@ -65,35 +65,35 @@ impl<T: MirKind> MirId<T> {
 
 	pub fn from_any(id: AnyId) -> Self {
 		assert_eq!(T::kind(), id.kind());
-		MirId::<T>::new(id.idx())
+		LirId::<T>::new(id.idx())
 	}
 }
 
-impl<T: MirKind> From<MirId<T>> for AnyId {
-	fn from(val: MirId<T>) -> Self {
+impl<T: LirKind> From<LirId<T>> for AnyId {
+	fn from(val: LirId<T>) -> Self {
 		val.to_any()
 	}
 }
 
-pub type TypeId = MirId<Type>;
-pub type SymbId = MirId<Symbol>;
-pub type BlokId = MirId<Block>;
-pub type InstId = MirId<Inst>;
-pub type ValueId = MirId<Value>;
+pub type TypeId = LirId<Type>;
+pub type SymbId = LirId<Symbol>;
+pub type BlokId = LirId<Block>;
+pub type InstId = LirId<Inst>;
+pub type ValueId = LirId<Value>;
 
 
 // Rng
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct Rng<T>
 where
-	T: MirKind,
+	T: LirKind,
 {
 	start: u32,
 	end: u32,
 	pkind: PhantomData<T>,
 }
 
-impl<T: MirKind> Rng<T> {
+impl<T: LirKind> Rng<T> {
 	pub fn new(start: u32, end: u32) -> Self {
 		Self {
 			start,
@@ -157,16 +157,16 @@ impl AnyRng {
 
 
 // PushOkApi
-pub trait PushOkApi<T: MirKind> {
-	fn push(self, cre: &mut Krate) -> MirId<T>;
-	fn push_ok(self, cre: &mut Krate) -> Status<MirId<T>>;
+pub trait PushOkApi<T: LirKind> {
+	fn push(self, cre: &mut Krate) -> LirId<T>;
+	fn push_ok(self, cre: &mut Krate) -> Status<LirId<T>>;
 }
 
-impl<T: MirKind, P: PushApi<T>> PushOkApi<T> for P {
-	fn push(self, cre: &mut Krate) -> MirId<T> {
+impl<T: LirKind, P: PushApi<T>> PushOkApi<T> for P {
+	fn push(self, cre: &mut Krate) -> LirId<T> {
 		cre.push(self)
 	}
-	fn push_ok(self, cre: &mut Krate) -> Status<MirId<T>> {
+	fn push_ok(self, cre: &mut Krate) -> Status<LirId<T>> {
 		Status::Success(cre.push(self))
 	}
 }
@@ -178,19 +178,19 @@ pub struct SpecAny;
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub struct AnyId {
-	id: MirId<SpecAny>,
+	id: LirId<SpecAny>,
 	kind: NodeKind,
 }
 
 impl AnyId {
 	pub fn new(idx: u32, kind: NodeKind) -> Self {
 		Self {
-			id: MirId::new(idx),
+			id: LirId::new(idx),
 			kind,
 		}
 	}
 
-	pub fn new_from(id: (MirId<SpecAny>, NodeKind)) -> Self {
+	pub fn new_from(id: (LirId<SpecAny>, NodeKind)) -> Self {
 		Self {
 			id: id.0,
 			kind: id.1,
@@ -202,7 +202,7 @@ impl AnyId {
 		self.id.idx()
 	}
 
-	pub(crate) fn id(&self) -> MirId<SpecAny> {
+	pub(crate) fn id(&self) -> LirId<SpecAny> {
 		self.id
 	}
 
@@ -224,36 +224,36 @@ pub enum NodeKind {
 }
 
 
-pub trait MirKind {
+pub trait LirKind {
 	fn kind() -> NodeKind;
 }
 
-impl MirKind for SpecAny {
+impl LirKind for SpecAny {
 	fn kind() -> NodeKind {
 		NodeKind::Any
 	}
 }
-impl MirKind for Type {
+impl LirKind for Type {
 	fn kind() -> NodeKind {
 		NodeKind::Type
 	}
 }
-impl MirKind for Symbol {
+impl LirKind for Symbol {
 	fn kind() -> NodeKind {
 		NodeKind::Symb
 	}
 }
-impl MirKind for Block {
+impl LirKind for Block {
 	fn kind() -> NodeKind {
 		NodeKind::Blok
 	}
 }
-impl MirKind for Inst {
+impl LirKind for Inst {
 	fn kind() -> NodeKind {
 		NodeKind::Inst
 	}
 }
-impl MirKind for Value {
+impl LirKind for Value {
 	fn kind() -> NodeKind {
 		NodeKind::Value
 	}

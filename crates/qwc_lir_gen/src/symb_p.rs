@@ -15,7 +15,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir::{self as hir, ItemAttr};
-use qwc_mir::{self as mir, PushOkApi};
+use qwc_lir::{self as mir, PushOkApi};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 
 use crate::{BlokLow, Ctx, TypeLow, FunBuilder, Layouter, expr_p::ExprLow};

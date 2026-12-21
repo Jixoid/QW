@@ -9,7 +9,7 @@
 
 
 use std::fmt;
-use qwc_mir as mir;
+use qwc_lir as mir;
 
 
 #[derive(Default)]

@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_mir::{self as mir, FloatKind, TypeId, TypeKind};
+use qwc_lir::{self as mir, FloatKind, TypeId, TypeKind};
 use rspirv::dr::Builder;
 use rspirv::spirv::{Decoration, StorageClass, Word};
 use qwc_target::GpuAddrSpace;
