@@ -182,6 +182,7 @@ impl Derive {
 				kind,
 				ism,
 				addrspace,
+				..
 			} => {
 				let kind = Self::subst(ctx, kind, self_ty);
 				ctx.tin.ty_ref(ctx.cre, kind, ism, addrspace)

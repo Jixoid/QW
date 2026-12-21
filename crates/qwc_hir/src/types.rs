@@ -13,6 +13,20 @@ use qwc_serial::{Decoder, Encoder};
 use qwc_serial_macro::{Decode, Encode};
 
 use crate::{DefPathId, ExprId, ItemId, Layout, ThingRng, TypeId, TypeRng};
+use qwc_string_interner::Sid;
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum Lifetime {
+	/// No explicit lifetime written (elided).
+	Elided,
+	/// `&.static T`.
+	Static,
+	/// Named region (`&.a T`).
+	Region(Sid),
+	/// Parameter-bound lifetime (`&@x T` or `&@(x, y) T`); bit `i` = parameter `i`.
+	ParamSet(u64),
+}
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
@@ -56,6 +70,7 @@ pub enum TypeKind {
 		kind: TypeId,
 		ism: bool,
 		addrspace: Option<ExprId>,
+		lifetime: Lifetime,
 	},
 	Ptr {
 		kind: TypeId,

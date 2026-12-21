@@ -164,6 +164,7 @@ fn dump_block(idx: usize, bb: &BasicBlock, f: &mut fmt::Formatter) -> fmt::Resul
 			args,
 			dest,
 			target,
+			..
 		} => {
 			if let Some(d) = dest {
 				dump_place(d, f)?;

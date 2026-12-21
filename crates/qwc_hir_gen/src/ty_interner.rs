@@ -8,14 +8,14 @@
 // Copyright Kadir Aydın
 
 
-use qwc_hir::{ExprId, ItemId, Krate, Layout, Type, TypeAttr, TypeId, TypeKind};
+use qwc_hir::{ExprId, ItemId, Krate, Layout, Lifetime, Type, TypeAttr, TypeId, TypeKind};
 use rustc_hash::FxHashMap;
 
 
 pub struct TypeInterner {
 	ty_meta: FxHashMap<TypeId, TypeId>,
 
-	ty_ref: FxHashMap<(TypeId, bool, Option<ExprId>), TypeId>,
+	ty_ref: FxHashMap<(TypeId, bool, Option<ExprId>, Lifetime), TypeId>,
 	ty_ptr: FxHashMap<(TypeId, bool, Option<ExprId>), TypeId>,
 
 	ty_trait_from: FxHashMap<(TypeId, TypeId), TypeId>,
@@ -70,9 +70,20 @@ impl TypeInterner {
 		ism: bool,
 		addrspace: Option<ExprId>,
 	) -> TypeId {
+		self.ty_ref_lt(cre, id, ism, addrspace, Lifetime::Elided)
+	}
+
+	pub fn ty_ref_lt(
+		&mut self,
+		cre: &mut Krate,
+		id: TypeId,
+		ism: bool,
+		addrspace: Option<ExprId>,
+		lifetime: Lifetime,
+	) -> TypeId {
 		use std::collections::hash_map::Entry;
 
-		match self.ty_ref.entry((id, ism, addrspace)) {
+		match self.ty_ref.entry((id, ism, addrspace, lifetime)) {
 			Entry::Occupied(entry) => *entry.get(),
 			Entry::Vacant(entry) => {
 				let this = Type {
@@ -80,6 +91,7 @@ impl TypeInterner {
 						kind: id,
 						ism,
 						addrspace,
+						lifetime,
 					},
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),

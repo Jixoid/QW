@@ -147,6 +147,7 @@ pub enum TerminatorKind {
 		args: Vec<Operand>,
 		dest: Option<Place>,
 		target: Option<BlockId>,
+		ret_lifetime: hir::Lifetime,
 	},
 	Return,
 	Unreachable,
@@ -181,6 +182,8 @@ pub struct Body {
 	pub discharges_linear_self: bool,
 	/// Locals holding values returned from this function (for return-ref-to-local checks).
 	pub return_locals: Vec<LocalId>,
+	/// Declared lifetime of the function's return type (e.g. `@x`, `@(x, y)`, `.static`, or elided).
+	pub ret_lifetime: hir::Lifetime,
 }
 
 

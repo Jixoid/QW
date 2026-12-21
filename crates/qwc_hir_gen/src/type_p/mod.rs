@@ -109,7 +109,8 @@ impl TypeLow {
 				kind,
 				ism,
 				addrspace,
-			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace)?,
+				lifetime,
+			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace, lifetime)?,
 			Ptr {
 				kind,
 				ism,
@@ -192,6 +193,7 @@ impl TypeLow {
 		kind: ast::TypeId,
 		ism: bool,
 		addrspace: Option<(ast::ExprId, Span)>,
+		lifetime: ast::Lifetime,
 	) -> Status<hir::TypeId> {
 		if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
 			ret_err!(
@@ -200,6 +202,7 @@ impl TypeLow {
 			);
 		}
 
+		let hir_lt = Self::low_lifetime(ctx, sum, lifetime)?;
 		let kind = Self::low(ctx, sum, kind)?;
 
 		let mut addr = addrspace
@@ -253,7 +256,133 @@ impl TypeLow {
 			)
 		}
 
-		Success(ctx.tin.ty_ref(ctx.cre, kind, ism, addr))
+		Success(ctx.tin.ty_ref_lt(ctx.cre, kind, ism, addr, hir_lt))
+	}
+
+	fn low_lifetime(ctx: &Ctx, sum: &mut Summary, lt: ast::Lifetime) -> Status<hir::Lifetime> {
+		match lt {
+			ast::Lifetime::Elided | ast::Lifetime::Anon(_) => Status::Success(hir::Lifetime::Elided),
+			ast::Lifetime::Named(id) => {
+				if ctx.sin.str(id.sid()) == "static" {
+					Status::Success(hir::Lifetime::Static)
+				} else {
+					Status::Success(hir::Lifetime::Region(id.sid()))
+				}
+			}
+			ast::Lifetime::Param(id) => {
+				let Some(params) = ctx.cmap.fn_ret_params.last() else {
+					ret_err!(
+						sum,
+						Message::error(
+							UNKNOWN_LIFETIME_PARAM.args(&[id.str(ctx.far)]),
+							Label::new_pos(id)
+						)
+					);
+				};
+				let Some((idx, &(_, pty))) =
+					params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
+				else {
+					ret_err!(
+						sum,
+						Message::error(
+							UNKNOWN_LIFETIME_PARAM.args(&[id.str(ctx.far)]),
+							Label::new_pos(id)
+						)
+					);
+				};
+				if !Self::type_has_ref(ctx, pty) {
+					ret_err!(
+						sum,
+						Message::error(
+							LIFETIME_PARAM_NOT_A_REF.args(&[id.str(ctx.far)]),
+							Label::new_pos(id)
+						)
+					);
+				}
+				Status::Success(hir::Lifetime::ParamSet(1u64 << (idx as u32)))
+			}
+			ast::Lifetime::Params(rng, span) => {
+				let Some(params) = ctx.cmap.fn_ret_params.last() else {
+					ret_err!(
+						sum,
+						Message::error(UNKNOWN_LIFETIME_PARAM.args(&["(...)"]), Label::new_pos(span))
+					);
+				};
+				let mut mask = 0u64;
+				for tid in ctx.src.extra_get(rng) {
+					if let ast::ThingKind::Name(id) = ctx.src.get(tid).kind {
+						let Some((idx, &(_, pty))) =
+							params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
+						else {
+							ret_err!(
+								sum,
+								Message::error(
+									UNKNOWN_LIFETIME_PARAM.args(&[id.str(ctx.far)]),
+									Label::new_pos(id)
+								)
+							);
+						};
+						if !Self::type_has_ref(ctx, pty) {
+							ret_err!(
+								sum,
+								Message::error(
+									LIFETIME_PARAM_NOT_A_REF.args(&[id.str(ctx.far)]),
+									Label::new_pos(id)
+								)
+							);
+						}
+						mask |= 1u64 << (idx as u32);
+					}
+				}
+				Status::Success(hir::Lifetime::ParamSet(mask))
+			}
+		}
+	}
+
+	fn type_has_ref(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		let mut visiting = rustc_hash::FxHashSet::default();
+		Self::type_has_ref_inner(ctx, ty, &mut visiting)
+	}
+
+	fn type_has_ref_inner(
+		ctx: &Ctx,
+		ty: hir::TypeId,
+		visiting: &mut rustc_hash::FxHashSet<hir::TypeId>,
+	) -> bool {
+		if !visiting.insert(ty) {
+			return false;
+		}
+		let owner = if ty.cid() == ctx.cre.cid() {
+			&*ctx.cre
+		} else {
+			ctx.ideps.get(ty.cid())
+		};
+		match owner.get(ty).kind {
+			hir::TypeKind::Ref { .. } | hir::TypeKind::GenericType { .. } => true,
+			hir::TypeKind::Array(e, _) | hir::TypeKind::Range(e) | hir::TypeKind::Slice(e) => {
+				Self::type_has_ref_inner(ctx, e, visiting)
+			}
+			hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => owner
+				.extra_get(elems)
+				.any(|e| Self::type_has_ref_inner(ctx, e, visiting)),
+			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
+				owner.extra_get(fields).any(|fid| {
+					if let hir::Thing::NamedType(_, fty) = *ctx.get(fid) {
+						Self::type_has_ref_inner(ctx, fty, visiting)
+					} else {
+						false
+					}
+				})
+			}
+			hir::TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
+				if let hir::Thing::NamedType(_, cty) = *ctx.get(cid) {
+					Self::type_has_ref_inner(ctx, cty, visiting)
+				} else {
+					false
+				}
+			}),
+			_ => false,
+		}
 	}
 
 	fn low_ptr(
@@ -619,11 +748,13 @@ impl TypeMatch {
 					kind: t1,
 					ism: t1_ism,
 					addrspace: as1,
+					..
 				},
 				hir::TypeKind::Ref {
 					kind: t2,
 					ism: t2_ism,
 					addrspace: as2,
+					..
 				},
 			) if t1_ism == t2_ism => {
 				if HiddenSpace::same(ctx, sum, as1, as2)? {
@@ -795,11 +926,13 @@ impl TypeMatch {
 							kind: k1,
 							ism: ism_1,
 							addrspace: as1,
+							..
 						},
 						hir::TypeKind::Ref {
 							kind: k2,
 							ism: ism_2,
 							addrspace: as2,
+							..
 						},
 					) if ism_1 == ism_2 => {
 						if !HiddenSpace::same(ctx, sum, as1, as2)? {

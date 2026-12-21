@@ -261,11 +261,12 @@ impl<'a> Specialization<'a> {
 				kind,
 				ism,
 				addrspace,
+				lifetime,
 			} => {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 				let addr = addrspace.map(|id| self.sub_spec_expr(ctx, sum, id));
 
-				ctx.tin.ty_ref(ctx.cre, kind, ism, addr)
+				ctx.tin.ty_ref_lt(ctx.cre, kind, ism, addr, lifetime)
 			}
 
 			hir::TypeKind::Ptr {

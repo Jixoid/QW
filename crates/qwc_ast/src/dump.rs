@@ -305,8 +305,33 @@ impl DumpHandler for Type {
 				kind,
 				ism,
 				addrspace,
+				lifetime,
 			} => {
 				write!(f, "{}", "&".bright_black())?;
+				match lifetime {
+					crate::Lifetime::Elided => {}
+					crate::Lifetime::Named(id) => {
+						write!(f, ".{} ", id.str(far).cyan())?;
+					}
+					crate::Lifetime::Anon(_) => {
+						write!(f, "._ ")?;
+					}
+					crate::Lifetime::Param(id) => {
+						write!(f, "@{} ", id.str(far).cyan())?;
+					}
+					crate::Lifetime::Params(rng, _) => {
+						write!(f, "@(")?;
+						for (i, tid) in cre.extra_get(rng).enumerate() {
+							if i > 0 {
+								write!(f, ", ")?;
+							}
+							if let ThingKind::Name(id) = cre.get(tid).kind {
+								write!(f, "{}", id.str(far).cyan())?;
+							}
+						}
+						write!(f, ") ")?;
+					}
+				}
 				if let Some((addrspace, _)) = addrspace {
 					write!(f, "{}", punct(":"))?;
 					addrspace.dump(cre, sin, far, f, indent)?;

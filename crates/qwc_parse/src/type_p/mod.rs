@@ -8,7 +8,9 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{AnyRng, IdentSave, PushOkApi, ThingRng, Type, TypeId, TypeKind};
+use qwc_ast::{
+	AnyRng, IdentSave, Lifetime, PushOkApi, Thing, ThingKind, ThingRng, Type, TypeId, TypeKind,
+};
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
 
@@ -282,6 +284,64 @@ impl TypeParser {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.get(sum)?;
 
+		// Optional lifetime (canonical order: lifetime before `:addrspace` and `uniq`):
+		//   `&.a T`, `&._ T`, `&@x T`, `&@(x, y) T`
+		let lifetime = match lex.peek(sum)?.kind() {
+			WK::Dot => {
+				let dot = lex.get(sum)?;
+				if lex.peek(sum)?.kind() == WK::Underscore {
+					lex.bump(sum)?;
+					Lifetime::Anon(lex.pos_extend(dot))
+				} else {
+					let ident = lex.get(sum)?.ident(sum, sin, far)?;
+					Lifetime::Named(ident)
+				}
+			}
+			WK::At => {
+				let at = lex.get(sum)?;
+				if lex.peek(sum)?.kind() == WK::ParenL {
+					lex.bump(sum)?;
+					let mut params = Vec::new();
+					loop {
+						if lex.peek(sum)?.kind() == WK::ParenR {
+							break;
+						}
+						let w = lex.get(sum)?;
+						let ident = if w.kind() == WK::SelfS {
+							let (off, len, fid) = qwc_diagnostic::Span::from(w).to();
+							qwc_ast::Ident::new(off, len, fid, sin.sid("self"))
+						} else {
+							w.ident(sum, sin, far)?
+						};
+						params.push(
+							Thing {
+								pos: ident.into(),
+								kind: ThingKind::Name(ident),
+							}
+							.push(cre),
+						);
+						if lex.peek(sum)?.kind() == WK::Comma {
+							lex.bump(sum)?;
+						} else {
+							break;
+						}
+					}
+					lex.get(sum)?.expect_kind(sum, WK::ParenR)?;
+					Lifetime::Params(cre.extra(&params), lex.pos_extend(at))
+				} else {
+					let w = lex.get(sum)?;
+					let ident = if w.kind() == WK::SelfS {
+						let (off, len, fid) = qwc_diagnostic::Span::from(w).to();
+						qwc_ast::Ident::new(off, len, fid, sin.sid("self"))
+					} else {
+						w.ident(sum, sin, far)?
+					};
+					Lifetime::Param(ident)
+				}
+			}
+			_ => Lifetime::Elided,
+		};
+
 		let addrspace = if lex.peek(sum)?.kind() == WK::Colon {
 			let start = lex.get(sum)?;
 
@@ -312,6 +372,7 @@ impl TypeParser {
 				kind,
 				ism,
 				addrspace,
+				lifetime,
 			},
 		}
 		.push_ok(cre)

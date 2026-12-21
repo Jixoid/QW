@@ -78,6 +78,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 					kind: self_t,
 					ism,
 					addrspace: None,
+					lifetime: qwc_ast::Lifetime::Elided,
 				},
 			}
 			.push(cre);

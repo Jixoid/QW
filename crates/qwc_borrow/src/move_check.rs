@@ -12,13 +12,16 @@ use std::collections::VecDeque;
 
 use qwc_diagnostic::{
 	Label, Message, Span, Summary,
-	msg::{LINEAR_VALUE_NOT_CONSUMED, USE_OF_MOVED_VALUE, VALUE_MOVED_HERE},
+	msg::{
+		CANNOT_MOVE_OUT_OF_DROP, CANNOT_MOVE_OUT_OF_REF, LINEAR_VALUE_NOT_CONSUMED,
+		USE_OF_MOVED_VALUE, VALUE_MOVED_HERE,
+	},
 };
-use qwc_hir as hir;
+use qwc_hir::{self as hir, TypeKind};
 use qwc_mir::{
 	BlockId, Body, Operand, Place, Projection, Rvalue, Statement, StatementKind, TerminatorKind,
 };
-use qwc_mir_gen::TypeInfo;
+use qwc_mir_gen::{TypeInfo, krate_of};
 use qwc_string_interner::StrInterner;
 
 
@@ -194,8 +197,12 @@ pub fn check_and_elaborate_body(
 				}
 
 				StatementKind::Assign { place, rvalue } => {
-					check_rvalue(&mut state, rvalue, span, body, sin, sum);
-					check_assign_lhs(&mut state, place, span, hir_cre, deps, body, ty_info, sin, sum, &mut new_stmts);
+					check_rvalue(
+						&mut state, rvalue, span, hir_cre, deps, body, ty_info, sin, sum,
+					);
+					check_assign_lhs(
+						&mut state, place, span, hir_cre, deps, body, ty_info, sin, sum, &mut new_stmts,
+					);
 					new_stmts.push(stmt);
 				}
 
@@ -210,17 +217,25 @@ pub fn check_and_elaborate_body(
 		let tspan = term.span;
 		match &term.kind {
 			TerminatorKind::Switch { discr, .. } => {
-				check_operand(&mut state, discr, tspan, body, sin, sum);
+				check_operand(
+					&mut state, discr, tspan, hir_cre, deps, body, ty_info, sin, sum,
+				);
 			}
 			TerminatorKind::Call {
 				callee, args, dest, ..
 			} => {
-				check_operand(&mut state, callee, tspan, body, sin, sum);
+				check_operand(
+					&mut state, callee, tspan, hir_cre, deps, body, ty_info, sin, sum,
+				);
 				for arg in args {
-					check_operand(&mut state, arg, tspan, body, sin, sum);
+					check_operand(
+						&mut state, arg, tspan, hir_cre, deps, body, ty_info, sin, sum,
+					);
 				}
 				if let Some(d) = dest {
-					check_assign_lhs(&mut state, d, tspan, hir_cre, deps, body, ty_info, sin, sum, &mut new_stmts);
+					check_assign_lhs(
+						&mut state, d, tspan, hir_cre, deps, body, ty_info, sin, sum, &mut new_stmts,
+					);
 				}
 			}
 			TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
@@ -336,11 +351,115 @@ fn check_place_live(
 	}
 }
 
+fn place_derefs_safe_ref(
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
+	body: &Body,
+	place: &Place,
+) -> bool {
+	let Some(loc) = body.locals.get(place.local.0 as usize) else {
+		return false;
+	};
+	let mut cur_ty = loc.ty;
+	let mut behind_ref = false;
+	for proj in &place.proj {
+		let owner = krate_of(hir_cre, deps, cur_ty.cid());
+		match (proj, owner.get(cur_ty).kind) {
+			(Projection::Deref, TypeKind::Ref { kind, .. }) => {
+				behind_ref = true;
+				cur_ty = kind;
+			}
+			(Projection::Deref, TypeKind::Ptr { kind, .. }) => {
+				// Raw pointer deref is unsafe; allow moving out of raw pointers.
+				behind_ref = false;
+				cur_ty = kind;
+			}
+			(Projection::Field(idx), TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. }) => {
+				let Some(fid) = owner.extra_get(fields).nth(*idx as usize) else {
+					break;
+				};
+				let hir::Thing::NamedType(_, fty) = *krate_of(hir_cre, deps, fid.cid()).get(fid) else {
+					break;
+				};
+				cur_ty = fty;
+			}
+			(Projection::Field(idx), TypeKind::Tuple(elems) | TypeKind::ItemTuple { fields: elems, .. }) => {
+				let Some(ety) = owner.extra_get(elems).nth(*idx as usize) else {
+					break;
+				};
+				cur_ty = ety;
+			}
+			(Projection::Index(_), TypeKind::Array(elem, _) | TypeKind::Slice(elem)) => {
+				cur_ty = elem;
+			}
+			(Projection::VariantPayload(case), TypeKind::ItemVariant { cases, .. }) => {
+				let Some(cid) = owner.extra_get(cases).nth(*case as usize) else {
+					break;
+				};
+				let hir::Thing::NamedType(_, cty) = *krate_of(hir_cre, deps, cid.cid()).get(cid) else {
+					break;
+				};
+				cur_ty = cty;
+			}
+			_ => break,
+		}
+	}
+	behind_ref
+}
+
+fn place_moves_out_of_drop(
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
+	body: &Body,
+	ty_info: &TypeInfo,
+	place: &Place,
+) -> bool {
+	if place.proj.is_empty() || (body.is_drop_fn && place.local.0 == 0) {
+		return false;
+	}
+	let Some(loc) = body.locals.get(place.local.0 as usize) else {
+		return false;
+	};
+	let mut cur_ty = loc.ty;
+	for proj in &place.proj {
+		if ty_info.has_direct_drop(hir_cre, deps, cur_ty) {
+			return true;
+		}
+		let owner = krate_of(hir_cre, deps, cur_ty.cid());
+		match (proj, owner.get(cur_ty).kind) {
+			(Projection::Field(idx), TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. }) => {
+				let Some(fid) = owner.extra_get(fields).nth(*idx as usize) else {
+					break;
+				};
+				let hir::Thing::NamedType(_, fty) = *krate_of(hir_cre, deps, fid.cid()).get(fid) else {
+					break;
+				};
+				cur_ty = fty;
+			}
+			(Projection::Field(idx), TypeKind::Tuple(elems) | TypeKind::ItemTuple { fields: elems, .. }) => {
+				let Some(ety) = owner.extra_get(elems).nth(*idx as usize) else {
+					break;
+				};
+				cur_ty = ety;
+			}
+			(Projection::Index(_), TypeKind::Array(elem, _) | TypeKind::Slice(elem)) => {
+				cur_ty = elem;
+			}
+			_ => break,
+		}
+	}
+	false
+}
+
+#[allow(clippy::too_many_arguments)]
 fn check_operand(
 	state: &mut [MoveState],
 	op: &Operand,
 	span: Span,
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
 	body: &Body,
+	ty_info: &TypeInfo,
 	sin: &StrInterner,
 	sum: &mut Summary,
 ) {
@@ -350,7 +469,30 @@ fn check_operand(
 		}
 		Operand::Move(place) => {
 			check_place_live(state, place, span, body, sin, sum);
-			if !has_deref(place) && (place.local.0 as usize) < body.locals.len() {
+			if has_deref(place) {
+				if place_derefs_safe_ref(hir_cre, deps, body, place) {
+					let lname = body
+						.locals
+						.get(place.local.0 as usize)
+						.and_then(|l| l.name)
+						.map(|s| sin.str(s))
+						.unwrap_or("<temporary>");
+					sum.add(Message::error(
+						CANNOT_MOVE_OUT_OF_REF.args(&[lname]),
+						Label::new_pos(span),
+					));
+				}
+			} else if (place.local.0 as usize) < body.locals.len() {
+				if place_moves_out_of_drop(hir_cre, deps, body, ty_info, place) {
+					let lname = body.locals[place.local.0 as usize]
+						.name
+						.map(|s| sin.str(s))
+						.unwrap_or("<temporary>");
+					sum.add(Message::error(
+						CANNOT_MOVE_OUT_OF_DROP.args(&[lname]),
+						Label::new_pos(span),
+					));
+				}
 				let idx = place.local.0 as usize;
 				state[idx] = state[idx].apply_move(place, span);
 			}
@@ -359,25 +501,29 @@ fn check_operand(
 	}
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_rvalue(
 	state: &mut [MoveState],
 	rv: &Rvalue,
 	span: Span,
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
 	body: &Body,
+	ty_info: &TypeInfo,
 	sin: &StrInterner,
 	sum: &mut Summary,
 ) {
 	match rv {
 		Rvalue::Use(op) | Rvalue::Unary(op) | Rvalue::Cast(op) => {
-			check_operand(state, op, span, body, sin, sum);
+			check_operand(state, op, span, hir_cre, deps, body, ty_info, sin, sum);
 		}
 		Rvalue::Binary(a, b) => {
-			check_operand(state, a, span, body, sin, sum);
-			check_operand(state, b, span, body, sin, sum);
+			check_operand(state, a, span, hir_cre, deps, body, ty_info, sin, sum);
+			check_operand(state, b, span, hir_cre, deps, body, ty_info, sin, sum);
 		}
 		Rvalue::Aggregate { operands, .. } | Rvalue::Op(operands) => {
 			for op in operands {
-				check_operand(state, op, span, body, sin, sum);
+				check_operand(state, op, span, hir_cre, deps, body, ty_info, sin, sum);
 			}
 		}
 		Rvalue::Ref { place, .. } | Rvalue::Reborrow { place, .. } => {

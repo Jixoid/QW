@@ -19,6 +19,21 @@ pub enum FunAttrs {
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Lifetime {
+	/// No explicit lifetime written (`&T`).
+	Elided,
+	/// `&.a T` or `&.static T`.
+	Named(Ident),
+	/// `&._ T`.
+	Anon(Span),
+	/// `&@x T` (parameter-bound lifetime in return type).
+	Param(Ident),
+	/// `&@(x, y) T` (intersection of parameter lifetimes in return type).
+	Params(ThingRng, Span),
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TypeKind {
 	// Must Resolve
 	Nick(Ident),
@@ -34,6 +49,7 @@ pub enum TypeKind {
 		kind: TypeId,
 		ism: bool,
 		addrspace: Option<(ExprId, Span)>,
+		lifetime: Lifetime,
 	},
 
 	/// Vector

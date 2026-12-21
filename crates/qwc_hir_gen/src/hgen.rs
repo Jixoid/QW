@@ -108,6 +108,9 @@ pub struct CacheMap {
 
 	pub(crate) self_ty: Vec<hir::TypeId>,
 	pub(crate) current_trait: Vec<hir::TypeId>,
+	/// Stack of `(param_name, param_ty)` (including `"self"` at index 0 for methods) while lowering
+	/// a function return type, used to resolve and validate `@param` / `@(a, b)` lifetimes.
+	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId)>>,
 	pub(crate) lowering_types: FxHashSet<ast::TypeId>,
 
 	pub(crate) unsafe_level: usize,
@@ -429,6 +432,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				kind,
 				ism,
 				addrspace,
+				..
 			} => format!(
 				"&{}{}{}",
 				self.space_name(sum, addrspace),
@@ -662,6 +666,7 @@ impl<'ast, 'imod> HGen {
 			cache_generic_expr: FxHashMap::default(),
 			self_ty: vec![],
 			current_trait: vec![],
+			fn_ret_params: vec![],
 			lowering_types: FxHashSet::default(),
 			unsafe_level: 0,
 			relaxed_level: 0,

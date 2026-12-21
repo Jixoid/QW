@@ -1158,8 +1158,10 @@ fn spirv_buffer_resources() {
 	let dis = env.compile_validate_disasm(
 		r#"
 use core::gpu::*;
+use core::marker::Copy;
 
 struct Particle { pub pos: vec3; pub vel: vec3; pub life: f32; }
+impl Particle: Copy {}
 
 struct Sim { pub dt: f32; pub gravity: vec3; }
 

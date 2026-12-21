@@ -372,8 +372,16 @@ impl DumpHandler for Type {
 				kind,
 				ism,
 				addrspace,
+				lifetime,
 			} => {
-				write!(f, "{}{}", punct("&"), punct(if ism { "uniq " } else { "" }))?;
+				write!(f, "{}", punct("&"))?;
+				match lifetime {
+					crate::Lifetime::Elided => {}
+					crate::Lifetime::Static => write!(f, ".static ")?,
+					crate::Lifetime::Region(sid) => write!(f, ".{} ", ctx.sin.str(sid))?,
+					crate::Lifetime::ParamSet(mask) => write!(f, "@({mask:#x}) ")?,
+				}
+				write!(f, "{}", punct(if ism { "uniq " } else { "" }))?;
 				if let Some(addrspace) = addrspace {
 					write!(f, "{}", punct(":"))?;
 					addrspace.dump(ctx, f, indent)?;

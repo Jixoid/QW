@@ -229,7 +229,7 @@ impl AnalysisState {
 
 		if let Some(this) = self_kind {
 			let text = match self.ty(this).kind {
-				hir::TypeKind::Ref { ism: true, .. } => "&mut self",
+				hir::TypeKind::Ref { ism: true, .. } => "&uniq self",
 				hir::TypeKind::Ref { .. } => "&self",
 				_ => "self",
 			};

@@ -313,6 +313,15 @@ impl TypeInfo {
 		}
 	}
 
+	/// Returns true if `ty` itself directly implements `Drop` (not merely a field).
+	pub fn has_direct_drop(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
+		let owner = krate_of(cre, deps, ty.cid());
+		if let Some(p) = owner.get(ty).path() {
+			return self.has_path_or_origin(cre, deps, &self.drop_paths, p);
+		}
+		false
+	}
+
 	/// Returns true if dropping a value of `ty` runs custom `Drop::drop` logic (directly or on fields).
 	pub fn needs_drop(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 		let mut visiting = FxHashSet::default();

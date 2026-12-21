@@ -147,11 +147,17 @@ fn lower_fn(
 	let body_span = cre.get(body_expr).pos;
 
 	let fn_ty_owner = krate_of(cre, deps, fn_ty.cid());
-	let param_count = match fn_ty_owner.get(fn_ty).kind {
+	let (param_count, ret_lifetime) = match fn_ty_owner.get(fn_ty).kind {
 		TypeKind::Fun {
-			self_kind, args, ..
-		} => (self_kind.is_some() as u32) + (fn_ty_owner.extra_get(args).count() as u32),
-		_ => 0,
+			self_kind,
+			args,
+			ret,
+			..
+		} => (
+			(self_kind.is_some() as u32) + (fn_ty_owner.extra_get(args).count() as u32),
+			extract_return_lifetime(cre, deps, ret),
+		),
+		_ => (0, hir::Lifetime::Elided),
 	};
 
 	let mut locals = Vec::new();
@@ -207,6 +213,7 @@ fn lower_fn(
 		body_span,
 		is_drop_fn,
 		discharges_linear_self,
+		ret_lifetime,
 		locals,
 	);
 
@@ -318,6 +325,82 @@ fn ty_kind(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) -> TypeKind {
 	krate_of(cre, deps, ty.cid()).get(ty).kind
 }
 
+fn extract_return_lifetime(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) -> hir::Lifetime {
+	match ty_kind(cre, deps, ty) {
+		TypeKind::Ref { lifetime, .. } => lifetime,
+		_ => hir::Lifetime::Elided,
+	}
+}
+
+fn callee_ret_lifetime(cre: &hir::Krate, deps: &hir::Deps, callee: ExprId) -> hir::Lifetime {
+	let fn_ty = match cre.get(callee).kind {
+		ExprKind::BoundSelfMethod {
+			callee: inner_callee,
+			..
+		} => cre.get(inner_callee).ety,
+		_ => cre.get(callee).ety,
+	};
+	match ty_kind(cre, deps, fn_ty) {
+		TypeKind::Fun { ret, .. } => extract_return_lifetime(cre, deps, ret),
+		_ => hir::Lifetime::Elided,
+	}
+}
+
+fn callee_param_types(cre: &hir::Krate, deps: &hir::Deps, fn_ty: hir::TypeId) -> Vec<hir::TypeId> {
+	let owner = krate_of(cre, deps, fn_ty.cid());
+	let mut out = Vec::new();
+	if let TypeKind::Fun {
+		self_kind, args, ..
+	} = owner.get(fn_ty).kind
+	{
+		if let Some(sty) = self_kind {
+			out.push(sty);
+		}
+		for arg_id in owner.extra_get(args) {
+			if let hir::Thing::NamedType(_, t) = *krate_of(cre, deps, arg_id.cid()).get(arg_id) {
+				out.push(t);
+			}
+		}
+	}
+	out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_call_arg(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	id: ExprId,
+	expected_ty: Option<hir::TypeId>,
+	allow_two_phase: bool,
+) -> Operand {
+	let e = cre.get(id);
+	// When a `&uniq T` is passed to a parameter expecting `&T` (shared coercion),
+	// reborrow it as `BorrowKind::Shared` instead of `BorrowKind::Unique`!
+	if let Some(exp) = expected_ty
+		&& matches!(ty_kind(cre, deps, exp), TypeKind::Ref { ism: false, .. })
+		&& matches!(ty_kind(cre, deps, e.ety), TypeKind::Ref { ism: true, .. })
+		&& let Some(place) = lower_place(cre, deps, ty_info, bld, id)
+	{
+		let tmp = bld.new_temp(exp, e.pos);
+		bld.push_assign(
+			Place::from_local(tmp),
+			Rvalue::Reborrow {
+				kind: BorrowKind::Shared,
+				place,
+			},
+			e.pos,
+		);
+		return Operand::Move(Place::from_local(tmp));
+	}
+	if allow_two_phase {
+		lower_two_phase_receiver(cre, deps, ty_info, bld, id)
+	} else {
+		lower_expr(cre, deps, ty_info, bld, id)
+	}
+}
+
 fn lower_two_phase_receiver(
 	cre: &hir::Krate,
 	deps: &hir::Deps,
@@ -331,7 +414,7 @@ fn lower_two_phase_receiver(
 			p
 		} else {
 			let op = lower_expr(cre, deps, ty_info, bld, inner);
-			let tmp = bld.new_temp(cre.get(inner).ety, cre.get(inner).pos);
+			let tmp = bld.new_scoped_temp(cre.get(inner).ety, cre.get(inner).pos);
 			bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
 			Place::from_local(tmp)
 		};
@@ -442,7 +525,7 @@ fn lower_expr(
 				p
 			} else {
 				let op = lower_expr(cre, deps, ty_info, bld, inner);
-				let tmp = bld.new_temp(cre.get(inner).ety, cre.get(inner).pos);
+				let tmp = bld.new_scoped_temp(cre.get(inner).ety, cre.get(inner).pos);
 				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
 				Place::from_local(tmp)
 			};
@@ -664,6 +747,15 @@ fn lower_expr(
 		}
 
 		ExprKind::Call { callee, args } => {
+			let fn_ty = match cre.get(callee).kind {
+				ExprKind::BoundSelfMethod {
+					callee: inner_callee,
+					..
+				} => cre.get(inner_callee).ety,
+				_ => cre.get(callee).ety,
+			};
+			let param_tys = callee_param_types(cre, deps, fn_ty);
+
 			// Handle `BoundSelfMethod` so receiver is evaluated left-to-right before args,
 			// using Two-Phase Borrow when auto-referencing `&uniq self`.
 			let (callee_op, mut arg_ops) = match cre.get(callee).kind {
@@ -671,7 +763,15 @@ fn lower_expr(
 					callee: inner_callee,
 					this,
 				} => {
-					let this_op = lower_two_phase_receiver(cre, deps, ty_info, bld, this);
+					let this_op = lower_call_arg(
+						cre,
+						deps,
+						ty_info,
+						bld,
+						this,
+						param_tys.first().copied(),
+						true,
+					);
 					let c_op = lower_expr(cre, deps, ty_info, bld, inner_callee);
 					(c_op, vec![this_op])
 				}
@@ -679,11 +779,17 @@ fn lower_expr(
 			};
 			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
 			for (i, arg) in arg_list.iter().enumerate() {
-				if i == 0 && arg_ops.is_empty() && arg_list.len() > 1 {
-					arg_ops.push(lower_two_phase_receiver(cre, deps, ty_info, bld, *arg));
-				} else {
-					arg_ops.push(lower_expr(cre, deps, ty_info, bld, *arg));
-				}
+				let param_idx = arg_ops.len();
+				let allow_tp = i == 0 && arg_ops.is_empty() && arg_list.len() > 1;
+				arg_ops.push(lower_call_arg(
+					cre,
+					deps,
+					ty_info,
+					bld,
+					*arg,
+					param_tys.get(param_idx).copied(),
+					allow_tp,
+				));
 			}
 
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
@@ -698,12 +804,14 @@ fn lower_expr(
 				Some(bld.new_block(span))
 			};
 
+			let ret_lifetime = callee_ret_lifetime(cre, deps, callee);
 			bld.terminate(
 				TerminatorKind::Call {
 					callee: callee_op,
 					args: arg_ops,
 					dest: dest.clone(),
 					target: next_bb,
+					ret_lifetime,
 				},
 				span,
 			);
@@ -718,15 +826,35 @@ fn lower_expr(
 			}
 		}
 
-		ExprKind::IfaceCall { this, args, .. } => {
-			let mut arg_ops = vec![lower_expr(cre, deps, ty_info, bld, this)];
+		ExprKind::IfaceCall {
+			this, args, fn_ty, ..
+		} => {
+			let ret_lifetime = match ty_kind(cre, deps, fn_ty) {
+				TypeKind::Fun { ret, .. } => extract_return_lifetime(cre, deps, ret),
+				_ => hir::Lifetime::Elided,
+			};
+			let param_tys = callee_param_types(cre, deps, fn_ty);
+			let mut arg_ops = vec![lower_call_arg(
+				cre,
+				deps,
+				ty_info,
+				bld,
+				this,
+				param_tys.first().copied(),
+				false,
+			)];
 			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
-			for (i, arg) in arg_list.iter().enumerate() {
-				if i == 0 && arg_ops.is_empty() && arg_list.len() > 1 {
-					arg_ops.push(lower_two_phase_receiver(cre, deps, ty_info, bld, *arg));
-				} else {
-					arg_ops.push(lower_expr(cre, deps, ty_info, bld, *arg));
-				}
+			for arg in arg_list {
+				let param_idx = arg_ops.len();
+				arg_ops.push(lower_call_arg(
+					cre,
+					deps,
+					ty_info,
+					bld,
+					arg,
+					param_tys.get(param_idx).copied(),
+					false,
+				));
 			}
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
 			let dest = if matches!(ty_kind(cre, deps, ty), TypeKind::Unit | TypeKind::Never) {
@@ -746,6 +874,7 @@ fn lower_expr(
 					args: arg_ops,
 					dest: dest.clone(),
 					target: next_bb,
+					ret_lifetime,
 				},
 				span,
 			);

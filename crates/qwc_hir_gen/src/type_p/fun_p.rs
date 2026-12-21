@@ -67,11 +67,26 @@ pub fn low_fun(
 
 	let self_kind = self_kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
 
+	// Push `(param_name, param_ty)` so return-type `@param` / `@(a, b)` lifetimes resolve and
+	// verify that each named parameter actually carries a reference.
+	let mut param_names = Vec::new();
+	if let Some(st) = self_kind {
+		param_names.push((ctx.sin.sid_self(), st));
+	}
+	for tid in ctx.cre.extra_get(args) {
+		if let hir::Thing::NamedType(name, ty) = *ctx.cre.get(tid) {
+			param_names.push((name, ty));
+		}
+	}
+	ctx.cmap.fn_ret_params.push(param_names);
+
 	HiddenSpace::enter_ret(ctx, self_kind);
-	let ret = match ret {
-		None => ctx.prims.ty_unit,
-		Some(kind) => TypeLow::low(ctx, sum, kind)?,
+	let ret_res = match ret {
+		None => Status::Success(ctx.prims.ty_unit),
+		Some(kind) => TypeLow::low(ctx, sum, kind),
 	};
+	ctx.cmap.fn_ret_params.pop();
+	let ret = ret_res?;
 
 	HiddenSpace::resume(ctx, outer);
 

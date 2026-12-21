@@ -712,6 +712,7 @@ mod tests {
 				kind: ty_i32,
 				ism: false,
 				addrspace: None,
+				lifetime: hir::Lifetime::Elided,
 			},
 		);
 		let ty_ptr_i32 = push_ty(

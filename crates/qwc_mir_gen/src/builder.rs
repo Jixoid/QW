@@ -34,6 +34,7 @@ pub struct MirBuilder {
 	span: Span,
 	is_drop_fn: bool,
 	discharges_linear_self: bool,
+	ret_lifetime: hir::Lifetime,
 	return_locals: Vec<LocalId>,
 
 	locals: Vec<LocalDecl>,
@@ -48,6 +49,7 @@ pub struct MirBuilder {
 }
 
 impl MirBuilder {
+	#[allow(clippy::too_many_arguments)]
 	pub fn new(
 		item: hir::ItemId,
 		name: Option<Sid>,
@@ -55,6 +57,7 @@ impl MirBuilder {
 		span: Span,
 		is_drop_fn: bool,
 		discharges_linear_self: bool,
+		ret_lifetime: hir::Lifetime,
 		locals: Vec<LocalDecl>,
 	) -> Self {
 		let entry = BasicBlock {
@@ -75,6 +78,7 @@ impl MirBuilder {
 			span,
 			is_drop_fn,
 			discharges_linear_self,
+			ret_lifetime,
 			return_locals: Vec::new(),
 			locals,
 			blocks: vec![entry],
@@ -117,6 +121,16 @@ impl MirBuilder {
 			is_temp: true,
 		});
 		self.push_stmt(StatementKind::StorageLive(id), span);
+		id
+	}
+
+	/// Creates a temporary bound to the current lexical scope so `StorageDead` is emitted when
+	/// the enclosing block exits (used for borrowed temporaries like `make().&`).
+	pub fn new_scoped_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
+		let id = self.new_temp(ty, span);
+		if let Some(scope) = self.scopes.last_mut() {
+			scope.push(id);
+		}
 		id
 	}
 
@@ -213,6 +227,7 @@ impl MirBuilder {
 			is_drop_fn: self.is_drop_fn,
 			discharges_linear_self: self.discharges_linear_self,
 			return_locals: self.return_locals,
+			ret_lifetime: self.ret_lifetime,
 		}
 	}
 }

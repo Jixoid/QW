@@ -311,6 +311,26 @@ pub const CANNOT_USE_BORROWED: CodedMsg =
 	CodedMsg::new(0x0076, "cannot {} `{}` because it is borrowed");
 pub const RETURN_REF_TO_LOCAL: CodedMsg =
 	CodedMsg::new(0x0077, "cannot return reference to local variable `{}`");
+pub const RETURN_LIFETIME_MISMATCH: CodedMsg =
+	CodedMsg::new(0x0078, "returned reference does not match declared lifetime `{}`");
+pub const UNKNOWN_LIFETIME_PARAM: CodedMsg =
+	CodedMsg::new(0x0079, "unknown lifetime parameter `@{}`");
+pub const LIFETIME_PARAM_NOT_A_REF: CodedMsg =
+	CodedMsg::new(0x007a, "parameter `{}` has no reference lifetime to borrow from");
+pub const CANNOT_MOVE_OUT_OF_REF: CodedMsg = CodedMsg::new(
+	0x007b,
+	"cannot move out of `{}` which is behind a reference",
+);
+pub const CANNOT_MOVE_OUT_OF_DROP: CodedMsg = CodedMsg::new(
+	0x007c,
+	"cannot move out of `{}` because its type implements `Drop`",
+);
+pub const CANNOT_MUTATE_BEHIND_SHARED_REF: CodedMsg = CodedMsg::new(
+	0x007d,
+	"cannot {} `{}` because it is behind a `&` reference",
+);
+pub const BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH: CodedMsg =
+	CodedMsg::new(0x007e, "`{}` does not live long enough");
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
 pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");

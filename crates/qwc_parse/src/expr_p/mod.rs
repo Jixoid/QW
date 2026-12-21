@@ -120,6 +120,7 @@ impl ExprParser {
 						kind: inner,
 						ism,
 						addrspace: None,
+						lifetime: qwc_ast::Lifetime::Elided,
 					},
 				}
 				.push(ctx.cre);

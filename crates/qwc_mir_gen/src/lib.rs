@@ -17,7 +17,7 @@ use qwc_hir as hir;
 use qwc_mir as mir;
 use qwc_string_interner::StrInterner;
 
-pub use ty_info::TypeInfo;
+pub use ty_info::{TypeInfo, krate_of};
 
 
 pub struct MirGen;

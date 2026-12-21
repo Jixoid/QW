@@ -4301,3 +4301,116 @@ pub fun dangling_reborrow() -> &uniq i32 {
 		"E0077",
 	);
 }
+
+#[test]
+fn e2e_phase4_lifetimes() {
+	let env = QwTestEnv::new("phase4_lifetimes");
+
+	// Valid: `&@x`, `&@(x, y)`, `&@self`, `&.a`, `&._`, and caller-side precision
+	// (`first(a.&, b.&)` only borrows `a`, so `b` can be mutated while `r` is still live!).
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct Box2 {
+	v: i32;
+}
+
+impl Box2 {
+	fun get(&self) -> &@self i32 {
+		self.v.&
+	}
+}
+
+fun first(x: &i32, y: &i32) -> &@x i32 {
+	let _ = y.^;
+	x
+}
+
+fun pick(cond: bool, x: &i32, y: &i32) -> &@(x, y) i32 {
+	if cond { x } else { y }
+}
+
+fun with_named(x: &.a i32) -> &.a i32 {
+	x
+}
+
+![entry]
+pub fun main() {
+	var a = 20;
+	var b = 10;
+	let r = first(a.&, b.&);
+	// `r` is bound only to `@x` (`a`), so mutating `b` while `r` is live MUST succeed!
+	b = 22;
+	let sum1 = r.^ + b; // 20 + 22 = 42
+
+	let p = pick(true, a.&, b.&);
+	let bx = Box2 { v: 0 };
+	let _g = bx.get();
+	let _n = with_named(p);
+	exit(sum1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+
+	// Callee violates declared `@x` lifetime by returning `y` (E0078).
+	env.check_err(
+		r#"
+pub fun bad_first(x: &i32, y: &i32) -> &@x i32 {
+	let _ = x.^;
+	y
+}
+"#,
+		"E0078",
+	);
+
+	// Callee violates declared `@x` lifetime by returning `if cond { x } else { y }` (E0078).
+	env.check_err(
+		r#"
+pub fun bad_pick(cond: bool, x: &i32, y: &i32) -> &@x i32 {
+	if cond { x } else { y }
+}
+"#,
+		"E0078",
+	);
+
+	// Caller mutates `a` while `r = first(a.&, b.&)` (`&@x`) is still live (E0076).
+	env.check_err(
+		r#"
+fun first(x: &i32, y: &i32) -> &@x i32 {
+	let _ = y.^;
+	x
+}
+pub fun f() -> i32 {
+	var a = 1;
+	var b = 2;
+	let r = first(a.&, b.&);
+	a = 99;
+	r.^
+}
+"#,
+		"E0076",
+	);
+
+	// Unknown `@param` name in return type (E0079).
+	env.check_err(
+		r#"
+pub fun bad_name(x: &i32) -> &@nope i32 {
+	x
+}
+"#,
+		"E0079",
+	);
+
+	// Non-reference parameter (`c: bool`) cannot be named in `@(...)` (E007a).
+	env.check_err(
+		r#"
+pub fun bad_non_ref(a: &i32, b: &i32, c: bool) -> &@(a, b, c) i32 {
+	if c { a } else { b }
+}
+"#,
+		"E007a",
+	);
+}
