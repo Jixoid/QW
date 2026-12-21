@@ -29,6 +29,48 @@ pub enum Lifetime {
 }
 
 
+/// Field-level partial borrow view (`&{data, uniq stat} T`).
+/// `ViewMask::NONE` (`read == 0 && uniq == 0`) denotes a full (non-partial) reference.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default, Encode, Decode)]
+pub struct ViewMask {
+	/// Bit `i` = field `i` is borrowed as shared (`&`).
+	pub read: u64,
+	/// Bit `i` = field `i` is borrowed as unique (`&uniq`).
+	pub uniq: u64,
+}
+
+impl ViewMask {
+	pub const NONE: Self = Self { read: 0, uniq: 0 };
+
+	pub const fn is_partial(self) -> bool {
+		(self.read | self.uniq) != 0
+	}
+
+	pub const fn all(self) -> u64 {
+		self.read | self.uniq
+	}
+
+	pub const fn has_field(self, idx: u32) -> bool {
+		idx < 64 && (self.all() & (1u64 << idx)) != 0
+	}
+
+	pub const fn is_field_uniq(self, idx: u32) -> bool {
+		idx < 64 && (self.uniq & (1u64 << idx)) != 0
+	}
+
+	/// Returns true if a reference `(src_ism, src)` can coerce to `(dst_ism, dst)`.
+	pub const fn can_coerce(src_ism: bool, src: Self, dst_ism: bool, dst: Self) -> bool {
+		if !dst.is_partial() {
+			return !src.is_partial() && (src_ism == dst_ism || (src_ism && !dst_ism));
+		}
+		if !src.is_partial() {
+			return src_ism || dst.uniq == 0;
+		}
+		(dst.uniq & !src.uniq) == 0 && (dst.all() & !src.all()) == 0
+	}
+}
+
+
 #[derive(Debug, Copy, Clone, PartialEq, Encode, Decode)]
 pub enum TypeKind {
 	// Generic
@@ -71,6 +113,7 @@ pub enum TypeKind {
 		ism: bool,
 		addrspace: Option<ExprId>,
 		lifetime: Lifetime,
+		view: ViewMask,
 	},
 	Ptr {
 		kind: TypeId,

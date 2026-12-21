@@ -54,11 +54,18 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 	if lex.peek(sum)?.kind() != WK::ParenR {
 		if lex.peek(sum)?.kind() == WK::Amp {
 			let amp_word = lex.get(sum)?;
-			let ism = if lex.peek(sum)?.kind() == WK::Uniq {
+			let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL {
+				(
+					false,
+					Some(TypeParser::read_view_fields(ctx!(
+						cre, sin, far, lex, sum, side
+					))?),
+				)
+			} else if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
-				true
+				(true, None)
 			} else {
-				false
+				(false, None)
 			};
 			let self_word = lex.get(sum)?;
 			if self_word.kind() != WK::SelfS {
@@ -79,6 +86,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 					ism,
 					addrspace: None,
 					lifetime: qwc_ast::Lifetime::Elided,
+					view,
 				},
 			}
 			.push(cre);

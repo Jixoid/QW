@@ -56,7 +56,10 @@ pub enum UnaryOp {
 
 	Not,
 
-	Ref { ism: bool },
+	Ref {
+		ism: bool,
+		view: Option<ThingRng>, /* ViewField */
+	},
 	Addr,
 	Deref,
 

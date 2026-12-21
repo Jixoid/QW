@@ -110,7 +110,8 @@ impl TypeLow {
 				ism,
 				addrspace,
 				lifetime,
-			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace, lifetime)?,
+				view,
+			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace, lifetime, view)?,
 			Ptr {
 				kind,
 				ism,
@@ -185,7 +186,72 @@ impl TypeLow {
 	}
 
 
+	/// Resolves partial borrow field list (`{data, uniq stat}`) against struct type `struct_ty`.
+	pub fn resolve_view_mask(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		struct_ty: hir::TypeId,
+		view_rng: ast::ThingRng,
+		span: Span,
+	) -> Status<hir::ViewMask> {
+		let resolved_ty = ctx.resolve_infer(struct_ty);
+		let owner = ctx.get_krate(resolved_ty.cid());
+		let fields = match owner.get(resolved_ty).kind {
+			hir::TypeKind::Struct(f) | hir::TypeKind::ItemStruct { fields: f, .. } => f,
+			_ => {
+				ret_err!(
+					sum,
+					Message::error(PARTIAL_BORROW_REQUIRES_STRUCT, Label::new_pos(span))
+				);
+			}
+		};
+
+		let mut mask = hir::ViewMask::NONE;
+		for tid in ctx.src.extra_get(view_rng) {
+			let ast::ThingKind::ViewField(ident, fm) = ctx.src.get(tid).kind else {
+				continue;
+			};
+			let mut found_idx = None;
+			for (idx, fid) in owner.extra_get(fields).enumerate() {
+				if let hir::Thing::NamedType(name, _) = *owner.get(fid)
+					&& name == ident.sid()
+				{
+					found_idx = Some(idx as u32);
+					break;
+				}
+			}
+			let Some(idx) = found_idx else {
+				ret_err!(
+					sum,
+					Message::error(
+						HAS_NO_FIELD_NAMED_X.args(&[ident.str(ctx.far)]),
+						Label::new_pos(ident)
+					)
+				);
+			};
+			if idx < 64 {
+				let bit = 1u64 << idx;
+				if (mask.all() & bit) != 0 {
+					ret_err!(
+						sum,
+						Message::error(
+							PARTIAL_BORROW_DUPLICATE_FIELD.args(&[ident.str(ctx.far)]),
+							Label::new_pos(ident)
+						)
+					);
+				}
+				if fm {
+					mask.uniq |= bit;
+				} else {
+					mask.read |= bit;
+				}
+			}
+		}
+		Success(mask)
+	}
+
 	// Ref & Ptr
+	#[allow(clippy::too_many_arguments)]
 	fn low_ref(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -194,6 +260,7 @@ impl TypeLow {
 		ism: bool,
 		addrspace: Option<(ast::ExprId, Span)>,
 		lifetime: ast::Lifetime,
+		view: Option<ast::ThingRng>,
 	) -> Status<hir::TypeId> {
 		if ctx.dialect.contains(DialectOption::DENY_POINTERS) {
 			ret_err!(
@@ -204,6 +271,16 @@ impl TypeLow {
 
 		let hir_lt = Self::low_lifetime(ctx, sum, lifetime)?;
 		let kind = Self::low(ctx, sum, kind)?;
+		let view_mask = if let Some(vrng) = view {
+			Self::resolve_view_mask(ctx, sum, kind, vrng, it.pos)?
+		} else {
+			hir::ViewMask::NONE
+		};
+		let eff_ism = if view_mask.is_partial() {
+			view_mask.uniq != 0
+		} else {
+			ism
+		};
 
 		let mut addr = addrspace
 			.map(|(id, _)| Self::low_addrspace(ctx, sum, id))
@@ -256,7 +333,10 @@ impl TypeLow {
 			)
 		}
 
-		Success(ctx.tin.ty_ref_lt(ctx.cre, kind, ism, addr, hir_lt))
+		Success(
+			ctx.tin
+				.ty_ref_view(ctx.cre, kind, eff_ism, addr, hir_lt, view_mask),
+		)
 	}
 
 	fn low_lifetime(ctx: &Ctx, sum: &mut Summary, lt: ast::Lifetime) -> Status<hir::Lifetime> {
@@ -748,15 +828,21 @@ impl TypeMatch {
 					kind: t1,
 					ism: t1_ism,
 					addrspace: as1,
+					view: v1,
 					..
 				},
 				hir::TypeKind::Ref {
 					kind: t2,
 					ism: t2_ism,
 					addrspace: as2,
+					view: v2,
 					..
 				},
-			) if t1_ism == t2_ism => {
+			) if if v1.is_partial() || v2.is_partial() {
+				hir::ViewMask::can_coerce(t2_ism, v2, t1_ism, v1)
+			} else {
+				t1_ism == t2_ism
+			} => {
 				if HiddenSpace::same(ctx, sum, as1, as2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
@@ -926,15 +1012,17 @@ impl TypeMatch {
 							kind: k1,
 							ism: ism_1,
 							addrspace: as1,
+							view: v1,
 							..
 						},
 						hir::TypeKind::Ref {
 							kind: k2,
 							ism: ism_2,
 							addrspace: as2,
+							view: v2,
 							..
 						},
-					) if ism_1 == ism_2 => {
+					) if ism_1 == ism_2 && v1 == v2 => {
 						if !HiddenSpace::same(ctx, sum, as1, as2)? {
 							ret_err!(
 								sum,

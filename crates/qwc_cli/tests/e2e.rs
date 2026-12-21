@@ -4414,3 +4414,177 @@ pub fun bad_non_ref(a: &i32, b: &i32, c: bool) -> &@(a, b, c) i32 {
 		"E007a",
 	);
 }
+
+
+#[test]
+fn e2e_phase5_partial_borrows() {
+	let env = QwTestEnv::new("phase5_partial_borrows");
+
+	// Positive: disjoint partial borrows, partial method receiver, auto-coercion, narrowing.
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct State {
+	data: i32;
+	stat: i32;
+	extra: i32;
+}
+
+impl State {
+	fun tick(&{data, uniq stat} self) {
+		self.stat = self.stat + self.data;
+	}
+}
+
+fun read_data(v: &{data} State) -> i32 {
+	v.data
+}
+
+fun bump_stat(v: &{data, uniq stat} State) {
+	v.stat = v.stat + read_data(v);
+}
+
+![entry]
+pub fun main() {
+	var s = State { data: 5, stat: 10, extra: 1 };
+
+	// Simultaneous disjoint partial borrows sharing `data` and uniquely mutating `stat` & `extra`:
+	{
+		let v1 = s.&{data, uniq stat};
+		let v2 = s.&{data, uniq extra};
+		v1.stat = v1.stat + v1.data;
+		v2.extra = v2.extra + v2.data;
+	}
+
+	// Calling partial-borrow method `tick(&{data, uniq stat} self)` while `s.extra` is uniquely borrowed:
+	{
+		let ex = s.extra.&uniq;
+		s.tick();
+		ex.^ = ex.^ + 2;
+	}
+
+	// Auto-coercion from `&uniq State` -> `&{data, uniq stat} State` and `&State` -> `&{data} State`:
+	bump_stat(s.&uniq);
+	let d = read_data(s.&);
+
+	// Expected: stat = 10 + 5 + 5 + 5 = 25; extra = 1 + 5 + 2 = 8; d = 5 => total = 38
+	exit(s.stat + s.extra + d);
+}
+"#,
+	);
+	assert_eq!(code, 38);
+
+	// Negative 1: Accessing a field not listed in the partial borrow (E0081).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; extra: i32; }
+pub fun bad(v: &{data, uniq stat} State) -> i32 {
+	v.extra
+}
+"#,
+		"E0081",
+	);
+
+	// Negative 2: Mutating a shared field inside a partial borrow (E0009).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+pub fun bad(v: &{data, uniq stat} State) {
+	v.data = 99;
+}
+"#,
+		"E0009",
+	);
+
+	// Negative 3: Dereferencing the whole struct through a partial borrow (E0082).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+pub fun bad(v: &{data, uniq stat} State) {
+	let _ = v.^;
+}
+"#,
+		"E0082",
+	);
+
+	// Negative 4: Duplicate field in partial borrow (E0080).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+pub fun bad(v: &{data, uniq data} State) -> i32 {
+	v.data
+}
+"#,
+		"E0080",
+	);
+
+	// Negative 5: Partial borrow on non-struct type (E007f).
+	env.check_err(
+		r#"
+pub fun bad(v: &{x} i32) -> i32 {
+	let _ = v;
+	0
+}
+"#,
+		"E007f",
+	);
+
+	// Negative 6: Mutating a field on the caller while it is in an active partial borrow (E0076).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+pub fun bad() -> i32 {
+	var s = State { data: 1, stat: 2 };
+	let v = s.&{data, uniq stat};
+	s.stat = 99;
+	v.stat
+}
+"#,
+		"E0076",
+	);
+
+	// Negative 7: Taking `&uniq` of a field that is shared-borrowed in a partial borrow (E0075).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+pub fun bad() -> i32 {
+	var s = State { data: 1, stat: 2 };
+	let v = s.&{data, uniq stat};
+	let _r = s.data.&uniq;
+	v.data
+}
+"#,
+		"E0075",
+	);
+
+	// Negative 8: Calling partial-borrow method when a conflicting field is borrowed (E0075).
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; extra: i32; }
+impl State {
+	fun tick(&{data, uniq stat} self) { self.stat = self.stat + self.data; }
+}
+pub fun bad() -> i32 {
+	var s = State { data: 1, stat: 2, extra: 3 };
+	let r = s.stat.&;
+	s.tick();
+	r.^
+}
+"#,
+		"E0075",
+	);
+
+	// Negative 9: Widening a partial borrow `&{data} State` back to full `&State`.
+	env.check_err(
+		r#"
+struct State { data: i32; stat: i32; }
+fun need_full(s: &State) -> i32 { s.stat }
+pub fun bad(v: &{data} State) -> i32 {
+	need_full(v)
+}
+"#,
+		"mismatched types",
+	);
+}

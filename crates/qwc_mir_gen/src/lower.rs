@@ -301,17 +301,19 @@ fn place_to_operand(
 ) -> Operand {
 	if ty_info.is_copy(cre, deps, ty) {
 		Operand::Copy(place)
-	} else if matches!(
-		krate_of(cre, deps, ty.cid()).get(ty).kind,
-		TypeKind::Ref { ism: true, .. }
-	) {
-		// Implicit reborrow of `&uniq T` so passing `&uniq` to calls does not consume the binding.
+	} else if let TypeKind::Ref {
+		ism: true, view, ..
+	} = krate_of(cre, deps, ty.cid()).get(ty).kind
+	{
+		// Implicit reborrow of `&uniq T` (or partial `&{..., uniq f} T`) so passing to calls
+		// does not consume the binding.
 		let tmp = bld.new_temp(ty, span);
 		bld.push_assign(
 			Place::from_local(tmp),
 			Rvalue::Reborrow {
 				kind: BorrowKind::Unique,
 				place,
+				view,
 			},
 			span,
 		);
@@ -376,23 +378,43 @@ fn lower_call_arg(
 	allow_two_phase: bool,
 ) -> Operand {
 	let e = cre.get(id);
-	// When a `&uniq T` is passed to a parameter expecting `&T` (shared coercion),
-	// reborrow it as `BorrowKind::Shared` instead of `BorrowKind::Unique`!
 	if let Some(exp) = expected_ty
-		&& matches!(ty_kind(cre, deps, exp), TypeKind::Ref { ism: false, .. })
-		&& matches!(ty_kind(cre, deps, e.ety), TypeKind::Ref { ism: true, .. })
-		&& let Some(place) = lower_place(cre, deps, ty_info, bld, id)
+		&& let TypeKind::Ref {
+			ism: exp_ism,
+			view: exp_view,
+			..
+		} = ty_kind(cre, deps, exp)
+		&& let TypeKind::Ref {
+			ism: have_ism, ..
+		} = ty_kind(cre, deps, e.ety)
 	{
-		let tmp = bld.new_temp(exp, e.pos);
-		bld.push_assign(
-			Place::from_local(tmp),
-			Rvalue::Reborrow {
-				kind: BorrowKind::Shared,
-				place,
-			},
-			e.pos,
-		);
-		return Operand::Move(Place::from_local(tmp));
+		// Coercing `&uniq T` -> `&T` (shared) or narrowing `&uniq T`/`&T`/`&{...} T` -> `&{...} T`:
+		let needs_shared_reborrow = !exp_ism && !exp_view.is_partial() && have_ism;
+		let needs_partial_reborrow = exp_view.is_partial();
+		if (needs_shared_reborrow || needs_partial_reborrow)
+			&& let Some(place) = lower_place(cre, deps, ty_info, bld, id)
+		{
+			let kind = if needs_partial_reborrow {
+				if exp_view.uniq != 0 {
+					BorrowKind::Unique
+				} else {
+					BorrowKind::Shared
+				}
+			} else {
+				BorrowKind::Shared
+			};
+			let tmp = bld.new_temp(exp, e.pos);
+			bld.push_assign(
+				Place::from_local(tmp),
+				Rvalue::Reborrow {
+					kind,
+					place,
+					view: exp_view,
+				},
+				e.pos,
+			);
+			return Operand::Move(Place::from_local(tmp));
+		}
 	}
 	if allow_two_phase {
 		lower_two_phase_receiver(cre, deps, ty_info, bld, id)
@@ -410,6 +432,10 @@ fn lower_two_phase_receiver(
 ) -> Operand {
 	let e = cre.get(id);
 	if let ExprKind::Ref(inner, true) = e.kind {
+		let view = match ty_kind(cre, deps, e.ety) {
+			TypeKind::Ref { view, .. } => view,
+			_ => hir::ViewMask::NONE,
+		};
 		let place = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
 			p
 		} else {
@@ -424,6 +450,7 @@ fn lower_two_phase_receiver(
 			Rvalue::Ref {
 				kind: BorrowKind::UniqueTwoPhase,
 				place,
+				view,
 			},
 			e.pos,
 		);
@@ -516,6 +543,10 @@ fn lower_expr(
 		}
 
 		ExprKind::Ref(inner, ism) => {
+			let view = match ty_kind(cre, deps, ty) {
+				TypeKind::Ref { view, .. } => view,
+				_ => hir::ViewMask::NONE,
+			};
 			let kind = if ism {
 				BorrowKind::Unique
 			} else {
@@ -530,7 +561,11 @@ fn lower_expr(
 				Place::from_local(tmp)
 			};
 			let tmp = bld.new_temp(ty, span);
-			bld.push_assign(Place::from_local(tmp), Rvalue::Ref { kind, place }, span);
+			bld.push_assign(
+				Place::from_local(tmp),
+				Rvalue::Ref { kind, place, view },
+				span,
+			);
 			Operand::Move(Place::from_local(tmp))
 		}
 

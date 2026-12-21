@@ -168,6 +168,39 @@ impl TypeParser {
 	}
 
 
+	pub(crate) fn read_view_fields(ctx: &mut Ctx) -> Status<ThingRng> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		lex.get(sum)?.expect_kind(sum, WK::BraceL)?;
+		let mut fields = Vec::new();
+		loop {
+			if lex.peek(sum)?.kind() == WK::BraceR {
+				break;
+			}
+			let start = lex.peek(sum)?;
+			let fm = if lex.peek(sum)?.kind() == WK::Uniq {
+				lex.bump(sum)?;
+				true
+			} else {
+				false
+			};
+			let ident = lex.get(sum)?.ident(sum, sin, far)?;
+			fields.push(
+				Thing {
+					pos: lex.pos_extend(start),
+					kind: ThingKind::ViewField(ident, fm),
+				}
+				.push(cre),
+			);
+			if lex.peek(sum)?.kind() == WK::Comma {
+				lex.bump(sum)?;
+			} else {
+				break;
+			}
+		}
+		lex.get(sum)?.expect_kind(sum, WK::BraceR)?;
+		Success(cre.extra(&fields))
+	}
+
 	// Sub
 	fn pre_self(ctx: &mut Ctx) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
@@ -355,11 +388,13 @@ impl TypeParser {
 			None
 		};
 
-		let ism = if lex.peek(sum)?.kind() == WK::Uniq {
+		let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL {
+			(false, Some(Self::read_view_fields(ctx!(cre, sin, far, lex, sum, side))?))
+		} else if lex.peek(sum)?.kind() == WK::Uniq {
 			lex.bump(sum)?;
-			true
+			(true, None)
 		} else {
-			false
+			(false, None)
 		};
 
 		let kind = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
@@ -373,6 +408,7 @@ impl TypeParser {
 				ism,
 				addrspace,
 				lifetime,
+				view,
 			},
 		}
 		.push_ok(cre)

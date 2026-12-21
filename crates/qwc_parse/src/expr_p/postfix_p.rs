@@ -39,11 +39,16 @@ pub fn post_scope_spec(
 }
 
 
-pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
+pub fn post_member(
+	ctx: &mut Ctx,
+	start: Span,
+	lhs: ExprId,
+	rest: ExprRestriction,
+) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?;
 
-	// Postfix deref `x.^` and ref `x.&` / `x.&uniq`
+	// Postfix deref `x.^` and ref `x.&` / `x.&uniq` / `x.&{a, uniq b}`
 	match lex.peek(sum)?.kind() {
 		WK::Caret => {
 			lex.bump(sum)?;
@@ -58,16 +63,25 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 		}
 		WK::Amp => {
 			lex.bump(sum)?;
-			let ism = if lex.peek(sum)?.kind() == WK::Uniq {
+			let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL
+				&& !rest.contains(ExprRestriction::NO_FIELD_INIT)
+			{
+				(
+					false,
+					Some(TypeParser::read_view_fields(ctx!(
+						cre, sin, far, lex, sum, side
+					))?),
+				)
+			} else if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
-				true
+				(true, None)
 			} else {
-				false
+				(false, None)
 			};
 			return Expr {
 				pos: lex.pos_extend(start),
 				kind: ExprKind::Unary {
-					op: qwc_ast::UnaryOp::Ref { ism },
+					op: qwc_ast::UnaryOp::Ref { ism, view },
 					val: lhs,
 				},
 			}

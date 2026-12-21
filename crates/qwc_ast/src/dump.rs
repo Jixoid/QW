@@ -306,6 +306,7 @@ impl DumpHandler for Type {
 				ism,
 				addrspace,
 				lifetime,
+				view,
 			} => {
 				write!(f, "{}", "&".bright_black())?;
 				match lifetime {
@@ -337,7 +338,23 @@ impl DumpHandler for Type {
 					addrspace.dump(cre, sin, far, f, indent)?;
 					write!(f, " ")?;
 				};
-				write!(f, "{}", kw(if ism { "uniq " } else { "" }))?;
+				if let Some(vrng) = view {
+					write!(f, "{{")?;
+					for (i, tid) in cre.extra_get(vrng).enumerate() {
+						if i > 0 {
+							write!(f, ", ")?;
+						}
+						if let ThingKind::ViewField(id, fm) = cre.get(tid).kind {
+							if fm {
+								write!(f, "{} ", kw("uniq"))?;
+							}
+							write!(f, "{}", id.str(far))?;
+						}
+					}
+					write!(f, "}} ")?;
+				} else {
+					write!(f, "{}", kw(if ism { "uniq " } else { "" }))?;
+				}
 				kind.dump(cre, sin, far, f, indent)?;
 			}
 
@@ -938,8 +955,10 @@ impl DumpHandler for Expr {
 					UnaryOp::Poz => "+",
 					UnaryOp::Not => "!",
 					UnaryOp::Addr => "@",
-					UnaryOp::Ref { ism } => {
-						if ism {
+					UnaryOp::Ref { ism, view } => {
+						if view.is_some() {
+							"&{...}"
+						} else if ism {
 							&format!("&{}", kw("uniq"))
 						} else {
 							"&"
@@ -1417,6 +1436,13 @@ impl DumpHandler for Thing {
 				pat_expr.dump(cre, sin, far, f, indent)?;
 				write!(f, " => ")?;
 				body_expr.dump(cre, sin, far, f, indent)?;
+			}
+
+			ThingKind::ViewField(ident, ism) => {
+				if ism {
+					write!(f, "{} ", kw("uniq"))?;
+				}
+				write!(f, "{}", ident.str(far))?;
 			}
 		}
 

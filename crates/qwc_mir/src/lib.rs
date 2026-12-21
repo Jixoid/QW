@@ -94,11 +94,13 @@ pub enum Rvalue {
 	Ref {
 		kind: BorrowKind,
 		place: Place,
+		view: hir::ViewMask,
 	},
 	/// Implicit reborrow of a `&uniq T` place (e.g. passing `&uniq T` to a call).
 	Reborrow {
 		kind: BorrowKind,
 		place: Place,
+		view: hir::ViewMask,
 	},
 	Aggregate {
 		ty: hir::TypeId,

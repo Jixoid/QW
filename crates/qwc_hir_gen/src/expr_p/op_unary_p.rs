@@ -35,7 +35,7 @@ pub fn low_unary(
 	match op {
 		Deref => low_unary_deref(ctx, fctx, sum, it, id, false),
 
-		Ref { ism } => low_unary_ref(ctx, fctx, sum, it, id, ism),
+		Ref { ism, view } => low_unary_ref(ctx, fctx, sum, it, id, ism, view),
 
 		Not => low_unary_not(ctx, fctx, sum, it, id),
 
@@ -72,7 +72,19 @@ pub fn low_unary_deref(
 	let val_ty = ctx.get(val_ety);
 
 	// Primitive ref deref
-	if let hir::TypeKind::Ref { kind: ty, ism, .. } = val_ty.kind {
+	if let hir::TypeKind::Ref {
+		kind: ty,
+		ism,
+		view,
+		..
+	} = val_ty.kind
+	{
+		if view.is_partial() {
+			ret_err!(
+				sum,
+				Message::error(PARTIAL_BORROW_CANNOT_DEREF_WHOLE, Label::new_pos(it.pos))
+			);
+		}
 		return hir::Expr {
 			kind: hir::ExprKind::Deref(val),
 			category: ExprCategory::lvalue(ism),
@@ -206,6 +218,7 @@ fn low_unary_ref(
 	it: &ast::Expr,
 	id: ast::ExprId,
 	ism: bool,
+	view: Option<ast::ThingRng>,
 ) -> Status<hir::ExprId> {
 	if ctx
 		.dialect
@@ -217,10 +230,29 @@ fn low_unary_ref(
 		);
 	}
 
-	let id = super::operator_p::low_place(ctx, fctx, sum, id, ism)?;
+	let need_mut_prelim = ism
+		|| view.is_some_and(|vrng| {
+			ctx.src
+				.extra_get(vrng)
+				.any(|tid| matches!(ctx.src.get(tid).kind, ast::ThingKind::ViewField(_, true)))
+		});
+
+	let id = super::operator_p::low_place(ctx, fctx, sum, id, need_mut_prelim)?;
 	err_bypass!(ctx, ctx.cre.get(id).pos, id);
 
-	if ism {
+	let ty = ctx.cre.get(id).ety;
+	let view_mask = if let Some(vrng) = view {
+		crate::TypeLow::resolve_view_mask(ctx, sum, ty, vrng, it.pos)?
+	} else {
+		hir::ViewMask::NONE
+	};
+	let eff_ism = if view_mask.is_partial() {
+		view_mask.uniq != 0
+	} else {
+		ism
+	};
+
+	if eff_ism {
 		match ctx.cre.get(id).category {
 			ExprCategory::LValueMut => {}
 			ExprCategory::LValueImm => {
@@ -237,8 +269,6 @@ fn low_unary_ref(
 			}
 		}
 	}
-
-	let ty = ctx.cre.get(id).ety;
 
 	if ctx
 		.dialect
@@ -264,11 +294,18 @@ fn low_unary_ref(
 	} else {
 		None
 	};
-	let ty = ctx.tin.ty_ref(ctx.cre, ty, ism, space);
+	let ty = ctx.tin.ty_ref_view(
+		ctx.cre,
+		ty,
+		eff_ism,
+		space,
+		hir::Lifetime::Elided,
+		view_mask,
+	);
 
 	// Post
 	hir::Expr {
-		kind: hir::ExprKind::Ref(id, ism),
+		kind: hir::ExprKind::Ref(id, eff_ism),
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety: ty,

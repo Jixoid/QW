@@ -65,19 +65,27 @@ fn dump_operand(op: &Operand, f: &mut fmt::Formatter) -> fmt::Result {
 fn dump_rvalue(rv: &Rvalue, f: &mut fmt::Formatter) -> fmt::Result {
 	match rv {
 		Rvalue::Use(op) => dump_operand(op, f),
-		Rvalue::Ref { kind, place } => {
-			match kind {
-				BorrowKind::Shared => write!(f, "&")?,
-				BorrowKind::Unique => write!(f, "&{} ", kw("uniq"))?,
-				BorrowKind::UniqueTwoPhase => write!(f, "&{}(2p) ", kw("uniq"))?,
+		Rvalue::Ref { kind, place, view } => {
+			if view.is_partial() {
+				write!(f, "&{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
+			} else {
+				match kind {
+					BorrowKind::Shared => write!(f, "&")?,
+					BorrowKind::Unique => write!(f, "&{} ", kw("uniq"))?,
+					BorrowKind::UniqueTwoPhase => write!(f, "&{}(2p) ", kw("uniq"))?,
+				}
 			}
 			dump_place(place, f)
 		}
-		Rvalue::Reborrow { kind, place } => {
-			match kind {
-				BorrowKind::Shared => write!(f, "reborrow(&")?,
-				BorrowKind::Unique => write!(f, "reborrow(&{} ", kw("uniq"))?,
-				BorrowKind::UniqueTwoPhase => write!(f, "reborrow(&{}(2p) ", kw("uniq"))?,
+		Rvalue::Reborrow { kind, place, view } => {
+			if view.is_partial() {
+				write!(f, "reborrow(&{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
+			} else {
+				match kind {
+					BorrowKind::Shared => write!(f, "reborrow(&")?,
+					BorrowKind::Unique => write!(f, "reborrow(&{} ", kw("uniq"))?,
+					BorrowKind::UniqueTwoPhase => write!(f, "reborrow(&{}(2p) ", kw("uniq"))?,
+				}
 			}
 			dump_place(place, f)?;
 			write!(f, ")")

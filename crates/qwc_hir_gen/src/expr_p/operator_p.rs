@@ -1123,6 +1123,7 @@ pub fn call_with(
 			if let hir::TypeKind::Ref {
 				kind: expected_inner,
 				ism: need_mut,
+				view: expected_view,
 				..
 			} = ctx.get(kind).kind
 			{
@@ -1130,9 +1131,15 @@ pub fn call_with(
 					hir::TypeKind::Ref {
 						kind: have_inner,
 						ism: have_mut,
+						view: have_view,
 						..
 					} => {
-						if need_mut && !have_mut {
+						let ok = if expected_view.is_partial() || have_view.is_partial() {
+							hir::ViewMask::can_coerce(have_mut, have_view, need_mut, expected_view)
+						} else {
+							!(need_mut && !have_mut)
+						};
+						if !ok {
 							ret_err!(
 								sum,
 								Message::error(
@@ -1503,10 +1510,17 @@ fn low_member_chain(
 
 		// Basic Search (fields auto-deref)
 		let mut field_base = current_id;
-		while let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(ctx.cre.get(field_base).ety).kind {
+		let mut active_view = hir::ViewMask::NONE;
+		while let hir::TypeKind::Ref {
+			kind, ism, view, ..
+		} = ctx.get(ctx.cre.get(field_base).ety).kind
+		{
+			if view.is_partial() {
+				active_view = view;
+			}
 			field_base = hir::Expr {
 				kind: hir::ExprKind::Deref(field_base),
-				category: ExprCategory::lvalue(ism),
+				category: ExprCategory::lvalue(ism || view.uniq != 0),
 				pos: ctx.cre.get(field_base).pos,
 				ety: kind,
 			}
@@ -1515,7 +1529,7 @@ fn low_member_chain(
 
 		let bsearch = match ctx.get(ctx.cre.get(field_base).ety).kind {
 			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
-				Some(low_member_struct(ctx, it, field_base, ident, fields)?)
+				Some(low_member_struct(ctx, sum, it, field_base, ident, fields, active_view)?)
 			}
 
 			_ => None,
@@ -1551,10 +1565,12 @@ fn low_member_chain(
 
 pub fn low_member_struct(
 	ctx: &mut Ctx,
+	sum: &mut Summary,
 	it: &ast::Expr,
 	chain: hir::ExprId,
 	ident: Ident,
 	fields: hir::ThingRng,
+	active_view: hir::ViewMask,
 ) -> Status<Option<hir::ExprId>> {
 	let krate = ctx.get_krate(ctx.cre.get(chain).ety.cid());
 
@@ -1574,8 +1590,20 @@ pub fn low_member_struct(
 		return Success(None);
 	};
 
-	let current = ctx.cre.get(chain);
-
+	let category = if active_view.is_partial() {
+		if !active_view.has_field(found.0) {
+			ret_err!(
+				sum,
+				Message::error(
+					PARTIAL_BORROW_FIELD_NOT_INCLUDED.args(&[ident.str(ctx.far)]),
+					Label::new_pos(ident)
+				)
+			);
+		}
+		ExprCategory::lvalue(active_view.is_field_uniq(found.0))
+	} else {
+		ctx.cre.get(chain).category
+	};
 
 	// Post
 	let this = hir::Expr {
@@ -1583,7 +1611,7 @@ pub fn low_member_struct(
 			target: chain,
 			idx: found.0,
 		},
-		category: current.category,
+		category,
 		pos: it.pos,
 		ety: found.1,
 	};

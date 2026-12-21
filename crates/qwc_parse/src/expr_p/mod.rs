@@ -121,6 +121,7 @@ impl ExprParser {
 						ism,
 						addrspace: None,
 						lifetime: qwc_ast::Lifetime::Elided,
+						view: None,
 					},
 				}
 				.push(ctx.cre);
@@ -143,7 +144,7 @@ impl ExprParser {
 
 			lhs = match ctx.lex.peek(ctx.sum)?.kind() {
 				// Access
-				WK::Dot => postfix_p::post_member(ctx, start, lhs)?,
+				WK::Dot => postfix_p::post_member(ctx, start, lhs, rest)?,
 
 				WK::Colon2 => postfix_p::post_scope_spec(ctx, start, lhs, rest)?,
 

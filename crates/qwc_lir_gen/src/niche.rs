@@ -713,6 +713,7 @@ mod tests {
 				ism: false,
 				addrspace: None,
 				lifetime: hir::Lifetime::Elided,
+				view: hir::ViewMask::NONE,
 			},
 		);
 		let ty_ptr_i32 = push_ty(

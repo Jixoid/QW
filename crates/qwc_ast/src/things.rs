@@ -38,6 +38,9 @@ pub enum ThingKind {
 	NamedExprList(Ident, ExprRng),
 
 	MatchArm(ExprId /* pat */, ExprId /* body */),
+
+	/// Field entry inside a partial borrow view (`&{data, uniq stat} T`).
+	ViewField(Ident, bool /* ism */),
 }
 
 

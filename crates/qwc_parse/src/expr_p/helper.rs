@@ -80,7 +80,7 @@ pub fn parse_unary_op(lex: &mut Lexer, sum: &mut Summary, op: WK) -> Status<Unar
 				lex.bump(sum)?
 			}
 
-			UnaryOp::Ref { ism }
+			UnaryOp::Ref { ism, view: None }
 		}
 
 		_ => unreachable!("Unknown unary operator: {:?}", op),

@@ -432,11 +432,19 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				kind,
 				ism,
 				addrspace,
+				view,
 				..
 			} => format!(
-				"&{}{}{}",
+				"&{}{}{}{}",
 				self.space_name(sum, addrspace),
-				if ism { "uniq " } else { "" },
+				if view.is_partial() {
+					"{...} "
+				} else if ism {
+					"uniq "
+				} else {
+					""
+				},
+				"",
 				self.type_name(sum, kind)
 			),
 

@@ -373,6 +373,7 @@ impl DumpHandler for Type {
 				ism,
 				addrspace,
 				lifetime,
+				view,
 			} => {
 				write!(f, "{}", punct("&"))?;
 				match lifetime {
@@ -381,11 +382,15 @@ impl DumpHandler for Type {
 					crate::Lifetime::Region(sid) => write!(f, ".{} ", ctx.sin.str(sid))?,
 					crate::Lifetime::ParamSet(mask) => write!(f, "@({mask:#x}) ")?,
 				}
-				write!(f, "{}", punct(if ism { "uniq " } else { "" }))?;
 				if let Some(addrspace) = addrspace {
 					write!(f, "{}", punct(":"))?;
 					addrspace.dump(ctx, f, indent)?;
 					write!(f, " ")?;
+				}
+				if view.is_partial() {
+					write!(f, "{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
+				} else {
+					write!(f, "{}", punct(if ism { "uniq " } else { "" }))?;
 				}
 				kind.dump(ctx, f, indent)?;
 			}

@@ -124,9 +124,9 @@ pub fn check_borrows(
 		return;
 	}
 
-	// 1. Collect all loans created in the body.
+	// 1. Collect all loans created in the body (expanding partial views into per-field loans).
 	let mut loans: Vec<Loan> = Vec::new();
-	let mut site_to_loan: Vec<Vec<Option<usize>>> = body
+	let mut site_to_loans: Vec<Vec<Option<(usize, usize)>>> = body
 		.blocks
 		.iter()
 		.map(|bb| vec![None; bb.stmts.len()])
@@ -136,20 +136,57 @@ pub fn check_borrows(
 		for (si, stmt) in bb.stmts.iter().enumerate() {
 			if let StatementKind::Assign { rvalue, .. } = &stmt.kind {
 				let info = match rvalue {
-					Rvalue::Ref { kind, place } => Some((*kind, place, false)),
-					Rvalue::Reborrow { kind, place } => Some((*kind, place, true)),
+					Rvalue::Ref { kind, place, view } => Some((*kind, place, *view, false)),
+					Rvalue::Reborrow { kind, place, view } => Some((*kind, place, *view, true)),
 					_ => None,
 				};
-				if let Some((kind, place, is_reborrow)) = info {
-					let id = loans.len();
-					loans.push(Loan {
-						place: place.clone(),
-						kind,
-						span: stmt.span,
-						site: (bi, si),
-						is_reborrow,
-					});
-					site_to_loan[bi][si] = Some(id);
+				if let Some((kind, place, view, is_reborrow)) = info {
+					let start = loans.len();
+					if view.is_partial() {
+						let base = if is_reborrow {
+							place.clone().project(Projection::Deref)
+						} else {
+							place.clone()
+						};
+						for fidx in 0u32..64 {
+							let bit = 1u64 << fidx;
+							if (view.read & bit) != 0 {
+								loans.push(Loan {
+									place: base.clone().project(Projection::Field(fidx)),
+									kind: BorrowKind::Shared,
+									span: stmt.span,
+									site: (bi, si),
+									is_reborrow,
+								});
+							}
+							if (view.uniq & bit) != 0 {
+								let fk = if kind == BorrowKind::UniqueTwoPhase {
+									BorrowKind::UniqueTwoPhase
+								} else {
+									BorrowKind::Unique
+								};
+								loans.push(Loan {
+									place: base.clone().project(Projection::Field(fidx)),
+									kind: fk,
+									span: stmt.span,
+									site: (bi, si),
+									is_reborrow,
+								});
+							}
+						}
+					} else {
+						loans.push(Loan {
+							place: place.clone(),
+							kind,
+							span: stmt.span,
+							site: (bi, si),
+							is_reborrow,
+						});
+					}
+					let end = loans.len();
+					if start < end {
+						site_to_loans[bi][si] = Some((start, end));
+					}
 				}
 			}
 		}
@@ -196,7 +233,7 @@ pub fn check_borrows(
 				&mut cur_act,
 				&mut cur_params,
 				stmt,
-				site_to_loan[bi][si],
+				site_to_loans[bi][si],
 				&loans,
 				hir_cre,
 				deps,
@@ -291,10 +328,15 @@ pub fn check_borrows(
 				StatementKind::Assign { place, rvalue } => {
 					// Check rvalue borrows, reads, & moves against currently active loans.
 					match rvalue {
-						Rvalue::Ref { kind, place: borrowed }
+						Rvalue::Ref {
+							kind,
+							place: borrowed,
+							..
+						}
 						| Rvalue::Reborrow {
 							kind,
 							place: borrowed,
+							..
 						} => {
 							if !matches!(kind, BorrowKind::Shared)
 								&& place_is_behind_shared_ref(hir_cre, deps, body, borrowed)
@@ -305,18 +347,22 @@ pub fn check_borrows(
 									Label::new_pos(span),
 								));
 							}
-							check_new_borrow(
-								&loans,
-								&active,
-								&cur_act,
-								*kind,
-								borrowed,
-								span,
-								(bi, si),
-								body,
-								sin,
-								sum,
-							);
+							if let Some((lstart, lend)) = site_to_loans[bi][si] {
+								for lid in lstart..lend {
+									check_new_borrow(
+										&loans,
+										&active,
+										&cur_act,
+										loans[lid].kind,
+										&loans[lid].place,
+										span,
+										(bi, si),
+										body,
+										sin,
+										sum,
+									);
+								}
+							}
 						}
 						_ => {
 							for_each_rvalue_operand(rvalue, |op| match op {
@@ -366,7 +412,7 @@ pub fn check_borrows(
 						if writes_through_param {
 							let rhs_loans = collect_rvalue_loans(
 								rvalue,
-								site_to_loan[bi][si],
+								site_to_loans[bi][si],
 								&cur_loans,
 								n_locals,
 							);
@@ -427,7 +473,7 @@ pub fn check_borrows(
 				&mut cur_act,
 				&mut cur_params,
 				stmt,
-				site_to_loan[bi][si],
+				site_to_loans[bi][si],
 				&loans,
 				hir_cre,
 				deps,
@@ -706,7 +752,7 @@ fn transfer_loans_stmt(
 	cur_act: &mut BitSet,
 	cur_params: &mut [u64],
 	stmt: &qwc_mir::Statement,
-	created_loan: Option<usize>,
+	created_loans: Option<(usize, usize)>,
 	loans: &[Loan],
 	hir_cre: &hir::Krate,
 	deps: &hir::Deps,
@@ -737,8 +783,13 @@ fn transfer_loans_stmt(
 			}
 			let mut next = BitSet::with_bits(cur_loans[dst].words.len() * 64);
 			let mut next_params = 0u64;
-			if let Some(lid) = created_loan {
-				next.insert(lid);
+			if let Some((lstart, lend)) = created_loans {
+				for (lid, loan) in loans.iter().enumerate().take(lend).skip(lstart) {
+					next.insert(lid);
+					if loan.kind != BorrowKind::UniqueTwoPhase {
+						cur_act.insert(lid);
+					}
+				}
 				match rvalue {
 					Rvalue::Ref {
 						place: src_place, ..
@@ -758,18 +809,6 @@ fn transfer_loans_stmt(
 						}
 					}
 					_ => {}
-				}
-				if matches!(
-					rvalue,
-					Rvalue::Ref {
-						kind: BorrowKind::Shared | BorrowKind::Unique,
-						..
-					} | Rvalue::Reborrow {
-						kind: BorrowKind::Shared | BorrowKind::Unique,
-						..
-					}
-				) {
-					cur_act.insert(lid);
 				}
 			} else {
 				for_each_rvalue_operand(rvalue, |op| {
@@ -1039,13 +1078,15 @@ fn check_write_or_move(
 
 fn collect_rvalue_loans(
 	rv: &Rvalue,
-	created_loan: Option<usize>,
+	created_loans: Option<(usize, usize)>,
 	cur_loans: &[BitSet],
 	n_locals: usize,
 ) -> BitSet {
 	let mut out = BitSet::default();
-	if let Some(lid) = created_loan {
-		out.insert(lid);
+	if let Some((lstart, lend)) = created_loans {
+		for lid in lstart..lend {
+			out.insert(lid);
+		}
 		if let Rvalue::Reborrow { place, .. } = rv {
 			let src = place.local.0 as usize;
 			if src < n_locals {
@@ -1078,11 +1119,24 @@ fn place_is_behind_shared_ref(
 	};
 	let mut cur_ty = loc.ty;
 	let mut behind_shared = false;
-	for proj in &place.proj {
+	for (pi, proj) in place.proj.iter().enumerate() {
 		let owner = krate_of(hir_cre, deps, cur_ty.cid());
 		match (proj, owner.get(cur_ty).kind) {
-			(Projection::Deref, TypeKind::Ref { ism, kind, .. }) => {
-				if !ism {
+			(
+				Projection::Deref,
+				TypeKind::Ref {
+					ism, kind, view, ..
+				},
+			) => {
+				if view.is_partial() {
+					let next_field_uniq = matches!(
+						place.proj.get(pi + 1),
+						Some(Projection::Field(idx)) if view.is_field_uniq(*idx)
+					);
+					if !next_field_uniq {
+						behind_shared = true;
+					}
+				} else if !ism {
 					behind_shared = true;
 				}
 				cur_ty = kind;

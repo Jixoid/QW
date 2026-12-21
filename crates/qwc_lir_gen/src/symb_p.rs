@@ -750,6 +750,9 @@ fn compute_param_aliases(
 				return mir::ParamAlias::None;
 			}
 			match ctx.get(hty).kind {
+				// Partial borrow views share the base struct pointer across disjoint fields;
+				// never emit `noalias` or `readonly` on the whole struct pointer!
+				hir::TypeKind::Ref { view, .. } if view.is_partial() => mir::ParamAlias::None,
 				hir::TypeKind::Ref { ism: true, .. } => mir::ParamAlias::NoAlias,
 				hir::TypeKind::Ref {
 					kind: inner,

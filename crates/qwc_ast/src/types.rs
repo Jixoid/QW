@@ -50,6 +50,7 @@ pub enum TypeKind {
 		ism: bool,
 		addrspace: Option<(ExprId, Span)>,
 		lifetime: Lifetime,
+		view: Option<ThingRng>, /* ViewField */
 	},
 
 	/// Vector

@@ -96,6 +96,7 @@ impl FieldParser {
 					ism: false,
 					addrspace: None,
 					lifetime: qwc_ast::Lifetime::Elided,
+					view: None,
 				},
 			}
 			.push(cre);

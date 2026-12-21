@@ -331,6 +331,22 @@ pub const CANNOT_MUTATE_BEHIND_SHARED_REF: CodedMsg = CodedMsg::new(
 );
 pub const BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH: CodedMsg =
 	CodedMsg::new(0x007e, "`{}` does not live long enough");
+pub const PARTIAL_BORROW_REQUIRES_STRUCT: CodedMsg = CodedMsg::new(
+	0x007f,
+	"partial borrow `&{{...}}` can only be used on a struct type",
+);
+pub const PARTIAL_BORROW_DUPLICATE_FIELD: CodedMsg = CodedMsg::new(
+	0x0080,
+	"field `{}` is listed more than once in partial borrow",
+);
+pub const PARTIAL_BORROW_FIELD_NOT_INCLUDED: CodedMsg = CodedMsg::new(
+	0x0081,
+	"field `{}` is not included in this partial borrow",
+);
+pub const PARTIAL_BORROW_CANNOT_DEREF_WHOLE: CodedMsg = CodedMsg::new(
+	0x0082,
+	"cannot dereference whole struct through a partial borrow; access its fields directly",
+);
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
 pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");
