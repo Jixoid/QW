@@ -296,6 +296,16 @@ pub const X_NEEDS_A_TEXEL_FORMAT_FOUND_X: CodedMsg = CodedMsg::new(
 pub const WORKGROUP_MEMORY_X: CodedMsg = CodedMsg::new(0x006f, "`![workgroup]` memory {}");
 pub const MODULE_VARIABLE_NEEDS_A_VALUE: CodedMsg =
 	CodedMsg::new(0x0070, "a module variable needs a value");
+pub const USE_OF_MOVED_VALUE: CodedMsg = CodedMsg::new(0x0071, "use of moved value `{}`");
+pub const LINEAR_VALUE_NOT_CONSUMED: CodedMsg = CodedMsg::new(
+	0x0072,
+	"linear value `{}` cannot be dropped automatically",
+);
+pub const LINEAR_CANNOT_IMPL_X: CodedMsg =
+	CodedMsg::new(0x0073, "`![linear]` type cannot implement `{}`");
+pub const COPY_AND_DROP_CONFLICT: CodedMsg =
+	CodedMsg::new(0x0074, "type cannot implement both `Copy` and `Drop`");
+pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 
 
 // Non Coded Messages

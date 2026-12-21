@@ -22,6 +22,8 @@ qwc_resolve = { path = "../qwc_resolve" }
 qwc_intrinsic = { path = "../qwc_intrinsic" }
 qwc_hir = { path = "../qwc_hir" }
 qwc_hir_gen = { path = "../qwc_hir_gen" }
+qwc_mir_gen = { path = "../qwc_mir_gen" }
+qwc_borrow = { path = "../qwc_borrow" }
 qwc_diagnostic = { path = "../qwc_diagnostic", features = ["lsp"] }
 qwc_string_interner = { path = "../qwc_string_interner" }
 qwc_config = { path = "../qwc_config" }

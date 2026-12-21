@@ -10,6 +10,7 @@
 
 pub use qwc_arena as arena;
 pub use qwc_ast as ast;
+pub use qwc_borrow as borrow;
 pub use qwc_cgen as cgen;
 pub use qwc_cgen_circt as cgen_circt;
 pub use qwc_cgen_llvm as cgen_llvm;
@@ -28,6 +29,8 @@ pub use qwc_lexer as lexer;
 pub use qwc_mangling as mangling;
 pub use qwc_lir as lir;
 pub use qwc_lir_gen as lir_gen;
+pub use qwc_mir as mir;
+pub use qwc_mir_gen as mir_gen;
 pub use qwc_parse as parse;
 pub use qwc_resolve as resolve;
 pub use qwc_serial as serial;

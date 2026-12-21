@@ -9,6 +9,7 @@
 
 
 use core::gpu::*;
+use core::marker::Copy;
 
 
 // The fragment stage of a PBR mesh: metallic-roughness materials with bindless textures, lights
@@ -46,6 +47,8 @@ struct Frame {
 	pub env_lod: f32;
 	pub shadow_bias: f32;
 }
+
+impl Frame: Copy {}
 
 fun schlick(cos_theta: f32, f0: vec3) -> vec3 {
 	let m = (1.0 - cos_theta).clamp(0.0, 1.0);

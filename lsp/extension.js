@@ -27,7 +27,7 @@ const tokenModifiers = ['declaration', 'definition', 'readonly', 'static'];
 const legend = new vscode.SemanticTokensLegend(tokenTypes, tokenModifiers);
 
 const DECLARATION_KEYWORDS = new Set([
-  'fun', 'prop', 'task', 'init', 'fini', 'let', 'var', 'using', 'type',
+  'fun', 'prop', 'task', 'let', 'var', 'using', 'type',
   'struct', 'iface', 'trait', 'enum', 'flags', 'impl', 'generic',
   'mod', 'use', 'requires', 'static', 'const', 'mut', 'uniq',
   'pub', 'priv', 'prot', 'crate', 'super',
@@ -43,8 +43,6 @@ const WORD_MAP = new Map([
   ['fun', 'keyword'],
   ['prop', 'keyword'],
   ['task', 'keyword'],
-  ['init', 'keyword'],
-  ['fini', 'keyword'],
   ['let', 'keyword'],
   ['var', 'keyword'],
   ['using', 'keyword'],
@@ -248,7 +246,7 @@ class QWWordMappingHighlighter {
               const modMask = DECLARATION_KEYWORDS.has(word) ? 1 : 0;
               tokensBuilder.push(lineIndex, wordStart, word.length, typeIndex, modMask);
             }
-            if (word === 'fun' || word === 'task' || word === 'init' || word === 'fini') {
+            if (word === 'fun' || word === 'task') {
               expectFunctionName = true;
             } else if (word === 'struct' || word === 'enum' || word === 'iface' || word === 'trait' || word === 'flags' || word === 'type') {
               expectTypeName = true;

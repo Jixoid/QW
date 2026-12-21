@@ -2590,8 +2590,11 @@ fun exit(code: i32);
 use core::ops::{Add, AddAssign, Neg, Index};
 use core::cmp::{PartialEq, PartialOrd, Ordering};
 use core::convert::From;
+use core::marker::Copy;
 
 struct V { x: i32; y: i32; }
+
+impl V: Copy {}
 
 impl V: Add<V> {
 	type Output = V;
@@ -2863,12 +2866,15 @@ fun exit(code: i32);
 
 use core::ops::*;
 use core::cmp::*;
+use core::marker::Copy;
 
 generic<T> {
 	pub struct V2 {
 		pub x: T;
 		pub y: T;
 	}
+
+	impl V2: Copy {}
 
 	impl V2: Add<V2> {
 		type Output = V2;
@@ -4072,4 +4078,95 @@ pub fun main() {
 	// Duplicate `![linear]` or `![linear = 1]` must be rejected.
 	env.check_err("![linear] ![linear] struct S { a: i32; }", "E001a");
 	env.check_err("![linear = 1] struct S { a: i32; }", "E0063");
+}
+
+#[test]
+fn e2e_phase2_move_copy_linear_errors() {
+	let env = QwTestEnv::new("phase2_move_linear");
+
+	// Use of moved non-Copy struct must fail with E0071.
+	env.check_err(
+		r#"
+struct Boxed { v: i32; }
+fun take(b: Boxed) -> i32 { b.v }
+pub fun main() {
+	let b = Boxed { v: 1 };
+	let _a = take(b);
+	let _c = take(b);
+}
+"#,
+		"E0071",
+	);
+
+	// Conditional move in `if` branch makes `b` maybe-moved after `if`.
+	env.check_err(
+		r#"
+struct Boxed { v: i32; }
+fun take(b: Boxed) -> i32 { b.v }
+pub fun f(cond: bool) {
+	let b = Boxed { v: 1 };
+	if cond {
+		let _a = take(b);
+	}
+	let _c = take(b);
+}
+"#,
+		"E0071",
+	);
+
+	// Unconsumed `![linear]` local at scope exit must fail with E0072.
+	env.check_err(
+		r#"
+![linear]
+struct Handle { fd: i32; }
+pub fun f() {
+	let _h = Handle { fd: 3 };
+}
+"#,
+		"E0072",
+	);
+
+	// Unconsumed `![linear]` temporary statement must fail with E0072.
+	env.check_err(
+		r#"
+![linear]
+struct Handle { fd: i32; }
+pub fun f() {
+	Handle { fd: 3 };
+}
+"#,
+		"E0072",
+	);
+
+	// `![linear]` type cannot implement `Copy` or `Drop` (E0073).
+	env.check_err(
+		r#"
+use core::marker::Copy;
+![linear]
+struct Handle { fd: i32; }
+impl Handle: Copy {}
+"#,
+		"E0073",
+	);
+	env.check_err(
+		r#"
+use core::ops::Drop;
+![linear]
+struct Handle { fd: i32; }
+impl Handle: Drop { fun drop(self) {} }
+"#,
+		"E0073",
+	);
+
+	// Type cannot implement both `Copy` and `Drop` (E0074).
+	env.check_err(
+		r#"
+use core::marker::Copy;
+use core::ops::Drop;
+struct S { v: i32; }
+impl S: Copy {}
+impl S: Drop { fun drop(self) {} }
+"#,
+		"E0074",
+	);
 }

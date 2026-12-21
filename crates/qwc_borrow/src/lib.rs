@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+mod move_check;
+
+use qwc_diagnostic::Summary;
+use qwc_hir as hir;
+use qwc_mir as mir;
+use qwc_mir_gen::TypeInfo;
+use qwc_string_interner::StrInterner;
+
+
+pub struct BorrowChecker;
+
+impl BorrowChecker {
+	/// Runs Move/Copy/`![linear]` analysis and Drop elaboration on every MIR body in `mir_cre`.
+	pub fn check(
+		hir_cre: &hir::Krate,
+		deps: &hir::Deps,
+		mir_cre: &mut mir::Krate,
+		ty_info: &TypeInfo,
+		sin: &StrInterner,
+		sum: &mut Summary,
+	) {
+		for body in &mut mir_cre.bodies {
+			move_check::check_and_elaborate_body(hir_cre, deps, body, ty_info, sin, sum);
+		}
+	}
+}

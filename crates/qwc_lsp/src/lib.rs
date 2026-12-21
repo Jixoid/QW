@@ -20,8 +20,10 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use qwc_arena::Files;
 use qwc_ast as ast;
 use qwc_hir as hir;
+use qwc_borrow::BorrowChecker;
 use qwc_diagnostic::{Label, Message, Summary, msg::*};
 use qwc_hir_gen::HGen;
+use qwc_mir_gen::MirGen;
 use qwc_intrinsic::CoreKrate;
 use qwc_parse::Parse;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
@@ -483,7 +485,14 @@ impl Backend {
 					&mut deps,
 					DialectOption::empty(),
 				);
+				let hir_ok = hir_sum.sumerr() == 0;
 				summary += hir_sum;
+				if hir_ok && let Some(cid) = hir_cid {
+					let hir_cre = deps.get(cid);
+					let (mut mir_cre, ty_info, mut mir_sum) = MirGen::lower(hir_cre, &deps, &sin);
+					BorrowChecker::check(hir_cre, &deps, &mut mir_cre, &ty_info, &sin, &mut mir_sum);
+					summary += mir_sum;
+				}
 				hir_state = Some((scope_map, impl_for, hir_cid, deps));
 			}
 			Some(Err(scope_sum)) => summary += scope_sum,

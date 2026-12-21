@@ -20,10 +20,13 @@ use qwc_ast as ast;
 use qwc_cgen::{self as cgen, GenOptions, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
 use qwc_hir as hir;
 use qwc_lir as lir;
+use qwc_mir as mir;
 use qwc_parse::Parse;
 use qwc_hir_gen::HGen;
 use qwc_intrinsic::CoreKrate;
 use qwc_lir_gen::LGen;
+use qwc_mir_gen::MirGen;
+use qwc_borrow::BorrowChecker;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
 use qwc_target::{Arch, DialectOption, Triple};
@@ -220,6 +223,32 @@ pub fn build_hir_export(
 			Err(Error::New | "")
 		}
 	}
+}
+
+pub fn build_mir_krate(
+	hir_cre: &hir::Krate,
+	deps: &hir::Deps,
+	sin: &StrInterner,
+	far: &Files,
+) -> Result<(mir::Krate, Duration), Error> {
+	let now = Instant::now();
+	let (mut mir_cre, ty_info, mut sum) = MirGen::lower(hir_cre, deps, sin);
+	BorrowChecker::check(hir_cre, deps, &mut mir_cre, &ty_info, sin, &mut sum);
+	let time = now.elapsed();
+
+	if !sum.is_empty() {
+		for emsg in &sum {
+			eprintln!("{}", emsg.display_human(far))
+		}
+
+		eprint!("{}", sum);
+
+		if sum.sumerr() > 0 {
+			return Err(Error::New | "");
+		}
+	}
+
+	Ok((mir_cre, time))
 }
 
 pub fn build_lir_krate(
@@ -817,6 +846,21 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		)
 	}
 
+	// PASS 3 (mgen)
+	if info.verbose > 1 {
+		eprintln!("{}", "PASS 3 (mgen)".red().bold())
+	}
+	let (mir_cre, time_pass3_mir) = build_mir_krate(hir_cre, &deps, &sin, &far)?;
+	if info.dump.contains(&DumpStage::Mir) {
+		eprint!(
+			"{}",
+			mir::Dump {
+				cre: &mir_cre,
+				sin: &sin,
+			}
+		)
+	}
+
 	if info.check_only {
 		return Ok(());
 	}
@@ -847,11 +891,11 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	Unit::serialize(&mut qwu, hir_cre, &exp, &sin)?;
 	qwu.flush()?;
 
-	// PASS 3 (lgen)
+	// PASS 4 (lgen)
 	if info.verbose > 1 {
-		eprintln!("{}", "PASS 3 (lgen)".red().bold())
+		eprintln!("{}", "PASS 4 (lgen)".red().bold())
 	}
-	let (lir_cre, time_pass3_lgen) = build_lir_krate(
+	let (lir_cre, time_pass4_lgen) = build_lir_krate(
 		hir_cre,
 		&deps,
 		&sin,
@@ -884,11 +928,11 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	};
 
 
-	// PASS 4 (cgen)
+	// PASS 5 (cgen)
 	if info.verbose > 1 {
-		eprintln!("{}", "PASS 4 (cgen)".red().bold())
+		eprintln!("{}", "PASS 5 (cgen)".red().bold())
 	}
-	let (_out, target_ir, time_pass4_cgen) = build_cgen(
+	let (_out, target_ir, time_pass5_cgen) = build_cgen(
 		&info,
 		backend.code_gen().as_ref(),
 		&lir_cre,
@@ -966,14 +1010,15 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.timings {
 		let pass1 = time_pass1_parse + time_pass1_scope;
 		let pass2 = time_pass2_hgen + time_pass2_export;
-		let pass3 = time_pass3_lgen;
-		let pass4 = time_pass4_cgen;
+		let pass3 = time_pass3_mir;
+		let pass4 = time_pass4_lgen;
+		let pass5 = time_pass5_cgen;
 
 		eprintln!(
 			"{}{} {:?}",
 			"timings".yellow().bold(),
 			":".bright_black(),
-			(pass1 + pass2 + pass3 + pass4)
+			(pass1 + pass2 + pass3 + pass4 + pass5)
 		);
 
 		if info.verbose > 1 {
@@ -1013,9 +1058,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			if info.verbose > 2 {
 				eprintln!(
 					"    {}{} {:?}",
-					"lgen".cyan(),
+					"mir".cyan(),
 					":".bright_black(),
-					time_pass3_lgen
+					time_pass3_mir
 				);
 			}
 
@@ -1023,9 +1068,19 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			if info.verbose > 2 {
 				eprintln!(
 					"    {}{} {:?}",
+					"lgen".cyan(),
+					":".bright_black(),
+					time_pass4_lgen
+				);
+			}
+
+			eprintln!("  {}{} {:?}", "pass 5".yellow(), ":".bright_black(), pass5);
+			if info.verbose > 2 {
+				eprintln!(
+					"    {}{} {:?}",
 					"cgen".cyan(),
 					":".bright_black(),
-					time_pass4_cgen
+					time_pass5_cgen
 				);
 			}
 

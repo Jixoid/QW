@@ -16,6 +16,7 @@ members = [
 [dependencies]
 qwc_arena = { path = "crates/qwc_arena" }
 qwc_ast = { path = "crates/qwc_ast" }
+qwc_borrow = { path = "crates/qwc_borrow" }
 qwc_cgen = { path = "crates/qwc_cgen" }
 qwc_cgen_circt = { path = "crates/qwc_cgen_circt" }
 qwc_cgen_llvm = { path = "crates/qwc_cgen_llvm" }
@@ -34,6 +35,8 @@ qwc_lexer = { path = "crates/qwc_lexer" }
 qwc_mangling = { path = "crates/qwc_mangling" }
 qwc_lir = { path = "crates/qwc_lir" }
 qwc_lir_gen = { path = "crates/qwc_lir_gen" }
+qwc_mir = { path = "crates/qwc_mir" }
+qwc_mir_gen = { path = "crates/qwc_mir_gen" }
 qwc_parse = { path = "crates/qwc_parse" }
 qwc_resolve = { path = "crates/qwc_resolve" }
 qwc_serial = { path = "crates/qwc_serial" }

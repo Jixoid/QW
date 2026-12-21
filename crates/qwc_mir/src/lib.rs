@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+mod dump;
+
+pub use dump::Dump;
+
+use qwc_diagnostic::Span;
+use qwc_hir as hir;
+use qwc_string_interner::Sid;
+
+
+/// Index of a local variable or compiler temporary in a [`Body`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LocalId(pub u32);
+
+/// Index of a [`BasicBlock`] in a [`Body`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BlockId(pub u32);
+
+
+#[derive(Debug, Clone)]
+pub struct LocalDecl {
+	pub name: Option<Sid>,
+	pub ty: hir::TypeId,
+	pub ism: bool,
+	pub span: Span,
+	pub is_param: bool,
+	pub is_temp: bool,
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Projection {
+	Deref,
+	Field(u32),
+	Index(LocalId),
+	VariantPayload(u32),
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Place {
+	pub local: LocalId,
+	pub proj: Vec<Projection>,
+}
+
+impl Place {
+	pub fn from_local(local: LocalId) -> Self {
+		Self {
+			local,
+			proj: Vec::new(),
+		}
+	}
+
+	pub fn is_local(&self) -> bool {
+		self.proj.is_empty()
+	}
+
+	pub fn project(mut self, p: Projection) -> Self {
+		self.proj.push(p);
+		self
+	}
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum BorrowKind {
+	Shared,
+	Unique,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Operand {
+	Copy(Place),
+	Move(Place),
+	Const,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rvalue {
+	Use(Operand),
+	Ref {
+		kind: BorrowKind,
+		place: Place,
+	},
+	/// Implicit reborrow of a `&uniq T` place (e.g. passing `&uniq T` to a call).
+	Reborrow {
+		kind: BorrowKind,
+		place: Place,
+	},
+	Aggregate {
+		ty: hir::TypeId,
+		operands: Vec<Operand>,
+	},
+	Unary(Operand),
+	Binary(Operand, Operand),
+	Cast(Operand),
+	Op(Vec<Operand>),
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatementKind {
+	Assign {
+		place: Place,
+		rvalue: Rvalue,
+	},
+	StorageLive(LocalId),
+	StorageDead(LocalId),
+	Drop {
+		place: Place,
+		/// Whether this drop is conditional on a runtime drop flag (moved on some CFG paths).
+		conditional: bool,
+	},
+	Nop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Statement {
+	pub kind: StatementKind,
+	pub span: Span,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminatorKind {
+	Goto(BlockId),
+	Switch {
+		discr: Operand,
+		then_bb: BlockId,
+		else_bb: BlockId,
+	},
+	Call {
+		callee: Operand,
+		args: Vec<Operand>,
+		dest: Option<Place>,
+		target: Option<BlockId>,
+	},
+	Return,
+	Unreachable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Terminator {
+	pub kind: TerminatorKind,
+	pub span: Span,
+}
+
+
+#[derive(Debug, Clone)]
+pub struct BasicBlock {
+	pub stmts: Vec<Statement>,
+	pub term: Terminator,
+}
+
+
+/// High-level place-based CFG for a single function or method body.
+#[derive(Debug, Clone)]
+pub struct Body {
+	pub item: hir::ItemId,
+	pub name: Option<Sid>,
+	pub param_count: u32,
+	pub locals: Vec<LocalDecl>,
+	pub blocks: Vec<BasicBlock>,
+	pub span: Span,
+	/// True if this body is a `Drop::drop(self)` implementation.
+	pub is_drop_fn: bool,
+	/// True if this body is an inherent by-value `self` method on a `![linear]` type.
+	pub discharges_linear_self: bool,
+}
+
+
+#[derive(Debug, Default)]
+pub struct Krate {
+	pub bodies: Vec<Body>,
+}
+
+impl Krate {
+	pub fn push_body(&mut self, body: Body) -> usize {
+		let idx = self.bodies.len();
+		self.bodies.push(body);
+		idx
+	}
+}

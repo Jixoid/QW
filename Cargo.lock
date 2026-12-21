@@ -714,6 +714,7 @@ version = "0.4.4"
 dependencies = [
  "qwc_arena",
  "qwc_ast",
+ "qwc_borrow",
  "qwc_cgen",
  "qwc_cgen_circt",
  "qwc_cgen_llvm",
@@ -732,6 +733,8 @@ dependencies = [
  "qwc_lir",
  "qwc_lir_gen",
  "qwc_mangling",
+ "qwc_mir",
+ "qwc_mir_gen",
  "qwc_parse",
  "qwc_resolve",
  "qwc_serial",
@@ -761,6 +764,17 @@ dependencies = [
  "qwc_target",
  "rustc-hash 2.1.3",
  "thin-vec",
+]
+
+[[package]]
+name = "qwc_borrow"
+version = "0.4.4"
+dependencies = [
+ "qwc_diagnostic",
+ "qwc_hir",
+ "qwc_mir",
+ "qwc_mir_gen",
+ "qwc_string_interner",
 ]
 
 [[package]]
@@ -843,6 +857,7 @@ dependencies = [
  "owo-colors",
  "qwc_arena",
  "qwc_ast",
+ "qwc_borrow",
  "qwc_cgen",
  "qwc_cgen_circt",
  "qwc_cgen_hlsl",
@@ -857,6 +872,8 @@ dependencies = [
  "qwc_lir",
  "qwc_lir_gen",
  "qwc_mangling",
+ "qwc_mir",
+ "qwc_mir_gen",
  "qwc_parse",
  "qwc_resolve",
  "qwc_string_interner",
@@ -1033,6 +1050,7 @@ version = "0.4.4"
 dependencies = [
  "qwc_arena",
  "qwc_ast",
+ "qwc_borrow",
  "qwc_config",
  "qwc_deps",
  "qwc_diagnostic",
@@ -1040,6 +1058,7 @@ dependencies = [
  "qwc_hir_gen",
  "qwc_intrinsic",
  "qwc_lexer",
+ "qwc_mir_gen",
  "qwc_parse",
  "qwc_resolve",
  "qwc_string_interner",
@@ -1057,6 +1076,28 @@ version = "0.4.4"
 dependencies = [
  "qwc_hir",
  "qwc_string_interner",
+]
+
+[[package]]
+name = "qwc_mir"
+version = "0.4.4"
+dependencies = [
+ "owo-colors",
+ "qwc_diagnostic",
+ "qwc_dump",
+ "qwc_hir",
+ "qwc_string_interner",
+]
+
+[[package]]
+name = "qwc_mir_gen"
+version = "0.4.4"
+dependencies = [
+ "qwc_diagnostic",
+ "qwc_hir",
+ "qwc_mir",
+ "qwc_string_interner",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]

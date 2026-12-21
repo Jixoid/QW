@@ -239,6 +239,7 @@ pub enum DumpStage {
 	Scope,
 	Hir,
 	Export,
+	Mir,
 	Lir,
 	Target,
 }
