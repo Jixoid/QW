@@ -432,7 +432,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			} => format!(
 				"&{}{}{}",
 				self.space_name(sum, addrspace),
-				if ism { "mut " } else { "" },
+				if ism { "uniq " } else { "" },
 				self.type_name(sum, kind)
 			),
 

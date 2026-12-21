@@ -11,11 +11,11 @@ use sys::IO;
 
 
 pub iface Read {
-  fun read(&mut self, buf: &mut [u8]) -> ?usize;
+  fun read(&uniq self, buf: &uniq [u8]) -> ?usize;
 }
 
 pub iface Write {
-  fun write(&mut self, buf: &[u8]) -> ?usize;
+  fun write(&uniq self, buf: &[u8]) -> ?usize;
 }
 
 
@@ -24,19 +24,19 @@ pub struct Stdout {}
 pub struct Stderr {}
 
 impl Stdin: Read {
-  pub fun read(&mut self, buf: &mut [u8]) -> ?usize {
+  pub fun read(&uniq self, buf: &uniq [u8]) -> ?usize {
     IO::read(IO::stdin(), unsafe { buf.mut_ptr() }, buf.len())
   }
 }
 
 impl Stdout: Write {
-  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+  pub fun write(&uniq self, buf: &[u8]) -> ?usize {
     IO::write(IO::stdout(), unsafe { buf.ptr() }, buf.len())
   }
 }
 
 impl Stderr: Write {
-  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+  pub fun write(&uniq self, buf: &[u8]) -> ?usize {
     IO::write(IO::stderr(), unsafe { buf.ptr() }, buf.len())
   }
 }

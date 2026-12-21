@@ -90,27 +90,27 @@ generic<T> {
 	}
 
 	impl vec2<T>: AddAssign<vec2<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&mut self, rhs: vec2<T>);
+		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: SubAssign<vec2<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&mut self, rhs: vec2<T>);
+		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: MulAssign<vec2<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: vec2<T>);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: DivAssign<vec2<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: vec2<T>);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: T);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec2<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: T);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec2<T>: Neg {
@@ -174,9 +174,9 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat2<T>: IndexMut<usize> {
 		type Output = vec2<T>;
-		fun index_mut(&mut self, idx: usize) -> &mut vec2<T> {
-			if idx == 0 { ret self.^.c0.&mut; }
-			self.^.c1.&mut
+		fun index_mut(&uniq self, idx: usize) -> &uniq vec2<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			self.^.c1.&uniq
 		}
 	}
 
@@ -224,27 +224,27 @@ generic<T> {
 	}
 
 	impl vec3<T>: AddAssign<vec3<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&mut self, rhs: vec3<T>);
+		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: SubAssign<vec3<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&mut self, rhs: vec3<T>);
+		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: MulAssign<vec3<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: vec3<T>);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: DivAssign<vec3<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: vec3<T>);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: T);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec3<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: T);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec3<T>: Neg {
@@ -310,10 +310,10 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat3<T>: IndexMut<usize> {
 		type Output = vec3<T>;
-		fun index_mut(&mut self, idx: usize) -> &mut vec3<T> {
-			if idx == 0 { ret self.^.c0.&mut; }
-			if idx == 1 { ret self.^.c1.&mut; }
-			self.^.c2.&mut
+		fun index_mut(&uniq self, idx: usize) -> &uniq vec3<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			if idx == 1 { ret self.^.c1.&uniq; }
+			self.^.c2.&uniq
 		}
 	}
 
@@ -368,27 +368,27 @@ generic<T> {
 	}
 
 	impl vec4<T>: AddAssign<vec4<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&mut self, rhs: vec4<T>);
+		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: SubAssign<vec4<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&mut self, rhs: vec4<T>);
+		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: MulAssign<vec4<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: vec4<T>);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: DivAssign<vec4<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: vec4<T>);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&mut self, rhs: T);
+		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec4<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&mut self, rhs: T);
+		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec4<T>: Neg {
@@ -452,11 +452,11 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat4<T>: IndexMut<usize> {
 		type Output = vec4<T>;
-		fun index_mut(&mut self, idx: usize) -> &mut vec4<T> {
-			if idx == 0 { ret self.^.c0.&mut; }
-			if idx == 1 { ret self.^.c1.&mut; }
-			if idx == 2 { ret self.^.c2.&mut; }
-			self.^.c3.&mut
+		fun index_mut(&uniq self, idx: usize) -> &uniq vec4<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			if idx == 1 { ret self.^.c1.&uniq; }
+			if idx == 2 { ret self.^.c2.&uniq; }
+			self.^.c3.&uniq
 		}
 	}
 
@@ -748,7 +748,7 @@ generic<T> {
 	![cfg(arch = "gpu")]
 	impl BufPtr<T>: DerefMut {
 		type Output = T;
-		fun deref_mut(&mut self) -> &:5 mut T { unsafe { self.^.raw.^.&mut } }
+		fun deref_mut(&uniq self) -> &:5 uniq T { unsafe { self.^.raw.^.&uniq } }
 	}
 }
 
@@ -762,7 +762,7 @@ generic<T> {
 	![cfg(arch = "gpu")]
 	impl BufPtr<[T]>: IndexMut<usize> {
 		type Output = T;
-		fun index_mut(&mut self, idx: usize) -> &:5 mut T { unsafe { self.^.raw.^[idx].&mut } }
+		fun index_mut(&uniq self, idx: usize) -> &:5 uniq T { unsafe { self.^.raw.^[idx].&uniq } }
 	}
 }
 
@@ -896,17 +896,17 @@ impl usize {
 ![cfg(arch = "gpu")]
 impl u32 {
 	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> u32;
-	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: u32);
-	![lang = "fn::atomic::add"] pub fun atomic_add(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::sub"] pub fun atomic_sub(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::min"] pub fun atomic_min(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::max"] pub fun atomic_max(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::and"] pub fun atomic_and(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::or"] pub fun atomic_or(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::xor"] pub fun atomic_xor(&mut self, v: u32) -> u32;
-	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&mut self, v: u32) -> u32;
+	![lang = "fn::atomic::store"] pub fun atomic_store(&uniq self, v: u32);
+	![lang = "fn::atomic::add"] pub fun atomic_add(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::sub"] pub fun atomic_sub(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::min"] pub fun atomic_min(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::max"] pub fun atomic_max(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::and"] pub fun atomic_and(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::or"] pub fun atomic_or(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::xor"] pub fun atomic_xor(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&uniq self, v: u32) -> u32;
 	// Writes `new` if the value is `expected`
-	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&mut self, expected: u32, new: u32) -> u32;
+	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&uniq self, expected: u32, new: u32) -> u32;
 }
 
 // Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
@@ -914,17 +914,17 @@ impl u32 {
 ![cfg(arch = "gpu")]
 impl i32 {
 	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> i32;
-	![lang = "fn::atomic::store"] pub fun atomic_store(&mut self, v: i32);
-	![lang = "fn::atomic::add"] pub fun atomic_add(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::sub"] pub fun atomic_sub(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::min"] pub fun atomic_min(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::max"] pub fun atomic_max(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::and"] pub fun atomic_and(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::or"] pub fun atomic_or(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::xor"] pub fun atomic_xor(&mut self, v: i32) -> i32;
-	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&mut self, v: i32) -> i32;
+	![lang = "fn::atomic::store"] pub fun atomic_store(&uniq self, v: i32);
+	![lang = "fn::atomic::add"] pub fun atomic_add(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::sub"] pub fun atomic_sub(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::min"] pub fun atomic_min(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::max"] pub fun atomic_max(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::and"] pub fun atomic_and(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::or"] pub fun atomic_or(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::xor"] pub fun atomic_xor(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&uniq self, v: i32) -> i32;
 	// Writes `new` if the value is `expected`
-	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&mut self, expected: i32, new: i32) -> i32;
+	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&uniq self, expected: i32, new: i32) -> i32;
 }
 
 // Over the active invocations of the subgroup

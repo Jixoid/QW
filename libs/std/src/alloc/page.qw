@@ -15,7 +15,7 @@ use crate::alloc::layout::{Layout, Allocator};
 pub struct PageAllocator {}
 
 impl PageAllocator: Allocator {
-  pub fun alloc(&mut self, layout: Layout) -> ^mut u8 {
+  pub fun alloc(&uniq self, layout: Layout) -> ^mut u8 {
     if layout.size == (0 as usize) {
       ret unsafe { (0 as usize) as ^mut u8 };
     }
@@ -26,7 +26,7 @@ impl PageAllocator: Allocator {
     )
   }
 
-  pub fun dealloc(&mut self, ptr: ^mut u8, layout: Layout) {
+  pub fun dealloc(&uniq self, ptr: ^mut u8, layout: Layout) {
     let addr = unsafe { ptr as usize };
     if addr == (0 as usize) || layout.size == (0 as usize) {
       ret;

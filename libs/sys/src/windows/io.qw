@@ -49,14 +49,14 @@ impl IO: BaseIO {
 
   pub fun read(fd: usize, buf: ^mut u8, count: usize) -> ?usize {
     var done: u32 = 0 as u32;
-    let ok = ReadFile(fd, buf, clamp(count), unsafe { done.&mut as usize }, 0 as usize);
+    let ok = ReadFile(fd, buf, clamp(count), unsafe { done.&uniq as usize }, 0 as usize);
 
     if ok != 0 { done as usize }
   }
 
   pub fun write(fd: usize, buf: ^u8, count: usize) -> ?usize {
     var done: u32 = 0 as u32;
-    let ok = WriteFile(fd, buf, clamp(count), unsafe { done.&mut as usize }, 0 as usize);
+    let ok = WriteFile(fd, buf, clamp(count), unsafe { done.&uniq as usize }, 0 as usize);
 
     if ok != 0 { done as usize }
   }

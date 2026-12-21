@@ -74,6 +74,7 @@ lang_keys! {
 	Type "type::Option" => TypeOption,
 	Type "type::Result" => TypeResult,
 	Type "type::Range" => TypeRange,
+	Type "type::UnsafeCell" => TypeUnsafeCell,
 	Type "type::vec2" => TypeVec2,
 	Type "type::vec3" => TypeVec3,
 	Type "type::vec4" => TypeVec4,
@@ -125,6 +126,8 @@ lang_keys! {
 	Trait "trait::From" => TraitFrom,
 	Trait "trait::TryFrom" => TraitTryFrom,
 	Trait "trait::Iterator" => TraitIterator,
+	Trait "trait::Copy" => TraitCopy,
+	Trait "trait::Drop" => TraitDrop,
 
 	Case "case::none" => CaseNone,
 	Case "case::some" => CaseSome,

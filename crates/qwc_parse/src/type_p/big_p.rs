@@ -62,9 +62,7 @@ impl TypeParser {
 
 					FieldKind::ImplIn { trait_ty, ctn } => impin.push((trait_ty, ctn, it.pos, it.vis)),
 
-					FieldKind::Fun { .. } | FieldKind::Init { .. } | FieldKind::Fini { .. } => {
-						hideimp.push(id)
-					}
+					FieldKind::Fun { .. } => hideimp.push(id),
 
 					FieldKind::Type(..) => {
 						ret_err!(sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(it.pos)))

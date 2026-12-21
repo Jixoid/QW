@@ -28,8 +28,8 @@ pub fn low_defpath(ctx: &mut Ctx, path: ast::DefPathId) -> hir::DefPathId {
 	}
 }
 
-/// `![layout: scalar | std430 | std140]` and `![matrix: row_major | column_major]` of a struct;
-/// other attributes are left to the item.
+/// `![layout: scalar | std430 | std140]`, `![matrix: row_major | column_major]`, and `![linear]`
+/// of a type; other attributes are left to the item.
 pub fn read_layout(
 	ctx: &Ctx,
 	sum: &mut Summary,
@@ -39,6 +39,26 @@ pub fn read_layout(
 	for a in attrs.into_iter().flatten() {
 		let key = a.ident;
 		let name = ctx.sin.str(key.sid());
+		if name == "linear" {
+			if !matches!(a.kind, ast::AttrKind::One()) {
+				ret_err!(
+					sum,
+					Message::error(
+						ATTRIBUTE_X_EXPECTS_X.args(&[name, "no arguments: `![linear]`"]),
+						Label::new_pos(key)
+					)
+				);
+			}
+			if attr.contains(TypeAttr::Linear) {
+				ret_err!(
+					sum,
+					Message::error(DUPLICATE_ATTRIBUTE, Label::new(key, DEFINED_HERE))
+						+ ONLY_ONE_DEFINITION_REMAIN
+				);
+			}
+			attr |= TypeAttr::Linear;
+			continue;
+		}
 		if !matches!(name, "layout" | "matrix") {
 			continue;
 		}

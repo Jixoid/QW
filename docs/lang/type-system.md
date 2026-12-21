@@ -154,21 +154,21 @@ fun handle_event(e: WebEvent) {
 
 QW distinguishes between non-owning raw pointers and references:
 
-Address-of and dereference are postfix operators written after a dot: `x.&`, `x.&mut` and `x.^`.
+Address-of and dereference are postfix operators written after a dot: `x.&`, `x.&uniq` and `x.^`.
 
-### References (`&T`, `&mut T`)
+### References (`&T`, `&uniq T`)
 - **`&T`**: Safe, immutable reference.
-- **`&mut T`**: Safe, mutable reference.
+- **`&uniq T`**: Safe, mutable reference.
 - References guarantee proper alignment and are non-null by contract.
-- **Address-of:** `x.&` yields `&T`, `x.&mut` yields `&mut T`:
+- **Address-of:** `x.&` yields `&T`, `x.&uniq` yields `&uniq T`:
   ```qw
   var num: i32 = 100;
   let r: &i32 = num.&;
   let val: i32 = r.^;           // Read through the reference
   ```
-- **Field access auto-dereferences:** `r.field` on a reference (`&T`, `&mut T`, also nested `&&T`) is the same as `r.^.field`. Assigning through `&T` is rejected; `&mut T` is required:
+- **Field access auto-dereferences:** `r.field` on a reference (`&T`, `&uniq T`, also nested `&&T`) is the same as `r.^.field`. Assigning through `&T` is rejected; `&uniq T` is required:
   ```qw
-  fun move_right(p: &mut Point) {
+  fun move_right(p: &uniq Point) {
     p.x = p.x + 1.0;            // same as p.^.x = p.^.x + 1.0
   }
   ```
@@ -193,7 +193,7 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
 - An unwritten space in the return type takes the space of `&self`, or else of the only reference among the inputs; with none or several, it must be written (E002d).
 - The space must be written (E002d) in struct fields, globals, function types, entry points and `![C]` functions. Trait method signatures leave it open; each impl's method is instantiated for the spaces it is called with.
 - SPIR-V's logical addressing does not let a function return a reference. A reference into space 5 (`PhysicalStorageBuffer`) is an address, so a function may return it.
-- **`Deref` and `DerefMut`.** On a type that is not a reference or raw pointer, `x.^` calls `core::ops::Deref::deref(&self) -> &Output` where it is read. Where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&mut`), it calls `DerefMut::deref_mut(&mut self) -> &mut Output`, which needs a mutable place. Either way `x.^` names a place.
+- **`Deref` and `DerefMut`.** On a type that is not a reference or raw pointer, `x.^` calls `core::ops::Deref::deref(&self) -> &Output` where it is read. Where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&uniq`), it calls `DerefMut::deref_mut(&uniq self) -> &uniq Output`, which needs a mutable place. Either way `x.^` names a place.
 
 ### Raw Pointers (`^T`, `^mut T`)
 - **`^T`**: Constant raw pointer.
@@ -274,7 +274,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
   - `builtin: name`: one of `position`, `point_size`, `vertex_index`, `instance_index`, `frag_coord`, `front_facing`, `frag_depth`, `sample_index`, `global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`. Each built-in has a fixed type and belongs to one stage, as an input or an output.
   - `push_constant`: a struct.
   - Modifiers: `flat`, `no_perspective` and `invariant`.
-  - `group = G, binding = B`: a buffer, taken by reference. Without a written space, `&T` (not a slice) is a uniform buffer (std140), and `&mut T`, `&[T]` and `&mut [T]` are storage buffers (std430); a shared reference is read-only. A slice is the buffer's runtime array, and `.len()` is its length.
+  - `group = G, binding = B`: a buffer, taken by reference. Without a written space, `&T` (not a slice) is a uniform buffer (std140), and `&uniq T`, `&[T]` and `&uniq [T]` are storage buffers (std430); a shared reference is read-only. A slice is the buffer's runtime array, and `.len()` is its length.
 - **Errors.** A location, built-in or push constant may appear once among the inputs and once among the outputs. Diagnostics: E0063–E0068 for the attributes themselves, E006a–E006d for the rules above.
 - **Struct layout.** `![layout: scalar | std430 | std140]` and `![matrix: row_major | column_major]` on a struct set the layout it has in memory shared with the host. A nested struct without its own rule takes the rule of the struct around it, and a push constant without one is std430. The CPU layout of the struct is not affected.
 - **Stage functions (`core::gpu`, GPU targets: SPIR-V & HLSL).**
@@ -297,7 +297,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
     - `subgroup_size()`, `subgroup_invocation_id()` and `subgroup_elect()`;
     - `x.subgroup_add/min/max/broadcast_first/shuffle(id)` on `u32`, `i32` and `f32`;
     - `b.subgroup_all/any()` on `bool`.
-- **Methods on places reached through traits.** When a method takes `&mut self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through `IndexMut` or `DerefMut`.
+- **Methods on places reached through traits.** When a method takes `&uniq self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through `IndexMut` or `DerefMut`.
 - **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
 - **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`/`DerefMut`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
 
@@ -405,7 +405,7 @@ generic<T, E> {
 ### Ranges and iterators (`core::iter`)
 
 - `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `..=` is not supported yet (`E005f`).
-- `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&mut self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
+- `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&uniq self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
 - `Range<T>` implements `Iterator` for every integer type.
 
 ---

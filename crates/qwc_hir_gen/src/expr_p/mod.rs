@@ -340,7 +340,6 @@ impl ExprLow {
 			_ => {
 				let what = match it.kind {
 					Exchange { .. } => "`<-`",
-					Die { .. } => "`die`",
 					_ => "this expression",
 				};
 				ret_err!(

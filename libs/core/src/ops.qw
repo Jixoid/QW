@@ -95,7 +95,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::BitAndAssign"]
 	pub trait BitAndAssign {
-		fun bitand_assign(&mut self, rhs: Rhs);
+		fun bitand_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -103,7 +103,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::BitOrAssign"]
 	pub trait BitOrAssign {
-		fun bitor_assign(&mut self, rhs: Rhs);
+		fun bitor_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -111,7 +111,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::BitXorAssign"]
 	pub trait BitXorAssign {
-		fun bitxor_assign(&mut self, rhs: Rhs);
+		fun bitxor_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -119,7 +119,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::ShlAssign"]
 	pub trait ShlAssign {
-		fun shl_assign(&mut self, rhs: Rhs);
+		fun shl_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -127,7 +127,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::ShrAssign"]
 	pub trait ShrAssign {
-		fun shr_assign(&mut self, rhs: Rhs);
+		fun shr_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -135,7 +135,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::AddAssign"]
 	pub trait AddAssign {
-		fun add_assign(&mut self, rhs: Rhs);
+		fun add_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -143,7 +143,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::SubAssign"]
 	pub trait SubAssign {
-		fun sub_assign(&mut self, rhs: Rhs);
+		fun sub_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -151,7 +151,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::MulAssign"]
 	pub trait MulAssign {
-		fun mul_assign(&mut self, rhs: Rhs);
+		fun mul_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -159,7 +159,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::DivAssign"]
 	pub trait DivAssign {
-		fun div_assign(&mut self, rhs: Rhs);
+		fun div_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -167,7 +167,7 @@ generic<Rhs> {
 generic<Rhs> {
 	![lang = "trait::RemAssign"]
 	pub trait RemAssign {
-		fun rem_assign(&mut self, rhs: Rhs);
+		fun rem_assign(&uniq self, rhs: Rhs);
 	}
 }
 
@@ -195,7 +195,7 @@ pub trait Deref {
 ![lang = "trait::DerefMut"]
 pub trait DerefMut {
 	type Output;
-	fun deref_mut(&mut self) -> &mut Output;
+	fun deref_mut(&uniq self) -> &uniq Output;
 }
 
 
@@ -213,6 +213,13 @@ generic<Idx> {
 	![lang = "trait::IndexMut"]
 	pub trait IndexMut {
 		type Output;
-		fun index_mut(&mut self, idx: Idx) -> &mut Output;
+		fun index_mut(&uniq self, idx: Idx) -> &uniq Output;
 	}
+}
+
+
+/// Custom cleanup logic run automatically when a value goes out of scope.
+![lang = "trait::Drop"]
+pub trait Drop {
+	fun drop(self);
 }

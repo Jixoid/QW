@@ -312,7 +312,7 @@ impl DumpHandler for Type {
 					addrspace.dump(cre, sin, far, f, indent)?;
 					write!(f, " ")?;
 				};
-				write!(f, "{}", kw(if ism { "mut " } else { "" }))?;
+				write!(f, "{}", kw(if ism { "uniq " } else { "" }))?;
 				kind.dump(cre, sin, far, f, indent)?;
 			}
 
@@ -543,7 +543,7 @@ impl DumpHandler for Type {
 					match self_ty.kind {
 						TypeKind::Ref { ism: false, .. } => write!(f, "{}{}", punct("&"), ident("self"))?,
 						TypeKind::Ref { ism: true, .. } => {
-							write!(f, "{}{} {}", punct("&"), kw("mut"), ident("self"))?
+							write!(f, "{}{} {}", punct("&"), kw("uniq"), ident("self"))?
 						}
 						TypeKind::SelfT => write!(f, "{}", ident("self"))?,
 						_ => {
@@ -588,7 +588,7 @@ impl DumpHandler for Type {
 					let self_ty: &Type = cre.get(self_id);
 					match self_ty.kind {
 						TypeKind::Ref { ism: false, .. } => write!(f, "{}", "&self".magenta())?,
-						TypeKind::Ref { ism: true, .. } => write!(f, "{}", "&mut self".magenta())?,
+						TypeKind::Ref { ism: true, .. } => write!(f, "{}", "&uniq self".magenta())?,
 						TypeKind::SelfT => write!(f, "{}", "self".magenta())?,
 						_ => {
 							write!(f, "self: ")?;
@@ -915,7 +915,7 @@ impl DumpHandler for Expr {
 					UnaryOp::Addr => "@",
 					UnaryOp::Ref { ism } => {
 						if ism {
-							&format!("&{}", kw("mut"))
+							&format!("&{}", kw("uniq"))
 						} else {
 							"&"
 						}
@@ -1110,10 +1110,6 @@ impl DumpHandler for Expr {
 				}
 			}
 
-			ExprKind::Die { lvar } => {
-				write!(f, "{} {}", "die".red().bold(), lvar.str(far))?;
-			}
-
 			ExprKind::Unsafe(sub) => {
 				write!(f, "{} ", "unsafe".red())?;
 				sub.dump(cre, sin, far, f, indent)?;
@@ -1241,57 +1237,6 @@ impl DumpHandler for Field {
 					writeln!(f)?;
 				} else {
 					writeln!(f, "{}", ";".bright_black())?;
-				}
-			}
-
-			FieldKind::Init { kind, blok, ils } => {
-				write!(f, "{} ", kw("init"))?;
-				if let Some(name) = self.name {
-					write!(f, "{}", name.str(far).yellow().bold())?;
-				}
-
-				kind.dump(cre, sin, far, f, indent)?;
-
-				if !ils.is_empty() {
-					write!(f, "{} ", punct(":"))?;
-					let mut first = true;
-
-					for id in cre.extra_get(ils) {
-						if !first {
-							write!(f, ", ")?;
-						}
-						first = false;
-						match cre.get(id).kind {
-							ThingKind::NamedExpr(ident, expr_id) => {
-								write!(f, "{}(", ident.str(far).white())?;
-								expr_id.dump(cre, sin, far, f, indent)?;
-								write!(f, ")")?;
-							}
-							_ => id.dump(cre, sin, far, f, indent)?,
-						}
-					}
-				}
-				if let Some(b) = blok {
-					write!(f, " ")?;
-					b.dump(cre, sin, far, f, indent)?;
-					writeln!(f)?;
-				} else {
-					writeln!(f, ";")?;
-				}
-			}
-
-			FieldKind::Fini { kind, blok } => {
-				write!(f, "{} ", kw("fini"))?;
-				if let Some(name) = self.name {
-					write!(f, "{}", name.str(far).yellow().bold())?;
-				}
-				kind.dump(cre, sin, far, f, indent)?;
-				if let Some(b) = blok {
-					write!(f, " ")?;
-					b.dump(cre, sin, far, f, indent)?;
-					writeln!(f)?;
-				} else {
-					writeln!(f, ";")?;
 				}
 			}
 

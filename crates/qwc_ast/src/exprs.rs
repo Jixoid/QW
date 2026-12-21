@@ -204,9 +204,6 @@ pub enum ExprKind {
 	Continue {
 		label: Option<Span>,
 	},
-	Die {
-		lvar: Span,
-	},
 
 	// Scope
 	Unsafe(ExprId),

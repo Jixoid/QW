@@ -515,8 +515,8 @@ use core::gpu::*;
 pub fun main(
 	![builtin: local_invocation_index] li: u32,
 	![builtin: global_invocation_id] gid: uvec3,
-	![group = 0, binding = 0] data: &mut [u32],
-	![group = 0, binding = 1] out: &mut [u32],
+	![group = 0, binding = 0] data: &uniq [u32],
+	![group = 0, binding = 1] out: &uniq [u32],
 ) {
 	let v = data[gid.x as usize];
 	partial[li as usize] = v;

@@ -104,10 +104,10 @@ impl ExprParser {
 			// Operator
 			WK::Sub | WK::Add | WK::Bang => operator_p::pre_unary(ctx, rest)?,
 
-			// Type-as-expression (e.g. `&[T]::from_raw(...)`, `&mut [T]::from_raw(...)`)
+			// Type-as-expression (e.g. `&[T]::from_raw(...)`, `&uniq [T]::from_raw(...)`)
 			WK::Amp => {
 				let start = ctx.lex.get(ctx.sum)?;
-				let ism = if ctx.lex.peek(ctx.sum)?.kind() == WK::Mut {
+				let ism = if ctx.lex.peek(ctx.sum)?.kind() == WK::Uniq {
 					ctx.lex.bump(ctx.sum)?;
 					true
 				} else {

@@ -12,11 +12,11 @@ LineComment    <- "//" (!'\n' .)* '\n'
 BlockComment   <- "/*" (BlockComment / (!"*/" .))* "*/"
 Spacing        <- (Whitespace / LineComment / BlockComment)*
 
-Keyword        <- Pub / Priv / Prot / Crate / Super / Mut
-                / Let / Var / Using / Fun / Task / Struct / Iface / Trait 
-                / Enum / Flags / Variant / Init / Fini / Impl / Generic / Use / Mod
+Keyword        <- Pub / Priv / Prot / Crate / Super / Mut / Uniq
+                / Let / Var / Using / Fun / Task / Struct / Iface / Trait
+                / Enum / Flags / Variant / Impl / Generic / Use / Mod
                 / If / Ef / Else / Match / Loop / While / For / In
-                / Ret / Break / Continue / Die / As
+                / Ret / Break / Continue / As
                 / Unsafe / Relaxed / True / False / Undef / Unreachable
                 / SelfB / SelfS / TypeKwd
 
@@ -41,6 +41,7 @@ Prot        <- "prot" Spacing
 Crate       <- "crate" Spacing
 Super       <- "super" Spacing
 Mut         <- "mut" Spacing
+Uniq        <- "uniq" Spacing
 
 # Declarations & Definitions
 Let         <- "let" Spacing
@@ -55,8 +56,6 @@ Trait       <- "trait" Spacing
 Enum        <- "enum" Spacing
 Flags       <- "flags" Spacing
 Variant     <- "variant" Spacing
-Init        <- "init" Spacing
-Fini        <- "fini" Spacing
 Impl        <- "impl" Spacing
 Generic     <- "generic" Spacing
 Requires    <- "requires" Spacing
@@ -75,7 +74,6 @@ In          <- "in" Spacing
 Ret         <- "ret" Spacing
 Break       <- "break" Spacing
 Continue    <- "continue" Spacing
-Die         <- "die" Spacing
 As          <- "as" Spacing
 
 # Contexts & Intrinsics
@@ -258,7 +256,7 @@ A property is read with `x.:name` and assigned with `x.:name = value`; `x.name` 
 impl Rect {
 	pub prop width: i32 {
 		get(&self) { self.w }
-		set(&mut self, val: i32) { self.w = val; }
+		set(&uniq self, val: i32) { self.w = val; }
 	}
 	pub prop area: i32 => { self.w * self.h }
 }
@@ -315,7 +313,7 @@ FailType      <- '!' Spacing Type                         # !T (Fail / Error)
 RangeType     <- ".." Spacing Type                        # ..T (Range)
 
 PtrType       <- '^' Spacing Mut? Type                    # ^T or ^mut T (Raw Pointer)
-RefType       <- '&' Spacing Mut? Type                    # &T or &mut T (Reference)
+RefType       <- '&' Spacing Uniq? Type                   # &T or &uniq T (Reference)
 
 SliceArrayVecType <- '[' Spacing Type (
                     ']' Spacing                           # [T] (Slice)
@@ -379,7 +377,7 @@ PostfixExpr   <- PrimaryExpr (
                  / As Spacing Type                        # Type Cast
                  / '?' Spacing                            # Try / Propagate
                  / "!!" Spacing                           # Force Unwrap
-                 / '.' '&' Mut? Spacing                   # Address-of (`x.&`, `x.&mut`)
+                 / '.' '&' Uniq? Spacing                  # Address-of (`x.&`, `x.&uniq`)
                  / '.' '^' Spacing                        # Dereference (`x.^`)
                  / '.' ':' Spacing Identifier             # Property (`x.:name`)
                  / StructInitBlock                        # Struct Field Init
@@ -435,7 +433,6 @@ ForExpr       <- For Pattern In Expression CodeBlock ( Else CodeBlock )?
 JumpExpr      <- Ret ( '`' Identifier )? Expression?
                / Break ( '`' Identifier )? Expression?
                / Continue ( '`' Identifier )?
-               / Die
 
 UnsafeExpr    <- Unsafe CodeBlock
 RelaxedExpr   <- Relaxed CodeBlock

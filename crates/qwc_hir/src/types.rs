@@ -191,6 +191,8 @@ bitflags! {
 		const LayoutStd140 = 1 << 3;
 		/// `![matrix: row_major]`
 		const RowMajor = 1 << 4;
+		/// `![linear]`
+		const Linear = 1 << 5;
 	}
 }
 

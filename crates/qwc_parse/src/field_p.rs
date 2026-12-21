@@ -9,8 +9,7 @@
 
 
 use qwc_ast::{
-	Field, FieldId, FieldKind, IdentSave, PropAccessor, PushOkApi, Rng, Thing, ThingKind, Type,
-	TypeKind, Visibility,
+	Field, FieldId, FieldKind, IdentSave, PropAccessor, PushOkApi, Rng, Type, TypeKind, Visibility,
 };
 use qwc_diagnostic::{
 	Label, Message,
@@ -65,8 +64,6 @@ impl FieldParser {
 			(WK::Word, _) => Self::sub_member(ctx, vis)?,
 			(WK::Type, _) => Self::sub_type(ctx, vis)?,
 			(WK::Fun, _) => Self::sub_fun(ctx, vis)?,
-			(WK::Init, _) => Self::sub_init(ctx, vis)?,
-			(WK::Fini, _) => Self::sub_fini(ctx, vis)?,
 			(WK::Impl, _) => Self::sub_impl(ctx, vis)?,
 
 			(_, c) => ret_err!(ctx.sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(c))),
@@ -294,107 +291,6 @@ impl FieldParser {
 			vis,
 			name: Some(name),
 			kind: FieldKind::Fun { kind, blok },
-		}
-		.push_ok(cre)
-	}
-
-	fn sub_init(ctx: &mut Ctx, vis: Visibility) -> Status<FieldId> {
-		ctx!(ctx => cre, sin, far, lex, sum, side);
-		let start = lex.get(sum)?;
-		let name = lex.get(sum)?.ident(sum, sin, far)?;
-
-		let kind = TypeParser::read_fun(ctx!(cre, sin, far, lex, sum, side))?;
-
-		let ils = if lex.peek(sum)?.kind() == WK::Colon {
-			lex.bump(sum)?;
-			let mut ils = vec![];
-
-			loop {
-				let start = lex.peek(sum)?;
-
-				let name = if let (WK::Word, c) = lex.peek_k(sum)? {
-					lex.bump(sum)?;
-					c.ident(sum, sin, far)?
-				} else {
-					break;
-				};
-
-				lex.get(sum)?.expect_kind(sum, WK::ParenL)?;
-
-				let v = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
-
-				lex.get(sum)?.expect_kind(sum, WK::ParenR)?;
-
-
-				ils.push(
-					Thing {
-						kind: ThingKind::NamedExpr(name, v),
-						pos: lex.pos_extend(start),
-					}
-					.push(cre),
-				);
-
-				if lex.peek(sum)?.kind() == WK::Comma {
-					lex.bump(sum)?
-				} else {
-					break;
-				}
-			}
-
-			cre.extra(&ils)
-		} else {
-			Rng::empty()
-		};
-
-		let blok = match lex.peek_k(sum)? {
-			(WK::BraceL | WK::Backtick, _) => {
-				Some(ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?)
-			}
-			(WK::Semicolon, _) => {
-				lex.bump(sum)?;
-				None
-			}
-
-			(_, c) => c.panic_kind2(sum, WK::BraceL, WK::Semicolon)?,
-		};
-
-
-		// Post
-		Field {
-			pos: lex.pos_extend(start),
-			vis,
-			name: Some(name),
-			kind: FieldKind::Init { kind, blok, ils },
-		}
-		.push_ok(cre)
-	}
-
-	fn sub_fini(ctx: &mut Ctx, vis: Visibility) -> Status<FieldId> {
-		ctx!(ctx => cre, sin, far, lex, sum, side);
-		let start = lex.get(sum)?;
-		let name = lex.get(sum)?.ident(sum, sin, far)?;
-
-		let kind = TypeParser::read_fun(ctx!(cre, sin, far, lex, sum, side))?;
-
-		let blok = match lex.peek_k(sum)? {
-			(WK::BraceL | WK::Backtick, _) => {
-				Some(ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?)
-			}
-			(WK::Semicolon, _) => {
-				lex.bump(sum)?;
-				None
-			}
-
-			(_, c) => c.panic_kind2(sum, WK::BraceL, WK::Semicolon)?,
-		};
-
-
-		// Post
-		Field {
-			pos: lex.pos_extend(start),
-			vis,
-			name: Some(name),
-			kind: FieldKind::Fini { kind, blok },
 		}
 		.push_ok(cre)
 	}

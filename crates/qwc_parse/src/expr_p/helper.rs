@@ -74,7 +74,7 @@ pub fn parse_unary_op(lex: &mut Lexer, sum: &mut Summary, op: WK) -> Status<Unar
 		WK::Caret => UnaryOp::Deref,
 
 		WK::Amp => {
-			let ism = lex.peek(sum)?.kind() == WK::Mut;
+			let ism = lex.peek(sum)?.kind() == WK::Uniq;
 
 			if ism {
 				lex.bump(sum)?

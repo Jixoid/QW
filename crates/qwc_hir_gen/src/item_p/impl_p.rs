@@ -90,7 +90,7 @@ pub fn low_impl(
 			let fit = ctx.src.get(fid);
 
 			match fit.kind {
-				ast::FieldKind::Fun { kind, blok } | ast::FieldKind::Init { kind, blok, .. } => {
+				ast::FieldKind::Fun { kind, blok } => {
 					ctx.cmap.self_ty.push(type_ty);
 					let res = ItemLow::prep_fun_field(ctx, sum, fid, fit, kind, blok);
 					ctx.cmap.self_ty.pop();

@@ -295,7 +295,7 @@ impl TypeParser {
 			None
 		};
 
-		let ism = if lex.peek(sum)?.kind() == WK::Mut {
+		let ism = if lex.peek(sum)?.kind() == WK::Uniq {
 			lex.bump(sum)?;
 			true
 		} else {

@@ -288,6 +288,9 @@ impl DumpHandler for Type {
 		if self.attr.contains(crate::TypeAttr::C) {
 			write!(f, "{} ", attr("![c]"))?;
 		}
+		if self.attr.contains(crate::TypeAttr::Linear) {
+			write!(f, "{} ", attr("![linear]"))?;
+		}
 
 		use TypeKind::*;
 		match self.kind {
@@ -370,7 +373,7 @@ impl DumpHandler for Type {
 				ism,
 				addrspace,
 			} => {
-				write!(f, "{}{}", punct("&"), punct(if ism { "mut " } else { "" }))?;
+				write!(f, "{}{}", punct("&"), punct(if ism { "uniq " } else { "" }))?;
 				if let Some(addrspace) = addrspace {
 					write!(f, "{}", punct(":"))?;
 					addrspace.dump(ctx, f, indent)?;
@@ -547,7 +550,7 @@ impl DumpHandler for Expr {
 
 			ExprKind::Ref(e, ism) => {
 				e.dump(ctx, f, indent)?;
-				write!(f, "{}{}", op("&"), kw(if ism { "mut" } else { "" }))?;
+				write!(f, "{}{}", op("&"), kw(if ism { "uniq" } else { "" }))?;
 			}
 
 			ExprKind::Deref(e) => {

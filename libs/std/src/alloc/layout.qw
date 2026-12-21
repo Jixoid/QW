@@ -13,8 +13,8 @@ pub struct Layout {
 }
 
 pub iface Allocator {
-  fun alloc(&mut self, layout: Layout) -> ^mut u8;
-  fun dealloc(&mut self, ptr: ^mut u8, layout: Layout);
+  fun alloc(&uniq self, layout: Layout) -> ^mut u8;
+  fun dealloc(&uniq self, ptr: ^mut u8, layout: Layout);
 }
 
 pub fun align_up(addr: usize, align: usize) -> usize {

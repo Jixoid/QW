@@ -537,7 +537,7 @@ fun exit(code: i32);
 ![entry]
 pub fun main() {
 	var x: i32 = 10;
-	let p: &mut i32 = x.&mut;
+	let p: &uniq i32 = x.&uniq;
 	p.^ = 37;
 	let r: &i32 = x.&;
 	exit(r.^);
@@ -988,7 +988,7 @@ impl Counter {
 		self.^.val
 	}
 
-	pub fun inc(&mut self, by: i32) {
+	pub fun inc(&uniq self, by: i32) {
 		self.^.val += by;
 	}
 }
@@ -1013,7 +1013,7 @@ struct Counter {
 	val: i32;
 }
 impl Counter {
-	pub fun inc(&mut self) {
+	pub fun inc(&uniq self) {
 		self.^.val += 1;
 	}
 }
@@ -1520,7 +1520,7 @@ fun exit(code: i32);
 
 var g_buls: [u64; 4] = [0; 4];
 
-fun write_out(p: &mut u64, v: u64) {
+fun write_out(p: &uniq u64, v: u64) {
 	p.^ = v;
 }
 
@@ -1531,7 +1531,7 @@ pub fun main() {
 	g_buls[slot] += 5;
 
 	var hits: [u64; 16] = [0; 16];
-	write_out(hits[0].&mut, 12);
+	write_out(hits[0].&uniq, 12);
 	hits[3] = 8;
 
 	let bytes = "hello".as_bytes();
@@ -1574,8 +1574,8 @@ impl Holder: core::ops::Deref {
 
 impl Holder: core::ops::DerefMut {
 	type Output = Point;
-	pub fun deref_mut(&mut self) -> &mut Point {
-		self.^.inner.&mut
+	pub fun deref_mut(&uniq self) -> &uniq Point {
+		self.^.inner.&uniq
 	}
 }
 
@@ -1584,7 +1584,7 @@ pub fun main() {
 	var h = Holder { inner: Point { x: 3, y: 4 } };
 	h.^.x = 10;
 	h.^.y += 1;
-	let r: &mut Point = h.^.&mut;
+	let r: &uniq Point = h.^.&uniq;
 	r.^.x += 20;
 	let p = h.^;
 	exit(p.x + p.y);
@@ -1612,8 +1612,8 @@ impl Holder: core::ops::Deref {
 
 impl Holder: core::ops::DerefMut {
 	type Output = i32;
-	pub fun deref_mut(&mut self) -> &mut i32 {
-		self.^.inner.&mut
+	pub fun deref_mut(&uniq self) -> &uniq i32 {
+		self.^.inner.&uniq
 	}
 }
 
@@ -1651,11 +1651,11 @@ impl Pair: core::ops::Index<usize> {
 
 impl Pair: core::ops::IndexMut<usize> {
 	type Output = i32;
-	pub fun index_mut(&mut self, idx: usize) -> &mut i32 {
+	pub fun index_mut(&uniq self, idx: usize) -> &uniq i32 {
 		if idx == 0 {
-			ret self.^.a.&mut;
+			ret self.^.a.&uniq;
 		}
-		self.^.b.&mut
+		self.^.b.&uniq
 	}
 }
 
@@ -1679,7 +1679,7 @@ pub fun main() {
 	var p = Pair { a: 10, b: 20 };
 	p[0] = 15;
 	p[1] += 5;
-	let r: &mut i32 = p[0].&mut;
+	let r: &uniq i32 = p[0].&uniq;
 	r.^ += 2;
 
 	let g = Grid2x2 { data: [1, 2, 3, 9] };
@@ -1842,10 +1842,10 @@ struct Player {
 }
 
 struct Holder {
-	p: &mut Player;
+	p: &uniq Player;
 }
 
-fun update(this: &mut Player, dt: i32) {
+fun update(this: &uniq Player, dt: i32) {
 	this.hp = this.hp + dt;
 	this.inner.v = this.inner.v * 2;
 }
@@ -1857,8 +1857,8 @@ fun read(h: &Holder) -> i32 {
 ![entry]
 pub fun main() {
 	var p: Player = Player { hp: 10, inner: Inner { v: 3 } };
-	update(p.&mut, 5);
-	let h: Holder = Holder { p: p.&mut };
+	update(p.&uniq, 5);
+	let h: Holder = Holder { p: p.&uniq };
 	exit(read(h.&));
 }
 "#,
@@ -2013,7 +2013,7 @@ generic<T> {
 
 generic<T> {
 	pub fun first(p: &Pair<T>) -> T { ret p.a; }
-	pub fun swap(p: &mut Pair<T>) {
+	pub fun swap(p: &uniq Pair<T>) {
 		let t: T = p.a;
 		p.a = p.b;
 		p.b = t;
@@ -2061,7 +2061,7 @@ generic<T> {
 ![entry]
 pub fun main() {
 	var p = Pair::<i32> { a: 1, b: 2 };
-	swap::<i32>(p.&mut);
+	swap::<i32>(p.&uniq);
 	let q = Pair::<i64> { a: 7, b: 9 };
 
 	if first::<i32>(p.&) == 2
@@ -2599,7 +2599,7 @@ impl V: Add<V> {
 }
 
 impl V: AddAssign<i32> {
-	pub fun add_assign(&mut self, rhs: i32) { self.^.x += rhs; }
+	pub fun add_assign(&uniq self, rhs: i32) { self.^.x += rhs; }
 }
 
 impl V: Neg {
@@ -3066,7 +3066,7 @@ pub fun main() {
 	let a = unsafe { s.ptr() };
 	let b = unsafe { (s.ptr() as usize + 1) as ^u8 };
 	var x: i32 = 5;
-	let m = unsafe { x.&mut as ^mut i32 };
+	let m = unsafe { x.&uniq as ^mut i32 };
 	if a == a && a != b && a < b && b >= a && m == m {
 		exit(42);
 	}
@@ -3218,7 +3218,7 @@ struct Rect {
 impl Rect {
 	pub prop width: i32 {
 		get(&self) { self.w }
-		set(&mut self, val: i32) { self.w = val; }
+		set(&uniq self, val: i32) { self.w = val; }
 	}
 	pub prop area: i32 => { self.w * self.h }
 }
@@ -3239,7 +3239,7 @@ generic<T> {
 	impl Boxed {
 		pub prop value: T {
 			get(&self) { self.v }
-			set(&mut self, v: T) { self.v = v; }
+			set(&uniq self, v: T) { self.v = v; }
 		}
 	}
 }
@@ -3260,7 +3260,7 @@ pub fun main() {
 #[test]
 fn e2e_property_errors() {
 	let env = QwTestEnv::new("property_errors");
-	let decl = "struct S { v: i32; }\nimpl S {\n\tprop ro: i32 => { self.v }\n\tprop wo: i32 { set(&mut self, x: i32) { self.v = x; } }\n}\n";
+	let decl = "struct S { v: i32; }\nimpl S {\n\tprop ro: i32 => { self.v }\n\tprop wo: i32 { set(&uniq self, x: i32) { self.v = x; } }\n}\n";
 	for (body, code) in [
 		("impl S { prop p: i32 { put(&self) {} } }", "E004f"),
 		(
@@ -3271,7 +3271,7 @@ fn e2e_property_errors() {
 			"impl S { prop p: i32 { get(&self, x: i32) { x } } }",
 			"E0051",
 		),
-		("impl S { prop p: i32 { set(&mut self) {} } }", "E0052"),
+		("impl S { prop p: i32 { set(&uniq self) {} } }", "E0052"),
 		("fun g(s: S) -> i32 { s.:nope }", "E0053"),
 		("fun g() { var s = S { v: 1 }; s.:ro = 2; }", "E0054"),
 		("fun g(s: S) -> i32 { s.:wo }", "E0055"),
@@ -3470,7 +3470,7 @@ struct Countdown { pub n: u8; }
 
 impl Countdown: Iterator {
 	type Item = u8;
-	fun next(&mut self) -> ?u8 {
+	fun next(&uniq self) -> ?u8 {
 		if self.n == 0 { ret Option::<u8>::None; }
 		self.n = self.n - 1;
 		Option::<u8>::Some(self.n)
@@ -3530,7 +3530,7 @@ fun exit(code: i32);
 struct Counter { pub n: i32; }
 
 impl Counter {
-	pub fun bump(&mut self) { self.n = self.n + 1; }
+	pub fun bump(&uniq self) { self.n = self.n + 1; }
 }
 
 struct Bank { pub slots: [Counter; 2]; }
@@ -3542,7 +3542,7 @@ impl Bank: Index<usize> {
 
 impl Bank: IndexMut<usize> {
 	type Output = Counter;
-	fun index_mut(&mut self, i: usize) -> &mut Counter { self.slots[i].&mut }
+	fun index_mut(&uniq self, i: usize) -> &uniq Counter { self.slots[i].&uniq }
 }
 
 ![entry]
@@ -4006,4 +4006,70 @@ pub fun main() {
 	let stderr = String::from_utf8_lossy(&out.stderr);
 	assert!(!out.status.success());
 	assert!(stderr.contains("E0006") && stderr.contains("`linux`"), "{stderr}");
+}
+
+#[test]
+fn e2e_phase1_uniq_copy_drop_unsafecell_linear() {
+	let env = QwTestEnv::new("phase1_core_items");
+	let code = env.compile_and_run(
+		r#"
+use core::marker::Copy;
+use core::ops::Drop;
+use core::cell::UnsafeCell;
+
+![C]
+fun exit(code: i32);
+
+struct Point {
+	x: i32;
+	y: i32;
+}
+
+impl Point: Copy {}
+
+![linear]
+struct Token {
+	code: i32;
+}
+
+impl Token {
+	fun consume(self) -> i32 {
+		self.code
+	}
+}
+
+struct Guard {
+	val: i32;
+}
+
+impl Guard: Drop {
+	fun drop(self) {}
+}
+
+fun bump(p: &uniq i32) {
+	p.^ += 10;
+}
+
+![entry]
+pub fun main() {
+	let cell = UnsafeCell::<i32>::new(20);
+	unsafe {
+		let ptr = cell.get();
+		ptr.^ += 2;
+	}
+	var x = cell.into_inner();
+	bump(x.&uniq);
+	let tok = Token { code: 10 };
+	let g = Guard { val: 0 };
+	g.drop();
+	let p = Point { x: x, y: tok.consume() };
+	exit(p.x + p.y);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+
+	// Duplicate `![linear]` or `![linear = 1]` must be rejected.
+	env.check_err("![linear] ![linear] struct S { a: i32; }", "E001a");
+	env.check_err("![linear = 1] struct S { a: i32; }", "E0063");
 }

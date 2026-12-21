@@ -54,7 +54,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 	if lex.peek(sum)?.kind() != WK::ParenR {
 		if lex.peek(sum)?.kind() == WK::Amp {
 			let amp_word = lex.get(sum)?;
-			let ism = if lex.peek(sum)?.kind() == WK::Mut {
+			let ism = if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
 				true
 			} else {

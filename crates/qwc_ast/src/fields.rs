@@ -11,7 +11,7 @@
 use qwc_diagnostic::Span;
 use qwc_string_interner::{Sid, StrInterner};
 
-use crate::{ExprId, FieldRng, Ident, ThingRng, TypeId, Visibility};
+use crate::{ExprId, FieldRng, Ident, TypeId, Visibility};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -29,26 +29,6 @@ pub enum FieldKind {
 	/// e.g., `fun new(a: i32) {...}`
 	///
 	Fun { kind: TypeId, blok: Option<ExprId> },
-
-	/// Constructor Decl
-	///
-	/// e.g., `init new(n_a: i32): a(n_a) {...}`
-	///
-	/// To define default constructor: `init() {...}`
-	///
-	Init {
-		kind: TypeId,
-		blok: Option<ExprId>,
-		ils: ThingRng,
-	},
-
-	/// Destructor Decl
-	///
-	/// e.g., `fini() {...}`
-	///
-	/// To define named destructor: `fini free() {...}`
-	///
-	Fini { kind: TypeId, blok: Option<ExprId> },
 
 	/// Impl in Decl
 	///

@@ -697,7 +697,7 @@ fn read_attrs(
 			match () {
 				_ if key.sid() == ctx.sin.sid_lang() => {}
 				_ if key.sid() == ctx.sin.sid_derive() => {}
-				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix" | "workgroup") => {}
+				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix" | "workgroup" | "linear") => {}
 
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {

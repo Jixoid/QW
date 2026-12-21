@@ -37,7 +37,7 @@ impl BumpAllocator {
     }
   }
 
-  pub fun reset(&mut self) {
+  pub fun reset(&uniq self) {
     self.^.offset = 0 as usize;
   }
 
@@ -45,7 +45,7 @@ impl BumpAllocator {
     self.^.offset
   }
 
-  pub fun destroy(&mut self) {
+  pub fun destroy(&uniq self) {
     let addr = unsafe { self.^.base as usize };
     if addr != (0 as usize) && self.^.cap > (0 as usize) {
       Mem::unmap(self.^.base, self.^.cap);
@@ -57,7 +57,7 @@ impl BumpAllocator {
 }
 
 impl BumpAllocator: Allocator {
-  pub fun alloc(&mut self, layout: Layout) -> ^mut u8 {
+  pub fun alloc(&uniq self, layout: Layout) -> ^mut u8 {
     let base_addr = unsafe { self.^.base as usize };
     if base_addr == (0 as usize) || layout.size == (0 as usize) {
       ret unsafe { (0 as usize) as ^mut u8 };
@@ -71,7 +71,7 @@ impl BumpAllocator: Allocator {
     unsafe { (base_addr + aligned) as ^mut u8 }
   }
 
-  pub fun dealloc(&mut self, ptr: ^mut u8, layout: Layout) {
+  pub fun dealloc(&uniq self, ptr: ^mut u8, layout: Layout) {
     // Bump allocator frees all allocations together on `reset()` or `destroy()`.
   }
 }

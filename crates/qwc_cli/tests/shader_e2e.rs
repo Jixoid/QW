@@ -496,7 +496,7 @@ fn spirv_pointer_parameters() {
 	let env = ShaderTestEnv::new("ptr_param");
 	env.compile_and_validate(
 		r#"
-fun bump(p: &:0 mut i32) {
+fun bump(p: &:0 uniq i32) {
 	p.^ = p.^ + 1;
 }
 
@@ -507,7 +507,7 @@ fun read(p: &:0 i32) -> i32 {
 ![compute]
 pub fun cs_main() {
 	var x = 5;
-	bump(x.&mut);
+	bump(x.&uniq);
 	let _y = read(x.&);
 }
 "#,
@@ -596,7 +596,7 @@ fun read(p: &i32) -> i32 {
 	p.^
 }
 
-fun bump(p: &mut i32) {
+fun bump(p: &uniq i32) {
 	p.^ = p.^ + 1;
 }
 
@@ -607,8 +607,8 @@ fun twice(p: &i32) -> i32 {
 ![compute]
 pub fun cs_main() {
 	var x = 5;
-	bump(x.&mut);
-	bump(G.&mut);
+	bump(x.&uniq);
+	bump(G.&uniq);
 	let _a = read(x.&);
 	let _b = read(G.&);
 	let _c = twice(x.&);
@@ -639,7 +639,7 @@ struct P {
 }
 
 impl P: AddAssign<P> {
-	fun add_assign(&mut self, rhs: P) {
+	fun add_assign(&uniq self, rhs: P) {
 		self.x = self.x + rhs.x;
 	}
 }
@@ -1163,14 +1163,14 @@ struct Particle { pub pos: vec3; pub vel: vec3; pub life: f32; }
 
 struct Sim { pub dt: f32; pub gravity: vec3; }
 
-fun step(parts: &:3 mut [Particle], i: usize, dt: f32) {
+fun step(parts: &:3 uniq [Particle], i: usize, dt: f32) {
 	parts[i].life = parts[i].life - dt;
 }
 
 ![compute(64)]
 pub fun cs_main(
 	![builtin: global_invocation_id] gid: uvec3,
-	![group = 0, binding = 0] parts: &mut [Particle],
+	![group = 0, binding = 0] parts: &uniq [Particle],
 	![group = 0, binding = 1] weights: &[f32],
 	![group = 1, binding = 0] sim: &Sim,
 ) {
@@ -1233,16 +1233,16 @@ fun pick(c: &:2 Cam, x: f32) -> f32 {
 	x * scale(c)
 }
 
-fun count(parts: &:3 mut [f32]) -> usize { parts.len() }
+fun count(parts: &:3 uniq [f32]) -> usize { parts.len() }
 
-fun bump(parts: &:3 mut [f32], i: usize, c: &:2 Cam) {
+fun bump(parts: &:3 uniq [f32], i: usize, c: &:2 Cam) {
 	parts[i] = pick(c, parts[i]);
 }
 
 ![compute(64)]
 pub fun cs_main(
 	![builtin: global_invocation_id] gid: uvec3,
-	![group = 0, binding = 0] parts: &mut [f32],
+	![group = 0, binding = 0] parts: &uniq [f32],
 	![group = 0, binding = 1] cam: &Cam,
 ) {
 	var i = gid.x as usize;
@@ -1658,7 +1658,7 @@ use core::gpu::*;
 ![compute(64)]
 pub fun cs_main(
 	![builtin: local_invocation_index] li: u32,
-	![group = 0, binding = 0] out: &mut [u32],
+	![group = 0, binding = 0] out: &uniq [u32],
 ) {
 	tile[li as usize] = li;
 	barrier();
@@ -1686,7 +1686,7 @@ struct Push { pub counts: BufPtr<[u32]>; }
 pub fun cs_main(
 	![builtin: local_invocation_index] li: u32,
 	![push_constant] push: Push,
-	![group = 0, binding = 0] data: &mut [i32],
+	![group = 0, binding = 0] data: &uniq [i32],
 ) {
 	if li < 16 {
 		hist[li as usize].atomic_store(0);
@@ -1727,7 +1727,7 @@ use core::gpu::*;
 ![compute(64)]
 pub fun cs_main(
 	![builtin: local_invocation_index] li: u32,
-	![group = 0, binding = 0] data: &mut [f32],
+	![group = 0, binding = 0] data: &uniq [f32],
 ) {
 	let v = data[li as usize];
 	let sum = v.subgroup_add();

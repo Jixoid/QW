@@ -15,11 +15,11 @@ pub struct String {
   ptr: ^mut u8;
   len: usize;
   cap: usize;
-  alloc: &mut Allocator;
+  alloc: &uniq Allocator;
 }
 
 impl String {
-  pub fun new(alloc: &mut Allocator) -> Self {
+  pub fun new(alloc: &uniq Allocator) -> Self {
     Self {
       ptr: unsafe { (0 as usize) as ^mut u8 },
       len: 0 as usize,
@@ -28,7 +28,7 @@ impl String {
     }
   }
 
-  pub fun with_capacity(alloc: &mut Allocator, cap: usize) -> String {
+  pub fun with_capacity(alloc: &uniq Allocator, cap: usize) -> String {
     if cap == (0 as usize) {
       ret String::new(alloc);
     }
@@ -66,11 +66,11 @@ impl String {
     unsafe { &[u8]::from_raw(self.^.ptr as ^u8, self.^.len) }
   }
 
-  pub fun clear(&mut self) {
+  pub fun clear(&uniq self) {
     self.^.len = 0 as usize;
   }
 
-  pub fun reserve(&mut self, additional: usize) {
+  pub fun reserve(&uniq self, additional: usize) {
     let needed = self.^.len + additional;
     if needed <= self.^.cap {
       ret;
@@ -115,7 +115,7 @@ impl String {
     self.^.cap = new_cap;
   }
 
-  pub fun push_byte(&mut self, b: u8) {
+  pub fun push_byte(&uniq self, b: u8) {
     self.reserve(1 as usize);
     let base = unsafe { self.^.ptr as usize };
     if base == (0 as usize) || self.^.len >= self.^.cap {
@@ -128,7 +128,7 @@ impl String {
     self.^.len += (1 as usize);
   }
 
-  pub fun push_bytes(&mut self, src: ^u8, count: usize) {
+  pub fun push_bytes(&uniq self, src: ^u8, count: usize) {
     if count == (0 as usize) {
       ret;
     }
@@ -150,11 +150,11 @@ impl String {
     self.^.len += count;
   }
 
-  pub fun push_str(&mut self, s: &str) {
+  pub fun push_str(&uniq self, s: &str) {
     self.push_bytes(unsafe { s.ptr() }, s.len());
   }
 
-  pub fun destroy(&mut self) {
+  pub fun destroy(&uniq self) {
     let addr = unsafe { self.^.ptr as usize };
     if addr != (0 as usize) && self.^.cap > (0 as usize) {
       self.^.alloc.dealloc(self.^.ptr, Layout { size: self.^.cap, align: 1 as usize });
@@ -166,7 +166,7 @@ impl String {
 }
 
 impl String: Write {
-  pub fun write(&mut self, buf: &[u8]) -> ?usize {
+  pub fun write(&uniq self, buf: &[u8]) -> ?usize {
     let n = buf.len();
     self.push_bytes(unsafe { buf.ptr() }, n);
     if true { n }

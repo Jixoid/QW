@@ -38,7 +38,7 @@ for n in (2, 3, 4):
 				f = FIELDS[i]
 				out.append(
 					f'\t\tpub prop {names[i]}: T {{ get(self) {{ self.{f} }} '
-					f'set(&mut self, v: T) {{ self.{f} = v; }} }}'
+					f'set(&uniq self, v: T) {{ self.{f} = v; }} }}'
 				)
 		for k in (2, 3, 4):
 			for idx in product(range(n), repeat=k):
@@ -48,7 +48,7 @@ for n in (2, 3, 4):
 				get = f'get(self) {{ vec{k}::<T> {{ {init} }} }}'
 				if len(set(idx)) == k:
 					body = ' '.join(f'self.{FIELDS[i]} = v.{FIELDS[j]};' for j, i in enumerate(idx))
-					out.append(f'\t\tpub prop {name}: {ty} {{ {get} set(&mut self, v: {ty}) {{ {body} }} }}')
+					out.append(f'\t\tpub prop {name}: {ty} {{ {get} set(&uniq self, v: {ty}) {{ {body} }} }}')
 				else:
 					out.append(f'\t\tpub prop {name}: {ty} => {{ vec{k}::<T> {{ {init} }} }}')
 	out.append('\t}')

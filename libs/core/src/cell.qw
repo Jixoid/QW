@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+/// The core primitive for interior mutability in QW.
+///
+/// Mutating through a shared reference `&T` is only permitted inside an `UnsafeCell<T>`.
+generic<T> {
+	![lang = "type::UnsafeCell"]
+	pub struct UnsafeCell {
+		value: T;
+	}
+}
+
+generic<T> {
+	impl UnsafeCell<T> {
+		pub fun new(value: T) -> Self {
+			UnsafeCell::<T> { value: value }
+		}
+
+		![cfg(not(arch = "gpu"))]
+		pub fun get(&self) -> ^mut T {
+			unsafe { self.value.& as ^T as ^mut T }
+		}
+
+		pub fun into_inner(self) -> T {
+			self.value
+		}
+	}
+}

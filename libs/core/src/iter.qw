@@ -23,12 +23,12 @@ generic<T> {
 ![lang = "trait::Iterator"]
 pub trait Iterator {
 	type Item;
-	fun next(&mut self) -> ?Item;
+	fun next(&uniq self) -> ?Item;
 }
 
 impl Range<i8>: Iterator {
 	type Item = i8;
-	fun next(&mut self) -> ?i8 {
+	fun next(&uniq self) -> ?i8 {
 		if self.start >= self.end { ret Option::<i8>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -38,7 +38,7 @@ impl Range<i8>: Iterator {
 
 impl Range<i16>: Iterator {
 	type Item = i16;
-	fun next(&mut self) -> ?i16 {
+	fun next(&uniq self) -> ?i16 {
 		if self.start >= self.end { ret Option::<i16>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -48,7 +48,7 @@ impl Range<i16>: Iterator {
 
 impl Range<i32>: Iterator {
 	type Item = i32;
-	fun next(&mut self) -> ?i32 {
+	fun next(&uniq self) -> ?i32 {
 		if self.start >= self.end { ret Option::<i32>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -58,7 +58,7 @@ impl Range<i32>: Iterator {
 
 impl Range<i64>: Iterator {
 	type Item = i64;
-	fun next(&mut self) -> ?i64 {
+	fun next(&uniq self) -> ?i64 {
 		if self.start >= self.end { ret Option::<i64>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -68,7 +68,7 @@ impl Range<i64>: Iterator {
 
 impl Range<i128>: Iterator {
 	type Item = i128;
-	fun next(&mut self) -> ?i128 {
+	fun next(&uniq self) -> ?i128 {
 		if self.start >= self.end { ret Option::<i128>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -78,7 +78,7 @@ impl Range<i128>: Iterator {
 
 impl Range<isize>: Iterator {
 	type Item = isize;
-	fun next(&mut self) -> ?isize {
+	fun next(&uniq self) -> ?isize {
 		if self.start >= self.end { ret Option::<isize>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -88,7 +88,7 @@ impl Range<isize>: Iterator {
 
 impl Range<u8>: Iterator {
 	type Item = u8;
-	fun next(&mut self) -> ?u8 {
+	fun next(&uniq self) -> ?u8 {
 		if self.start >= self.end { ret Option::<u8>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -98,7 +98,7 @@ impl Range<u8>: Iterator {
 
 impl Range<u16>: Iterator {
 	type Item = u16;
-	fun next(&mut self) -> ?u16 {
+	fun next(&uniq self) -> ?u16 {
 		if self.start >= self.end { ret Option::<u16>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -108,7 +108,7 @@ impl Range<u16>: Iterator {
 
 impl Range<u32>: Iterator {
 	type Item = u32;
-	fun next(&mut self) -> ?u32 {
+	fun next(&uniq self) -> ?u32 {
 		if self.start >= self.end { ret Option::<u32>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -118,7 +118,7 @@ impl Range<u32>: Iterator {
 
 impl Range<u64>: Iterator {
 	type Item = u64;
-	fun next(&mut self) -> ?u64 {
+	fun next(&uniq self) -> ?u64 {
 		if self.start >= self.end { ret Option::<u64>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -128,7 +128,7 @@ impl Range<u64>: Iterator {
 
 impl Range<u128>: Iterator {
 	type Item = u128;
-	fun next(&mut self) -> ?u128 {
+	fun next(&uniq self) -> ?u128 {
 		if self.start >= self.end { ret Option::<u128>::None; }
 		let v = self.start;
 		self.start = v + 1;
@@ -138,7 +138,7 @@ impl Range<u128>: Iterator {
 
 impl Range<usize>: Iterator {
 	type Item = usize;
-	fun next(&mut self) -> ?usize {
+	fun next(&uniq self) -> ?usize {
 		if self.start >= self.end { ret Option::<usize>::None; }
 		let v = self.start;
 		self.start = v + 1;

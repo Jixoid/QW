@@ -978,7 +978,7 @@ fn type_key(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> String {
 		K::Ref { kind, ism, .. } => {
 			format!(
 				"&{}{}",
-				if ism { "mut " } else { "" },
+				if ism { "uniq " } else { "" },
 				type_key(ctx, sum, kind)
 			)
 		}

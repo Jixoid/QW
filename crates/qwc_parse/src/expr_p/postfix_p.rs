@@ -43,7 +43,7 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?;
 
-	// Postfix deref `x.^` and ref `x.&` / `x.&mut`
+	// Postfix deref `x.^` and ref `x.&` / `x.&uniq`
 	match lex.peek(sum)?.kind() {
 		WK::Caret => {
 			lex.bump(sum)?;
@@ -58,7 +58,7 @@ pub fn post_member(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<ExprId> {
 		}
 		WK::Amp => {
 			lex.bump(sum)?;
-			let ism = if lex.peek(sum)?.kind() == WK::Mut {
+			let ism = if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
 				true
 			} else {

@@ -689,8 +689,8 @@ mod by_ref {
 			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^T, len: usize) -> &[T];
 		}
 
-		impl &mut [T] {
-			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^mut T, len: usize) -> &mut [T];
+		impl &uniq [T] {
+			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^mut T, len: usize) -> &uniq [T];
 		}
 	}
 
@@ -704,7 +704,7 @@ mod by_ref {
 		impl [T] {
 			![lang = "fn::slice::len"] pub fun len(&self) -> usize;
 			![lang = "fn::slice::ptr"] pub fun ptr(&self) -> ^T;
-			![lang = "fn::slice::mut_ptr"] pub fun mut_ptr(&mut self) -> ^mut T;
+			![lang = "fn::slice::mut_ptr"] pub fun mut_ptr(&uniq self) -> ^mut T;
 		}
 	}
 }
