@@ -10,11 +10,11 @@
 use sys::IO;
 
 
-pub iface Read {
+pub trait Read {
   fun read(&uniq self, buf: &uniq [u8]) -> ?usize;
 }
 
-pub iface Write {
+pub trait Write {
   fun write(&uniq self, buf: &[u8]) -> ?usize;
 }
 

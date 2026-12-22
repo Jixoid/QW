@@ -35,7 +35,11 @@ pub fn low_unary(
 	match op {
 		Deref => low_unary_deref(ctx, fctx, sum, it, id, false),
 
-		Ref { ism, view } => low_unary_ref(ctx, fctx, sum, it, id, ism, view),
+		Ref {
+			ism,
+			poly_mut,
+			view,
+		} => low_unary_ref(ctx, fctx, sum, it, id, ism, poly_mut, view),
 
 		Not => low_unary_not(ctx, fctx, sum, it, id),
 
@@ -211,6 +215,24 @@ pub fn deref_place(
 	Success(place)
 }
 
+fn place_is_poly_mut(ctx: &Ctx, mut expr: hir::ExprId) -> bool {
+	loop {
+		match ctx.cre.get(expr).kind {
+			hir::ExprKind::Deref(inner) => {
+				if let hir::TypeKind::Ref { poly_mut: true, .. } = ctx.get(ctx.cre.get(inner).ety).kind {
+					return true;
+				}
+				expr = inner;
+			}
+			hir::ExprKind::Field { target, .. } | hir::ExprKind::Index { target, .. } => {
+				expr = target;
+			}
+			_ => return false,
+		}
+	}
+}
+
+#[allow(clippy::too_many_arguments)]
 fn low_unary_ref(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -218,6 +240,7 @@ fn low_unary_ref(
 	it: &ast::Expr,
 	id: ast::ExprId,
 	ism: bool,
+	poly_mut: bool,
 	view: Option<ast::ThingRng>,
 ) -> Status<hir::ExprId> {
 	if ctx
@@ -252,7 +275,14 @@ fn low_unary_ref(
 		ism
 	};
 
-	if eff_ism {
+	if poly_mut {
+		if ctx.cre.get(id).category != ExprCategory::LValueMut && !place_is_poly_mut(ctx, id) {
+			ret_err!(
+				sum,
+				Message::error(POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE, Label::new_pos(it.pos))
+			);
+		}
+	} else if eff_ism {
 		match ctx.cre.get(id).category {
 			ExprCategory::LValueMut => {}
 			ExprCategory::LValueImm => {
@@ -294,10 +324,11 @@ fn low_unary_ref(
 	} else {
 		None
 	};
-	let ty = ctx.tin.ty_ref_view(
+	let ty = ctx.tin.ty_ref_full(
 		ctx.cre,
 		ty,
 		eff_ism,
+		poly_mut,
 		space,
 		hir::Lifetime::Elided,
 		view_mask,

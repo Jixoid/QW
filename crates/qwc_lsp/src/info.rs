@@ -229,6 +229,7 @@ impl AnalysisState {
 
 		if let Some(this) = self_kind {
 			let text = match self.ty(this).kind {
+				hir::TypeKind::Ref { poly_mut: true, .. } => "&?uniq self",
 				hir::TypeKind::Ref { ism: true, .. } => "&uniq self",
 				hir::TypeKind::Ref { .. } => "&self",
 				_ => "self",
@@ -267,7 +268,7 @@ impl AnalysisState {
 			hir::TypeKind::ItemFlag { .. } => "flags",
 			hir::TypeKind::ItemVariant { .. } => "variant",
 			hir::TypeKind::ItemTrait { .. } => "trait",
-			hir::TypeKind::ItemIface { .. } => "iface",
+			hir::TypeKind::DynTrait(..) => "dyn trait",
 			_ => return format!("using {name}"),
 		};
 

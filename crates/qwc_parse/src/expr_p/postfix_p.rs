@@ -63,25 +63,34 @@ pub fn post_member(
 		}
 		WK::Amp => {
 			lex.bump(sum)?;
-			let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL
+			let (ism, poly_mut, view) = if lex.peek(sum)?.kind() == WK::BraceL
 				&& !rest.contains(ExprRestriction::NO_FIELD_INIT)
 			{
 				(
+					false,
 					false,
 					Some(TypeParser::read_view_fields(ctx!(
 						cre, sin, far, lex, sum, side
 					))?),
 				)
+			} else if lex.peek(sum)?.kind() == WK::Question && lex.peek2(sum)?.kind() == WK::Uniq {
+				lex.bump(sum)?;
+				lex.bump(sum)?;
+				(false, true, None)
 			} else if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
-				(true, None)
+				(true, false, None)
 			} else {
-				(false, None)
+				(false, false, None)
 			};
 			return Expr {
 				pos: lex.pos_extend(start),
 				kind: ExprKind::Unary {
-					op: qwc_ast::UnaryOp::Ref { ism, view },
+					op: qwc_ast::UnaryOp::Ref {
+						ism,
+						poly_mut,
+						view,
+					},
 					val: lhs,
 				},
 			}

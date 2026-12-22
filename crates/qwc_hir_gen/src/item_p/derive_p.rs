@@ -181,11 +181,14 @@ impl Derive {
 			hir::TypeKind::Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
-				..
+				lifetime,
+				view,
 			} => {
 				let kind = Self::subst(ctx, kind, self_ty);
-				ctx.tin.ty_ref(ctx.cre, kind, ism, addrspace)
+				ctx.tin
+					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addrspace, lifetime, view)
 			}
 
 			hir::TypeKind::Fun {

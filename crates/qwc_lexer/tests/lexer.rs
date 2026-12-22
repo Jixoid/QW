@@ -73,7 +73,7 @@ fn keywords_table() {
 		("var", WK::Var),
 		("using", WK::Using),
 		("struct", WK::Struct),
-		("iface", WK::Iface),
+		("dyn", WK::Dyn),
 		("trait", WK::Trait),
 		("enum", WK::Enum),
 		("flags", WK::Flags),

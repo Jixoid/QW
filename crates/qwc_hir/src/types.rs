@@ -111,6 +111,7 @@ pub enum TypeKind {
 	Ref {
 		kind: TypeId,
 		ism: bool,
+		poly_mut: bool,
 		addrspace: Option<ExprId>,
 		lifetime: Lifetime,
 		view: ViewMask,
@@ -151,10 +152,8 @@ pub enum TypeKind {
 		reqs: TypeRng,
 		path: DefPathId,
 	},
-	ItemIface {
-		methods: ThingRng, /* NamedType => fun name: type */
-		path: DefPathId,
-	},
+	/// Dynamic trait object (`dyn Trait`, used behind `&dyn Trait` / `&uniq dyn Trait`).
+	DynTrait(TypeId),
 
 	TraitFrom {
 		trait_ty: TypeId,
@@ -197,7 +196,6 @@ impl TypeKind {
 			TypeKind::ItemStruct { path, .. }
 			| TypeKind::ItemTuple { path, .. }
 			| TypeKind::ItemTrait { path, .. }
-			| TypeKind::ItemIface { path, .. }
 			| TypeKind::ItemEnum { path, .. }
 			| TypeKind::ItemFlag { path, .. }
 			| TypeKind::ItemVariant { path, .. } => Some(path),
@@ -220,7 +218,6 @@ impl TypeKind {
 				reqs,
 				path: new,
 			},
-			TypeKind::ItemIface { methods, .. } => TypeKind::ItemIface { methods, path: new },
 			TypeKind::ItemEnum { repr, values, .. } => TypeKind::ItemEnum {
 				repr,
 				values,

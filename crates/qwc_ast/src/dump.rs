@@ -304,6 +304,7 @@ impl DumpHandler for Type {
 			TypeKind::Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				lifetime,
 				view,
@@ -352,6 +353,8 @@ impl DumpHandler for Type {
 						}
 					}
 					write!(f, "}} ")?;
+				} else if poly_mut {
+					write!(f, "{} ", kw("?uniq"))?;
 				} else {
 					write!(f, "{}", kw(if ism { "uniq " } else { "" }))?;
 				}
@@ -516,31 +519,9 @@ impl DumpHandler for Type {
 			}
 
 			// Impl
-			TypeKind::Iface {
-				fields,
-				reqs,
-				path: _,
-			} => {
-				write!(f, "{}", kw("iface"))?;
-
-				if !reqs.is_empty() {
-					write!(f, "{} ", punct(":"))?
-				}
-				let mut first = true;
-				for id in cre.extra_get(reqs) {
-					if !first {
-						write!(f, "{} ", punct(","))?
-					}
-					first = false;
-					id.dump(cre, sin, far, f, indent + 1)?;
-				}
-
-				writeln!(f, " {{")?;
-				for field_id in cre.extra_get(fields) {
-					field_id.dump(cre, sin, far, f, indent + 1)?;
-				}
-				write_indent(f, indent)?;
-				write!(f, "}}")?;
+			TypeKind::Dyn(inner) => {
+				write!(f, "{} ", kw("dyn"))?;
+				inner.dump(cre, sin, far, f, indent)?;
 			}
 
 			TypeKind::Trait {
@@ -583,6 +564,9 @@ impl DumpHandler for Type {
 				if let Some(self_id) = self_kind {
 					let self_ty: &Type = cre.get(self_id);
 					match self_ty.kind {
+						TypeKind::Ref { poly_mut: true, .. } => {
+							write!(f, "{}{} {}", punct("&"), kw("?uniq"), ident("self"))?
+						}
 						TypeKind::Ref { ism: false, .. } => write!(f, "{}{}", punct("&"), ident("self"))?,
 						TypeKind::Ref { ism: true, .. } => {
 							write!(f, "{}{} {}", punct("&"), kw("uniq"), ident("self"))?
@@ -629,6 +613,7 @@ impl DumpHandler for Type {
 				if let Some(self_id) = self_kind {
 					let self_ty: &Type = cre.get(self_id);
 					match self_ty.kind {
+						TypeKind::Ref { poly_mut: true, .. } => write!(f, "{}", "&?uniq self".magenta())?,
 						TypeKind::Ref { ism: false, .. } => write!(f, "{}", "&self".magenta())?,
 						TypeKind::Ref { ism: true, .. } => write!(f, "{}", "&uniq self".magenta())?,
 						TypeKind::SelfT => write!(f, "{}", "self".magenta())?,
@@ -705,6 +690,48 @@ impl DumpHandler for Type {
 					id.dump(cre, sin, far, f, indent)?;
 				}
 				write!(f, "{}", punct(">"))?;
+			}
+
+			TypeKind::Sam {
+				base,
+				receiver,
+				args,
+				ret,
+			} => {
+				base.dump(cre, sin, far, f, indent)?;
+				write!(f, "{}", punct("("))?;
+				let mut first = true;
+				match receiver {
+					crate::SamReceiver::None => {}
+					crate::SamReceiver::ByValue => {
+						write!(f, "{}", ident("self"))?;
+						first = false;
+					}
+					crate::SamReceiver::Ref => {
+						write!(f, "{}", punct("&"))?;
+						first = false;
+					}
+					crate::SamReceiver::RefUniq => {
+						write!(f, "{}{}", punct("&"), kw("uniq"))?;
+						first = false;
+					}
+					crate::SamReceiver::RefPoly => {
+						write!(f, "{}{}", punct("&"), kw("?uniq"))?;
+						first = false;
+					}
+				}
+				for id in cre.extra_get(args) {
+					if !first {
+						write!(f, "{} ", punct(","))?;
+					}
+					first = false;
+					id.dump(cre, sin, far, f, indent)?;
+				}
+				write!(f, "{}", punct(")"))?;
+				if let Some(r) = ret {
+					write!(f, " {} ", punct("->"))?;
+					r.dump(cre, sin, far, f, indent)?;
+				}
 			}
 		}
 
@@ -955,9 +982,15 @@ impl DumpHandler for Expr {
 					UnaryOp::Poz => "+",
 					UnaryOp::Not => "!",
 					UnaryOp::Addr => "@",
-					UnaryOp::Ref { ism, view } => {
+					UnaryOp::Ref {
+						ism,
+						poly_mut,
+						view,
+					} => {
 						if view.is_some() {
 							"&{...}"
+						} else if poly_mut {
+							&format!("&{}", kw("?uniq"))
 						} else if ism {
 							&format!("&{}", kw("uniq"))
 						} else {

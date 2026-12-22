@@ -347,6 +347,34 @@ pub const PARTIAL_BORROW_CANNOT_DEREF_WHOLE: CodedMsg = CodedMsg::new(
 	0x0082,
 	"cannot dereference whole struct through a partial borrow; access its fields directly",
 );
+pub const PARTIAL_BORROW_TOO_MANY_FIELDS: CodedMsg = CodedMsg::new(
+	0x0083,
+	"partial borrow cannot reference field `{}` beyond field index 63",
+);
+pub const DYN_REQUIRES_TRAIT: CodedMsg = CodedMsg::new(
+	0x0084,
+	"`dyn` can only be used with a `trait`, found `{}`",
+);
+pub const TRAIT_NOT_DYN_COMPATIBLE: CodedMsg = CodedMsg::new(
+	0x0085,
+	"trait `{}` cannot be used as `dyn` because method `{}` is not dyn-compatible",
+);
+pub const SAM_REQUIRES_TRAIT: CodedMsg = CodedMsg::new(
+	0x0086,
+	"parenthesized syntax can only be used on a `trait`, found `{}`",
+);
+pub const TRAIT_NOT_SAM: CodedMsg = CodedMsg::new(
+	0x0087,
+	"trait `{}` has {} methods; parenthesized syntax requires a single-abstract-method trait",
+);
+pub const SAM_RECEIVER_MISMATCH: CodedMsg = CodedMsg::new(
+	0x0088,
+	"incompatible receiver `{}` for trait `{}` method `{}`",
+);
+pub const POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE: CodedMsg = CodedMsg::new(
+	0x0089,
+	"`&?uniq` requires a mutable place or a `&?uniq` reference",
+);
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
 pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");

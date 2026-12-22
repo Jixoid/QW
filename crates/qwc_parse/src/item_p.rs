@@ -39,7 +39,7 @@ impl ItemParser {
 			(WK::Use, _) => Self::sub_use(ctx, base, vis)?,
 			(WK::Mod, _) => Self::sub_mod(ctx, base, vis)?,
 
-			(WK::Struct | WK::Iface | WK::Trait | WK::Enum | WK::Flags | WK::Variant, _) => {
+			(WK::Struct | WK::Trait | WK::Enum | WK::Flags | WK::Variant, _) => {
 				Self::sub_itemty(ctx, base, vis)?
 			}
 
@@ -721,7 +721,6 @@ impl ItemParser {
 
 		let kind = match start.kind() {
 			WK::Struct => TypeParser::sub_struct(ctx!(cre, sin, far, lex, sum, side), path, name)?,
-			WK::Iface => TypeParser::sub_iface(ctx!(cre, sin, far, lex, sum, side), path)?,
 			WK::Trait => TypeParser::sub_trait(ctx!(cre, sin, far, lex, sum, side), path)?,
 			WK::Enum => TypeParser::sub_enum(ctx!(cre, sin, far, lex, sum, side), path)?,
 			WK::Flags => TypeParser::sub_flags(ctx!(cre, sin, far, lex, sum, side), path)?,

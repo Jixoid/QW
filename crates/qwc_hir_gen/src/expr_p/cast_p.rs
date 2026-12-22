@@ -135,7 +135,7 @@ pub fn low_cast(
 	// Choose
 	let ret: Option<(fn(_, _, _, _, _, _) -> _, hir::TypeId)> = match ctx.get(target).kind {
 		hir::TypeKind::Ref { kind: target, .. } => match ctx.get(target).kind {
-			hir::TypeKind::ItemIface { .. } => Some((cast_to_iface_ref, target)),
+			hir::TypeKind::DynTrait(trait_ty) => Some((cast_to_iface_ref, trait_ty)),
 
 			_ => None,
 		},

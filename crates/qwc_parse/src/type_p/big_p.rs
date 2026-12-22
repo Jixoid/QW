@@ -331,43 +331,6 @@ impl TypeParser {
 		.push_ok(cre)
 	}
 
-	pub fn sub_iface(ctx: &mut Ctx, path: DefPathId) -> Status<TypeId> {
-		ctx!(ctx => cre, sin, far, lex, sum, side);
-		let start = lex.peek(sum)?;
-
-		let reqs = helper::read_bases(ctx!(cre, sin, far, lex, sum, side))?;
-
-		lex.get(sum)?.expect_kind(sum, WK::BraceL)?;
-
-		let rng = {
-			let mut ctn = vec![];
-			let defvis = &mut Visibility::Inherited;
-
-			loop {
-				if lex.peek(sum)?.kind() == WK::BraceR {
-					lex.bump(sum)?;
-					break;
-				}
-
-				FieldParser::read_fields(ctx!(cre, sin, far, lex, sum, side), defvis, &mut ctn)?;
-			}
-
-			cre.extra(&ctn)
-		};
-
-
-		// Post
-		Type {
-			pos: lex.pos_extend(start),
-			kind: TypeKind::Iface {
-				fields: rng,
-				reqs,
-				path,
-			},
-		}
-		.push_ok(cre)
-	}
-
 	pub fn sub_trait(ctx: &mut Ctx, path: DefPathId) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.peek(sum)?;

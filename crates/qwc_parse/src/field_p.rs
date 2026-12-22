@@ -94,6 +94,7 @@ impl FieldParser {
 				kind: TypeKind::Ref {
 					kind: self_t,
 					ism: false,
+					poly_mut: false,
 					addrspace: None,
 					lifetime: qwc_ast::Lifetime::Elided,
 					view: None,

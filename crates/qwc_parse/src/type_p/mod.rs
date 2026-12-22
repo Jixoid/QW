@@ -9,7 +9,8 @@
 
 
 use qwc_ast::{
-	AnyRng, IdentSave, Lifetime, PushOkApi, Thing, ThingKind, ThingRng, Type, TypeId, TypeKind,
+	AnyRng, IdentSave, Lifetime, PushOkApi, SamReceiver, Thing, ThingKind, ThingRng, Type, TypeId,
+	TypeKind,
 };
 use qwc_diagnostic::Status::{self, Success};
 use qwc_lexer::WK;
@@ -46,6 +47,8 @@ impl TypeParser {
 			WK::Fun => Self::pre_fun(ctx!(cre, sin, far, lex, sum, side), true)?,
 			WK::Task => Self::pre_task(ctx!(cre, sin, far, lex, sum, side), true)?,
 
+			WK::Dyn => Self::pre_dyn(ctx!(cre, sin, far, lex, sum, side))?,
+
 			WK::SelfB => Self::pre_self(ctx!(cre, sin, far, lex, sum, side))?,
 			WK::Type => Self::pre_type(ctx!(cre, sin, far, lex, sum, side))?,
 
@@ -57,6 +60,8 @@ impl TypeParser {
 				WK::Colon2 => Self::post_scope(ctx!(cre, sin, far, lex, sum, side), lhs)?,
 
 				WK::Lt => Self::post_specialize(ctx!(cre, sin, far, lex, sum, side), lhs)?,
+
+				WK::ParenL => Self::post_sam(ctx!(cre, sin, far, lex, sum, side), lhs)?,
 
 				_ => break,
 			};
@@ -167,6 +172,181 @@ impl TypeParser {
 		.push_ok(cre)
 	}
 
+	fn post_sam(ctx: &mut Ctx, lhs: TypeId) -> Status<TypeId> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		let _ = lex.get(sum)?; // '('
+		let start = cre.get(lhs).pos;
+
+		let mut receiver = SamReceiver::None;
+		let mut args = vec![];
+
+		if lex.peek(sum)?.kind() == WK::ParenR {
+			lex.bump(sum)?;
+		} else {
+			// Check for optional leading receiver: `self`, `&`, `&self`, `&uniq`, `&uniq self`, `&?uniq`, `&?uniq self`.
+			let mut first_parsed = false;
+			match lex.peek(sum)?.kind() {
+				WK::SelfS if matches!(lex.peek2(sum)?.kind(), WK::Comma | WK::ParenR) => {
+					lex.bump(sum)?;
+					receiver = SamReceiver::ByValue;
+					first_parsed = true;
+				}
+				WK::Amp => {
+					let k2 = lex.peek2(sum)?.kind();
+					if matches!(k2, WK::Comma | WK::ParenR) {
+						lex.bump(sum)?;
+						receiver = SamReceiver::Ref;
+						first_parsed = true;
+					} else if k2 == WK::SelfS {
+						lex.bump(sum)?;
+						lex.bump(sum)?;
+						receiver = SamReceiver::Ref;
+						first_parsed = true;
+					} else if k2 == WK::Uniq {
+						let amp_w = lex.get(sum)?;
+						lex.bump(sum)?; // uniq
+						match lex.peek(sum)?.kind() {
+							WK::Comma | WK::ParenR => {
+								receiver = SamReceiver::RefUniq;
+								first_parsed = true;
+							}
+							WK::SelfS => {
+								lex.bump(sum)?;
+								receiver = SamReceiver::RefUniq;
+								first_parsed = true;
+							}
+							_ => {
+								let inner = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+								let ty = Type {
+									pos: lex.pos_extend(amp_w),
+									kind: TypeKind::Ref {
+										kind: inner,
+										ism: true,
+										poly_mut: false,
+										addrspace: None,
+										lifetime: Lifetime::Elided,
+										view: None,
+									},
+								}
+								.push(cre);
+								args.push(ty);
+								first_parsed = true;
+							}
+						}
+					} else if k2 == WK::Question {
+						let amp_w = lex.get(sum)?;
+						let q_w = lex.get(sum)?;
+						if lex.peek(sum)?.kind() == WK::Uniq {
+							lex.bump(sum)?;
+							match lex.peek(sum)?.kind() {
+								WK::Comma | WK::ParenR => {
+									receiver = SamReceiver::RefPoly;
+									first_parsed = true;
+								}
+								WK::SelfS => {
+									lex.bump(sum)?;
+									receiver = SamReceiver::RefPoly;
+									first_parsed = true;
+								}
+								_ => {
+									let inner = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+									let ty = Type {
+										pos: lex.pos_extend(amp_w),
+										kind: TypeKind::Ref {
+											kind: inner,
+											ism: false,
+											poly_mut: true,
+											addrspace: None,
+											lifetime: Lifetime::Elided,
+											view: None,
+										},
+									}
+									.push(cre);
+									args.push(ty);
+									first_parsed = true;
+								}
+							}
+						} else {
+							// `&?T` = reference to Option<T>
+							let sub = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+							let opt = Type {
+								pos: lex.pos_extend(q_w),
+								kind: TypeKind::Option(sub),
+							}
+							.push(cre);
+							let ty = Type {
+								pos: lex.pos_extend(amp_w),
+								kind: TypeKind::Ref {
+									kind: opt,
+									ism: false,
+									poly_mut: false,
+									addrspace: None,
+									lifetime: Lifetime::Elided,
+									view: None,
+								},
+							}
+							.push(cre);
+							args.push(ty);
+							first_parsed = true;
+						}
+					}
+				}
+				_ => {}
+			}
+
+			if first_parsed {
+				match lex.get_k(sum)? {
+					(WK::ParenR, _) => {}
+					(WK::Comma, _) => loop {
+						if lex.peek(sum)?.kind() == WK::ParenR {
+							lex.bump(sum)?;
+							break;
+						}
+						args.push(Self::read_type(ctx!(cre, sin, far, lex, sum, side))?);
+						match lex.get_k(sum)? {
+							(WK::ParenR, _) => break,
+							(WK::Comma, _) => continue,
+							(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
+						}
+					},
+					(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
+				}
+			} else {
+				loop {
+					if lex.peek(sum)?.kind() == WK::ParenR {
+						lex.bump(sum)?;
+						break;
+					}
+					args.push(Self::read_type(ctx!(cre, sin, far, lex, sum, side))?);
+					match lex.get_k(sum)? {
+						(WK::ParenR, _) => break,
+						(WK::Comma, _) => continue,
+						(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
+					}
+				}
+			}
+		}
+
+		let ret = if lex.peek(sum)?.kind() == WK::ArrowRight {
+			lex.bump(sum)?;
+			Some(Self::read_type(ctx!(cre, sin, far, lex, sum, side))?)
+		} else {
+			None
+		};
+
+		let args = cre.extra(&args);
+		Type {
+			pos: lex.pos_extend(start),
+			kind: TypeKind::Sam {
+				base: lhs,
+				receiver,
+				args,
+				ret,
+			},
+		}
+		.push_ok(cre)
+	}
+
 
 	pub(crate) fn read_view_fields(ctx: &mut Ctx) -> Status<ThingRng> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
@@ -202,6 +382,17 @@ impl TypeParser {
 	}
 
 	// Sub
+	fn pre_dyn(ctx: &mut Ctx) -> Status<TypeId> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		let start = lex.get(sum)?;
+		let inner = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+		Type {
+			pos: lex.pos_extend(start),
+			kind: TypeKind::Dyn(inner),
+		}
+		.push_ok(cre)
+	}
+
 	fn pre_self(ctx: &mut Ctx) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.get(sum)?;
@@ -388,13 +579,21 @@ impl TypeParser {
 			None
 		};
 
-		let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL {
-			(false, Some(Self::read_view_fields(ctx!(cre, sin, far, lex, sum, side))?))
+		let (ism, poly_mut, view) = if lex.peek(sum)?.kind() == WK::BraceL {
+			(
+				false,
+				false,
+				Some(Self::read_view_fields(ctx!(cre, sin, far, lex, sum, side))?),
+			)
+		} else if lex.peek(sum)?.kind() == WK::Question && lex.peek2(sum)?.kind() == WK::Uniq {
+			lex.bump(sum)?;
+			lex.bump(sum)?;
+			(false, true, None)
 		} else if lex.peek(sum)?.kind() == WK::Uniq {
 			lex.bump(sum)?;
-			(true, None)
+			(true, false, None)
 		} else {
-			(false, None)
+			(false, false, None)
 		};
 
 		let kind = Self::read_type(ctx!(cre, sin, far, lex, sum, side))?;
@@ -406,6 +605,7 @@ impl TypeParser {
 			kind: TypeKind::Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				lifetime,
 				view,

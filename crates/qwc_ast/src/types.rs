@@ -34,6 +34,21 @@ pub enum Lifetime {
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum SamReceiver {
+	/// No receiver specified (`Trait(A, B) -> R`).
+	None,
+	/// Owned `self` receiver (`Trait(self, A) -> R`).
+	ByValue,
+	/// Shared `&` / `&self` receiver (`Trait(&, A) -> R`).
+	Ref,
+	/// Unique `&uniq` / `&uniq self` receiver (`Trait(&uniq, A) -> R`).
+	RefUniq,
+	/// Polymorphic `&?uniq` / `&?uniq self` receiver (`Trait(&?uniq, A) -> R`).
+	RefPoly,
+}
+
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TypeKind {
 	// Must Resolve
 	Nick(Ident),
@@ -48,6 +63,7 @@ pub enum TypeKind {
 	Ref {
 		kind: TypeId,
 		ism: bool,
+		poly_mut: bool,
 		addrspace: Option<(ExprId, Span)>,
 		lifetime: Lifetime,
 		view: Option<ThingRng>, /* ViewField */
@@ -105,11 +121,7 @@ pub enum TypeKind {
 	TupleAnon(TypeRng),
 
 	// Impl
-	Iface {
-		fields: FieldRng,
-		reqs: TypeRng,
-		path: DefPathId,
-	},
+	Dyn(TypeId),
 	Trait {
 		fields: FieldRng,
 		reqs: TypeRng,
@@ -144,6 +156,13 @@ pub enum TypeKind {
 	Spec {
 		base: TypeId,
 		args: AnyRng, /* TypeId | ExprId */
+	},
+	/// Parenthesized SAM trait syntax: `Trait(receiver?, Arg1, ...) -> Ret?`.
+	Sam {
+		base: TypeId,
+		receiver: SamReceiver,
+		args: TypeRng,
+		ret: Option<TypeId>,
 	},
 }
 

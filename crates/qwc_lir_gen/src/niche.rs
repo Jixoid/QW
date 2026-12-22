@@ -711,6 +711,7 @@ mod tests {
 			hir::TypeKind::Ref {
 				kind: ty_i32,
 				ism: false,
+				poly_mut: false,
 				addrspace: None,
 				lifetime: hir::Lifetime::Elided,
 				view: hir::ViewMask::NONE,

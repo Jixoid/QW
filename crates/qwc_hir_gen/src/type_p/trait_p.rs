@@ -36,7 +36,7 @@ pub fn low_trait(
 			let id_hir = TypeLow::low(ctx, sum, id)?;
 
 			match ctx.get(id_hir).kind {
-				hir::TypeKind::ItemIface { .. } | hir::TypeKind::ItemTrait { .. } => {}
+				hir::TypeKind::ItemTrait { .. } => {}
 				hir::TypeKind::Error => {}
 
 				hir::TypeKind::GenericRaw { .. } => ret_err!(
@@ -158,102 +158,4 @@ pub fn low_trait(
 	*ctx.cre.get_mut(dummy_me) = this;
 
 	Status::Success(dummy_me)
-}
-
-
-// Dynamic Inteface
-pub fn low_iface(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	path: ast::DefPathId,
-	rng: ast::FieldRng,
-	_reqs: ast::TypeRng,
-) -> Status<hir::TypeId> {
-	// Dummy
-	let path = helper::low_defpath(ctx, path);
-
-	let dummy_me = hir::Type {
-		kind: hir::TypeKind::Error,
-		attr: TypeAttr::empty(),
-		layout: hir::Layout::DSAT,
-	}
-	.push(ctx.cre);
-
-	ctx.cmap.current_trait.push(dummy_me);
-	ctx.cmap.self_ty.push(
-		hir::Type {
-			kind: hir::TypeKind::GenericSelfType,
-			layout: hir::Layout::DSAT,
-			attr: TypeAttr::empty(),
-		}
-		.push(ctx.cre),
-	);
-
-
-	let methods = (|| {
-		let mut ctn = vec![];
-
-		for id in ctx.src.extra_get(rng) {
-			let it = ctx.src.get(id);
-
-			let ast::FieldKind::Fun { kind, .. } = it.kind else {
-				unreachable!()
-			};
-			let name = it.name.unwrap().sid();
-			let fun_ty = TypeLow::low(ctx, sum, kind)?;
-
-			// Check (self != DST)
-			let hir::TypeKind::Fun {
-				self_kind: Some(self_kind),
-				..
-			} = ctx.get(fun_ty).kind
-			else {
-				unreachable!()
-			};
-
-			let self_pos = if let ast::TypeKind::Fun { self_kind, .. } = ctx.src.get(kind).kind {
-				ctx.src.get(self_kind.unwrap()).pos
-			} else {
-				unreachable!()
-			};
-
-			let lay = ctx.get(self_kind).layout;
-
-			if !lay.is_static() {
-				let pos = self_pos;
-				ret_err!(
-					sum,
-					Message::error(
-						DST_TYPES_CANNOT_EXIST_IN_X.args(&["iface"]),
-						Label::new_pos(pos)
-					)
-				);
-			}
-
-
-			// Push
-			let id = hir::Thing::NamedType(name, fun_ty).push(ctx.cre);
-			ctx.cre.set_pos(id.to_any(), it.name.unwrap().into());
-
-			ctn.push(id);
-		}
-
-		Success(ctx.cre.extra(&ctn))
-	})();
-
-	ctx.cmap.self_ty.pop();
-
-
-	// Post
-	let this = hir::Type {
-		kind: hir::TypeKind::ItemIface {
-			methods: methods?,
-			path,
-		},
-		layout: hir::Layout::DSAT,
-		attr: TypeAttr::empty(),
-	};
-	*ctx.cre.get_mut(dummy_me) = this;
-
-	Success(dummy_me)
 }

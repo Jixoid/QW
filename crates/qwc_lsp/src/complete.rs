@@ -32,7 +32,7 @@ const SNIPPETS: &[(&str, &str)] = &[
 	("enum", "enum ${1:Name} {\n\t$0\n}"),
 	("variant", "variant ${1:Name} {\n\t$0\n}"),
 	("trait", "trait ${1:Name} {\n\t$0\n}"),
-	("iface", "iface ${1:Name} {\n\t$0\n}"),
+	("dyn", "dyn "),
 	("impl", "impl ${1:Type} {\n\t$0\n}"),
 	("generic", "generic<${1:T}> {\n\t$0\n}"),
 	("if", "if ${1:condition} {\n\t$0\n}"),
@@ -693,9 +693,7 @@ impl AnalysisState {
 						ast::TypeKind::Enum { .. }
 						| ast::TypeKind::Flags { .. }
 						| ast::TypeKind::Variant { .. } => CompletionItemKind::ENUM,
-						ast::TypeKind::Trait { .. } | ast::TypeKind::Iface { .. } => {
-							CompletionItemKind::INTERFACE
-						}
+						ast::TypeKind::Trait { .. } => CompletionItemKind::INTERFACE,
 						_ => CompletionItemKind::STRUCT,
 					},
 					_ => CompletionItemKind::STRUCT,
@@ -737,7 +735,7 @@ impl AnalysisState {
 			hir::TypeKind::ItemEnum { .. }
 			| hir::TypeKind::ItemFlag { .. }
 			| hir::TypeKind::ItemVariant { .. } => CompletionItemKind::ENUM,
-			hir::TypeKind::ItemTrait { .. } | hir::TypeKind::ItemIface { .. } => {
+			hir::TypeKind::ItemTrait { .. } | hir::TypeKind::DynTrait(..) => {
 				CompletionItemKind::INTERFACE
 			}
 			hir::TypeKind::Int(..)

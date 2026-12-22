@@ -152,6 +152,56 @@ pub fn explain(code: String) {
   }
 "#,
 		);
+	} else if USE_OF_MOVED_VALUE.code().unwrap() == code {
+		println!("A non-`Copy` value was moved and then accessed again. Implement `core::marker::Copy` if bitwise copying is valid, or borrow it with `.&`.");
+	} else if LINEAR_VALUE_NOT_CONSUMED.code().unwrap() == code {
+		println!("A `![linear]` value cannot be dropped automatically; it must be explicitly consumed by a by-value method before leaving scope.");
+	} else if LINEAR_CANNOT_IMPL_X.code().unwrap() == code {
+		println!("A `![linear]` type cannot implement `Copy` or `Drop` because linear values must be consumed explicitly exactly once.");
+	} else if COPY_AND_DROP_CONFLICT.code().unwrap() == code {
+		println!("A type cannot implement both `Copy` and `Drop`.");
+	} else if BORROW_CONFLICT.code().unwrap() == code {
+		println!("A value cannot be borrowed as `&uniq` while another borrow (`&` or `&uniq`) of the same place is still active.");
+	} else if CANNOT_USE_BORROWED.code().unwrap() == code {
+		println!("A borrowed value cannot be mutated, moved, or read (while uniquely borrowed) until the active borrow ends.");
+	} else if RETURN_REF_TO_LOCAL.code().unwrap() == code {
+		println!("A function cannot return a reference pointing to a local variable or temporary that is destroyed when the function returns.");
+	} else if RETURN_LIFETIME_MISMATCH.code().unwrap() == code {
+		println!("The returned reference originates from a parameter not listed in the declared return lifetime (`&@x` / `&@(x, y)` / `&.static`).");
+	} else if UNKNOWN_LIFETIME_PARAM.code().unwrap() == code {
+		println!("The parameter named in `@param` does not exist in this function's parameter list.");
+	} else if LIFETIME_PARAM_NOT_A_REF.code().unwrap() == code {
+		println!("Only parameters that contain a reference can be named in a return lifetime (`&@param`).");
+	} else if CANNOT_MOVE_OUT_OF_REF.code().unwrap() == code {
+		println!("Cannot move a non-`Copy` value out from behind a `&` or `&uniq` reference.");
+	} else if CANNOT_MOVE_OUT_OF_DROP.code().unwrap() == code {
+		println!("Cannot partially move a field out of a type that implements `Drop`.");
+	} else if CANNOT_MUTATE_BEHIND_SHARED_REF.code().unwrap() == code {
+		println!("Cannot assign to or uniquely borrow a place accessed through a shared `&` reference.");
+	} else if BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH.code().unwrap() == code {
+		println!("A borrowed local variable or temporary goes out of scope while a reference to it is still live.");
+	} else if PARTIAL_BORROW_REQUIRES_STRUCT.code().unwrap() == code {
+		println!("Partial borrows (`&{{field, uniq other}} T`) can only be used on struct types.");
+	} else if PARTIAL_BORROW_DUPLICATE_FIELD.code().unwrap() == code {
+		println!("Each field may appear at most once in a partial borrow view.");
+	} else if PARTIAL_BORROW_FIELD_NOT_INCLUDED.code().unwrap() == code {
+		println!("The accessed field was not listed in the partial borrow view `&{{...}}`.");
+	} else if PARTIAL_BORROW_CANNOT_DEREF_WHOLE.code().unwrap() == code {
+		println!("Cannot dereference the entire struct through a partial borrow; access its listed fields directly.");
+	} else if PARTIAL_BORROW_TOO_MANY_FIELDS.code().unwrap() == code {
+		println!("Partial borrows currently support fields at indices 0..63.");
+	} else if DYN_REQUIRES_TRAIT.code().unwrap() == code {
+		println!("`dyn` can only be applied to a `trait` type (e.g., `&dyn Draw` or `&uniq dyn Allocator`).");
+	} else if TRAIT_NOT_DYN_COMPATIBLE.code().unwrap() == code {
+		println!("A trait used with `dyn` must have only `&self`, `&uniq self`, or `&?uniq self` methods and must not return `Self` by value.");
+	} else if SAM_REQUIRES_TRAIT.code().unwrap() == code {
+		println!("Parenthesized SAM syntax (`Trait(receiver?, Args...) -> Ret?`) can only be used on a `trait`.");
+	} else if TRAIT_NOT_SAM.code().unwrap() == code {
+		println!("Parenthesized SAM syntax requires a trait with exactly one abstract method.");
+	} else if SAM_RECEIVER_MISMATCH.code().unwrap() == code {
+		println!("The receiver written in parenthesized SAM syntax (`&`, `&uniq`, `&?uniq`, `self`) is not compatible with the trait method's `self` parameter.");
+	} else if POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE.code().unwrap() == code {
+		println!("Taking a `&?uniq` reference requires a mutable place (`var` / `&uniq`) or a place derived from a `&?uniq` reference.");
 	} else {
 		eprintln!(
 			"{}{} E{:04x} is not a valid error code",

@@ -50,7 +50,7 @@ impl<'a> Lexer<'a> {
 		"task",
 		"using",
 		"struct",
-		"iface",
+		"dyn",
 		"trait",
 		"enum",
 		"variant",
@@ -630,7 +630,7 @@ impl<'a> Lexer<'a> {
 
 							b"using" => WK::Using,
 							b"struct" => WK::Struct,
-							b"iface" => WK::Iface,
+							b"dyn" => WK::Dyn,
 							b"trait" => WK::Trait,
 							b"enum" => WK::Enum,
 							b"variant" => WK::Variant,

@@ -54,18 +54,23 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 	if lex.peek(sum)?.kind() != WK::ParenR {
 		if lex.peek(sum)?.kind() == WK::Amp {
 			let amp_word = lex.get(sum)?;
-			let (ism, view) = if lex.peek(sum)?.kind() == WK::BraceL {
+			let (ism, poly_mut, view) = if lex.peek(sum)?.kind() == WK::BraceL {
 				(
+					false,
 					false,
 					Some(TypeParser::read_view_fields(ctx!(
 						cre, sin, far, lex, sum, side
 					))?),
 				)
+			} else if lex.peek(sum)?.kind() == WK::Question && lex.peek2(sum)?.kind() == WK::Uniq {
+				lex.bump(sum)?;
+				lex.bump(sum)?;
+				(false, true, None)
 			} else if lex.peek(sum)?.kind() == WK::Uniq {
 				lex.bump(sum)?;
-				(true, None)
+				(true, false, None)
 			} else {
-				(false, None)
+				(false, false, None)
 			};
 			let self_word = lex.get(sum)?;
 			if self_word.kind() != WK::SelfS {
@@ -84,6 +89,7 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 				kind: TypeKind::Ref {
 					kind: self_t,
 					ism,
+					poly_mut,
 					addrspace: None,
 					lifetime: qwc_ast::Lifetime::Elided,
 					view,

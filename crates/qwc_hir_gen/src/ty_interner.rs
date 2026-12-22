@@ -12,13 +12,16 @@ use qwc_hir::{ExprId, ItemId, Krate, Layout, Lifetime, Type, TypeAttr, TypeId, T
 use rustc_hash::FxHashMap;
 
 
+type RefKey = (TypeId, bool, bool, Option<ExprId>, Lifetime, ViewMask);
+
 pub struct TypeInterner {
 	ty_meta: FxHashMap<TypeId, TypeId>,
 
-	ty_ref: FxHashMap<(TypeId, bool, Option<ExprId>, Lifetime, ViewMask), TypeId>,
+	ty_ref: FxHashMap<RefKey, TypeId>,
 	ty_ptr: FxHashMap<(TypeId, bool, Option<ExprId>), TypeId>,
 
 	ty_trait_from: FxHashMap<(TypeId, TypeId), TypeId>,
+	ty_dyn_trait: FxHashMap<TypeId, TypeId>,
 
 	ty_slice: FxHashMap<TypeId, TypeId>,
 	ty_vscale: FxHashMap<TypeId, TypeId>,
@@ -36,6 +39,7 @@ impl TypeInterner {
 			ty_ref: FxHashMap::default(),
 			ty_ptr: FxHashMap::default(),
 			ty_trait_from: FxHashMap::default(),
+			ty_dyn_trait: FxHashMap::default(),
 			ty_slice: FxHashMap::default(),
 			ty_vscale: FxHashMap::default(),
 			ty_range: FxHashMap::default(),
@@ -93,15 +97,33 @@ impl TypeInterner {
 		lifetime: Lifetime,
 		view: ViewMask,
 	) -> TypeId {
+		self.ty_ref_full(cre, id, ism, false, addrspace, lifetime, view)
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn ty_ref_full(
+		&mut self,
+		cre: &mut Krate,
+		id: TypeId,
+		ism: bool,
+		poly_mut: bool,
+		addrspace: Option<ExprId>,
+		lifetime: Lifetime,
+		view: ViewMask,
+	) -> TypeId {
 		use std::collections::hash_map::Entry;
 
-		match self.ty_ref.entry((id, ism, addrspace, lifetime, view)) {
+		match self
+			.ty_ref
+			.entry((id, ism, poly_mut, addrspace, lifetime, view))
+		{
 			Entry::Occupied(entry) => *entry.get(),
 			Entry::Vacant(entry) => {
 				let this = Type {
 					kind: TypeKind::Ref {
 						kind: id,
 						ism,
+						poly_mut,
 						addrspace,
 						lifetime,
 						view,
@@ -165,6 +187,22 @@ impl TypeInterner {
 
 				let id = cre.push(this);
 
+				entry.insert(id);
+				id
+			}
+		}
+	}
+
+	pub fn ty_dyn_trait(&mut self, cre: &mut Krate, trait_ty: TypeId) -> TypeId {
+		use std::collections::hash_map::Entry;
+		match self.ty_dyn_trait.entry(trait_ty) {
+			Entry::Occupied(entry) => *entry.get(),
+			Entry::Vacant(entry) => {
+				let id = cre.push(Type {
+					kind: TypeKind::DynTrait(trait_ty),
+					layout: Layout::STATIC,
+					attr: TypeAttr::empty(),
+				});
 				entry.insert(id);
 				id
 			}

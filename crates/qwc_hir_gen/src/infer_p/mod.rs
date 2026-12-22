@@ -390,9 +390,10 @@ impl Infer {
 			.push_ok(ctx.cre);
 		}
 
-		// Dynamic dispatch on `&Iface` / `&mut Iface`
-		if let hir::TypeKind::Ref { kind: iface_ty, .. } = ctx.get(this_ty).kind
-			&& let hir::TypeKind::ItemIface { methods, .. } = ctx.get(iface_ty).kind
+		// Dynamic dispatch on `&dyn Trait` / `&uniq dyn Trait`
+		if let hir::TypeKind::Ref { kind: dyn_ty, .. } = ctx.get(this_ty).kind
+			&& let hir::TypeKind::DynTrait(iface_ty) = ctx.get(dyn_ty).kind
+			&& let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(iface_ty).kind
 		{
 			let found = {
 				let krate = ctx.get_krate(iface_ty.cid());

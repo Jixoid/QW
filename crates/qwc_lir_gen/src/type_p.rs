@@ -88,7 +88,13 @@ impl TypeLow {
 			Tuple(rng) => Self::low_tuple(ctx, sum, rng, id.cid())?,
 			ItemTuple { fields: rng, .. } => Self::low_tuple(ctx, sum, rng, id.cid())?,
 
-			ItemIface { methods: rng, .. } => Self::low_iface(ctx, sum, rng)?,
+			ItemTrait { methods: rng, .. } => Self::low_iface(ctx, sum, rng)?,
+			DynTrait(trait_ty) => {
+				let hir::TypeKind::ItemTrait { methods: rng, .. } = ctx.get(trait_ty).kind else {
+					unreachable!()
+				};
+				Self::low_iface(ctx, sum, rng)?
+			}
 
 			TraitFrom { hidden, .. } => Self::low_trait_from(ctx, sum, hidden)?,
 
@@ -109,7 +115,7 @@ impl TypeLow {
 			} => Self::low_fun(ctx, sum, self_kind, args, ret, id.cid())?,
 
 			// Logic Error
-			ItemTrait { .. } | AssociatedType { .. } | GenericType { .. } => {
+			AssociatedType { .. } | GenericType { .. } => {
 				panic!("this type must not have infiltrated this layer!")
 			}
 
@@ -210,7 +216,7 @@ impl TypeLow {
 			}
 			Str | Slice(..) => ctx.tin.ty_fatptrint(ctx.cre, sum, addr)?,
 
-			ItemIface { .. } => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
+			DynTrait(..) => ctx.tin.ty_fatptr(ctx.cre, sum, addr)?,
 
 			_ if specified && !ctx.cmap.lowering_types.contains(&id) => {
 				let pointee = Self::low(ctx, sum, id)?;

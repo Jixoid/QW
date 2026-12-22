@@ -197,7 +197,7 @@ pub enum WK {
 	Var,
 	Using,
 	Struct,
-	Iface,
+	Dyn,
 	Trait,
 	Enum,
 	Flags,

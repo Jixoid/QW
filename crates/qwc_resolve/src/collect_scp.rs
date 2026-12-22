@@ -217,9 +217,7 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 				}
 
 				ItemKind::ItemTy(kind) => {
-					if let TypeKind::Trait { fields: rng, .. } | TypeKind::Iface { fields: rng, .. } =
-						self.cre.get(kind).kind
-					{
+					if let TypeKind::Trait { fields: rng, .. } = self.cre.get(kind).kind {
 						self.process_trait(id, rng, container_id);
 					}
 				}

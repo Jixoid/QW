@@ -202,16 +202,8 @@ pub fn filter_cfg_items(cre: &mut Krate, sin: &StrInterner, rng: ItemRng, cfg: &
 					ctn: new_ctn,
 				};
 			}
-			ItemKind::ItemTy(ty_id) => match cre.get(ty_id).kind {
-				TypeKind::Iface { fields, reqs, path } => {
-					let new_fields = filter_cfg_fields(cre, sin, fields, cfg);
-					cre.get_mut(ty_id).kind = TypeKind::Iface {
-						fields: new_fields,
-						reqs,
-						path,
-					};
-				}
-				TypeKind::Trait { fields, reqs, path } => {
+			ItemKind::ItemTy(ty_id) => {
+				if let TypeKind::Trait { fields, reqs, path } = cre.get(ty_id).kind {
 					let new_fields = filter_cfg_fields(cre, sin, fields, cfg);
 					cre.get_mut(ty_id).kind = TypeKind::Trait {
 						fields: new_fields,
@@ -219,8 +211,7 @@ pub fn filter_cfg_items(cre: &mut Krate, sin: &StrInterner, rng: ItemRng, cfg: &
 						path,
 					};
 				}
-				_ => {}
-			},
+			}
 			_ => {}
 		}
 	}

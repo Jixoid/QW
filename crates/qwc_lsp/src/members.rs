@@ -228,10 +228,12 @@ impl AnalysisState {
 			}
 		}
 
-		let cre = self.hir_deps.get(ty.cid());
-		if let hir::TypeKind::ItemIface { methods, .. } | hir::TypeKind::ItemTrait { methods, .. } =
-			cre.get(ty).kind
-		{
+		let mut trait_ty = ty;
+		if let hir::TypeKind::DynTrait(inner) = self.hir_deps.get(trait_ty.cid()).get(trait_ty).kind {
+			trait_ty = inner;
+		}
+		let cre = self.hir_deps.get(trait_ty.cid());
+		if let hir::TypeKind::ItemTrait { methods, .. } = cre.get(trait_ty).kind {
 			for id in cre.extra_get(methods) {
 				if let hir::Thing::NamedType(name, kind) = *cre.get(id) {
 					out.push(Method {

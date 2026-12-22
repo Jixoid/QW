@@ -108,10 +108,11 @@ impl TypeLow {
 			Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				lifetime,
 				view,
-			} => Self::low_ref(ctx, sum, it, kind, ism, addrspace, lifetime, view)?,
+			} => Self::low_ref(ctx, sum, it, kind, ism, poly_mut, addrspace, lifetime, view)?,
 			Ptr {
 				kind,
 				ism,
@@ -136,7 +137,7 @@ impl TypeLow {
 
 			// Trait
 			Trait { fields, reqs, path } => trait_p::low_trait(ctx, sum, path, fields, reqs)?,
-			Iface { fields, reqs, path } => trait_p::low_iface(ctx, sum, path, fields, reqs)?,
+			Dyn(inner) => Self::low_dyn(ctx, sum, it.pos, inner)?,
 
 			// Enum
 			Enum { repr, fields, path } => enum_p::low_enum(ctx, sum, path, repr, fields)?,
@@ -170,6 +171,12 @@ impl TypeLow {
 
 			// Specialize
 			Spec { base, args } => spec_p::low_specialize(ctx, sum, it, base, args)?,
+			Sam {
+				base,
+				receiver,
+				args,
+				ret,
+			} => spec_p::low_sam(ctx, sum, it, base, receiver, args, ret)?,
 
 			_ => ret_err!(
 				sum,
@@ -185,6 +192,56 @@ impl TypeLow {
 		Status::Success(it)
 	}
 
+
+	fn low_dyn(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		pos: Span,
+		inner: ast::TypeId,
+	) -> Status<hir::TypeId> {
+		let trait_ty = Self::low(ctx, sum, inner)?;
+		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+			ret_err!(
+				sum,
+				Message::error(
+					DYN_REQUIRES_TRAIT.args(&[&ctx.type_name(sum, trait_ty)]),
+					Label::new_pos(pos)
+				)
+			);
+		};
+		// Verify dyn-compatibility: every method must take `&self` / `&uniq self` and not return `Self`.
+		let krate = ctx.get_krate(trait_ty.cid());
+		let method_list: Vec<(qwc_string_interner::Sid, hir::TypeId)> = krate
+			.extra_get(methods)
+			.filter_map(|mid| match *krate.get(mid) {
+				hir::Thing::NamedType(name, fn_ty) => Some((name, fn_ty)),
+				_ => None,
+			})
+			.collect();
+		for (mname, fn_ty) in method_list {
+			let hir::TypeKind::Fun {
+				self_kind, ret, ..
+			} = ctx.get(fn_ty).kind
+			else {
+				continue;
+			};
+			let has_ref_self = self_kind.is_some_and(|st| {
+				matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. })
+			});
+			let returns_self = matches!(ctx.get(ret).kind, hir::TypeKind::GenericSelfType);
+			if !has_ref_self || returns_self {
+				ret_err!(
+					sum,
+					Message::error(
+						TRAIT_NOT_DYN_COMPATIBLE
+							.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(mname)]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+		}
+		Success(ctx.tin.ty_dyn_trait(ctx.cre, trait_ty))
+	}
 
 	/// Resolves partial borrow field list (`{data, uniq stat}`) against struct type `struct_ty`.
 	pub fn resolve_view_mask(
@@ -229,22 +286,29 @@ impl TypeLow {
 					)
 				);
 			};
-			if idx < 64 {
-				let bit = 1u64 << idx;
-				if (mask.all() & bit) != 0 {
-					ret_err!(
-						sum,
-						Message::error(
-							PARTIAL_BORROW_DUPLICATE_FIELD.args(&[ident.str(ctx.far)]),
-							Label::new_pos(ident)
-						)
-					);
-				}
-				if fm {
-					mask.uniq |= bit;
-				} else {
-					mask.read |= bit;
-				}
+			if idx >= 64 {
+				ret_err!(
+					sum,
+					Message::error(
+						PARTIAL_BORROW_TOO_MANY_FIELDS.args(&[ident.str(ctx.far)]),
+						Label::new_pos(ident)
+					)
+				);
+			}
+			let bit = 1u64 << idx;
+			if (mask.all() & bit) != 0 {
+				ret_err!(
+					sum,
+					Message::error(
+						PARTIAL_BORROW_DUPLICATE_FIELD.args(&[ident.str(ctx.far)]),
+						Label::new_pos(ident)
+					)
+				);
+			}
+			if fm {
+				mask.uniq |= bit;
+			} else {
+				mask.read |= bit;
 			}
 		}
 		Success(mask)
@@ -258,6 +322,7 @@ impl TypeLow {
 		it: &ast::Type,
 		kind: ast::TypeId,
 		ism: bool,
+		poly_mut: bool,
 		addrspace: Option<(ast::ExprId, Span)>,
 		lifetime: ast::Lifetime,
 		view: Option<ast::ThingRng>,
@@ -335,7 +400,7 @@ impl TypeLow {
 
 		Success(
 			ctx.tin
-				.ty_ref_view(ctx.cre, kind, eff_ism, addr, hir_lt, view_mask),
+				.ty_ref_full(ctx.cre, kind, eff_ism, poly_mut, addr, hir_lt, view_mask),
 		)
 	}
 
@@ -823,10 +888,15 @@ impl TypeMatch {
 				}
 			}
 
+			(hir::TypeKind::DynTrait(t1), hir::TypeKind::DynTrait(t2)) => {
+				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+			}
+
 			(
 				hir::TypeKind::Ref {
 					kind: t1,
 					ism: t1_ism,
+					poly_mut: t1_poly,
 					addrspace: as1,
 					view: v1,
 					..
@@ -834,14 +904,19 @@ impl TypeMatch {
 				hir::TypeKind::Ref {
 					kind: t2,
 					ism: t2_ism,
+					poly_mut: t2_poly,
 					addrspace: as2,
 					view: v2,
 					..
 				},
 			) if if v1.is_partial() || v2.is_partial() {
 				hir::ViewMask::can_coerce(t2_ism, v2, t1_ism, v1)
+			} else if t1_poly {
+				t2_poly || t2_ism
+			} else if !t1_ism {
+				!t2_ism
 			} else {
-				t1_ism == t2_ism
+				t2_ism && !t2_poly
 			} => {
 				if HiddenSpace::same(ctx, sum, as1, as2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
@@ -1011,6 +1086,7 @@ impl TypeMatch {
 						hir::TypeKind::Ref {
 							kind: k1,
 							ism: ism_1,
+							poly_mut: poly_1,
 							addrspace: as1,
 							view: v1,
 							..
@@ -1018,11 +1094,12 @@ impl TypeMatch {
 						hir::TypeKind::Ref {
 							kind: k2,
 							ism: ism_2,
+							poly_mut: poly_2,
 							addrspace: as2,
 							view: v2,
 							..
 						},
-					) if ism_1 == ism_2 && v1 == v2 => {
+					) if ism_1 == ism_2 && poly_1 == poly_2 && v1 == v2 => {
 						if !HiddenSpace::same(ctx, sum, as1, as2)? {
 							ret_err!(
 								sum,

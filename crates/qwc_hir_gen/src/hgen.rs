@@ -298,7 +298,6 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::ItemStruct { path, .. }
 			| hir::TypeKind::ItemTuple { path, .. }
 			| hir::TypeKind::ItemTrait { path, .. }
-			| hir::TypeKind::ItemIface { path, .. }
 			| hir::TypeKind::ItemEnum { path, .. }
 			| hir::TypeKind::ItemFlag { path, .. }
 			| hir::TypeKind::ItemVariant { path, .. } => Some(path),
@@ -431,6 +430,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				view,
 				..
@@ -439,6 +439,8 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				self.space_name(sum, addrspace),
 				if view.is_partial() {
 					"{...} "
+				} else if poly_mut {
+					"?uniq "
 				} else if ism {
 					"uniq "
 				} else {
@@ -508,9 +510,8 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::Range(sub) => format!("..{}", self.type_name(sum, sub)),
 
 			// Trait
-			hir::TypeKind::ItemTrait { path, .. } | hir::TypeKind::ItemIface { path, .. } => {
-				self.nominal_name(sum, path)
-			}
+			hir::TypeKind::ItemTrait { path, .. } => self.nominal_name(sum, path),
+			hir::TypeKind::DynTrait(inner) => format!("dyn {}", self.type_name(sum, inner)),
 
 			hir::TypeKind::TraitFrom { trait_ty, hidden } => format!(
 				"{} $({})",

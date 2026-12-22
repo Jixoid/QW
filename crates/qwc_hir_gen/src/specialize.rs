@@ -203,7 +203,6 @@ impl<'a> Specialization<'a> {
 			| hir::TypeKind::InferInt(..)
 			| hir::TypeKind::InferFloat(..)
 			| hir::TypeKind::GenericRaw { .. }
-			| hir::TypeKind::ItemIface { .. }
 			| hir::TypeKind::Error => return id,
 
 			_ => {}
@@ -260,6 +259,7 @@ impl<'a> Specialization<'a> {
 			hir::TypeKind::Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				lifetime,
 				view,
@@ -267,7 +267,8 @@ impl<'a> Specialization<'a> {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 				let addr = addrspace.map(|id| self.sub_spec_expr(ctx, sum, id));
 
-				ctx.tin.ty_ref_view(ctx.cre, kind, ism, addr, lifetime, view)
+				ctx.tin
+					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addr, lifetime, view)
 			}
 
 			hir::TypeKind::Ptr {
@@ -499,10 +500,7 @@ impl<'a> Specialization<'a> {
 				reqs: convert!(ctx, reqs, |id| id, |&id| self.sub_spec_type(ctx, sum, id)),
 				path,
 			},
-			K::ItemIface { methods, path } => K::ItemIface {
-				methods: things(self, ctx, sum, methods),
-				path,
-			},
+			K::DynTrait(inner) => K::DynTrait(self.sub_spec_type(ctx, sum, inner)),
 			K::ItemEnum { repr, values, path } => K::ItemEnum {
 				repr: self.sub_spec_type(ctx, sum, repr),
 				values,

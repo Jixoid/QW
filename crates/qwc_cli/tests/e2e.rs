@@ -4664,3 +4664,304 @@ pub fun main() {
 	);
 	assert_eq!(code, 134);
 }
+
+
+#[test]
+fn e2e_phase6_variant_and_array_drop() {
+	let env = QwTestEnv::new("phase6_variant_array_drop");
+
+	let code = env.compile_and_run(
+		r#"
+use core::ops::Drop;
+use core::option::Option;
+
+![C]
+fun exit(code: i32);
+
+var SCORE: i32 = 0;
+
+struct Guard {
+	id: i32;
+}
+
+impl Guard: Drop {
+	fun drop(self) {
+		SCORE = SCORE + self.id;
+	}
+}
+
+variant Holder {
+	Empty,
+	One(Guard),
+	Pair((Guard, Guard)),
+}
+
+![entry]
+pub fun main() {
+	// 1. Option<Guard>: Some(+1), None(+0)
+	{
+		let _a: ?Guard = Option::<Guard>::Some(Guard { id: 1 });
+		let _b: ?Guard = Option::<Guard>::None;
+	}
+
+	// 2. Custom multi-case variant: One(+2), Pair(+4, +8), Empty(+0)
+	{
+		let _e = Holder::Empty;
+		let _o = Holder::One(Guard { id: 2 });
+		let _p = Holder::Pair(Guard { id: 4 }, Guard { id: 8 });
+	}
+
+	// 3. Fixed array [3]Guard: +16 + 32 + 64
+	{
+		let _arr: [Guard; 3] = [Guard { id: 16 }, Guard { id: 32 }, Guard { id: 64 }];
+	}
+
+	// Total: 1 + 2 + 4 + 8 + 16 + 32 + 64 = 127
+	exit(SCORE);
+}
+"#,
+	);
+	assert_eq!(code, 127);
+}
+
+
+#[test]
+fn e2e_phase6_unified_trait_and_dyn() {
+	let env = QwTestEnv::new("phase6_unified_trait_dyn");
+
+	// Positive: same `trait` used for static dispatch AND `&dyn Trait` / `&uniq dyn Trait`.
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+trait Counter {
+	fun get(&self) -> i32;
+	fun add(&uniq self, n: i32);
+}
+
+struct Boxed {
+	val: i32;
+}
+
+impl Boxed: Counter {
+	fun get(&self) -> i32 { self.val }
+	fun add(&uniq self, n: i32) { self.val = self.val + n; }
+}
+
+generic<T> reqs T: Counter {
+	fun accept_static(_x: &T) {}
+}
+
+fun read_dyn(x: &dyn Counter) -> i32 {
+	x.get()
+}
+
+fun bump_dyn(x: &uniq dyn Counter, n: i32) {
+	x.add(n);
+}
+
+![entry]
+pub fun main() {
+	var b = Boxed { val: 10 };
+	accept_static::<Boxed>(b.&);
+	let s = b.get();
+	bump_dyn(b.&uniq as &uniq dyn Counter, 15);
+	let d = read_dyn(b.& as &dyn Counter);
+	// s = 10, d = 25 -> 35
+	exit(s + d);
+}
+"#,
+	);
+	assert_eq!(code, 35);
+
+	// Negative 1: `dyn` on a non-trait (E0084).
+	env.check_err(
+		r#"
+struct Foo { x: i32; }
+pub fun bad(x: &dyn Foo) {}
+"#,
+		"E0084",
+	);
+
+	// Negative 2: `dyn` on a trait with a by-value `self` method (E0085).
+	env.check_err(
+		r#"
+trait Consumer {
+	fun consume(self) -> i32;
+}
+pub fun bad(x: &dyn Consumer) {}
+"#,
+		"E0085",
+	);
+
+	// Negative 3: `dyn` on a trait with a method returning `Self` (E0085).
+	env.check_err(
+		r#"
+trait Cloner {
+	fun clone_me(&self) -> Self;
+}
+pub fun bad(x: &dyn Cloner) {}
+"#,
+		"E0085",
+	);
+}
+
+
+#[test]
+fn e2e_phase6_poly_mut_and_sam_traits() {
+	let env = QwTestEnv::new("phase6_poly_mut_sam");
+
+	// Positive: `&?uniq self`, `&?uniq` free fn, SAM `Trait(receiver?, Args...) -> Ret?` (with optional `-> ()`).
+	let code = env.compile_and_run(
+		r#"
+![C]
+fun exit(code: i32);
+
+struct CellBox {
+	x: i32;
+}
+
+impl CellBox {
+	fun get(&?uniq self) -> &?uniq i32 {
+		self.x.&?uniq
+	}
+}
+
+fun id_ref(r: &?uniq i32) -> &?uniq i32 {
+	r
+}
+
+generic<A, R = ()> {
+	trait Mapper {
+		fun call(&?uniq self, a: A) -> R;
+	}
+}
+
+trait Action {
+	fun run(&self);
+}
+
+struct AddK {
+	k: i32;
+}
+
+impl AddK: Mapper<i32, i32> {
+	fun call(&?uniq self, a: i32) -> i32 {
+		self.k + a
+	}
+}
+
+var ACTION_RAN: i32 = 0;
+
+struct Ping {}
+
+impl Ping: Action {
+	fun run(&self) {
+		ACTION_RAN = 5;
+	}
+}
+
+generic<F> reqs F: Mapper(&, i32) -> i32 {
+	fun check_map_bound(_f: &F) {}
+}
+
+generic<A> reqs A: Action(&) {
+	fun check_action_bound(_a: &A) {}
+}
+
+fun invoke_dyn_map(f: &dyn Mapper(&, i32) -> i32, v: i32) -> i32 {
+	f.call(v)
+}
+
+fun invoke_dyn_action(a: &dyn Action(&)) {
+	a.run();
+}
+
+![entry]
+pub fun main() {
+	let imm = CellBox { x: 10 };
+	let r1: &i32 = imm.get();
+	let r1_id: &i32 = id_ref(r1);
+
+	var mutb = CellBox { x: 20 };
+	let r2: &uniq i32 = mutb.get();
+	r2.^ = 30;
+	let r2_id: &uniq i32 = id_ref(mutb.get());
+	r2_id.^ = r2_id.^ + 2;
+
+	// Explicit shared borrow of `var` via `&?uniq self`
+	let r3: &i32 = mutb.&.get();
+
+	let m = AddK { k: 7 };
+	check_map_bound::<AddK>(m.&);
+	let m1 = m.call(3);
+	let m2 = invoke_dyn_map(m.& as &dyn Mapper(&, i32) -> i32, 8);
+
+	let p = Ping {};
+	check_action_bound::<Ping>(p.&);
+	invoke_dyn_action(p.& as &dyn Action(&));
+
+	// r1_id=10, r3=32, m1=10, m2=15, ACTION_RAN=5 -> 72
+	exit(r1_id.^ + r3.^ + m1 + m2 + ACTION_RAN);
+}
+"#,
+	);
+	assert_eq!(code, 72);
+
+	// Negative 1: Taking `&?uniq` of an immutable `let` variable (E0089).
+	env.check_err(
+		r#"
+pub fun bad() {
+	let x: i32 = 1;
+	let _r = x.&?uniq;
+}
+"#,
+		"E0089",
+	);
+
+	// Negative 2: Cannot mutate through `&?uniq self`.
+	env.check_err(
+		r#"
+struct S { x: i32; }
+impl S {
+	fun bad(&?uniq self) {
+		self.x = 5;
+	}
+}
+"#,
+		"immutable",
+	);
+
+	// Negative 3: SAM syntax on a non-trait (E0086).
+	env.check_err(
+		r#"
+struct NotATrait { x: i32; }
+pub fun bad(x: &NotATrait(i32)) {}
+"#,
+		"E0086",
+	);
+
+	// Negative 4: SAM syntax on a 2-method trait (E0087).
+	env.check_err(
+		r#"
+trait TwoMethods {
+	fun a(&self);
+	fun b(&self);
+}
+pub fun bad(x: &dyn TwoMethods(&)) {}
+"#,
+		"E0087",
+	);
+
+	// Negative 5: Incompatible receiver in SAM syntax (E0088).
+	env.check_err(
+		r#"
+trait ReadOnly {
+	fun read(&self) -> i32;
+}
+pub fun bad(x: &dyn ReadOnly(&uniq) -> i32) {}
+"#,
+		"E0088",
+	);
+}

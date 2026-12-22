@@ -197,7 +197,7 @@ impl TypeInfo {
 			TypeKind::Str
 			| TypeKind::Slice(..)
 			| TypeKind::ItemTrait { .. }
-			| TypeKind::ItemIface { .. }
+			| TypeKind::DynTrait(..)
 			| TypeKind::TraitFrom { .. }
 			| TypeKind::GenericType { .. }
 			| TypeKind::GenericRaw { .. }
@@ -248,7 +248,7 @@ impl TypeInfo {
 				}
 				if self.has_path_or_origin(cre, deps, &self.structural_copy_paths, path) {
 					return owner.extra_get(cases).all(|cid| {
-						let hir::Thing::NamedType(_, cty) =
+						let (hir::Thing::Case(_, cty, _) | hir::Thing::NamedType(_, cty)) =
 							*krate_of(cre, deps, cid.cid()).get(cid)
 						else {
 							return true;
@@ -309,7 +309,8 @@ impl TypeInfo {
 				})
 			}
 			TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
-				let hir::Thing::NamedType(_, cty) = *krate_of(cre, deps, cid.cid()).get(cid)
+				let (hir::Thing::Case(_, cty, _) | hir::Thing::NamedType(_, cty)) =
+					*krate_of(cre, deps, cid.cid()).get(cid)
 				else {
 					return false;
 				};
@@ -368,7 +369,8 @@ impl TypeInfo {
 				})
 			}
 			TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
-				let hir::Thing::NamedType(_, cty) = *krate_of(cre, deps, cid.cid()).get(cid)
+				let (hir::Thing::Case(_, cty, _) | hir::Thing::NamedType(_, cty)) =
+					*krate_of(cre, deps, cid.cid()).get(cid)
 				else {
 					return false;
 				};
@@ -413,7 +415,8 @@ impl TypeInfo {
 				})
 			}
 			TypeKind::ItemVariant { cases, .. } => owner.extra_get(cases).any(|cid| {
-				let hir::Thing::NamedType(_, cty) = *krate_of(cre, deps, cid.cid()).get(cid)
+				let (hir::Thing::Case(_, cty, _) | hir::Thing::NamedType(_, cty)) =
+					*krate_of(cre, deps, cid.cid()).get(cid)
 				else {
 					return false;
 				};

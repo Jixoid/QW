@@ -15,11 +15,11 @@ pub struct String {
   ptr: ^mut u8;
   len: usize;
   cap: usize;
-  alloc: &uniq Allocator;
+  alloc: &uniq dyn Allocator;
 }
 
 impl String {
-  pub fun new(alloc: &uniq Allocator) -> Self {
+  pub fun new(alloc: &uniq dyn Allocator) -> Self {
     Self {
       ptr: unsafe { (0 as usize) as ^mut u8 },
       len: 0 as usize,
@@ -28,7 +28,7 @@ impl String {
     }
   }
 
-  pub fun with_capacity(alloc: &uniq Allocator, cap: usize) -> String {
+  pub fun with_capacity(alloc: &uniq dyn Allocator, cap: usize) -> String {
     if cap == (0 as usize) {
       ret String::new(alloc);
     }

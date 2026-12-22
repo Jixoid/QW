@@ -119,6 +119,7 @@ impl ExprParser {
 					kind: qwc_ast::TypeKind::Ref {
 						kind: inner,
 						ism,
+						poly_mut: false,
 						addrspace: None,
 						lifetime: qwc_ast::Lifetime::Elided,
 						view: None,

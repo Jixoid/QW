@@ -188,7 +188,6 @@ fn low_impl_validate(
 	implemented_types: Vec<(Ident, hir::TypeId, Span)>,
 ) -> Status<hir::ItemRng> {
 	let (trait_methods, trait_types, trait_reqs) = match ctx.get(trait_ty).kind {
-		hir::TypeKind::ItemIface { methods, .. } => (methods, None, None),
 		hir::TypeKind::ItemTrait {
 			methods,
 			types,
@@ -220,7 +219,6 @@ fn low_impl_validate(
 	if let Some(reqs) = trait_reqs {
 		for req in ctx.extra_get(reqs) {
 			match ctx.get(req).kind {
-				hir::TypeKind::ItemIface { .. } => {}
 				hir::TypeKind::ItemTrait { .. } => {}
 
 				hir::TypeKind::GenericRaw { .. } => ret_err!(

@@ -354,10 +354,13 @@ impl DumpHandler for Type {
 			ItemStruct { path, .. }
 			| ItemTuple { path, .. }
 			| ItemTrait { path, .. }
-			| ItemIface { path, .. }
 			| ItemEnum { path, .. }
 			| ItemFlag { path, .. }
 			| ItemVariant { path, .. } => path.dump(ctx, f, 0)?,
+			DynTrait(inner) => {
+				write!(f, "{} ", kw("dyn"))?;
+				inner.dump(ctx, f, indent)?;
+			}
 
 			Int(len, sig) => write!(f, "{}{len}", if sig { "i" } else { "u" })?,
 			ArchInt(sig) => write!(f, "{}", ty(if sig { "isize" } else { "usize" }))?,
@@ -371,6 +374,7 @@ impl DumpHandler for Type {
 			Ref {
 				kind,
 				ism,
+				poly_mut,
 				addrspace,
 				lifetime,
 				view,
@@ -389,6 +393,8 @@ impl DumpHandler for Type {
 				}
 				if view.is_partial() {
 					write!(f, "{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
+				} else if poly_mut {
+					write!(f, "{}", punct("?uniq "))?;
 				} else {
 					write!(f, "{}", punct(if ism { "uniq " } else { "" }))?;
 				}

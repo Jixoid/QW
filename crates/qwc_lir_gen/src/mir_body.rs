@@ -373,7 +373,7 @@ fn emit_drop_place(
 		}
 	}
 
-	// 2. Structural field/element drops (structs & tuples).
+	// 2. Structural field/element drops (structs, tuples, arrays, variants).
 	match ty_node.kind {
 		hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
 			let lir_struct_ty = TypeLow::low(ctx, sum, hir_ty)?;
@@ -388,34 +388,196 @@ fn emit_drop_place(
 					.collect()
 			};
 			for (idx, fty) in field_tys.into_iter().enumerate() {
-				let fptr = fbld
-					.emit(lir::Expr::Gep {
-						target: place_ptr,
-						kind: lir_struct_ty,
-						idx: idx as u32,
-					})
-					.unwrap();
-				emit_drop_place(ctx, sum, fbld, fptr.into(), fty)?;
+				if type_needs_drop(ctx, fty) {
+					let fptr = fbld
+						.emit(lir::Expr::Gep {
+							target: place_ptr,
+							kind: lir_struct_ty,
+							idx: idx as u32,
+						})
+						.unwrap();
+					emit_drop_place(ctx, sum, fbld, fptr.into(), fty)?;
+				}
 			}
 		}
 		hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => {
 			let lir_tuple_ty = TypeLow::low(ctx, sum, hir_ty)?;
 			let elem_tys: Vec<hir::TypeId> = ctx.get_krate(hir_ty.cid()).extra_get(elems).collect();
 			for (idx, ety) in elem_tys.into_iter().enumerate() {
-				let eptr = fbld
-					.emit(lir::Expr::Gep {
-						target: place_ptr,
-						kind: lir_tuple_ty,
-						idx: idx as u32,
-					})
+				if type_needs_drop(ctx, ety) {
+					let eptr = fbld
+						.emit(lir::Expr::Gep {
+							target: place_ptr,
+							kind: lir_tuple_ty,
+							idx: idx as u32,
+						})
+						.unwrap();
+					emit_drop_place(ctx, sum, fbld, eptr.into(), ety)?;
+				}
+			}
+		}
+		hir::TypeKind::Array(elem_hir_ty, _) => {
+			if type_needs_drop(ctx, elem_hir_ty) {
+				let lir_arr_ty = TypeLow::low(ctx, sum, hir_ty)?;
+				if let lir::TypeKind::Array(elem_lir_ty, count) = ctx.cre.get(lir_arr_ty).kind
+					&& count > 0
+				{
+					let idx_ty = ctx.tin.ty_arch_uint();
+					let idx_slot = fbld.build_alloca(idx_ty);
+					let zero = arch_uint_const(ctx, 0);
+					let limit = arch_uint_const(ctx, count);
+					let one = arch_uint_const(ctx, 1);
+					fbld.build_store(idx_slot, idx_ty, zero);
+
+					let head_bb = fbld.create_block();
+					let body_bb = fbld.create_block();
+					let exit_bb = fbld.create_block();
+					fbld.terminate(RawTerminator::Jump(head_bb));
+
+					fbld.switch_to(head_bb);
+					let cur = fbld.build_load(idx_slot, idx_ty);
+					let cond = lir::Expr::IntCondition {
+						op: lir::IntConditionOp::Lt,
+						flg2: lir::IntConditionFlg2::Unsigned,
+						kind: idx_ty,
+						lhs: cur,
+						rhs: limit,
+					}
+					.emit(fbld)
 					.unwrap();
-				emit_drop_place(ctx, sum, fbld, eptr.into(), ety)?;
+					fbld.terminate(RawTerminator::Branch {
+						cond: cond.into(),
+						then_bb: body_bb,
+						else_bb: exit_bb,
+					});
+
+					fbld.switch_to(body_bb);
+					let eptr = fbld
+						.emit(lir::Expr::GepDyn {
+							target: place_ptr,
+							kind: elem_lir_ty,
+							idx: cur,
+						})
+						.unwrap();
+					emit_drop_place(ctx, sum, fbld, eptr.into(), elem_hir_ty)?;
+					let next = lir::Expr::IntArithmetic {
+						op: lir::IntArithmeticOp::Add,
+						flg: lir::IntArithmeticFlg::Overflow,
+						flg2: lir::IntArithmeticFlg2::Unsigned,
+						kind: idx_ty,
+						lhs: cur,
+						rhs: one,
+					}
+					.emit(fbld)
+					.unwrap();
+					fbld.build_store(idx_slot, idx_ty, next.into());
+					fbld.terminate(RawTerminator::Jump(head_bb));
+
+					fbld.switch_to(exit_bb);
+				}
+			}
+		}
+		hir::TypeKind::ItemVariant { .. } => {
+			let payloads = crate::niche::variant_payloads(ctx, hir_ty);
+			if payloads.iter().any(|&pty| type_needs_drop(ctx, pty)) {
+				let shape = crate::VariantShape::of(ctx, sum, hir_ty)?;
+				let done_bb = fbld.create_block();
+				for (case_idx, pty) in payloads.into_iter().enumerate() {
+					if !type_needs_drop(ctx, pty) {
+						continue;
+					}
+					let is_case = shape.is(ctx, fbld, place_ptr, case_idx as u32);
+					let drop_bb = fbld.create_block();
+					let next_bb = fbld.create_block();
+					fbld.terminate(RawTerminator::Branch {
+						cond: is_case,
+						then_bb: drop_bb,
+						else_bb: next_bb,
+					});
+
+					fbld.switch_to(drop_bb);
+					let pty_lir = TypeLow::low(ctx, sum, pty)?;
+					if !is_zst_hir(ctx, pty) && !ctx.cre.get(pty_lir).layout.is_zst() {
+						let payload_val = shape.payload(ctx, fbld, place_ptr, case_idx as u32);
+						let slot = fbld.build_alloca(pty_lir);
+						fbld.build_store(slot, pty_lir, payload_val);
+						emit_drop_place(ctx, sum, fbld, slot, pty)?;
+					}
+					if !fbld.is_current_terminated() {
+						fbld.terminate(RawTerminator::Jump(done_bb));
+					}
+
+					fbld.switch_to(next_bb);
+				}
+				fbld.terminate(RawTerminator::Jump(done_bb));
+				fbld.switch_to(done_bb);
 			}
 		}
 		_ => {}
 	}
 
 	Success(())
+}
+
+fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
+	match ctx.cre.get(ctx.tin.ty_arch_uint()).layout.size() {
+		Some(4) => Value::Const(lir::Const::I32(val as u32)),
+		_ => Value::Const(lir::Const::I64(val)),
+	}
+}
+
+fn type_needs_drop(ctx: &Ctx, hir_ty: hir::TypeId) -> bool {
+	let mut visiting = rustc_hash::FxHashSet::default();
+	type_needs_drop_inner(ctx, hir_ty, &mut visiting)
+}
+
+fn type_needs_drop_inner(
+	ctx: &Ctx,
+	hir_ty: hir::TypeId,
+	visiting: &mut rustc_hash::FxHashSet<hir::TypeId>,
+) -> bool {
+	if !visiting.insert(hir_ty) {
+		return false;
+	}
+	let Some(mir_krate) = ctx.mir else {
+		return false;
+	};
+	let ty_node = *ctx.get(hir_ty);
+	if let Some(path) = ty_node.path() {
+		let has_drop = mir_krate.drop_fns.contains_key(&path)
+			|| if let hir::DefPath::Spec { origin, .. } = *ctx.get(path) {
+				let orig_path = match origin {
+					hir::SpecOrigin::Item(id) => Some(ctx.get(id).path),
+					hir::SpecOrigin::Type(id) => ctx.get(id).path(),
+				};
+				orig_path.is_some_and(|p| mir_krate.drop_fns.contains_key(&p))
+			} else {
+				false
+			};
+		if has_drop {
+			return true;
+		}
+	}
+	match ty_node.kind {
+		hir::TypeKind::Array(elem, _) | hir::TypeKind::Range(elem) => {
+			type_needs_drop_inner(ctx, elem, visiting)
+		}
+		hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => ctx
+			.get_krate(hir_ty.cid())
+			.extra_get(elems)
+			.any(|e| type_needs_drop_inner(ctx, e, visiting)),
+		hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
+			let krate = ctx.get_krate(hir_ty.cid());
+			krate.extra_get(fields).any(|fid| match *krate.get(fid) {
+				hir::Thing::NamedType(_, fty) => type_needs_drop_inner(ctx, fty, visiting),
+				_ => false,
+			})
+		}
+		hir::TypeKind::ItemVariant { .. } => crate::niche::variant_payloads(ctx, hir_ty)
+			.into_iter()
+			.any(|pty| type_needs_drop_inner(ctx, pty, visiting)),
+		_ => false,
+	}
 }
 
 fn operand_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], op: &hmir::Operand) -> hir::TypeId {

@@ -58,6 +58,7 @@ pub enum UnaryOp {
 
 	Ref {
 		ism: bool,
+		poly_mut: bool,
 		view: Option<ThingRng>, /* ViewField */
 	},
 	Addr,

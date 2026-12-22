@@ -986,23 +986,34 @@ pub fn call_with(
 			unreachable!()
 		};
 
-		// Check `&mut self` mutability requirement
+		// Check `&uniq self` / `&?uniq self` mutability requirement
+		let mut dyn_poly_resolved: Option<(bool, bool)> = None;
 		if let Some(sk) = self_kind
-			&& let hir::TypeKind::Ref { ism: need_mut, .. } = ctx.get(sk).kind
-			&& let hir::TypeKind::Ref { ism: have_mut, .. } = ctx.get(ctx.cre.get(this).ety).kind
-			&& need_mut
-			&& !have_mut
+			&& let hir::TypeKind::Ref {
+				ism: need_mut,
+				poly_mut: need_poly,
+				..
+			} = ctx.get(sk).kind
+			&& let hir::TypeKind::Ref {
+				ism: have_mut,
+				poly_mut: have_poly,
+				..
+			} = ctx.get(ctx.cre.get(this).ety).kind
 		{
-			ret_err!(
-				sum,
-				Message::error(
-					MISMATCHED_TYPES.args(&[
-						&format!("&mut {}", ctx.type_name(sum, iface_ty)),
-						&ctx.type_name(sum, ctx.cre.get(this).ety),
-					]),
-					Label::new_pos(ctx.cre.get(this).pos)
-				)
-			);
+			if need_poly {
+				dyn_poly_resolved = Some((have_mut, have_poly));
+			} else if need_mut && !have_mut {
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[
+							&format!("&uniq {}", ctx.type_name(sum, iface_ty)),
+							&ctx.type_name(sum, ctx.cre.get(this).ety),
+						]),
+						Label::new_pos(ctx.cre.get(this).pos)
+					)
+				);
+			}
 		}
 
 		let expected_params: Vec<hir::TypeId> = {
@@ -1037,6 +1048,12 @@ pub fn call_with(
 			TypeMatch::matches(ctx, sum, param_ty, arg_ty, arg_pos, None)?;
 		}
 
+		let final_ret = if let Some((r_ism, r_poly)) = dyn_poly_resolved {
+			instantiate_poly_mut(ctx, ret_ty, r_ism, r_poly)
+		} else {
+			ret_ty
+		};
+
 		let args_rng = ctx.cre.extra(&user_args);
 		return hir::Expr {
 			kind: hir::ExprKind::IfaceCall {
@@ -1048,7 +1065,7 @@ pub fn call_with(
 			},
 			category: ExprCategory::RValue,
 			pos,
-			ety: ret_ty,
+			ety: final_ret,
 		}
 		.push_ok(ctx.cre);
 	}
@@ -1112,6 +1129,7 @@ pub fn call_with(
 
 
 	// Self Check
+	let mut poly_resolved: Option<(bool, bool)> = None;
 	let explicit_self = match (self_kind, this) {
 		(None, None) => false,
 
@@ -1123,52 +1141,80 @@ pub fn call_with(
 			if let hir::TypeKind::Ref {
 				kind: expected_inner,
 				ism: need_mut,
+				poly_mut: need_poly,
 				view: expected_view,
-				..
+				addrspace: expected_as,
+				lifetime: expected_lt,
 			} = ctx.get(kind).kind
 			{
 				match ctx.get(this_ty).kind {
 					hir::TypeKind::Ref {
 						kind: have_inner,
 						ism: have_mut,
+						poly_mut: have_poly,
 						view: have_view,
 						..
 					} => {
-						let ok = if expected_view.is_partial() || have_view.is_partial() {
-							hir::ViewMask::can_coerce(have_mut, have_view, need_mut, expected_view)
+						if need_poly {
+							poly_resolved = Some((have_mut, have_poly));
 						} else {
-							!(need_mut && !have_mut)
-						};
-						if !ok {
-							ret_err!(
-								sum,
-								Message::error(
-									MISMATCHED_TYPES
-										.args(&[&ctx.type_name(sum, kind), &ctx.type_name(sum, this_ty),]),
-									Label::new_pos(this_pos)
-								)
-							);
+							let ok = if expected_view.is_partial() || have_view.is_partial() {
+								hir::ViewMask::can_coerce(have_mut, have_view, need_mut, expected_view)
+							} else {
+								!(need_mut && !have_mut)
+							};
+							if !ok {
+								ret_err!(
+									sum,
+									Message::error(
+										MISMATCHED_TYPES
+											.args(&[&ctx.type_name(sum, kind), &ctx.type_name(sum, this_ty),]),
+										Label::new_pos(this_pos)
+									)
+								);
+							}
 						}
 						TypeMatch::matches(ctx, sum, expected_inner, have_inner, this_pos, None)?;
 					}
 					_ => {
 						TypeMatch::matches(ctx, sum, expected_inner, this_ty, this_pos, None)?;
-						if need_mut && let Some(place) = super::ImmPlace::to_mut(ctx, sum, this_expr)? {
-							this_expr = place;
-						}
-						if need_mut && ctx.cre.get(this_expr).category != ExprCategory::LValueMut {
-							ret_err!(
-								sum,
-								Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(this_pos))
+						if need_poly {
+							let auto_mut = ctx.cre.get(this_expr).category == ExprCategory::LValueMut;
+							poly_resolved = Some((auto_mut, false));
+							let ref_ty = ctx.tin.ty_ref_full(
+								ctx.cre,
+								expected_inner,
+								auto_mut,
+								false,
+								expected_as,
+								expected_lt,
+								expected_view,
 							);
+							this_expr = hir::Expr {
+								kind: hir::ExprKind::Ref(this_expr, auto_mut),
+								category: ExprCategory::RValue,
+								pos: this_pos,
+								ety: ref_ty,
+							}
+							.push(ctx.cre);
+						} else {
+							if need_mut && let Some(place) = super::ImmPlace::to_mut(ctx, sum, this_expr)? {
+								this_expr = place;
+							}
+							if need_mut && ctx.cre.get(this_expr).category != ExprCategory::LValueMut {
+								ret_err!(
+									sum,
+									Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(this_pos))
+								);
+							}
+							this_expr = hir::Expr {
+								kind: hir::ExprKind::Ref(this_expr, need_mut),
+								category: ExprCategory::RValue,
+								pos: this_pos,
+								ety: kind,
+							}
+							.push(ctx.cre);
 						}
-						this_expr = hir::Expr {
-							kind: hir::ExprKind::Ref(this_expr, need_mut),
-							category: ExprCategory::RValue,
-							pos: this_pos,
-							ety: kind,
-						}
-						.push(ctx.cre);
 					}
 				}
 			} else {
@@ -1239,13 +1285,13 @@ pub fn call_with(
 	if explicit_self {
 		let self_arg = user_args[0];
 		let self_ty = ctx.cre.get(self_arg).ety;
-		TypeMatch::matches(
+		match_arg_with_poly(
 			ctx,
 			sum,
 			self_kind.unwrap(),
 			self_ty,
 			ctx.cre.get(self_arg).pos,
-			None,
+			&mut poly_resolved,
 		)?;
 
 		for (&supp_hir, trt) in izip!(&user_args[1..], ctx.extra_get(trait_args)) {
@@ -1255,7 +1301,14 @@ pub fn call_with(
 
 			let supp_ty = ctx.cre.get(supp_hir).ety;
 
-			TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
+			match_arg_with_poly(
+				ctx,
+				sum,
+				trt_ty,
+				supp_ty,
+				ctx.cre.get(supp_hir).pos,
+				&mut poly_resolved,
+			)?;
 		}
 	} else {
 		for (&supp_hir, trt) in izip!(&user_args, ctx.extra_get(trait_args)) {
@@ -1265,9 +1318,22 @@ pub fn call_with(
 
 			let supp_ty = ctx.cre.get(supp_hir).ety;
 
-			TypeMatch::matches(ctx, sum, trt_ty, supp_ty, ctx.cre.get(supp_hir).pos, None)?;
+			match_arg_with_poly(
+				ctx,
+				sum,
+				trt_ty,
+				supp_ty,
+				ctx.cre.get(supp_hir).pos,
+				&mut poly_resolved,
+			)?;
 		}
 	}
+
+	let trait_ret = if let Some((r_ism, r_poly)) = poly_resolved {
+		instantiate_poly_mut(ctx, trait_ret, r_ism, r_poly)
+	} else {
+		trait_ret
+	};
 
 
 	let all_args = ctx.cre.extra_get(args_hir).collect_vec();
@@ -1287,6 +1353,84 @@ pub fn call_with(
 	};
 
 	Success(ctx.cre.push(this))
+}
+
+fn match_arg_with_poly(
+	ctx: &Ctx,
+	sum: &mut Summary,
+	expected: hir::TypeId,
+	actual: hir::TypeId,
+	pos: Span,
+	poly_resolved: &mut Option<(bool, bool)>,
+) -> Status<()> {
+	if let (
+		hir::TypeKind::Ref {
+			kind: exp_inner,
+			poly_mut: true,
+			..
+		},
+		hir::TypeKind::Ref {
+			kind: act_inner,
+			ism: act_ism,
+			poly_mut: act_poly,
+			..
+		},
+	) = (ctx.get(expected).kind, ctx.get(actual).kind)
+	{
+		match *poly_resolved {
+			None => *poly_resolved = Some((act_ism, act_poly)),
+			Some((prev_ism, prev_poly)) => {
+				// Intersection: unique only if all poly args are unique.
+				*poly_resolved = Some((prev_ism && act_ism, prev_poly && act_poly));
+			}
+		}
+		return TypeMatch::matches(ctx, sum, exp_inner, act_inner, pos, None);
+	}
+	TypeMatch::matches(ctx, sum, expected, actual, pos, None)
+}
+
+fn instantiate_poly_mut(
+	ctx: &mut Ctx,
+	ty: hir::TypeId,
+	resolved_ism: bool,
+	resolved_poly: bool,
+) -> hir::TypeId {
+	match ctx.get(ty).kind {
+		hir::TypeKind::Ref {
+			kind,
+			poly_mut: true,
+			addrspace,
+			lifetime,
+			view,
+			..
+		} => {
+			let inner = instantiate_poly_mut(ctx, kind, resolved_ism, resolved_poly);
+			ctx.tin.ty_ref_full(
+				ctx.cre,
+				inner,
+				resolved_ism,
+				resolved_poly,
+				addrspace,
+				lifetime,
+				view,
+			)
+		}
+		hir::TypeKind::Tuple(rng) => {
+			let orig: Vec<hir::TypeId> = ctx.extra_get(rng).collect();
+			let elems: Vec<hir::TypeId> = orig
+				.into_iter()
+				.map(|t| instantiate_poly_mut(ctx, t, resolved_ism, resolved_poly))
+				.collect();
+			let new_rng = ctx.cre.extra(&elems);
+			hir::Type {
+				kind: hir::TypeKind::Tuple(new_rng),
+				layout: ctx.get(ty).layout,
+				attr: ctx.get(ty).attr,
+			}
+			.push(ctx.cre)
+		}
+		_ => ty,
+	}
 }
 
 

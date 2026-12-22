@@ -484,7 +484,11 @@ impl SymbLow {
 		methods: hir::ItemRng,
 	) -> Status<()> {
 		let is_iface = trait_ty
-			.map(|id| matches!(ctx.get(id).kind, hir::TypeKind::ItemIface { .. }))
+			.map(|id| {
+				!ctx.dialect
+					.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+					&& is_dyn_compatible_trait(ctx, id)
+			})
 			.unwrap_or(false);
 		let is_trait = trait_ty.is_some();
 
@@ -753,6 +757,7 @@ fn compute_param_aliases(
 				// Partial borrow views share the base struct pointer across disjoint fields;
 				// never emit `noalias` or `readonly` on the whole struct pointer!
 				hir::TypeKind::Ref { view, .. } if view.is_partial() => mir::ParamAlias::None,
+				hir::TypeKind::Ref { poly_mut: true, .. } => mir::ParamAlias::None,
 				hir::TypeKind::Ref { ism: true, .. } => mir::ParamAlias::NoAlias,
 				hir::TypeKind::Ref {
 					kind: inner,
@@ -769,6 +774,33 @@ fn compute_param_aliases(
 			}
 		})
 		.collect()
+}
+
+fn is_dyn_compatible_trait(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
+	let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+		return false;
+	};
+	let krate = ctx.get_krate(trait_ty.cid());
+	let mut any = false;
+	for mid in krate.extra_get(methods) {
+		any = true;
+		let hir::Thing::NamedType(_, fn_ty) = *krate.get(mid) else {
+			return false;
+		};
+		let hir::TypeKind::Fun {
+			self_kind, ret, ..
+		} = ctx.get(fn_ty).kind
+		else {
+			return false;
+		};
+		if !self_kind.is_some_and(|st| matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. })) {
+			return false;
+		}
+		if matches!(ctx.get(ret).kind, hir::TypeKind::GenericSelfType) {
+			return false;
+		}
+	}
+	any
 }
 
 fn hir_krate<'a>(ctx: &'a Ctx, cid: hir::CID) -> &'a hir::Krate {
