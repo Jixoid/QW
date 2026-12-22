@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+use crate::marker::*;
+use crate::option::*;
+
+
+// An integer that is never zero, so `?NonZero<T>` is as large as `T`.
+generic<T> {
+	![lang = "type::NonZero"]
+	pub struct NonZero {
+		value: T;
+	}
+}
+
+generic<T> {
+	impl NonZero<T>: Copy {}
+}
+
+generic<T> {
+	impl NonZero<T> {
+		// None if `value` is zero, which is how `?NonZero<T>` holds none.
+		pub fun new(value: T) -> ?NonZero<T> {
+			unsafe { (value.& as ^T as ^?NonZero<T>).^ }
+		}
+
+		pub fun get(self) -> T {
+			self.value
+		}
+	}
+}

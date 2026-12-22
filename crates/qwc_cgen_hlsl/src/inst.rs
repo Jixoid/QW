@@ -275,11 +275,11 @@ pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
 	Ok(match c {
 		C::Unit => "0u".to_string(),
 		C::Bool(b) => if b { "true" } else { "false" }.to_string(),
-		C::I8(v) => format!("int({})", v as i8),
-		C::I16(v) => format!("int({})", v as i16),
-		C::I32(v) => format!("int({})", v as i32),
-		C::I64(v) => format!("int64_t({})", v as i64),
-		C::I128(_) => return Err("HLSL: 128-bit integer is not supported".to_string()),
+		C::Int { bits: 8, val } => format!("int({})", val as i8),
+		C::Int { bits: 16, val } => format!("int({})", val as i16),
+		C::Int { bits: 32, val } => format!("int({})", val as i32),
+		C::Int { bits: 64, val } => format!("int64_t({})", val as i64),
+		C::Int { bits, .. } => return Err(format!("HLSL: {bits}-bit integer is not supported")),
 		C::F16(v) => format!("min16float({v})"),
 		C::F32(v) => {
 			let f = f32::from_bits(v.to_bits() as u32);
@@ -402,7 +402,7 @@ pub fn emit_inst(
 			fctx.ssa_ty.insert(dest.get(), kind);
 		}
 
-		E::HeapLoad { target, kind } => {
+		E::HeapLoad { target, kind, .. } => {
 			let ptr = fctx.ptr_of(m, target)?;
 			match ptr {
 				HlslPtr::Local { expr, .. } => {
@@ -488,11 +488,7 @@ pub fn emit_inst(
 			}
 		}
 
-		E::HeapStore {
-			target,
-			kind: _,
-			value,
-		} => {
+		E::HeapStore { target, value, .. } => {
 			let ptr = fctx.ptr_of(m, target)?;
 			let val_expr = fctx.value_expr(m, value)?;
 			match ptr {
@@ -900,6 +896,7 @@ pub fn emit_inst(
 			let v = fctx.value_expr(m, val)?;
 			let expr = match op {
 				mir::IntUnaryOp::Neg => format!("(-{v})"),
+				mir::IntUnaryOp::SwapBytes => return Err("HLSL has no byte swap".to_string()),
 				mir::IntUnaryOp::Not => {
 					if matches!(cre.get(kind).kind, TypeKind::Bool) {
 						format!("(!{v})")
@@ -1196,15 +1193,9 @@ pub fn emit_inst(
 				}
 				mir::TexOp::Gather => {
 					let gather_fn = match arg_vals.get(3) {
-						Some(Value::Const(mir::Const::I32(1) | mir::Const::I8(1) | mir::Const::I16(1))) => {
-							"GatherGreen"
-						}
-						Some(Value::Const(mir::Const::I32(2) | mir::Const::I8(2) | mir::Const::I16(2))) => {
-							"GatherBlue"
-						}
-						Some(Value::Const(mir::Const::I32(3) | mir::Const::I8(3) | mir::Const::I16(3))) => {
-							"GatherAlpha"
-						}
+						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 1 })) => "GatherGreen",
+						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 2 })) => "GatherBlue",
+						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 3 })) => "GatherAlpha",
 						_ => "GatherRed",
 					};
 					bind(
@@ -1249,11 +1240,13 @@ pub fn emit_inst(
 			}
 		}
 
+		E::AtomicFence(_) => return Err("HLSL has no atomic fences".to_string()),
 		E::Atomic {
 			op,
 			kind,
 			ptr,
 			args,
+			..
 		} => {
 			let arg_exprs: Vec<String> = cre
 				.extra_get(args)

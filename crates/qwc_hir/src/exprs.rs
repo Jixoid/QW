@@ -39,6 +39,13 @@ pub enum Const {
 	I64(i64),
 	I128(i128),
 
+	/// An integer of any other width, as its two's complement bits.
+	Int {
+		bits: u16,
+		signed: bool,
+		val: u128,
+	},
+
 	// Float
 	F16(ieee::Half),
 	F32(ieee::Single),
@@ -47,6 +54,78 @@ pub enum Const {
 
 	// Array
 	Array(TypeId, ExprRng /* must be const */),
+}
+
+impl Const {
+	/// The unsigned integer `val` of `bits` bits, if it fits.
+	pub fn uint(bits: u16, val: u128) -> Option<Self> {
+		if bits < 128 && val >> bits != 0 {
+			return None;
+		}
+		Some(match bits {
+			8 => Const::U8(val as u8),
+			16 => Const::U16(val as u16),
+			32 => Const::U32(val as u32),
+			64 => Const::U64(val as u64),
+			128 => Const::U128(val),
+			_ => Const::Int {
+				bits,
+				signed: false,
+				val,
+			},
+		})
+	}
+
+	/// The integer `val` of `bits` bits, if it fits.
+	pub fn int(bits: u16, signed: bool, val: i128) -> Option<Self> {
+		if !signed {
+			return Self::uint(bits, u128::try_from(val).ok()?);
+		}
+		let unused = 128 - bits as u32;
+		if (val << unused) >> unused != val {
+			return None;
+		}
+		Some(match bits {
+			8 => Const::I8(val as i8),
+			16 => Const::I16(val as i16),
+			32 => Const::I32(val as i32),
+			64 => Const::I64(val as i64),
+			128 => Const::I128(val),
+			_ => Const::Int {
+				bits,
+				signed: true,
+				val: (val as u128) << unused >> unused,
+			},
+		})
+	}
+
+	/// The two's complement bits of an integer.
+	pub fn int_bits(self) -> Option<u128> {
+		Some(match self {
+			Const::U8(v) => v as u128,
+			Const::U16(v) => v as u128,
+			Const::U32(v) => v as u128,
+			Const::U64(v) => v as u128,
+			Const::U128(v) => v,
+			Const::I8(v) => v as u8 as u128,
+			Const::I16(v) => v as u16 as u128,
+			Const::I32(v) => v as u32 as u128,
+			Const::I64(v) => v as u64 as u128,
+			Const::I128(v) => v as u128,
+			Const::Int { val, .. } => val,
+			_ => return None,
+		})
+	}
+
+	/// The value of a `Const::Int`.
+	pub fn sign_extend(bits: u16, signed: bool, val: u128) -> i128 {
+		let unused = 128 - bits as u32;
+		if signed {
+			((val << unused) as i128) >> unused
+		} else {
+			val as i128
+		}
+	}
 }
 
 
@@ -135,7 +214,28 @@ pub enum VecOp {
 }
 
 
-/// An atomic operation on the memory of its first argument, which `args` reaches as a place.
+/// How an atomic operation orders the accesses around it, as in C++.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum AtomicOrdering {
+	Relaxed,
+	Acquire,
+	Release,
+	AcqRel,
+	SeqCst,
+}
+
+impl AtomicOrdering {
+	pub const ALL: [Self; 5] = [
+		Self::Relaxed,
+		Self::Acquire,
+		Self::Release,
+		Self::AcqRel,
+		Self::SeqCst,
+	];
+}
+
+/// An atomic operation on the memory of its first argument, which `args` reaches as a place in
+/// GPU dialects and through a reference elsewhere.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum AtomicOp {
 	Load,
@@ -255,7 +355,7 @@ pub enum ExprKind {
 
 	// Addr
 	Ref(ExprId, bool /* ism */),
-	Deref(ExprId),
+	Deref(ExprId, bool),
 
 	// Ref
 	GlobalRef(ItemId),
@@ -272,6 +372,7 @@ pub enum ExprKind {
 		stmt: ExprRng,
 		expr: Option<ExprId>,
 	},
+	/// A block whose loads and stores through references and pointers are volatile.
 
 	// TypeOf
 	TypeOf {
@@ -376,6 +477,7 @@ pub enum ExprKind {
 	Index {
 		target: ExprId,
 		index: ExprId,
+		volatile: bool,
 	},
 	CombinatedInit {
 		kind: TypeId,
@@ -415,6 +517,7 @@ pub enum ExprKind {
 
 	IntNeg(ExprId),
 	IntNot(ExprId),
+	IntSwapBytes(ExprId),
 	IntAbs(ExprId),
 	IntMin(ExprId, ExprId),
 	IntMax(ExprId, ExprId),
@@ -451,8 +554,12 @@ pub enum ExprKind {
 	GpuBarrier(Barrier),
 	Atomic {
 		op: AtomicOp,
+		order: AtomicOrdering,
+		/// The order of a `CompareExchange` that writes nothing.
+		fail_order: AtomicOrdering,
 		args: ExprRng,
 	},
+	AtomicFence(AtomicOrdering),
 	Subgroup {
 		op: SubgroupOp,
 		args: ExprRng,
@@ -540,6 +647,7 @@ impl ExprKind {
 			| GpuBuiltin(..)
 			| GpuDiscard
 			| GpuBarrier(..)
+			| AtomicFence(..)
 			| Continue { .. }
 			| BoundIfaceMethod { .. } => {}
 
@@ -548,7 +656,7 @@ impl ExprKind {
 
 			GenericRaw { kind: x, .. }
 			| Ref(x, _)
-			| Deref(x)
+			| Deref(x, _)
 			| Let { init: x, .. }
 			| Return(x)
 			| FatPtrLen(x)
@@ -557,6 +665,7 @@ impl ExprKind {
 			| Field { target: x, .. }
 			| IntNeg(x)
 			| IntNot(x)
+			| IntSwapBytes(x)
 			| IntAbs(x)
 			| FloatNeg(x)
 			| FloatAbs(x)
@@ -581,6 +690,7 @@ impl ExprKind {
 			| Index {
 				target: a,
 				index: b,
+				..
 			}
 			| IntArithmetic { lhs: a, rhs: b, .. }
 			| AssignIntArithmetic { lhs: a, rhs: b, .. }

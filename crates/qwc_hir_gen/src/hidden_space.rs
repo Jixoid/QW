@@ -245,7 +245,7 @@ impl HiddenSpace {
 				};
 				Some(Self::const_space(ctx, space))
 			}
-			hir::ExprKind::Deref(inner) => {
+			hir::ExprKind::Deref(inner, _) => {
 				let inner_ty = ctx.resolve_infer(ctx.cre.get(inner).ety);
 				match ctx.get(inner_ty).kind {
 					hir::TypeKind::Ref { addrspace, .. } | hir::TypeKind::Ptr { addrspace, .. } => addrspace,

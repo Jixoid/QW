@@ -115,6 +115,42 @@ impl QwTestEnv {
 			.expect("compiled binary terminated by signal")
 	}
 
+	/// The LLVM IR of `src`.
+	fn llvm_ir(&self, src: &str) -> String {
+		let main_path = self.write_src("main.qw", src);
+		let outdir = self.dir.join("out");
+		fs::create_dir_all(&outdir).unwrap();
+
+		let out = Command::new(Self::qw_bin())
+			.args([
+				"compile",
+				"--path",
+				main_path.to_str().unwrap(),
+				"--outdir",
+				outdir.to_str().unwrap(),
+				"--no-link",
+				"--dump",
+				"target",
+			])
+			.output()
+			.expect("failed to execute QW compiler");
+		assert!(
+			out.status.success(),
+			"compilation failed.\nstderr:\n{}",
+			String::from_utf8_lossy(&out.stderr)
+		);
+		fs::read_to_string(outdir.join("out.ll")).unwrap()
+	}
+
+	/// The part of `ir` that defines the function whose symbol contains `name`.
+	fn ir_fn<'a>(ir: &'a str, name: &str) -> &'a str {
+		ir.split("\ndefine ")
+			.skip(1)
+			.find(|def| def.lines().next().unwrap().contains(name))
+			.and_then(|def| def.split("\n}").next())
+			.unwrap_or_else(|| panic!("no function `{name}` in:\n{ir}"))
+	}
+
 	fn compile_and_status(&self, src: &str) -> ExitStatus {
 		let main_path = self.write_src("main.qw", src);
 		let outdir = self.dir.join("out");
@@ -4964,4 +5000,554 @@ pub fun bad(x: &dyn ReadOnly(&uniq) -> i32) {}
 "#,
 		"E0088",
 	);
+}
+
+/// Integers of any width: arithmetic, casts, layout, struct fields and enum bases.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_int_widths() {
+	let env = QwTestEnv::new("phase7_int_widths");
+	let code = env.compile_and_run(
+		r#"
+use core::sync::atomic::*;
+use core::ptr::Volatile;
+![C] fun exit(code: i32);
+enum Color: u12 { Red = 0, Big = 4000, }
+![entry] pub fun main() {
+	let one: u1 = 1;
+	let m: i7 = -63;
+	let big: u100 = 0x1_0000_0000_0000_0000_0000;
+	let z = (big >> 80) as u32;
+	if z != 1 { exit(1); }
+	if (m as i32) != -63 { exit(2); }
+	if one != 1 { exit(3); }
+	if core::size_of::<u100>() != 16 { exit(4); }
+	if core::size_of::<u12>() != 2 { exit(5); }
+	if core::size_of::<?u12>() != 4 { exit(6); }
+	let trunc = 0x1fff as u32 as u12;
+	if trunc != 0xfff { exit(7); }
+	let sx = (m as i12) as i32;
+	if sx != -63 { exit(8); }
+	let c = Color::Big;
+	if (c as u12) != 4000 { exit(9); }
+	if m > 3 { exit(10); }
+	if (m >> 1) != -32 { exit(11); }
+	if (-m) != 63 { exit(12); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Odd widths in struct fields, with suffixes and compound assignment.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_int_width_fields() {
+	let env = QwTestEnv::new("phase7_int_width_fields");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+struct S { a: u12; b: i48; }
+![entry] pub fun main() {
+	let x: u12 = 4000;
+	let y: u12 = x + 95_u12;
+	var n: i48 = -5;
+	n += 10;
+	let s = S { a: y, b: n };
+	if s.a == 4095 && s.b == 5 && (y as i32) == 4095 { exit(42); }
+	exit(1);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Endian integers keep their byte order in memory.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_endian() {
+	let env = QwTestEnv::new("phase7_endian");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+struct Hdr { len: u16be; sum: u16be; id: u32le; }
+![entry] pub fun main() {
+	let h = Hdr { len: u16be::from_native(0x1234), sum: u16be::from_native(1), id: u32le::from_native(0x11223344) };
+	let p = unsafe { h.& as ^Hdr as ^u8 };
+	let b0 = unsafe { p.^ };
+	if b0 != 0x12 { exit(1); }
+	if h.len.to_native() != 0x1234 { exit(2); }
+	let q = unsafe { h.id.& as ^u32le as ^u8 };
+	if unsafe { q.^ } != 0x44 { exit(3); }
+	if h.id.to_native() != 0x11223344 { exit(4); }
+	if h.sum == h.len { exit(5); }
+	let i = i64be::from_native(-2);
+	if i.to_native() != -2 { exit(6); }
+	let s: u32 = 0x01020304;
+	if s.swap_bytes() != 0x04030201 { exit(7); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Widths out of range, and no implicit conversion between widths or byte orders.
+#[test]
+fn e2e_phase7_int_errors() {
+	let env = QwTestEnv::new("phase7_int_errors");
+	for (src, expected) in [
+		(r#"pub fun f(c: u129) {}"#, "E008a"),
+		(r#"pub fun f(c: i0) {}"#, "E008a"),
+		(r#"pub fun f(c: u012) {}"#, "E0006"),
+		(r#"pub fun f(a: u12) -> u13 { a }"#, "E000c"),
+		(r#"pub fun f() -> u12 { 4096 }"#, "E0004"),
+		(
+			r#"pub fun f(a: u12) -> u12 { a.swap_bytes() }"#,
+			"swap_bytes",
+		),
+		(
+			r#"pub fun g(c: &u32) {} pub fun f(c: &u32be) { g(c); }"#,
+			"E000c",
+		),
+		(r#"pub fun f(c: u32be) -> u32 { c }"#, "E000c"),
+		(r#"pub fun f(c: u32) -> u32be { c }"#, "E000c"),
+		(r#"pub fun f(c: u32be) -> u32be { c + c }"#, "E0016"),
+	] {
+		env.check_err(src, expected);
+	}
+}
+
+/// Wrapping, saturating and checked arithmetic at the limits.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_overflow_arithmetic() {
+	let env = QwTestEnv::new("phase7_overflow_arithmetic");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	let a: u8 = 250;
+	let b: i8 = -100;
+	let z: u64 = 1;
+	if a.saturating_add(10) != 255 { exit(1); }
+	if a.wrapping_add(10) != 4 { exit(2); }
+	if z.saturating_sub(5) != 0 { exit(3); }
+	if b.saturating_sub(100) != -127 - 1 { exit(4); }
+	if b.saturating_mul(2) != -127 - 1 { exit(5); }
+	if b.saturating_mul(-2) != 127 { exit(6); }
+	if a.saturating_mul(2) != 255 { exit(7); }
+	match a.checked_add(10) { Some(v) => exit(8), None => {} };
+	match a.checked_add(5) { Some(v) => { if v != 255 { exit(9); } }, None => exit(10) };
+	match b.checked_mul(2) { Some(v) => exit(11), None => {} };
+	match z.checked_sub(2) { Some(v) => exit(12), None => {} };
+	let w: u12 = 4090;
+	if w.saturating_add(100) != 4095 { exit(13); }
+	if w.wrapping_add(10) != 4 { exit(14); }
+	match w.checked_add(10) { Some(v) => exit(15), None => {} };
+	let m: i128 = -7;
+	if m.saturating_mul(3) != -21 { exit(16); }
+	// Saturating operators `+|`, `-|`, `*|`
+	if (a +| 10) != 255 { exit(17); }
+	if (z -| 5) != 0 { exit(18); }
+	if (b -| 100) != -127 - 1 { exit(19); }
+	if (a *| 2) != 255 { exit(20); }
+	if (b *| 2) != -127 - 1 { exit(21); }
+	if (b *| -2) != 127 { exit(22); }
+	if (w +| 100) != 4095 { exit(23); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Checked arithmetic gives an option.
+#[test]
+fn e2e_phase7_overflow_errors() {
+	let env = QwTestEnv::new("phase7_overflow_errors");
+	env.check_err(r#"pub fun f(a: u8) -> u8 { a.checked_add(1) }"#, "E000c");
+	env.check_err(r#"pub fun f(a: f32) -> f32 { a +| 1.0 }"#, "an integer");
+}
+
+/// Volatile blocks and `Volatile<T>` registers, next to the niches.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_volatile() {
+	let env = QwTestEnv::new("phase7_volatile");
+	let code = env.compile_and_run(
+		r#"
+use core::num::NonZero;
+use core::ptr::NonNull;
+use core::ptr::Volatile;
+![C] fun exit(code: i32);
+struct Uart { data: Volatile<u32>; status: Volatile<u32>; }
+![entry] pub fun main() {
+	if core::size_of::<?NonZero<u32>>() != 4 { exit(1); }
+	if core::size_of::<?NonNull<u32>>() != 8 { exit(2); }
+	match NonZero::<u32>::new(0) { Some(v) => exit(3), None => {} };
+	match NonZero::<u32>::new(9) { Some(v) => { if v.get() != 9 { exit(4); } }, None => exit(5) };
+	var x: u32 = 7;
+	let nn = NonNull::<u32>::from_ref(x.&uniq);
+	if unsafe { nn.as_ptr().^ } != 7 { exit(6); }
+	let u = Uart { data: Volatile::<u32>::new(1), status: Volatile::<u32>::new(2) };
+	u.data.write(40);
+	if u.data.read() + u.status.read() != 42 { exit(7); }
+	let p = unsafe { x.&uniq as ^mut u32 };
+	unsafe { volatile { p.^ = 11; } }
+	let r = unsafe { volatile { p.^ } };
+	if r != 11 { exit(8); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Volatile accesses through fields and indices, in plain and generic functions.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_volatile_places() {
+	let env = QwTestEnv::new("phase7_volatile_places");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+struct R { a: u32; arr: [u32; 4]; }
+pub fun f(r: ^mut R, i: usize) -> u32 { unsafe { volatile { r.^.arr[i] = 5; r.^.a = 2; r.^.arr[i] + r.^.a } } }
+generic<T> { pub fun g(r: ^mut R, i: usize, t: T) -> u32 { unsafe { volatile { r.^.arr[i] = 5; r.^.a = 2; r.^.arr[i] + r.^.a } } } }
+pub fun h(r: &uniq R) -> u32 { unsafe { volatile { r.a = 3; r.a } } }
+pub fun loc() -> u32 { var i: u32 = 0; volatile { while i < 10 { i += 1; } } i }
+![entry] pub fun main() { 
+	var r = R { a: 0, arr: [0, 0, 0, 0] };
+	let p = unsafe { r.&uniq as ^mut R };
+	if f(p, 1) + g::<u8>(p, 2, 1) + h(r.&uniq) + loc() != 27 { exit(1); }
+	exit(42); }
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// A `volatile` block does not make a dereference safe.
+#[test]
+fn e2e_phase7_volatile_errors() {
+	let env = QwTestEnv::new("phase7_volatile_errors");
+	env.check_err(r#"pub fun f(p: ^u32) -> u32 { volatile { p.^ } }"#, "E002a");
+}
+
+/// `?NonZero<T>` and `?NonNull<T>` take no more room than the value.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_niches() {
+	let env = QwTestEnv::new("phase7_niches");
+	let code = env.compile_and_run(
+		r#"
+use core::num::NonZero;
+use core::ptr::*;
+![C] fun exit(code: i32);
+pub fun f(a: [u12; 3]) -> u12 { a[1] }
+struct Pair { a: u32be; b: NonZero<u16>; }
+![entry] pub fun main() {
+	let a: [u12; 3] = [1, 2, 3];
+	if f(a) != 2 { exit(1); }
+	if core::size_of::<?NonZero<u8>>() != 1 { exit(2); }
+	if core::size_of::<?NonZero<u64>>() != 8 { exit(3); }
+	if core::size_of::<?NonZero<i128>>() != 16 { exit(4); }
+	if core::size_of::<?NonZero<usize>>() != 8 { exit(5); }
+	if core::size_of::<?Pair>() != 8 { exit(6); }
+	let nul = NonNull::<u8>::new(unsafe { 0 as usize as ^mut u8 });
+	match nul { Some(v) => exit(7), None => {} };
+	let sp: ?NonZero<i16> = NonZero::<i16>::new(-4);
+	match sp { Some(v) => { if v.get() != -4 { exit(8); } }, None => exit(9) };
+	if core::size_of::<?NonZero<u12>>() != 2 { exit(10); }
+	match NonZero::<u12>::new(0) { Some(v) => exit(11), None => {} };
+	match NonZero::<u12>::new(4095) { Some(v) => { if v.get() != 4095 { exit(12); } }, None => exit(13) };
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// `NonZero` takes integers only.
+#[test]
+fn e2e_phase7_niche_errors() {
+	let env = QwTestEnv::new("phase7_niche_errors");
+	env.check_err(
+		r#"use core::num::NonZero; pub fun f(c: NonZero<bool>) {}"#,
+		"E008d",
+	);
+}
+
+/// Atomics through shared references.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_atomics() {
+	let env = QwTestEnv::new("phase7_atomics");
+	let code = env.compile_and_run(
+		r#"
+use core::sync::atomic::{Atomic, Ordering, fence};
+![C] fun exit(code: i32);
+fun bump(c: &Atomic<u32>) { c.fetch_add(1, Ordering::Relaxed); }
+![entry] pub fun main() {
+	let c = Atomic::<u32>::new(5);
+	bump(c.&);
+	bump(c.&);
+	if c.load(Ordering::Acquire) != 7 { exit(1); }
+	c.store(12, Ordering::Release);
+	if c.swap(10, Ordering::AcqRel) != 12 { exit(2); }
+	if c.fetch_sub(2, Ordering::SeqCst) != 10 { exit(3); }
+	if c.fetch_or(3, Ordering::SeqCst) != 8 { exit(4); }
+	if c.fetch_and(6, Ordering::SeqCst) != 11 { exit(5); }
+	if c.fetch_xor(3, Ordering::SeqCst) != 2 { exit(6); }
+	match c.compare_exchange(0, 20, Ordering::SeqCst, Ordering::Relaxed) { Ok(v) => exit(7), Err(v) => { if v != 1 { exit(8); } } };
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Atomics of every kind of value.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_atomic_types() {
+	let env = QwTestEnv::new("phase7_atomic_types");
+	let code = env.compile_and_run(
+		r#"
+use core::sync::atomic::*;
+![C] fun exit(code: i32);
+struct Shared { hits: Atomic<u64>; ready: Atomic<bool>; ptr: Atomic<^u32>; idx: Atomic<usize>; small: Atomic<i8>; }
+![entry] pub fun main() {
+	let v: u32 = 77;
+	let w: u32 = 78;
+	let s = Shared {
+		hits: Atomic::<u64>::new(0), ready: Atomic::<bool>::new(false),
+		ptr: Atomic::<^u32>::new(unsafe { v.& as ^u32 }), idx: Atomic::<usize>::new(3), small: Atomic::<i8>::new(-1),
+	};
+	s.hits.fetch_add(0x1_0000_0000, Ordering::Relaxed);
+	if s.hits.load(Ordering::SeqCst) != 0x1_0000_0000 { exit(1); }
+	if s.ready.swap(true, Ordering::AcqRel) { exit(2); }
+	if !s.ready.load(Ordering::Acquire) { exit(3); }
+	if !s.ready.fetch_and(false, Ordering::AcqRel) { exit(4); }
+	match s.ready.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire) { Ok(v) => {}, Err(v) => exit(5) };
+	let old = s.ptr.swap(unsafe { w.& as ^u32 }, Ordering::SeqCst);
+	if unsafe { old.^ } != 77 { exit(6); }
+	if unsafe { s.ptr.load(Ordering::SeqCst).^ } != 78 { exit(7); }
+	match s.ptr.compare_exchange(old, old, Ordering::SeqCst, Ordering::SeqCst) { Ok(v) => exit(8), Err(v) => { if unsafe { v.^ } != 78 { exit(9); } } };
+	if s.idx.fetch_sub(1, Ordering::Relaxed) != 3 { exit(10); }
+	if s.small.fetch_add(3, Ordering::Relaxed) != -1 { exit(11); }
+	if s.small.load(Ordering::Relaxed) != 2 { exit(12); }
+	fence(Ordering::SeqCst);
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// The operations of phase 7 inside generic functions.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_generic_functions() {
+	let env = QwTestEnv::new("phase7_generic_functions");
+	let code = env.compile_and_run(
+		r#"
+use core::sync::atomic::*;
+use core::ptr::Volatile;
+use core::num::NonZero;
+![C] fun exit(code: i32);
+generic<T> {
+	pub fun work(c: &Atomic<u32>, p: ^mut u32, t: T) -> u32 {
+		c.fetch_add(2, Ordering::SeqCst);
+		let was = match c.compare_exchange(5, 9, Ordering::SeqCst, Ordering::Relaxed) { Ok(v) => v, Err(v) => 1000 };
+		unsafe { volatile { p.^ = 7; p.^ += 1; p.^ |= 16; } }
+		let top: u32 = 0xffff_fff0;
+		let s = top.saturating_add(100);
+		let k = match top.checked_add(100) { Some(v) => 1, None => 0 };
+		let e = u32be::from_native(3).to_native();
+		fence(Ordering::SeqCst);
+		if s != 0xffff_ffff || k != 0 || e != 3 { ret 500; }
+		was + c.load(Ordering::SeqCst) + unsafe { p.^ }
+	}
+}
+generic<T> { pub fun hold(v: T) -> T { let a = Atomic::<T>::new(v); a.load(Ordering::SeqCst) } }
+![entry] pub fun main() {
+	let c = Atomic::<u32>::new(3);
+	var x: u32 = 0;
+	let r = work::<u8>(c.&, unsafe { x.&uniq as ^mut u32 }, 1);
+	if r != 5 + 9 + 24 { exit(1); }
+	if hold::<i16>(-3) != -3 { exit(2); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+/// Orderings and value types atomics refuse.
+#[test]
+fn e2e_phase7_atomic_errors() {
+	let env = QwTestEnv::new("phase7_atomic_errors");
+	for (src, expected) in [
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<u32>) -> u32 { c.load(Ordering::Release) }"#,
+			"E008c",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<u32>) { c.store(1, Ordering::Acquire); }"#,
+			"E008c",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<u32>) { c.compare_exchange(1, 2, Ordering::SeqCst, Ordering::Release); }"#,
+			"E008c",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f() { fence(Ordering::Relaxed); }"#,
+			"E008c",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<u32>, o: Ordering) -> u32 { c.load(o) }"#,
+			"E008b",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<f32>) {}"#,
+			"E008d",
+		),
+		(
+			r#"use core::sync::atomic::*; pub fun f(c: &Atomic<bool>) { c.fetch_add(true, Ordering::SeqCst); }"#,
+			"E008d",
+		),
+	] {
+		env.check_err(src, expected);
+	}
+}
+
+/// The LLVM instructions behind phase 7: volatile only through pointers, no byte swap for the
+/// native order, and no `readonly` on what an atomic can change.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_llvm_ir() {
+	let env = QwTestEnv::new("phase7_llvm_ir");
+	let ir = env.llvm_ir(
+		r#"
+use core::sync::atomic::*;
+use core::ptr::Volatile;
+![C] fun exit(code: i32);
+pub fun va(p: ^mut u32) -> u32 {
+	var local: u32 = 3;
+	unsafe { volatile { p.^ = 1; p.^ += 2; local = p.^; local += 1; } }
+	local
+}
+pub fun plain(p: ^mut u32) -> u32 { unsafe { p.^ = 1; p.^ } }
+pub fun reg(r: &Volatile<u32>) -> u32 { r.read() }
+pub fun at(c: &Atomic<u32>) -> u32 { fence(Ordering::Release); c.store(3, Ordering::Release); c.fetch_add(1, Ordering::Relaxed) }
+pub fun ro(c: &u32) -> u32 { c.^ }
+pub fun be(x: u32be) -> u32 { x.to_native() }
+pub fun le(x: u32le) -> u32 { x.to_native() }
+pub fun sat(x: u12) -> u12 { x.saturating_add(3) }
+![entry] pub fun main() { exit(0); }
+"#,
+	);
+	let def = |name| QwTestEnv::ir_fn(&ir, name);
+
+	assert_eq!(def("main2va(").matches("load volatile").count(), 2);
+	assert_eq!(def("main2va(").matches("store volatile").count(), 2);
+	assert!(!def("main5plain(").contains("volatile"));
+	assert!(def("8Volatile").contains("load volatile i32"));
+
+	assert!(def("main2be(").contains("@llvm.bswap.i32"));
+	assert!(!def("main2le(").contains("bswap"));
+	assert!(def("main3sat(").contains("@llvm.uadd.sat.i12"));
+
+	let atomics = def("main2at(");
+	assert!(atomics.contains("fence release"));
+	assert!(atomics.contains("store atomic i32 3"));
+	assert!(atomics.contains("atomicrmw add"));
+	assert!(!atomics.contains("readonly"));
+	assert!(def("main2ro(").contains("readonly"));
+}
+
+/// The types and operations of phase 7 across a crate boundary.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_phase7_cross_crate() {
+	let env = QwTestEnv::new("phase7_cross_crate");
+	let lib_src = env.write_src(
+		"dep.qw",
+		r#"
+use core::sync::atomic::*;
+use core::num::NonZero;
+pub struct Counter { pub hits: Atomic<u32>; pub width: u12; }
+pub fun make(w: u12) -> Counter { Counter { hits: Atomic::<u32>::new(0), width: w } }
+pub fun next(x: u12) -> u12 { x + 1 }
+pub fun nz(x: u32) -> ?NonZero<u32> { NonZero::<u32>::new(x) }
+pub fun be(x: u16) -> u16be { u16be::from_native(x) }
+generic<T> { pub fun poke(p: ^mut T, v: T, c: &Atomic<u32>) -> u32 { unsafe { volatile { p.^ = v; } } c.fetch_add(1, Ordering::AcqRel) } }
+"#,
+	);
+	let lib_out = env.dir.join("dep_out");
+	let lib = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			lib_src.to_str().unwrap(),
+			"--krate-name",
+			"dep",
+			"--outdir",
+			lib_out.to_str().unwrap(),
+			"--no-link",
+		])
+		.output()
+		.expect("failed to compile dep crate");
+	assert!(
+		lib.status.success(),
+		"dep compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&lib.stderr)
+	);
+
+	let app_src = env.write_src(
+		"app.qw",
+		r#"
+use dep::*;
+use core::sync::atomic::*;
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	let c = make(10);
+	c.hits.fetch_add(5, Ordering::Relaxed);
+	let w: u12 = next(c.width) + 2;
+	if w != 13 { exit(1); }
+	if w.saturating_add(4095) != 4095 { exit(2); }
+	match nz(3) { Some(v) => { if v.get() != 3 { exit(3); } }, None => exit(4) };
+	match nz(0) { Some(v) => exit(5), None => {} };
+	if be(7).to_native() != 7 { exit(6); }
+	var x: u12 = 0;
+	if poke::<u12>(unsafe { x.&uniq as ^mut u12 }, 9, c.hits.&) != 5 || x != 9 { exit(7); }
+	exit(42);
+}
+"#,
+	);
+	let bin = env.dir.join("app_bin");
+	let app = Command::new(QwTestEnv::qw_bin())
+		.args([
+			"compile",
+			"--path",
+			app_src.to_str().unwrap(),
+			"--outdir",
+			env.dir.join("app_out").to_str().unwrap(),
+			"-o",
+			bin.to_str().unwrap(),
+			"--dep",
+			&format!("dep={}", lib_out.display()),
+			"--rtl",
+			QwTestEnv::rtl_dir().to_str().unwrap(),
+		])
+		.output()
+		.expect("failed to compile app crate");
+	assert!(
+		app.status.success(),
+		"app compile failed:\nstderr:\n{}",
+		String::from_utf8_lossy(&app.stderr)
+	);
+	assert_eq!(Command::new(&bin).status().unwrap().code(), Some(42));
 }

@@ -17,7 +17,7 @@ use qwc_lir::{self as mir, PushOkApi, Value};
 use qwc_string_interner::Sid;
 
 use crate::{
-	FunBuilder, Ctx, SymbLow,
+	AtomicLow, FunBuilder, Ctx, SymbLow,
 	builder::{ExprEmit, LoopTargets, RawMerge, RawTerminator},
 	type_p::TypeLow,
 };
@@ -70,7 +70,7 @@ impl ExprLow {
 
 			// Ref & Deref
 			Ref(expr, _) => Some(Self::low_ref(ctx, sum, bbld, expr)?),
-			Deref(expr) => Some(Self::low_deref(ctx, sum, bbld, it, expr)?),
+			Deref(expr, volatile) => Some(Self::low_deref(ctx, sum, bbld, it, expr, volatile)?),
 
 			// Variable
 			Let { local, init } => {
@@ -238,7 +238,8 @@ impl ExprLow {
 			Index { .. } => {
 				let elem_ptr = Self::low_lval(ctx, sum, bbld, id)?;
 				let elem_ty = TypeLow::low(ctx, sum, it.ety)?;
-				Some(bbld.build_load(elem_ptr, elem_ty))
+				let volatile = Self::is_volatile(ctx, id);
+				Some(bbld.build_load_as(elem_ptr, elem_ty, volatile))
 			}
 			CombinatedInit { kind, fields } => {
 				Some(Self::low_combinated_init(ctx, sum, bbld, kind, fields)?)
@@ -254,6 +255,7 @@ impl ExprLow {
 			}
 			IntNeg(val) => Some(integer_p::low_int_neg(ctx, sum, bbld, val)?),
 			IntNot(val) => Some(integer_p::low_int_not(ctx, sum, bbld, val)?),
+			IntSwapBytes(val) => Some(integer_p::low_int_swap_bytes(ctx, sum, bbld, val)?),
 			IntAbs(val) => Some(integer_p::low_int_abs(ctx, sum, bbld, val)?),
 			IntMin(lhs, rhs) => Some(integer_p::low_int_minmax(ctx, sum, bbld, true, lhs, rhs)?),
 			IntMax(lhs, rhs) => Some(integer_p::low_int_minmax(ctx, sum, bbld, false, lhs, rhs)?),
@@ -324,40 +326,35 @@ impl ExprLow {
 				mir::Expr::Barrier(barrier).emit(bbld);
 				Some(Value::Const(mir::Const::Unit))
 			}
-			Atomic { op, args } => {
+			Atomic {
+				op,
+				order,
+				fail_order,
+				args,
+			} => {
 				let args: Vec<hir::ExprId> = ctx.src.extra_get(args).collect();
 				let place: &hir::Expr = ctx.src.get(args[0]);
-				let kind = TypeLow::low(ctx, sum, place.ety)?;
-				let ptr = ExprLow::low_lval(ctx, sum, bbld, args[0])?;
+				let (kind, ptr) = match ctx.get(place.ety).kind {
+					hir::TypeKind::Ref { kind, .. } => {
+						(kind, ExprLow::low(ctx, sum, bbld, args[0])?.unwrap())
+					}
+					_ => (place.ety, ExprLow::low_lval(ctx, sum, bbld, args[0])?),
+				};
+				let kind = TypeLow::low(ctx, sum, kind)?;
 				let mut vals = vec![];
 				for &id in &args[1..] {
-					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap());
 				}
-				use hir::AtomicOp as H;
-				use mir::AtomicOp as A;
-				let op = match op {
-					H::Load => A::Load,
-					H::Store => A::Store,
-					H::Add => A::Add,
-					H::Sub => A::Sub,
-					H::Min => A::Min,
-					H::Max => A::Max,
-					H::And => A::And,
-					H::Or => A::Or,
-					H::Xor => A::Xor,
-					H::Exchange => A::Exchange,
-					H::CompareExchange => A::CompareExchange,
-				};
-				let args = ctx.cre.extra(&vals);
-				let res = mir::Expr::Atomic {
-					op,
-					kind,
-					ptr,
-					args,
-				}
-				.emit(bbld);
-				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
+				Some(
+					AtomicLow {
+						op,
+						order,
+						fail_order,
+					}
+					.emit(ctx, bbld, kind, ptr, &vals),
+				)
 			}
+			AtomicFence(order) => Some(AtomicLow::fence(bbld, order)),
 			Subgroup { op, args } => {
 				let kind = TypeLow::low(ctx, sum, it.ety)?;
 				let mut vals = vec![];
@@ -512,19 +509,14 @@ impl ExprLow {
 			Unit => mir::Const::Unit.into(),
 
 			Bool(b) => mir::Const::Bool(b).into(),
-			Char(c) => mir::Const::I32(c.to_u32()).into(),
+			Char(c) => mir::Const::int(32, c.to_u32() as u128).into(),
 
-			U8(i) => mir::Const::I8(i).into(),
-			U16(i) => mir::Const::I16(i).into(),
-			U32(i) => mir::Const::I32(i).into(),
-			U64(i) => mir::Const::I64(i).into(),
-			U128(i) => mir::Const::I128(i).into(),
-
-			I8(i) => mir::Const::I8(i as u8).into(),
-			I16(i) => mir::Const::I16(i as u16).into(),
-			I32(i) => mir::Const::I32(i as u32).into(),
-			I64(i) => mir::Const::I64(i as u64).into(),
-			I128(i) => mir::Const::I128(i as u128).into(),
+			U8(_) | I8(_) => mir::Const::int(8, val.int_bits().unwrap()).into(),
+			U16(_) | I16(_) => mir::Const::int(16, val.int_bits().unwrap()).into(),
+			U32(_) | I32(_) => mir::Const::int(32, val.int_bits().unwrap()).into(),
+			U64(_) | I64(_) => mir::Const::int(64, val.int_bits().unwrap()).into(),
+			U128(_) | I128(_) => mir::Const::int(128, val.int_bits().unwrap()).into(),
+			Int { bits, val, .. } => mir::Const::int(bits, val).into(),
 
 			F16(fp) => mir::Const::F16(fp).into(),
 			F32(fp) => mir::Const::F32(fp).into(),
@@ -571,13 +563,7 @@ impl ExprLow {
 		}
 		.push(ctx.cre);
 
-		let len_const = match ctx.tin.layinfo.nint.unwrap() {
-			8 => mir::Const::I8(byte_len as u8),
-			16 => mir::Const::I16(byte_len as u16),
-			32 => mir::Const::I32(byte_len as u32),
-			64 => mir::Const::I64(byte_len as u64),
-			_ => unreachable!(),
-		};
+		let len_const = mir::Const::int(ctx.tin.layinfo.nint.unwrap(), byte_len as u128);
 
 		let slot = bbld.build_alloca(fatptr);
 
@@ -712,10 +698,11 @@ impl ExprLow {
 		bbld: &mut FunBuilder,
 		it: &hir::Expr,
 		expr: hir::ExprId,
+		volatile: bool,
 	) -> Status<Value> {
 		let ptr_val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 		let target_ty = TypeLow::low(ctx, sum, it.ety)?;
-		let val = bbld.build_load(ptr_val, target_ty);
+		let val = bbld.build_load_as(ptr_val, target_ty, volatile);
 
 		Success(val)
 	}
@@ -792,14 +779,17 @@ impl ExprLow {
 		let target = Self::low_lval(ctx, sum, bbld, lhs)?;
 		let rhs_hir = ctx.src.get(rhs);
 
-		if let hir::ExprKind::CombinatedInit { kind, fields } = rhs_hir.kind {
+		if let hir::ExprKind::CombinatedInit { kind, fields } = rhs_hir.kind
+			&& !Self::is_volatile(ctx, lhs)
+		{
 			let kind = TypeLow::low(ctx, sum, kind)?;
 			Self::low_combinated_init_into(ctx, sum, bbld, target, kind, fields)?;
 		} else {
 			let kind = TypeLow::low(ctx, sum, ctx.src.get(lhs).ety)?;
 			let value = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
-			bbld.build_store(target, kind, value);
+			let volatile = Self::is_volatile(ctx, lhs);
+			bbld.build_store_as(target, kind, value, volatile);
 		}
 
 		Success(())
@@ -891,6 +881,22 @@ impl ExprLow {
 		}
 	}
 
+	/// Whether an access to the place `id` is volatile (reaches memory through a volatile deref).
+	pub fn is_volatile(ctx: &Ctx, mut id: hir::ExprId) -> bool {
+		loop {
+			let it: &hir::Expr = ctx.src.get(id);
+			id = match it.kind {
+				hir::ExprKind::Deref(_, true) => return true,
+				hir::ExprKind::Deref(inner, false) => inner,
+				hir::ExprKind::Index {
+					volatile: true, ..
+				} => return true,
+				hir::ExprKind::Field { target, .. } | hir::ExprKind::Index { target, .. } => target,
+				_ => return false,
+			};
+		}
+	}
+
 	pub fn low_lval(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -925,7 +931,7 @@ impl ExprLow {
 				Success(field_ptr.into())
 			}
 
-			Index { target, index } => {
+			Index { target, index, .. } => {
 				let target_hir_ty = ctx.src.get(target).ety;
 				let elem_ty = TypeLow::low(ctx, sum, it.ety)?;
 				let idx_val = ExprLow::low(ctx, sum, bbld, index)?.unwrap();
@@ -970,7 +976,7 @@ impl ExprLow {
 				Success(elem_ptr.into())
 			}
 
-			Deref(inner) => {
+			Deref(inner, _) => {
 				let ptr_val = ExprLow::low(ctx, sum, bbld, inner)?.unwrap();
 				Success(ptr_val)
 			}
@@ -1425,18 +1431,13 @@ impl ExprLow {
 				idx,
 			})
 			.unwrap();
-		let val = bbld.build_load(field_ptr.into(), field_ty);
+		let volatile = Self::is_volatile(ctx, target);
+		let val = bbld.build_load_as(field_ptr.into(), field_ty, volatile);
 		Success(val)
 	}
 }
 
 fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
-	let c = match ctx.tin.layinfo.nint.unwrap_or(64) {
-		8 => mir::Const::I8(val as u8),
-		16 => mir::Const::I16(val as u16),
-		32 => mir::Const::I32(val as u32),
-		64 => mir::Const::I64(val),
-		_ => mir::Const::I128(val as u128),
-	};
-	Value::Const(c)
+	let bits = ctx.tin.layinfo.nint.unwrap_or(64);
+	Value::Const(mir::Const::int(bits, val as u128))
 }

@@ -84,6 +84,7 @@ impl ExprParser {
 
 			WK::Unsafe => block_p::pre_unsafe(ctx)?,
 			WK::Relaxed => block_p::pre_relaxed(ctx)?,
+			WK::Volatile => block_p::pre_volatile(ctx)?,
 
 			WK::Let | WK::Var => block_p::pre_let(ctx)?,
 

@@ -608,7 +608,7 @@ impl<'a> Specialization<'a> {
 			K::Const(c) => K::Const(c),
 
 			K::Ref(x, ism) => K::Ref(e!(x), ism),
-			K::Deref(x) => K::Deref(e!(x)),
+			K::Deref(x, vol) => K::Deref(e!(x), vol),
 
 			K::GlobalRef(item) => K::GlobalRef(self.sub_spec_item(ctx, sum, item)),
 			K::LocalRef(idx) => K::LocalRef(idx),
@@ -694,9 +694,14 @@ impl<'a> Specialization<'a> {
 				target: e!(target),
 				idx,
 			},
-			K::Index { target, index } => K::Index {
+			K::Index {
+				target,
+				index,
+				volatile,
+			} => K::Index {
 				target: e!(target),
 				index: e!(index),
+				volatile,
 			},
 			K::CombinatedInit { kind, fields } => K::CombinatedInit {
 				kind: t!(kind),
@@ -704,7 +709,18 @@ impl<'a> Specialization<'a> {
 			},
 			K::VecMath { op, args } => K::VecMath { op, args: r!(args) },
 			K::Texture { op, args } => K::Texture { op, args: r!(args) },
-			K::Atomic { op, args } => K::Atomic { op, args: r!(args) },
+			K::Atomic {
+				op,
+				order,
+				fail_order,
+				args,
+			} => K::Atomic {
+				op,
+				order,
+				fail_order,
+				args: r!(args),
+			},
+			K::AtomicFence(order) => K::AtomicFence(order),
 			K::Subgroup { op, args } => K::Subgroup { op, args: r!(args) },
 
 			K::IntArithmetic { op, flg, lhs, rhs } => K::IntArithmetic {
@@ -736,6 +752,7 @@ impl<'a> Specialization<'a> {
 			},
 			K::IntNeg(x) => K::IntNeg(e!(x)),
 			K::IntNot(x) => K::IntNot(e!(x)),
+			K::IntSwapBytes(x) => K::IntSwapBytes(e!(x)),
 			K::IntAbs(x) => K::IntAbs(e!(x)),
 			K::IntMin(a, b) => K::IntMin(e!(a), e!(b)),
 			K::IntMax(a, b) => K::IntMax(e!(a), e!(b)),

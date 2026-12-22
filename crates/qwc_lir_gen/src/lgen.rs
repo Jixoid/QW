@@ -50,6 +50,16 @@ impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
 		self.expmaps.get(&id.cid()).and_then(|exp| exp.symbol(&id))
 	}
 
+	/// The first type argument of the instance `ty`.
+	pub fn lang_type_arg(&self, ty: hir::TypeId) -> Option<hir::TypeId> {
+		let path = self.get(ty).kind.path()?;
+		let hir::DefPath::Spec { args, .. } = *self.get(path) else {
+			return None;
+		};
+		let arg = self.get_krate(path.cid()).extra_any_get(args).next()?;
+		(arg.kind() == hir::id::NodeKind::Type).then(|| hir::TypeId::from_any(arg))
+	}
+
 	/// The `type::` key bound to `ty`, or to the generic type `ty` is an instance of.
 	pub fn lang_type_of(&self, ty: hir::TypeId) -> Option<hir::LangKey> {
 		let template = match self.get(ty).kind.path().map(|path| *self.get(path)) {

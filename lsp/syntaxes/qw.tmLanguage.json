@@ -137,7 +137,7 @@
       "patterns": [
         {
           "name": "keyword.control.qw",
-          "match": "\\b(if|ef|else|match|loop|while|for|in|ret|return|break|continue|die)\\b"
+          "match": "\\b(if|ef|else|match|loop|while|for|in|ret|return|break|continue|volatile)\\b"
         },
         {
           "name": "keyword.declaration.qw",
@@ -153,7 +153,7 @@
       "patterns": [
         {
           "name": "storage.type.qw",
-          "match": "\\b(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize|f32|f64|fsize|bool|str|char|void|type)\\b"
+          "match": "\\b([iu](12[0-8]|1[01][0-9]|[1-9][0-9]?)|[iu](16|32|64|128)(be|le)|isize|usize|f32|f64|fsize|bool|str|char|void|type)\\b"
         }
       ]
     },

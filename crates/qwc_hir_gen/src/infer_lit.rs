@@ -204,25 +204,18 @@ pub fn zonk_krate(
 		let clean = lit.span.str(far).replace('_', "");
 		let (radix, digits) = split_radix(&clean);
 
-		let parsed: Option<Const> = match target_kind {
-			hir::TypeKind::Int(8, false) => u8::from_str_radix(digits, radix).ok().map(Const::U8),
-			hir::TypeKind::Int(16, false) => u16::from_str_radix(digits, radix).ok().map(Const::U16),
-			hir::TypeKind::Int(32, false) => u32::from_str_radix(digits, radix).ok().map(Const::U32),
-			hir::TypeKind::Int(64, false) | hir::TypeKind::ArchInt(false) => {
-				u64::from_str_radix(digits, radix).ok().map(Const::U64)
-			}
-			hir::TypeKind::Int(128, false) => u128::from_str_radix(digits, radix).ok().map(Const::U128),
-
-			hir::TypeKind::Int(8, true) => i8::from_str_radix(digits, radix).ok().map(Const::I8),
-			hir::TypeKind::Int(16, true) => i16::from_str_radix(digits, radix).ok().map(Const::I16),
-			hir::TypeKind::Int(32, true) => i32::from_str_radix(digits, radix).ok().map(Const::I32),
-			hir::TypeKind::Int(64, true) | hir::TypeKind::ArchInt(true) => {
-				i64::from_str_radix(digits, radix).ok().map(Const::I64)
-			}
-			hir::TypeKind::Int(128, true) => i128::from_str_radix(digits, radix).ok().map(Const::I128),
-
-			_ => i32::from_str_radix(digits, radix).ok().map(Const::I32),
+		let (bits, signed) = match target_kind {
+			hir::TypeKind::Int(bits, signed) => (bits, signed),
+			hir::TypeKind::ArchInt(signed) => (64, signed),
+			_ => (32, true),
 		};
+		let parsed = u128::from_str_radix(digits, radix).ok().and_then(|v| {
+			if signed {
+				Const::int(bits, true, i128::try_from(v).ok()?)
+			} else {
+				Const::uint(bits, v)
+			}
+		});
 
 		match parsed {
 			Some(c) => {

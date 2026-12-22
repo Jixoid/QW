@@ -20,6 +20,8 @@ pub(crate) mod lang_p;
 mod ns_p;
 pub(crate) mod shader_p;
 
+pub use derive_p::Derive;
+
 
 pub struct ItemLow;
 

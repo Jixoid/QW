@@ -1020,6 +1020,9 @@ impl DumpHandler for Expr {
 					BinaryOp::Mul => "*",
 					BinaryOp::Div => "/",
 					BinaryOp::Rem => "%",
+					BinaryOp::AddSat => "+|",
+					BinaryOp::SubSat => "-|",
+					BinaryOp::MulSat => "*|",
 
 					BinaryOp::Eq => "==",
 					BinaryOp::Ne => "!=",
@@ -1075,6 +1078,9 @@ impl DumpHandler for Expr {
 					BinaryOp::Mul => "*=",
 					BinaryOp::Div => "/=",
 					BinaryOp::Rem => "%=",
+					BinaryOp::AddSat => "+|=",
+					BinaryOp::SubSat => "-|=",
+					BinaryOp::MulSat => "*|=",
 
 					BinaryOp::And => "&&=",
 					BinaryOp::Or => "||=",
@@ -1194,6 +1200,11 @@ impl DumpHandler for Expr {
 
 			ExprKind::Relaxed(sub) => {
 				write!(f, "{} ", "relaxed".yellow())?;
+				sub.dump(cre, sin, far, f, indent)?;
+			}
+
+			ExprKind::Volatile(sub) => {
+				write!(f, "{} ", "volatile".red())?;
 				sub.dump(cre, sin, far, f, indent)?;
 			}
 

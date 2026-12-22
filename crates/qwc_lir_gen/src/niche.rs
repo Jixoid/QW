@@ -23,7 +23,8 @@ use crate::{Ctx, Layouter, TypeLow};
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct Niche {
 	pub offset: u64,
-	pub size: u8,
+	/// The width of the integer that holds the patterns.
+	pub bits: u16,
 	pub start: u128,
 	pub count: u128,
 }
@@ -102,7 +103,7 @@ pub fn compact_cardinality(ctx: &Ctx, ty: hir::TypeId) -> Option<u128> {
 			let mut vals: Vec<u128> = Vec::new();
 			for fid in krate.extra_get(values) {
 				if let hir::Thing::NamedConst(_, cons) = *krate.get(fid) {
-					vals.push(const_raw_bits(cons));
+					vals.push(cons.int_bits().unwrap_or(0));
 				}
 			}
 			vals.sort_unstable();
@@ -111,6 +112,30 @@ pub fn compact_cardinality(ctx: &Ctx, ty: hir::TypeId) -> Option<u128> {
 			(count > 0).then_some(count)
 		}
 		_ => None,
+	}
+}
+
+fn ptr_bits(ctx: &Ctx) -> u16 {
+	let size = ctx.tin.layinfo.ptr.get(&0).and_then(|l| l.size());
+	size.unwrap_or(8) as u16 * 8
+}
+
+/// The width of the integer `ty`.
+fn int_bits(ctx: &Ctx, ty: hir::TypeId) -> Option<u16> {
+	match ctx.get(ty).kind {
+		hir::TypeKind::Int(bits, _) => Some(bits),
+		hir::TypeKind::ArchInt(_) => Some(ptr_bits(ctx)),
+		_ => None,
+	}
+}
+
+/// The niche of a value of `bits` bits that is never zero.
+fn zero_niche(bits: u16) -> Niche {
+	Niche {
+		offset: 0,
+		bits,
+		start: 0,
+		count: 1,
 	}
 }
 
@@ -125,33 +150,19 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 	match ctx.get(ty).kind {
 		hir::TypeKind::Bool => Success(Some(Niche {
 			offset: 0,
-			size: 1,
+			bits: 8,
 			start: 2,
 			count: 254,
 		})),
 
 		hir::TypeKind::Char => Success(Some(Niche {
 			offset: 0,
-			size: 4,
+			bits: 32,
 			start: 0x11_0000,
 			count: (u32::MAX as u128) - 0x11_0000 + 1,
 		})),
 
-		hir::TypeKind::Ref { .. } | hir::TypeKind::Str => {
-			let ptr_size = ctx
-				.tin
-				.layinfo
-				.ptr
-				.get(&0)
-				.and_then(|l| l.size())
-				.unwrap_or(8) as u8;
-			Success(Some(Niche {
-				offset: 0,
-				size: ptr_size,
-				start: 0,
-				count: 1,
-			}))
-		}
+		hir::TypeKind::Ref { .. } | hir::TypeKind::Str => Success(Some(zero_niche(ptr_bits(ctx)))),
 
 		// Raw pointers may be null; ints/floats use all bit patterns; flags cannot have niches.
 		hir::TypeKind::Ptr { .. }
@@ -163,19 +174,8 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 		| hir::TypeKind::ItemFlag { .. } => Success(None),
 
 		hir::TypeKind::ItemEnum { repr, values, .. } => {
-			let (bits, byte_size) = match ctx.get(repr).kind {
-				hir::TypeKind::Int(b, _) => (b, (b / 8) as u8),
-				hir::TypeKind::ArchInt(_) => {
-					let sz = ctx
-						.tin
-						.layinfo
-						.ptr
-						.get(&0)
-						.and_then(|l| l.size())
-						.unwrap_or(8) as u8;
-					((sz as u16) * 8, sz)
-				}
-				_ => return Success(None),
+			let Some(bits) = int_bits(ctx, repr) else {
+				return Success(None);
 			};
 
 			let max_val: u128 = if bits >= 128 {
@@ -189,18 +189,26 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 				let krate = ctx.get_krate(ty.cid());
 				for fid in krate.extra_get(values) {
 					if let hir::Thing::NamedConst(_, cons) = *krate.get(fid) {
-						used.push(const_raw_bits(cons) & max_val);
+						used.push(cons.int_bits().unwrap_or(0) & max_val);
 					}
 				}
 			}
 
 			let niche = find_largest_gap(&mut used, max_val).map(|(start, count)| Niche {
 				offset: 0,
-				size: byte_size,
+				bits,
 				start,
 				count,
 			});
 			Success(niche)
+		}
+
+		hir::TypeKind::ItemStruct { .. } if ctx.lang_type_of(ty) == Some(hir::LangKey::TypeNonZero) => {
+			let bits = ctx.lang_type_arg(ty).and_then(|arg| int_bits(ctx, arg));
+			Success(bits.map(zero_niche))
+		}
+		hir::TypeKind::ItemStruct { .. } if ctx.lang_type_of(ty) == Some(hir::LangKey::TypeNonNull) => {
+			Success(Some(zero_niche(ptr_bits(ctx))))
 		}
 
 		hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
@@ -336,7 +344,7 @@ fn remaining_niche_after_encoding(
 			if niche.count > payload_count {
 				Some(Niche {
 					offset: niche.offset,
-					size: niche.size,
+					bits: niche.bits,
 					start: niche.start + payload_count,
 					count: niche.count - payload_count,
 				})
@@ -346,7 +354,7 @@ fn remaining_niche_after_encoding(
 		}
 		VariantEncoding::Direct { tag_size: 1 } => Some(Niche {
 			offset: 0,
-			size: 1,
+			bits: 8,
 			start: 2,
 			count: 254,
 		}),
@@ -373,7 +381,7 @@ fn best_field_niche(
 					n.offset += field_off;
 					let is_better = match best {
 						None => true,
-						Some(cur) => n.count > cur.count || (n.count == cur.count && n.size < cur.size),
+						Some(cur) => n.count > cur.count || (n.count == cur.count && n.bits < cur.bits),
 					};
 					if is_better {
 						best = Some(n);
@@ -573,22 +581,6 @@ fn make_union_payload(ctx: &mut Ctx, a: mir::TypeId, b: mir::TypeId) -> mir::Typ
 			layout: Layout::new_sst(count * unit_size, max_align),
 		}
 		.push(ctx.cre)
-	}
-}
-
-fn const_raw_bits(cons: hir::Const) -> u128 {
-	match cons {
-		hir::Const::U8(v) => v as u128,
-		hir::Const::U16(v) => v as u128,
-		hir::Const::U32(v) => v as u128,
-		hir::Const::U64(v) => v as u128,
-		hir::Const::U128(v) => v,
-		hir::Const::I8(v) => (v as u8) as u128,
-		hir::Const::I16(v) => (v as u16) as u128,
-		hir::Const::I32(v) => (v as u32) as u128,
-		hir::Const::I64(v) => (v as u64) as u128,
-		hir::Const::I128(v) => v as u128,
-		_ => 0,
 	}
 }
 
@@ -853,7 +845,7 @@ mod tests {
 			VariantEncoding::Niche {
 				niche: Niche {
 					offset: 0,
-					size: 8,
+					bits: 64,
 					start: 0,
 					count: 1
 				},
@@ -887,7 +879,7 @@ mod tests {
 			VariantEncoding::Niche {
 				niche: Niche {
 					offset: 8,
-					size: 8,
+					bits: 64,
 					start: 0,
 					count: 1
 				},

@@ -17,6 +17,14 @@ pub mod prim;
 pub mod option;
 pub mod iter;
 pub mod gpu;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod endian;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod num;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod ptr;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod sync;
 
 use types::*;
 

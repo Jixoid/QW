@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+use crate::cell::*;
+use crate::marker::*;
+use crate::option::*;
+
+
+// A pointer that is never null, so `?NonNull<T>` is as large as a pointer.
+generic<T> {
+	![lang = "type::NonNull"]
+	pub struct NonNull {
+		ptr: ^mut T;
+	}
+}
+
+generic<T> {
+	impl NonNull<T>: Copy {}
+}
+
+generic<T> {
+	impl NonNull<T> {
+		// None if `ptr` is null, which is how `?NonNull<T>` holds none.
+		pub fun new(ptr: ^mut T) -> ?NonNull<T> {
+			unsafe { (ptr.& as ^^mut T as ^?NonNull<T>).^ }
+		}
+
+		pub fun from_ref(val: &uniq T) -> NonNull<T> {
+			NonNull::<T> { ptr: unsafe { val as ^mut T } }
+		}
+
+		pub fun as_ptr(self) -> ^mut T {
+			self.ptr
+		}
+	}
+}
+
+
+// A device register: every `read` and `write` reaches the memory, in order.
+generic<T> {
+	pub struct Volatile {
+		cell: UnsafeCell<T>;
+	}
+}
+
+generic<T> {
+	impl Volatile<T> {
+		pub fun new(value: T) -> Volatile<T> {
+			Volatile::<T> { cell: UnsafeCell::<T>::new(value) }
+		}
+
+		pub fun read(&self) -> T {
+			unsafe { volatile { self.cell.get().^ } }
+		}
+
+		pub fun write(&self, val: T) {
+			unsafe { volatile { self.cell.get().^ = val; } }
+		}
+	}
+}

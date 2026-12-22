@@ -108,7 +108,7 @@ impl VariantShape {
 				let is_data = case == data_variant as u32;
 				if payload_count > 1 {
 					let off = Self::int_op(bbld, mir::IntArithmeticOp::Sub, niche_ty, code, start);
-					let count = Self::int_const(niche.size, payload_count);
+					let count = mir::Const::int(niche.bits, payload_count).into();
 					let op = if is_data {
 						mir::IntConditionOp::GtEq
 					} else {
@@ -180,8 +180,8 @@ impl VariantShape {
 		};
 		let tag = match ctx.cre.get(tag_ty).kind {
 			mir::TypeKind::Bool => mir::Const::Bool(case == 1),
-			mir::TypeKind::Int(bits, _) if bits.get() == 16 => mir::Const::I16(case as u16),
-			_ => mir::Const::I8(case as u8),
+			mir::TypeKind::Int(bits, _) => mir::Const::int(bits.get() as u16, case as u128),
+			_ => mir::Const::int(8, case as u128),
 		};
 		(tag_ty, Value::Const(tag))
 	}
@@ -217,25 +217,9 @@ impl VariantShape {
 		Self::gep(bbld, slot, bytes, niche.offset as u32)
 	}
 
-	fn niche_const(ctx: &Ctx, niche: Niche) -> (mir::TypeId, Value) {
-		let ty = match niche.size {
-			1 => ctx.tin.ty_u8(),
-			2 => ctx.tin.ty_u16(),
-			4 => ctx.tin.ty_u32(),
-			8 => ctx.tin.ty_u64(),
-			_ => ctx.tin.ty_u128(),
-		};
-		(ty, Self::int_const(niche.size, niche.start))
-	}
-
-	fn int_const(size: u8, val: u128) -> Value {
-		Value::Const(match size {
-			1 => mir::Const::I8(val as u8),
-			2 => mir::Const::I16(val as u16),
-			4 => mir::Const::I32(val as u32),
-			8 => mir::Const::I64(val as u64),
-			_ => mir::Const::I128(val),
-		})
+	fn niche_const(ctx: &mut Ctx, niche: Niche) -> (mir::TypeId, Value) {
+		let ty = ctx.tin.ty_int(ctx.cre, niche.bits, false);
+		(ty, mir::Const::int(niche.bits, niche.start).into())
 	}
 
 	fn int_cast(bbld: &mut FunBuilder, kind: mir::TypeId, val: Value) -> Value {

@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+mod atomic;
 mod dialect_p;
 mod expr_p;
 mod generic_impl;
@@ -25,11 +26,12 @@ use specialize::Specialization;
 use hidden_space::HiddenSpace;
 use generic_impl::GenericImpl;
 use lang_op::LangOp;
+use atomic::AtomicLow;
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{LangVariant, TypeLow, TypeMatch},
-	expr_p::ExprLow,
-	item_p::ItemLow,
+	expr_p::{ExprLow, VariantLow},
+	item_p::{Derive, ItemLow},
 	infer_p::Infer,
 };
 

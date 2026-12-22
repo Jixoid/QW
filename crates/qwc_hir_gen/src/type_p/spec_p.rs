@@ -10,7 +10,7 @@
 
 use itertools::Itertools;
 use qwc_ast as ast;
-use qwc_hir as hir;
+use qwc_hir::{self as hir, LangKey};
 use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
 
 use crate::{Ctx, FunCtx, Specialization, TypeLow};
@@ -297,6 +297,33 @@ impl TypeLow {
 				);
 			}
 			return Status::Success(());
+		}
+		let needs = match (key, ctx.get(ctx.resolve_infer(elem)).kind) {
+			(_, hir::TypeKind::GenericType { .. }) => None,
+			(LangKey::TypeNonZero, kind) => {
+				let fits = matches!(kind, hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_));
+				(!fits).then_some("an integer")
+			}
+			(LangKey::TypeAtomic, kind) => {
+				let fits = matches!(
+					kind,
+					hir::TypeKind::Int(8 | 16 | 32 | 64, _)
+						| hir::TypeKind::ArchInt(_)
+						| hir::TypeKind::Bool
+						| hir::TypeKind::Ptr { .. }
+				);
+				(!fits).then_some("an 8-, 16-, 32- or 64-bit integer, `bool` or a raw pointer")
+			}
+			_ => None,
+		};
+		if let Some(needs) = needs {
+			ret_err!(
+				sum,
+				Message::error(
+					X_NEEDS_X_FOUND_X.args(&[key.name(), needs, &ctx.type_name(sum, elem)]),
+					Label::new_pos(pos)
+				)
+			);
 		}
 		if key.vec_len().is_none() && key.mat_len().is_none() {
 			return Status::Success(());

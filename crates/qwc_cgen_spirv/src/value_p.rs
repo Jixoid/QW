@@ -194,23 +194,11 @@ impl ValueLow {
 
 			Const::Bool(v) => Ok(ty_low.constant_bool(b, *v)),
 
-			Const::I8(v) => {
-				let (ty, w, s) = int_ty(b, ty_low, 8)?;
-				Ok(int_constant(b, ty_low, ty, w, s, *v as u64))
+			Const::Int { bits: bits @ (8 | 16 | 32 | 64), val } => {
+				let (ty, w, s) = int_ty(b, ty_low, *bits as u32)?;
+				Ok(int_constant(b, ty_low, ty, w, s, *val as u64))
 			}
-			Const::I16(v) => {
-				let (ty, w, s) = int_ty(b, ty_low, 16)?;
-				Ok(int_constant(b, ty_low, ty, w, s, *v as u64))
-			}
-			Const::I32(v) => {
-				let (ty, w, s) = int_ty(b, ty_low, 32)?;
-				Ok(int_constant(b, ty_low, ty, w, s, *v as u64))
-			}
-			Const::I64(v) => {
-				let (ty, w, s) = int_ty(b, ty_low, 64)?;
-				Ok(int_constant(b, ty_low, ty, w, s, *v))
-			}
-			Const::I128(_) => Err("SPIR-V does not support 128-bit integers".to_string()),
+			Const::Int { bits, .. } => Err(format!("SPIR-V does not support {bits}-bit integers")),
 
 			Const::F16(v) => {
 				let ty = float_ty(b, cre, ty_low, hint_ty, 16)?;

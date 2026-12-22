@@ -44,8 +44,11 @@ pub fn low_int_arithmetic(
 		hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
 	};
 
-	assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
-	let flg = mir::IntArithmeticFlg::Overflow;
+	let flg = match flg {
+		hir::IntArithmeticFlg::Overflow => mir::IntArithmeticFlg::Overflow,
+		hir::IntArithmeticFlg::Checked => mir::IntArithmeticFlg::Checked,
+		hir::IntArithmeticFlg::Saturating => mir::IntArithmeticFlg::Saturating,
+	};
 
 	let flg2 = match kind_ty.kind {
 		mir::TypeKind::Int(_, true) => mir::IntArithmeticFlg2::Signed,
@@ -79,6 +82,7 @@ pub fn low_int_arithmetic_op(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<()> {
+	let volatile = ExprLow::is_volatile(ctx, lhs);
 	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
@@ -104,7 +108,7 @@ pub fn low_int_arithmetic_op(
 
 
 	// Post
-	let lhs = bbld.build_load(target, kind);
+	let lhs = bbld.build_load_as(target, kind, volatile);
 
 	let value = mir::Expr::IntArithmetic {
 		op,
@@ -118,7 +122,7 @@ pub fn low_int_arithmetic_op(
 	.unwrap()
 	.into();
 
-	bbld.build_store(target, kind, value);
+	bbld.build_store_as(target, kind, value, volatile);
 
 	Success(())
 }
@@ -179,14 +183,9 @@ pub fn low_int_neg(
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
 	if let Value::Const(c) = val {
-		let folded = match c {
-			mir::Const::I8(v) => Some(mir::Const::I8((v as i8).wrapping_neg() as u8)),
-			mir::Const::I16(v) => Some(mir::Const::I16((v as i16).wrapping_neg() as u16)),
-			mir::Const::I32(v) => Some(mir::Const::I32((v as i32).wrapping_neg() as u32)),
-			mir::Const::I64(v) => Some(mir::Const::I64((v as i64).wrapping_neg() as u64)),
-			mir::Const::I128(v) => Some(mir::Const::I128((v as i128).wrapping_neg() as u128)),
-			_ => None,
-		};
+		let folded = c
+			.as_int()
+			.map(|(bits, v)| mir::Const::int(bits, v.wrapping_neg()));
 		if let Some(fc) = folded {
 			return Success(fc.into());
 		}
@@ -214,6 +213,26 @@ pub fn low_int_not(
 
 	let this = mir::Expr::IntUnary {
 		op: mir::IntUnaryOp::Not,
+		kind,
+		val,
+	}
+	.emit(bbld)
+	.unwrap();
+
+	Success(this.into())
+}
+
+pub fn low_int_swap_bytes(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	bbld: &mut FunBuilder,
+	val: hir::ExprId,
+) -> Status<Value> {
+	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
+	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
+
+	let this = mir::Expr::IntUnary {
+		op: mir::IntUnaryOp::SwapBytes,
 		kind,
 		val,
 	}
@@ -259,8 +278,9 @@ pub fn low_assign_int_logic(
 	rhs: hir::ExprId,
 ) -> Status<()> {
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
+	let volatile = ExprLow::is_volatile(ctx, lhs);
 	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
-	let lhs_val = bbld.build_load(target, kind);
+	let lhs_val = bbld.build_load_as(target, kind, volatile);
 	let rhs_val = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
@@ -280,7 +300,7 @@ pub fn low_assign_int_logic(
 	.emit(bbld)
 	.unwrap();
 
-	bbld.build_store(target, kind, res.into());
+	bbld.build_store_as(target, kind, res.into(), volatile);
 	Success(())
 }
 
@@ -295,15 +315,8 @@ pub fn low_int_abs(
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
 	let zero = match ctx.cre.get(kind).kind {
-		mir::TypeKind::Int(bits, _) => match bits.get() {
-			8 => Value::Const(mir::Const::I8(0)),
-			16 => Value::Const(mir::Const::I16(0)),
-			32 => Value::Const(mir::Const::I32(0)),
-			64 => Value::Const(mir::Const::I64(0)),
-			128 => Value::Const(mir::Const::I128(0)),
-			_ => Value::Const(mir::Const::I32(0)),
-		},
-		_ => Value::Const(mir::Const::I32(0)),
+		mir::TypeKind::Int(bits, _) => Value::Const(mir::Const::int(bits.get() as u16, 0)),
+		_ => Value::Const(mir::Const::int(32, 0)),
 	};
 
 	let is_neg = mir::Expr::IntCondition {

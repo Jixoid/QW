@@ -131,6 +131,23 @@ impl Arch {
 		}
 	}
 
+	/// The byte order as `cfg(endian = ...)` names it.
+	pub fn endian(&self) -> &'static str {
+		match self {
+			Self::CIRCT
+			| Self::X86_64
+			| Self::I686
+			| Self::ARM
+			| Self::AArch64
+			| Self::RiscV32
+			| Self::RiscV64
+			| Self::SpirV32
+			| Self::SpirV64
+			| Self::HLSL
+			| Self::DXIL => "little",
+		}
+	}
+
 	pub fn as_cfg_str(&self) -> &'static str {
 		match self {
 			Self::CIRCT => "circt",

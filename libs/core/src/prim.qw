@@ -132,6 +132,168 @@ impl usize {
 	![lang = "fn::int::clamp"] pub fun clamp(self, lo: usize, hi: usize) -> usize;
 }
 
+// Arithmetic with a chosen overflow: `wrapping_` keeps the low bits, `saturating_` stops at the
+// limits of the type, `checked_` gives none.
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+mod overflow {
+	use crate::types::*;
+	use crate::option::*;
+
+	impl i8 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i8) -> i8;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i8) -> i8;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i8) -> i8;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i8) -> ?i8;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i8) -> ?i8;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i8) -> ?i8;
+	}
+
+	impl i16 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i16) -> i16;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i16) -> i16;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i16) -> i16;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i16) -> ?i16;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i16) -> ?i16;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i16) -> ?i16;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i16;
+	}
+
+	impl i32 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i32) -> i32;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i32) -> i32;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i32) -> i32;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i32) -> ?i32;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i32) -> ?i32;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i32) -> ?i32;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i32;
+	}
+
+	impl i64 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i64) -> i64;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i64) -> i64;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i64) -> i64;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i64) -> ?i64;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i64) -> ?i64;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i64) -> ?i64;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i64;
+	}
+
+	impl i128 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i128) -> i128;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i128) -> i128;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i128) -> i128;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i128) -> ?i128;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i128) -> ?i128;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i128) -> ?i128;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i128;
+	}
+
+	impl isize {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: isize) -> isize;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: isize) -> isize;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: isize) -> isize;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: isize) -> ?isize;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: isize) -> ?isize;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: isize) -> ?isize;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> isize;
+	}
+
+	impl u8 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u8) -> u8;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u8) -> u8;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u8) -> u8;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u8) -> ?u8;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u8) -> ?u8;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u8) -> ?u8;
+	}
+
+	impl u16 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u16) -> u16;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u16) -> u16;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u16) -> u16;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u16) -> ?u16;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u16) -> ?u16;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u16) -> ?u16;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u16;
+	}
+
+	impl u32 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u32) -> u32;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u32) -> u32;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u32) -> u32;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u32) -> ?u32;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u32) -> ?u32;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u32) -> ?u32;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u32;
+	}
+
+	impl u64 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u64) -> u64;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u64) -> u64;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u64) -> u64;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u64) -> ?u64;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u64) -> ?u64;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u64) -> ?u64;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u64;
+	}
+
+	impl u128 {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u128) -> u128;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u128) -> u128;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u128) -> u128;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u128) -> ?u128;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u128) -> ?u128;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u128) -> ?u128;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u128;
+	}
+
+	impl usize {
+		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: usize) -> usize;
+		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: usize) -> usize;
+		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: usize) -> usize;
+		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: usize) -> ?usize;
+		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: usize) -> ?usize;
+		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: usize) -> ?usize;
+		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> usize;
+	}
+}
+
 // Floats are not available on CIRCT.
 ![cfg(not(arch = "circt"))]
 mod float {

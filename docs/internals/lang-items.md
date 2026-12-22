@@ -32,7 +32,10 @@ Everything is declared in QW source and bound with `![lang]`: the primitive type
 6. **Shader Stage Functions (`core::gpu`, GPU targets: SPIR-V & HLSL):** Bodiless functions bound to `fn::gpu::vertex_id`, `instance_id`, `frag_coord`, `front_facing`, `global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`, `subgroup_size`, `subgroup_invocation_id`, `discard`, `barrier`, and `storage_barrier`, plus `fn::subgroup::elect`.
    - Each built-in becomes a stage input read shared with an entry point parameter of the same built-in (see [`../lang/type-system.md`](../lang/type-system.md) §5).
    - `fn::atomic::*` on `u32`/`i32`, `fn::subgroup::*`, and `fn::gpu::*` (`fwidth`, `dpdx`, `dpdy`) lower directly to target shader instructions/intrinsics.
-7. **Direct System Calls (`core::syscall0` .. `core::syscall6`):** Bodiless functions bound to `fn::syscall0..6`; each call becomes a system call instruction (not available on the CIRCT target).
+   - On other targets `fn::atomic::*` are the methods of `type::Atomic`, whose last arguments are `type::AtomicOrdering` constants, and `fn::atomic::fence` is a function. `qwc_hir_gen/src/atomic.rs` checks them; the enum's values are the indices of `hir::AtomicOrdering::ALL`.
+7. **Integers, Niches & Byte Order:** `fn::int::{wrapping,saturating,checked}_{add,sub,mul}` set the `IntArithmeticFlg` of the operation; `Checked` gives a `(T, bool)` pair that `LangOp` turns into an option. `fn::endian::{pack,unpack}` and their `_swapped` forms wrap and unwrap the structs of `core::endian`, which `libs/core/gen/endian.py` writes; `cfg(endian = "little" | "big")` picks the form. `type::NonZero` and `type::NonNull` give their struct the niche 0 (`qwc_lir_gen/src/niche.rs`).
+   - Integer types that `core` does not declare (`u12`) are named in `qwc_hir_gen/src/type_p/int_p.rs` and take the bodiless operations of `i32` / `u32`.
+8. **Direct System Calls (`core::syscall0` .. `core::syscall6`):** Bodiless functions bound to `fn::syscall0..6`; each call becomes a system call instruction (not available on the CIRCT target).
 
 ---
 

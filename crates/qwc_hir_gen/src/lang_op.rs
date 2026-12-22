@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, LangNs, PushOkApi, Span};
 use qwc_string_interner::Sid;
 
-use crate::{Ctx, Infer, TypeMatch};
+use crate::{AtomicLow, Ctx, Derive, Infer, TypeMatch, VariantLow};
 
 
 /// An operator on literal operands whose trait is checked once inference fixes their type.
@@ -61,6 +61,30 @@ impl LangOp {
 		ctx.get_krate(origin.cid()).lang_key_of(origin)
 	}
 
+	fn atomic_op(key: LangKey) -> Option<hir::AtomicOp> {
+		use LangKey::*;
+		use hir::AtomicOp as A;
+		Some(match key {
+			OpAtomicLoad => A::Load,
+			OpAtomicStore => A::Store,
+			OpAtomicAdd => A::Add,
+			OpAtomicSub => A::Sub,
+			OpAtomicMin => A::Min,
+			OpAtomicMax => A::Max,
+			OpAtomicAnd => A::And,
+			OpAtomicOr => A::Or,
+			OpAtomicXor => A::Xor,
+			OpAtomicExchange => A::Exchange,
+			OpAtomicCompareExchange => A::CompareExchange,
+			_ => return None,
+		})
+	}
+
+	/// Whether an integer of `bits` bits has the operation `key`.
+	pub(crate) fn fits_width(key: LangKey, bits: u16) -> bool {
+		key != LangKey::OpIntSwapBytes || bits.is_multiple_of(16)
+	}
+
 	/// Operations on the fat reference itself rather than on the value it points to.
 	fn on_ref(key: LangKey) -> bool {
 		use LangKey::*;
@@ -99,7 +123,12 @@ impl LangOp {
 
 		let lhs = args[0];
 		let rhs = args.get(1).copied();
-		let flg = hir::IntArithmeticFlg::Overflow;
+		let flg = match key {
+			OpIntSaturatingAdd | OpIntSaturatingSub | OpIntSaturatingMul => {
+				hir::IntArithmeticFlg::Saturating
+			}
+			_ => hir::IntArithmeticFlg::Overflow,
+		};
 
 		let ia = |op| rhs.map(|rhs| K::IntArithmetic { op, flg, lhs, rhs });
 		let iaa = |op| rhs.map(|rhs| K::AssignIntArithmetic { op, flg, lhs, rhs });
@@ -113,9 +142,13 @@ impl LangOp {
 		let bl = |op| rhs.map(|rhs| K::BoolLogic { op, lhs, rhs });
 
 		let kind = match key {
-			OpIntAdd => ia(IA::Add),
-			OpIntSub => ia(IA::Sub),
-			OpIntMul => ia(IA::Mul),
+			OpIntAdd | OpIntWrappingAdd | OpIntSaturatingAdd => ia(IA::Add),
+			OpIntSub | OpIntWrappingSub | OpIntSaturatingSub => ia(IA::Sub),
+			OpIntMul | OpIntWrappingMul | OpIntSaturatingMul => ia(IA::Mul),
+			OpIntCheckedAdd => return Self::checked(ctx, IA::Add, lhs, rhs?, ety, pos),
+			OpIntCheckedSub => return Self::checked(ctx, IA::Sub, lhs, rhs?, ety, pos),
+			OpIntCheckedMul => return Self::checked(ctx, IA::Mul, lhs, rhs?, ety, pos),
+			OpIntSwapBytes => Some(K::IntSwapBytes(lhs)),
 			OpIntDiv => ia(IA::Div),
 			OpIntRem => ia(IA::Rem),
 			OpIntAddAssign => iaa(IA::Add),
@@ -181,6 +214,30 @@ impl LangOp {
 			OpFlagsBitxorAssign => ila(IL::Xor),
 			OpFlagsNot => return Self::flags_not(ctx, lhs, ety, pos),
 
+			OpEndianPack | OpEndianPackSwapped => {
+				let val = if key == OpEndianPackSwapped {
+					let val_ty = ctx.cre.get(lhs).ety;
+					Self::expr(ctx, K::IntSwapBytes(lhs), val_ty, pos)
+				} else {
+					lhs
+				};
+				Some(K::CombinatedInit {
+					kind: ety,
+					fields: ctx.cre.extra(&[val]),
+				})
+			}
+			OpEndianUnpack => Some(K::Field {
+				target: lhs,
+				idx: 0,
+			}),
+			OpEndianUnpackSwapped => {
+				let kind = K::Field {
+					target: lhs,
+					idx: 0,
+				};
+				Some(K::IntSwapBytes(Self::expr(ctx, kind, ety, pos)))
+			}
+
 			OpIntAbs => Some(K::IntAbs(lhs)),
 			OpIntMin => rhs.map(|rhs| K::IntMin(lhs, rhs)),
 			OpIntMax => rhs.map(|rhs| K::IntMax(lhs, rhs)),
@@ -198,36 +255,12 @@ impl LangOp {
 			OpGpuDpdx => Some(K::FloatFn(hir::FloatFn::Dpdx, lhs)),
 			OpGpuDpdy => Some(K::FloatFn(hir::FloatFn::Dpdy, lhs)),
 			OpGpuNonUniform => Some(K::GpuNonUniform(lhs)),
-			OpAtomicLoad
-			| OpAtomicStore
-			| OpAtomicAdd
-			| OpAtomicSub
-			| OpAtomicMin
-			| OpAtomicMax
-			| OpAtomicAnd
-			| OpAtomicOr
-			| OpAtomicXor
-			| OpAtomicExchange
-			| OpAtomicCompareExchange => {
-				use hir::AtomicOp as A;
-				let op = match key {
-					OpAtomicLoad => A::Load,
-					OpAtomicStore => A::Store,
-					OpAtomicAdd => A::Add,
-					OpAtomicSub => A::Sub,
-					OpAtomicMin => A::Min,
-					OpAtomicMax => A::Max,
-					OpAtomicAnd => A::And,
-					OpAtomicOr => A::Or,
-					OpAtomicXor => A::Xor,
-					OpAtomicExchange => A::Exchange,
-					_ => A::CompareExchange,
-				};
-				Some(K::Atomic {
-					op,
-					args: ctx.cre.extra(args),
-				})
-			}
+			key if Self::atomic_op(key).is_some() => Some(K::Atomic {
+				op: Self::atomic_op(key)?,
+				order: hir::AtomicOrdering::Relaxed,
+				fail_order: hir::AtomicOrdering::Relaxed,
+				args: ctx.cre.extra(args),
+			}),
 			OpSubgroupAdd
 			| OpSubgroupMin
 			| OpSubgroupMax
@@ -534,6 +567,91 @@ impl LangOp {
 		}
 	}
 
+	/// `op` on integers with overflow checks, as an option of the result.
+	fn checked(
+		ctx: &mut Ctx,
+		op: hir::IntArithmeticOp,
+		lhs: hir::ExprId,
+		rhs: hir::ExprId,
+		ety: hir::TypeId,
+		pos: Span,
+	) -> Option<hir::ExprId> {
+		let val_ty = VariantLow::option_inner(ctx, ety)?;
+		let ty_bool = ctx.prims.ty_bool;
+		let pair_ty = hir::Type {
+			kind: hir::TypeKind::Tuple(ctx.cre.extra(&[val_ty, ty_bool])),
+			attr: hir::TypeAttr::empty(),
+			layout: hir::Layout::STATIC,
+		}
+		.push(ctx.cre);
+
+		let flg = hir::IntArithmeticFlg::Checked;
+		let kind = hir::ExprKind::IntArithmetic { op, flg, lhs, rhs };
+		let pair = Self::expr(ctx, kind, pair_ty, pos);
+		let (let_pair, pair) = Self::bind(ctx, pair, pos);
+		let field = |ctx: &mut Ctx, idx, ety| {
+			let kind = hir::ExprKind::Field { target: pair, idx };
+			Self::expr(ctx, kind, ety, pos)
+		};
+		let val = field(ctx, 0, val_ty);
+		let cond = field(ctx, 1, ty_bool);
+		let then = VariantLow::none(ctx, ety, pos);
+		let some = VariantLow::some(ctx, ety, val);
+		let kind = hir::ExprKind::If {
+			cond,
+			then,
+			elsb: Some(some),
+		};
+		let res = Self::expr(ctx, kind, ety, pos);
+		Some(Self::block(ctx, &[let_pair], res, pos))
+	}
+
+	/// A hidden local with the value `init`: its declaration and a use of it.
+	pub(crate) fn bind(ctx: &mut Ctx, init: hir::ExprId, pos: Span) -> (hir::ExprId, hir::ExprId) {
+		let ety = ctx.cre.get(init).ety;
+		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), ety, pos);
+		let ty_unit = ctx.prims.ty_unit;
+		let decl = Self::expr(ctx, hir::ExprKind::Let { local, init }, ty_unit, pos);
+		let used = hir::Expr {
+			kind: hir::ExprKind::LocalRef(local),
+			category: ExprCategory::LValueImm,
+			pos,
+			ety,
+		}
+		.push(ctx.cre);
+		(decl, used)
+	}
+
+	pub(crate) fn block(
+		ctx: &mut Ctx,
+		stmt: &[hir::ExprId],
+		res: hir::ExprId,
+		pos: Span,
+	) -> hir::ExprId {
+		let ety = ctx.cre.get(res).ety;
+		let stmt = ctx.cre.extra(stmt);
+		let kind = hir::ExprKind::Block {
+			stmt,
+			expr: Some(res),
+		};
+		Self::expr(ctx, kind, ety, pos)
+	}
+
+	pub(crate) fn expr(
+		ctx: &mut Ctx,
+		kind: hir::ExprKind,
+		ety: hir::TypeId,
+		pos: Span,
+	) -> hir::ExprId {
+		hir::Expr {
+			kind,
+			category: ExprCategory::RValue,
+			pos,
+			ety,
+		}
+		.push(ctx.cre)
+	}
+
 	/// `!flags`: the bits are inverted and those no value defines are cleared.
 	fn flags_not(
 		ctx: &mut Ctx,
@@ -550,25 +668,16 @@ impl LangOp {
 			krate
 				.extra_get(values)
 				.filter_map(|id| match *krate.get(id) {
-					hir::Thing::NamedConst(_, cons) => Some(match cons {
-						hir::Const::U8(v) => v as u128,
-						hir::Const::U16(v) => v as u128,
-						hir::Const::U32(v) => v as u128,
-						hir::Const::U64(v) => v as u128,
-						hir::Const::U128(v) => v,
-						_ => 0,
-					}),
+					hir::Thing::NamedConst(_, cons) => cons.int_bits(),
 					_ => None,
 				})
 				.fold(0u128, |acc, bits| acc | bits)
 		};
-		let mask = match ctx.get(repr).kind {
-			hir::TypeKind::Int(8, false) => hir::Const::U8(mask as u8),
-			hir::TypeKind::Int(16, false) => hir::Const::U16(mask as u16),
-			hir::TypeKind::Int(64, false) => hir::Const::U64(mask as u64),
-			hir::TypeKind::Int(128, false) => hir::Const::U128(mask),
-			_ => hir::Const::U32(mask as u32),
+		let bits = match ctx.get(repr).kind {
+			hir::TypeKind::Int(bits, _) => bits,
+			_ => 32,
 		};
+		let mask = hir::Const::uint(bits, mask)?;
 
 		let mut push = |kind| {
 			hir::Expr {
@@ -614,6 +723,12 @@ impl LangOp {
 			);
 		}
 
+		if let Some(op) = Self::atomic_op(key)
+			&& let Some(expr) = AtomicLow::low(ctx, sum, op, args, ety, pos)?
+		{
+			return Success(Some(expr));
+		}
+
 		match Self::build(ctx, key, args, ety, pos) {
 			Some(expr) => Success(Some(expr)),
 			None => ret_err!(sum, Self::not_built(ctx, sum, key, args, pos)),
@@ -633,6 +748,9 @@ impl LangOp {
 		let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind else {
 			return Success(None);
 		};
+		if Self::lang_key(ctx, item) == Some(LangKey::FnAtomicFence) {
+			return AtomicLow::fence(ctx, sum, args[0], pos).map(Some);
+		}
 		if let Some(expr) = Self::builtin_fn(ctx, item, args, ety, pos) {
 			return Success(Some(expr));
 		}
@@ -649,7 +767,7 @@ impl LangOp {
 				let arg_ty = ctx.resolve_infer(ctx.cre.get(arg).ety);
 				match ctx.get(arg_ty).kind {
 					hir::TypeKind::Ref { kind, ism, .. } => hir::Expr {
-						kind: hir::ExprKind::Deref(arg),
+						kind: hir::ExprKind::Deref(arg, ctx.cmap.volatile_level > 0),
 						category: if ism {
 							ExprCategory::LValueMut
 						} else {
@@ -829,7 +947,8 @@ impl LangOp {
 		let args: Vec<_> = std::iter::once(this)
 			.chain(user_args.iter().copied())
 			.collect();
-		let Some(expr) = Self::build(ctx, key, &args, of_self(ret), pos) else {
+		let ret = Derive::subst(ctx, ret, Some(self_ty), lhs_ty);
+		let Some(expr) = Self::build(ctx, key, &args, ret, pos) else {
 			ret_err!(
 				sum,
 				Message::error(

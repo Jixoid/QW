@@ -28,6 +28,7 @@ mod combinated_p;
 mod enum_p;
 mod fun_p;
 mod helper;
+pub(crate) mod int_p;
 pub(crate) mod resolve_p;
 mod spec_p;
 mod trait_p;
@@ -752,6 +753,10 @@ impl TypeMatch {
 		ty2: hir::TypeId,
 		assoc_types: Option<&FxHashMap<u32, hir::TypeId>>,
 	) -> bool {
+		// Each crate has its own `u12`
+		if matches!(ctx.get(ty1).kind, hir::TypeKind::Int(..)) {
+			return ctx.get(ty1).kind == ctx.get(ty2).kind;
+		}
 		let (Some(s1), Some(s2)) = (ctx.spec_of_type(ty1), ctx.spec_of_type(ty2)) else {
 			return false;
 		};

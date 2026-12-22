@@ -62,49 +62,8 @@ pub fn low_val(adap: &mut Module, val: &mir::Value, ty_str: &str) -> Result<Stri
 					.unwrap();
 					Ok(name)
 				}
-				mir::Const::I8(v) => {
-					writeln!(
-						adap.stream(),
-						"  {name} = hw.constant {} : {ty_str}",
-						*v as i8
-					)
-					.unwrap();
-					Ok(name)
-				}
-				mir::Const::I16(v) => {
-					writeln!(
-						adap.stream(),
-						"  {name} = hw.constant {} : {ty_str}",
-						*v as i16
-					)
-					.unwrap();
-					Ok(name)
-				}
-				mir::Const::I32(v) => {
-					writeln!(
-						adap.stream(),
-						"  {name} = hw.constant {} : {ty_str}",
-						*v as i32
-					)
-					.unwrap();
-					Ok(name)
-				}
-				mir::Const::I64(v) => {
-					writeln!(
-						adap.stream(),
-						"  {name} = hw.constant {} : {ty_str}",
-						*v as i64
-					)
-					.unwrap();
-					Ok(name)
-				}
-				mir::Const::I128(v) => {
-					writeln!(
-						adap.stream(),
-						"  {name} = hw.constant {} : {ty_str}",
-						*v as i128
-					)
-					.unwrap();
+				mir::Const::Int { val, .. } => {
+					writeln!(adap.stream(), "  {name} = hw.constant {val} : {ty_str}").unwrap();
 					Ok(name)
 				}
 				mir::Const::Unit => Ok("()".to_string()),

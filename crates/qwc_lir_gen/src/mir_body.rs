@@ -18,7 +18,7 @@ use qwc_mir as hmir;
 use rustc_hash::FxHashMap;
 
 use crate::{
-	Ctx, ExprLow, SymbLow,
+	AtomicLow, Ctx, ExprLow, SymbLow,
 	builder::{BlockHandle, ExprEmit, FunBuilder, LocalBinding, RawMerge, RawTerminator},
 	type_p::TypeLow,
 };
@@ -520,10 +520,11 @@ fn emit_drop_place(
 }
 
 fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
-	match ctx.cre.get(ctx.tin.ty_arch_uint()).layout.size() {
-		Some(4) => Value::Const(lir::Const::I32(val as u32)),
-		_ => Value::Const(lir::Const::I64(val)),
-	}
+	let bits = match ctx.cre.get(ctx.tin.ty_arch_uint()).layout.size() {
+		Some(4) => 32,
+		_ => 64,
+	};
+	Value::Const(lir::Const::int(bits, val as u128))
 }
 
 fn type_needs_drop(ctx: &Ctx, hir_ty: hir::TypeId) -> bool {
@@ -651,6 +652,8 @@ fn lower_place_ptr(
 		None => panic!("MIR local _{} not bound in LIR builder", place.local.0),
 	};
 
+	// A pointer read through another pointer is a volatile access of its own
+	let mut through_ptr = false;
 	for proj in &place.proj {
 		let cur_kind = ctx.get(cur_ty).kind;
 		match (proj, cur_kind) {
@@ -659,7 +662,8 @@ fn lower_place_ptr(
 				hir::TypeKind::Ref { kind: inner, .. } | hir::TypeKind::Ptr { kind: inner, .. },
 			) => {
 				let ref_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
-				let ref_val = fbld.build_load(cur_ptr, ref_lir_ty);
+				let ref_val = fbld.build_load_as(cur_ptr, ref_lir_ty, place.volatile && through_ptr);
+				through_ptr = true;
 				if matches!(ctx.get(inner).kind, hir::TypeKind::Slice(..) | hir::TypeKind::Str) {
 					// Fat pointer: extract data pointer (field 0).
 					let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
@@ -792,7 +796,7 @@ fn store_place(
 	let (ptr, hty) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
 	if !is_zst_hir(ctx, hty) {
 		let lty = TypeLow::low(ctx, sum, hty)?;
-		fbld.build_store(ptr, lty, val);
+		fbld.build_store_as(ptr, lty, val, place.volatile);
 	}
 	Success(())
 }
@@ -828,7 +832,7 @@ fn eval_operand(
 				Success(Some(Value::Const(lir::Const::Unit)))
 			} else {
 				let lty = TypeLow::low(ctx, sum, hty)?;
-				Success(Some(fbld.build_load(ptr, lty)))
+				Success(Some(fbld.build_load_as(ptr, lty, place.volatile)))
 			}
 		}
 	}
@@ -967,9 +971,12 @@ fn eval_unary(
 			.unwrap();
 			Success(Some(res.into()))
 		}
-		hir::ExprKind::IntNot(_) | hir::ExprKind::BoolNot(_) => {
+		hir::ExprKind::IntNot(_) | hir::ExprKind::BoolNot(_) | hir::ExprKind::IntSwapBytes(_) => {
 			let res = lir::Expr::IntUnary {
-				op: lir::IntUnaryOp::Not,
+				op: match it.kind {
+					hir::ExprKind::IntSwapBytes(_) => lir::IntUnaryOp::SwapBytes,
+					_ => lir::IntUnaryOp::Not,
+				},
 				kind,
 				val,
 			}
@@ -1532,6 +1539,28 @@ fn eval_op(
 			let res = lir::Expr::Syscall { nr, args, ret }.emit(fbld).unwrap();
 			Success(Some(res.into()))
 		}
+		hir::ExprKind::Atomic {
+			op,
+			order,
+			fail_order,
+			..
+		} => {
+			let mut vals = Vec::with_capacity(ops.len());
+			for op in ops {
+				vals.push(eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap());
+			}
+			let ptr_ty = operand_hir_ty(ctx, local_hir_tys, &ops[0]);
+			let hir::TypeKind::Ref { kind, .. } = ctx.get(ptr_ty).kind else {
+				unreachable!()
+			};
+			let kind = TypeLow::low(ctx, sum, kind)?;
+			let atomic = AtomicLow {
+				op,
+				order,
+				fail_order,
+			};
+			Success(Some(atomic.emit(ctx, fbld, kind, vals[0], &vals[1..])))
+		}
 		_ => ExprLow::low(ctx, sum, fbld, expr_id),
 	}
 }
@@ -1635,15 +1664,14 @@ fn emit_iface_call(
 
 fn int_zero(ctx: &Ctx, ty: hir::TypeId) -> Value {
 	match ctx.get(ty).kind {
-		hir::TypeKind::Int(8, _) => Value::Const(lir::Const::I8(0)),
-		hir::TypeKind::Int(16, _) => Value::Const(lir::Const::I16(0)),
-		hir::TypeKind::Int(32, _) => Value::Const(lir::Const::I32(0)),
-		hir::TypeKind::Int(64, _) => Value::Const(lir::Const::I64(0)),
-		hir::TypeKind::Int(128, _) => Value::Const(lir::Const::I128(0)),
-		hir::TypeKind::ArchInt(_) => match ctx.cre.get(ctx.tin.ty_arch_int()).layout.size() {
-			Some(4) => Value::Const(lir::Const::I32(0)),
-			_ => Value::Const(lir::Const::I64(0)),
-		},
-		_ => Value::Const(lir::Const::I32(0)),
+		hir::TypeKind::Int(bits, _) => Value::Const(lir::Const::int(bits, 0)),
+		hir::TypeKind::ArchInt(_) => {
+			let bits = match ctx.cre.get(ctx.tin.ty_arch_int()).layout.size() {
+				Some(4) => 32,
+				_ => 64,
+			};
+			Value::Const(lir::Const::int(bits, 0))
+		}
+		_ => Value::Const(lir::Const::int(32, 0)),
 	}
 }

@@ -174,6 +174,7 @@ impl GetConst for Const {
 			Const::I32(v) if v >= 0 => v as u128,
 			Const::I64(v) if v >= 0 => v as u128,
 			Const::I128(v) if v >= 0 => v as u128,
+			Const::Int { bits, signed, val } if Const::sign_extend(bits, signed, val) >= 0 => val,
 			_ => ret_err!(sum, Message::error_nopos(CANNOT_CONVERT_TO_INT)),
 		};
 		Status::Success(val)
@@ -190,6 +191,7 @@ impl GetConst for Const {
 			Const::U16(v) => v as i128,
 			Const::U32(v) => v as i128,
 			Const::U64(v) => v as i128,
+			Const::Int { bits, signed, val } => Const::sign_extend(bits, signed, val),
 			Const::U128(v) if v <= i128::MAX as u128 => v as i128,
 			_ => ret_err!(sum, Message::error_nopos(CANNOT_CONVERT_TO_INT)),
 		};
@@ -221,6 +223,12 @@ impl GetConst for Const {
 			Const::I16(v) if v >= 0 => v as u64,
 			Const::I32(v) if v >= 0 => v as u64,
 			Const::I64(v) if v >= 0 => v as u64,
+
+			Const::Int { bits, signed, val }
+				if Const::sign_extend(bits, signed, val) >= 0 && val <= u64::MAX as u128 =>
+			{
+				val as u64
+			}
 
 			_ => ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE)),
 		};

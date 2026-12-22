@@ -17,7 +17,7 @@ use qwc_ast as ast;
 use qwc_string_interner::Sid;
 use rustc_apfloat::ieee;
 
-use crate::{Ctx, ExprLow, FunCtx, TypeMatch};
+use crate::{Ctx, ExprLow, FunCtx, TypeMatch, type_p::int_p::IntWidth};
 
 
 // ZST
@@ -75,6 +75,7 @@ pub fn low_number(
 	let str = span.str(ctx.far);
 
 	enum FP {
+		Int(u16, bool),
 		I8,
 		I16,
 		I32,
@@ -171,13 +172,16 @@ pub fn low_number(
 		"f64" => FP::F64,
 		"f128" => FP::F128,
 
-		_ => ret_err!(
-			sum,
-			Message::error(
-				INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "int"]),
-				Label::new_pos(span)
-			)
-		),
+		_ => match IntWidth::parse(suffix) {
+			Some((bits, signed)) => FP::Int(bits, signed),
+			None => ret_err!(
+				sum,
+				Message::error(
+					INVALID_SUFFIX_X_FOR_X_LITERAL.args(&[suffix, "int"]),
+					Label::new_pos(span)
+				)
+			),
+		},
 	};
 
 	if matches!(fp, FP::F16 | FP::F32 | FP::F64 | FP::F128)
@@ -236,6 +240,17 @@ pub fn low_number(
 	}
 
 	let (ety, cons) = match fp {
+		FP::Int(bits, signed) => {
+			let ety = IntWidth::ty(ctx, sum, bits, signed, span)?;
+			let val = i128::from_str_radix(digits, radix).ok();
+			match val.and_then(|v| Const::int(bits, signed, v)) {
+				Some(cons) => (ety, cons),
+				None => ret_err!(
+					sum,
+					Message::error(CANNOT_CONVERT_TO_INT, Label::new_pos(span))
+				),
+			}
+		}
 		FP::U8 => (ctx.prims.ty_u8, parse_int!(u8, U8)),
 		FP::U16 => (ctx.prims.ty_u16, parse_int!(u16, U16)),
 		FP::U32 => (ctx.prims.ty_u32, parse_int!(u32, U32)),

@@ -54,8 +54,8 @@ pub fn get_infix_bp(op: WK) -> Option<(u8, u8)> {
 		Lt2 | Gt2 => Some((52, 53)),
 
 		// Arithmetic
-		Add | Sub => Some((60, 61)),
-		Mul | Div | Rem => Some((70, 71)),
+		Add | Sub | AddPipe | SubPipe => Some((60, 61)),
+		Mul | Div | Rem | MulPipe => Some((70, 71)),
 
 		_ => None,
 	}
@@ -101,6 +101,10 @@ pub fn parse_binary_op(op: WK) -> BinOp {
 		WK::Mul => BinOp::Bin(BinaryOp::Mul),
 		WK::Div => BinOp::Bin(BinaryOp::Div),
 		WK::Rem => BinOp::Bin(BinaryOp::Rem),
+
+		WK::AddPipe => BinOp::Bin(BinaryOp::AddSat),
+		WK::SubPipe => BinOp::Bin(BinaryOp::SubSat),
+		WK::MulPipe => BinOp::Bin(BinaryOp::MulSat),
 
 		WK::AddEq => BinOp::AssignOp(BinaryOp::Add),
 		WK::SubEq => BinOp::AssignOp(BinaryOp::Sub),

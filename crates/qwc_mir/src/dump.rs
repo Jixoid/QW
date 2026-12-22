@@ -45,6 +45,9 @@ fn dump_place(p: &Place, f: &mut fmt::Formatter) -> fmt::Result {
 			Projection::VariantPayload(case) => write!(f, ".payload({case})")?,
 		}
 	}
+	if p.volatile {
+		write!(f, " {}", kw("volatile"))?;
+	}
 	Ok(())
 }
 

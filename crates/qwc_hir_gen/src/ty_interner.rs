@@ -8,7 +8,9 @@
 // Copyright Kadir Aydın
 
 
-use qwc_hir::{ExprId, ItemId, Krate, Layout, Lifetime, Type, TypeAttr, TypeId, TypeKind, ViewMask};
+use qwc_hir::{
+	ExprId, ItemId, Krate, Layout, Lifetime, PushOkApi, Type, TypeAttr, TypeId, TypeKind, ViewMask,
+};
 use rustc_hash::FxHashMap;
 
 
@@ -29,6 +31,9 @@ pub struct TypeInterner {
 	ty_range: FxHashMap<TypeId, TypeId>,
 
 	ty_generic_type: FxHashMap<(ItemId, u32), TypeId>,
+
+	/// The integers whose width `core` does not bind.
+	ty_int: FxHashMap<(u16, bool), TypeId>,
 }
 
 
@@ -44,6 +49,24 @@ impl TypeInterner {
 			ty_vscale: FxHashMap::default(),
 			ty_range: FxHashMap::default(),
 			ty_generic_type: FxHashMap::default(),
+			ty_int: FxHashMap::default(),
+		}
+	}
+
+	/// The integer of `bits` bits, and whether the crate names it for the first time.
+	pub fn ty_int(&mut self, cre: &mut Krate, bits: u16, signed: bool) -> (TypeId, bool) {
+		use std::collections::hash_map::Entry;
+
+		match self.ty_int.entry((bits, signed)) {
+			Entry::Occupied(entry) => (*entry.get(), false),
+			Entry::Vacant(entry) => {
+				let this = Type {
+					kind: TypeKind::Int(bits, signed),
+					layout: Layout::STATIC,
+					attr: TypeAttr::empty(),
+				};
+				(*entry.insert(this.push(cre)), true)
+			}
 		}
 	}
 

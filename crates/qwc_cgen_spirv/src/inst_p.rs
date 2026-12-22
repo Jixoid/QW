@@ -154,6 +154,7 @@ impl InstLow {
 				target,
 				kind,
 				value,
+				..
 			} => {
 				if is_unit(cre, kind) {
 					return Ok(());
@@ -183,7 +184,7 @@ impl InstLow {
 				None
 			}
 
-			Expr::HeapLoad { target, kind } => {
+			Expr::HeapLoad { target, kind, .. } => {
 				if is_unit(cre, kind) {
 					return Ok(());
 				}
@@ -289,11 +290,13 @@ impl InstLow {
 				None
 			}
 
+			Expr::AtomicFence(_) => return Err("SPIR-V has no atomic fences".to_string()),
 			Expr::Atomic {
 				op,
 				kind,
 				ptr,
 				args,
+				..
 			} => {
 				let class = fctx
 					.ptr_info(m, &ptr)
@@ -641,6 +644,9 @@ impl InstLow {
 					mir::IntUnaryOp::Not if is_bool => b.logical_not(res_ty, None, val_w),
 					mir::IntUnaryOp::Not => b.not(res_ty, None, val_w),
 					mir::IntUnaryOp::Neg => b.s_negate(res_ty, None, val_w),
+					mir::IntUnaryOp::SwapBytes => {
+						return Err("SPIR-V has no byte swap".to_string());
+					}
 				}
 				.map_err(err)?;
 

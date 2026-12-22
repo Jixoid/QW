@@ -90,7 +90,7 @@ pub fn low_unary_deref(
 			);
 		}
 		return hir::Expr {
-			kind: hir::ExprKind::Deref(val),
+			kind: hir::ExprKind::Deref(val, ctx.cmap.volatile_level > 0),
 			category: ExprCategory::lvalue(ism),
 			pos: it.pos,
 			ety: ty,
@@ -108,7 +108,7 @@ pub fn low_unary_deref(
 		}
 
 		return hir::Expr {
-			kind: hir::ExprKind::Deref(val),
+			kind: hir::ExprKind::Deref(val, ctx.cmap.volatile_level > 0),
 			category: ExprCategory::lvalue(ism),
 			pos: it.pos,
 			ety: ty,
@@ -200,7 +200,7 @@ pub fn deref_place(
 
 	// Post
 	let place = hir::Expr {
-		kind: hir::ExprKind::Deref(call),
+		kind: hir::ExprKind::Deref(call, ctx.cmap.volatile_level > 0),
 		category: ExprCategory::lvalue(ism),
 		pos,
 		ety: kind,
@@ -218,7 +218,7 @@ pub fn deref_place(
 fn place_is_poly_mut(ctx: &Ctx, mut expr: hir::ExprId) -> bool {
 	loop {
 		match ctx.cre.get(expr).kind {
-			hir::ExprKind::Deref(inner) => {
+			hir::ExprKind::Deref(inner, _) => {
 				if let hir::TypeKind::Ref { poly_mut: true, .. } = ctx.get(ctx.cre.get(inner).ety).kind {
 					return true;
 				}

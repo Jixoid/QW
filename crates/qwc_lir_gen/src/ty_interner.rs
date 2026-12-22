@@ -52,6 +52,9 @@ pub struct TypeInterner<'a> {
 	ty_u64: TypeId,
 	ty_u128: TypeId,
 
+	// Int (any other width)
+	ty_int: FxHashMap<(u16, bool), TypeId>,
+
 	// Float
 	ty_f16: TypeId,
 	ty_f32: TypeId,
@@ -135,6 +138,8 @@ impl<'a> TypeInterner<'a> {
 				layout: *layinfo.int.get(&128).unwrap(),
 			}
 			.push(cre),
+
+			ty_int: FxHashMap::default(),
 
 			// Float
 			ty_f16: Type {
@@ -278,6 +283,33 @@ impl<'a> TypeInterner<'a> {
 
 
 	// Int
+	/// The integer of `bits` bits. A width that is no power of two takes the size and alignment of
+	/// the next one, as in LLVM.
+	pub fn ty_int(&mut self, cre: &mut Krate, bits: u16, signed: bool) -> TypeId {
+		match (bits, signed) {
+			(8, true) => self.ty_i8,
+			(16, true) => self.ty_i16,
+			(32, true) => self.ty_i32,
+			(64, true) => self.ty_i64,
+			(128, true) => self.ty_i128,
+			(8, false) => self.ty_u8,
+			(16, false) => self.ty_u16,
+			(32, false) => self.ty_u32,
+			(64, false) => self.ty_u64,
+			(128, false) => self.ty_u128,
+			_ => {
+				let layout = self.layinfo.int[&bits.max(8).next_power_of_two()];
+				*self.ty_int.entry((bits, signed)).or_insert_with(|| {
+					Type {
+						kind: TypeKind::Int(NonZeroU32::new(bits as u32).unwrap(), signed),
+						layout,
+					}
+					.push(cre)
+				})
+			}
+		}
+	}
+
 	pub fn ty_arch_int(&self) -> TypeId {
 		match self.layinfo.nint.unwrap() {
 			8 => self.ty_i8,
@@ -298,20 +330,8 @@ impl<'a> TypeInterner<'a> {
 		}
 	}
 
-	pub fn ty_i8(&self) -> TypeId {
-		self.ty_i8
-	}
-	pub fn ty_i16(&self) -> TypeId {
-		self.ty_i16
-	}
 	pub fn ty_i32(&self) -> TypeId {
 		self.ty_i32
-	}
-	pub fn ty_i64(&self) -> TypeId {
-		self.ty_i64
-	}
-	pub fn ty_i128(&self) -> TypeId {
-		self.ty_i128
 	}
 
 	pub fn ty_u8(&self) -> TypeId {

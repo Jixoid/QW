@@ -55,6 +55,7 @@ pub fn low_float_arithmetic_op(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<()> {
+	let volatile = ExprLow::is_volatile(ctx, lhs);
 	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
@@ -69,14 +70,14 @@ pub fn low_float_arithmetic_op(
 
 
 	// Post
-	let lhs = bbld.build_load(target, kind);
+	let lhs = bbld.build_load_as(target, kind, volatile);
 
 	let value = mir::Expr::FloatArithmetic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap()
 		.into();
 
-	bbld.build_store(target, kind, value);
+	bbld.build_store_as(target, kind, value, volatile);
 
 	Success(())
 }

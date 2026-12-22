@@ -115,6 +115,7 @@ pub struct CacheMap {
 
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
+	pub(crate) volatile_level: usize,
 	pub(crate) lit_infer: RefCell<crate::infer_lit::LitInferTable>,
 
 	/// Next free `hir::LoopId` in this crate
@@ -679,6 +680,7 @@ impl<'ast, 'imod> HGen {
 			lowering_types: FxHashSet::default(),
 			unsafe_level: 0,
 			relaxed_level: 0,
+			volatile_level: 0,
 			lit_infer: RefCell::new(crate::infer_lit::LitInferTable::default()),
 			next_loop_id: 0,
 			default_param_limit: None,

@@ -387,8 +387,12 @@ impl DumpHandler for Expr {
 				target,
 				kind,
 				value,
+				volatile,
 			} => {
 				write!(f, "{} ", kw("store"))?;
+				if volatile {
+					write!(f, "{} ", kw("volatile"))?;
+				}
 				kind.dump(cre, sin, f, indent)?;
 
 				write!(f, " ")?;
@@ -398,8 +402,15 @@ impl DumpHandler for Expr {
 				target.dump(cre, sin, f, indent)?;
 			}
 
-			Expr::HeapLoad { target, kind } => {
+			Expr::HeapLoad {
+				target,
+				kind,
+				volatile,
+			} => {
 				write!(f, "{} ", kw("load"))?;
+				if volatile {
+					write!(f, "{} ", kw("volatile"))?;
+				}
 				kind.dump(cre, sin, f, indent)?;
 				write!(f, " ")?;
 
@@ -517,15 +528,19 @@ impl DumpHandler for Expr {
 				)?;
 			}
 
+			Expr::AtomicFence(order) => write!(f, "{}{order:?}", kw("atomic.fence."))?,
+
 			Expr::Atomic {
 				op,
+				order,
 				kind,
 				ptr,
 				args,
+				..
 			} => {
 				write!(
 					f,
-					"{}{} ",
+					"{}{}.{order:?} ",
 					kw("atomic."),
 					kw(format!("{op:?}").to_lowercase())
 				)?;
@@ -696,6 +711,7 @@ impl DumpHandler for Expr {
 				let op = match op {
 					Not => "not",
 					Neg => "neg",
+					SwapBytes => "swap_bytes",
 				};
 				write!(f, "{} ", kw(op))?;
 				kind.dump(cre, sin, f, indent)?;
@@ -847,44 +863,12 @@ impl DumpHandler for Const {
 
 			Const::Bool(b) => write!(f, "{}", lit_bool(b))?,
 
-			Const::I8(i) => write!(
+			Const::Int { bits, val } => write!(
 				f,
 				"{}{}{}{}",
-				punct("{i8}"),
+				punct(format!("{{i{bits}}}")),
 				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::I16(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{i16}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::I32(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{i32}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::I64(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{i64}"),
-				punct("("),
-				lit_num(i),
-				punct(")")
-			)?,
-			Const::I128(i) => write!(
-				f,
-				"{}{}{}{}",
-				punct("{i128}"),
-				punct("("),
-				lit_num(i),
+				lit_num(val),
 				punct(")")
 			)?,
 

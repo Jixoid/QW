@@ -41,6 +41,24 @@ All primitive types are declared in the `core` library (`libs/core/src/types.qw`
 | **`f128`** | 128 | IEEE 754 quad-precision float *(not on `circt`)* | `1.0_f128` |
 | **`()` (Unit)** | 0 | Zero-sized type representing the absence of a value | `()` |
 
+### Integers of any width (`i1`–`i128`, `u1`–`u128`)
+
+- Every width from 1 to 128 bits is a type of its own (`u12`, `i48`, `5_u12`); another width is `E008a`. An item of the same name in scope comes first. GPU targets have only the widths of the table.
+- In memory a value takes the next power of two of bytes: `u12` is 2 bytes, `i48` is 8, `u100` is 16.
+- The widths outside the table have the operators and inline methods of `i32` / `u32`. They have no `cmp` and `partial_cmp`, whose bodies `core` writes per type; `<` and `==` work.
+
+### Integers of a fixed byte order
+
+`u16be`, `u32be`, `u64be`, `u128be`, their `i…` and `…le` forms are held in memory in the named byte order, for network headers and file formats:
+
+```qw
+struct IpHeader { len: u16be; checksum: u16be; }
+let len: u16 = header.len.to_native();
+let raw = u16be::from_native(20);
+```
+
+They are structs of `core::endian` (in the prelude, not on GPU targets or CIRCT): copyable and comparable with `==`, without arithmetic and without conversion to native integers other than `to_native` and `from_native`. Those are inline, and swap bytes only where the target's byte order differs.
+
 ---
 
 ## 3. Compound & User-Defined Types
@@ -203,6 +221,10 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
   var num: i32 = 100;
   let p: ^i32 = unsafe { num.& as ^i32 };
   let val: i32 = unsafe { p.^ };
+  ```
+- **`volatile { ... }`**: Every load and store through a pointer or reference inside the block (`p.^`, `p.^.field`, `p.^[i]`) is volatile: it happens once, in order, and is not optimized away. Locals are not affected, nor are the functions the block calls. The block has the value of its last expression and does not replace `unsafe`. Not available in shaders.
+  ```qw
+  let status = unsafe { volatile { reg.^ } };
   ```
 
 ---
@@ -400,7 +422,7 @@ generic<T, E> {
   - **`!!` (Force Unwrap):** the present value; traps if absent.
   - A type without a present case cannot use either (`E005a`).
 - **Methods** (`libs/core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
-- **Layout:** `?&T` is one pointer, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
+- **Layout:** `?&T` and `?NonNull<T>` are one pointer, `?NonZero<T>` is as large as `T`, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ### Ranges and iterators (`core::iter`)
 

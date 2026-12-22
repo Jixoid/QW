@@ -202,6 +202,20 @@ pub fn explain(code: String) {
 		println!("The receiver written in parenthesized SAM syntax (`&`, `&uniq`, `&?uniq`, `self`) is not compatible with the trait method's `self` parameter.");
 	} else if POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE.code().unwrap() == code {
 		println!("Taking a `&?uniq` reference requires a mutable place (`var` / `&uniq`) or a place derived from a `&?uniq` reference.");
+	} else if INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128.code().unwrap() == code {
+		println!("An integer type is named by its width in bits: `i1` to `i128` and `u1` to `u128`.");
+	} else if ATOMIC_ORDERING_MUST_BE_CONSTANT.code().unwrap() == code {
+		println!(
+			"The ordering selects the instruction, so it must be written at the call: `counter.load(Ordering::Acquire)`."
+		);
+	} else if ORDERING_X_IS_NOT_VALID_FOR_X.code().unwrap() == code {
+		println!(
+			"A load, or a failed `compare_exchange`, cannot be `Release` or `AcqRel`; a store cannot be `Acquire` or `AcqRel`; a fence cannot be `Relaxed`."
+		);
+	} else if X_NEEDS_X_FOUND_X.code().unwrap() == code {
+		println!(
+			"The type argument does not fit: `NonZero<T>` takes integers, and `Atomic<T>` takes 8- to 64-bit integers, `bool` and raw pointers."
+		);
 	} else {
 		eprintln!(
 			"{}{} E{:04x} is not a valid error code",

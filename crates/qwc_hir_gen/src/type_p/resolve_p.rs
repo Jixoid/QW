@@ -15,7 +15,7 @@ use qwc_ast::{self as ast, Ident};
 use qwc_hir::{self as hir, PushOkApi, TypeAttr};
 use qwc_resolve as resolve;
 
-use crate::{Ctx, ctx, ItemLow, TypeLow};
+use crate::{Ctx, ctx, ItemLow, TypeLow, type_p::int_p::IntWidth};
 
 
 // Resolve
@@ -25,9 +25,13 @@ pub fn low_nick(
 	it: &ast::Type,
 	ident: Ident,
 ) -> Status<hir::TypeId> {
-	let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods)
-		.lookup(sum, ident)?
-		.get_k();
+	let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
+	if let Some((bits, signed)) = IntWidth::parse(ident.str(ctx.far))
+		&& resolver.lookup(&mut Summary::new(), ident).is_fail()
+	{
+		return IntWidth::ty(ctx, sum, bits, signed, it.pos);
+	}
+	let (kind, lscp, _) = resolver.lookup(sum, ident)?.get_k();
 	low_resolved(ctx, sum, it, kind, lscp)
 }
 

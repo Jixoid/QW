@@ -292,7 +292,7 @@ fn lower_place(
 			}
 			Some(base.project(Projection::Field(idx)))
 		}
-		ExprKind::Deref(inner) => {
+		ExprKind::Deref(inner, volatile) => {
 			let base = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
 				p
 			} else {
@@ -301,9 +301,15 @@ fn lower_place(
 				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
 				Place::from_local(tmp)
 			};
-			Some(base.project(Projection::Deref))
+			let mut place = base.project(Projection::Deref);
+			place.volatile |= volatile;
+			Some(place)
 		}
-		ExprKind::Index { target, index } => {
+		ExprKind::Index {
+			target,
+			index,
+			volatile,
+		} => {
 			let mut base = if let Some(p) = lower_place(cre, deps, ty_info, bld, target) {
 				p
 			} else {
@@ -317,6 +323,7 @@ fn lower_place(
 				TypeKind::Ref { .. } | TypeKind::Ptr { .. }
 			) {
 				base = base.project(Projection::Deref);
+				base.volatile |= volatile;
 			}
 			let idx_op = lower_expr(cre, deps, ty_info, bld, index);
 			let idx_local = match idx_op {
@@ -549,6 +556,7 @@ fn lower_expr(
 		| ExprKind::Const(hir::Const::I32(..))
 		| ExprKind::Const(hir::Const::I64(..))
 		| ExprKind::Const(hir::Const::I128(..))
+		| ExprKind::Const(hir::Const::Int { .. })
 		| ExprKind::Const(hir::Const::F16(..))
 		| ExprKind::Const(hir::Const::F32(..))
 		| ExprKind::Const(hir::Const::F64(..))
@@ -583,11 +591,23 @@ fn lower_expr(
 
 		ExprKind::LocalRef(_)
 		| ExprKind::Field { .. }
-		| ExprKind::Deref(_)
+		| ExprKind::Deref(..)
 		| ExprKind::Index { .. }
 		| ExprKind::VariantPayload { .. } => {
 			if let Some(p) = lower_place(cre, deps, ty_info, bld, id) {
-				place_to_operand(cre, deps, ty_info, bld, p, ty, span)
+				let volatile = p.volatile;
+				let op = place_to_operand(cre, deps, ty_info, bld, p, ty, span);
+				if !volatile {
+					return op;
+				}
+				// The access happens here, once, whatever becomes of the value.
+				let tmp = Place::from_local(bld.new_temp(ty, span));
+				bld.push_assign(tmp.clone(), Rvalue::Use(op), span);
+				if ty_info.is_copy(cre, deps, ty) {
+					Operand::Copy(tmp)
+				} else {
+					Operand::Move(tmp)
+				}
 			} else {
 				// Fallback: evaluate inner sub-expressions.
 				let mut ops = Vec::new();
@@ -1106,6 +1126,7 @@ fn lower_expr(
 
 		ExprKind::IntNeg(x)
 		| ExprKind::IntNot(x)
+		| ExprKind::IntSwapBytes(x)
 		| ExprKind::IntAbs(x)
 		| ExprKind::FloatNeg(x)
 		| ExprKind::FloatAbs(x)
@@ -1164,6 +1185,13 @@ fn lower_expr(
 				span,
 			);
 			Operand::Move(Place::from_local(tmp))
+		}
+
+		ExprKind::AtomicFence(_) => {
+			let tmp = bld.new_temp(ty, span);
+			let ops = vec![];
+			bld.push_assign(Place::from_local(tmp), Rvalue::Op { expr: id, ops }, span);
+			Operand::Const(None)
 		}
 
 		ExprKind::Syscall { args }

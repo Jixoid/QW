@@ -54,7 +54,7 @@ impl TypeLow {
 			// Primitive
 			Unit | Never => ctx.tin.ty_unit(),
 
-			Int(len, signed) => Self::low_int(ctx, sum, len, signed)?,
+			Int(len, signed) => ctx.tin.ty_int(ctx.cre, len, signed),
 			ArchInt(signed) => {
 				if signed {
 					ctx.tin.ty_arch_int()
@@ -125,24 +125,6 @@ impl TypeLow {
 		Success(ty)
 	}
 
-
-	fn low_int(ctx: &mut Ctx, _sum: &mut Summary, len: u16, signed: bool) -> Status<mir::TypeId> {
-		let it = match (len, signed) {
-			(8, true) => ctx.tin.ty_i8(),
-			(16, true) => ctx.tin.ty_i16(),
-			(32, true) => ctx.tin.ty_i32(),
-			(64, true) => ctx.tin.ty_i64(),
-			(128, true) => ctx.tin.ty_i128(),
-			(8, false) => ctx.tin.ty_u8(),
-			(16, false) => ctx.tin.ty_u16(),
-			(32, false) => ctx.tin.ty_u32(),
-			(64, false) => ctx.tin.ty_u64(),
-			(128, false) => ctx.tin.ty_u128(),
-			_ => unreachable!(),
-		};
-
-		Success(it)
-	}
 
 	fn low_float(ctx: &mut Ctx, _sum: &mut Summary, len: u16) -> Status<mir::TypeId> {
 		let it = match len {

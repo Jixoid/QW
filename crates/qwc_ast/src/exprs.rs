@@ -22,6 +22,10 @@ pub enum BinaryOp {
 	Div,
 	Rem,
 
+	AddSat,
+	SubSat,
+	MulSat,
+
 	Eq,
 	Ne,
 	Lt,
@@ -212,6 +216,7 @@ pub enum ExprKind {
 	// Scope
 	Unsafe(ExprId),
 	Relaxed(ExprId),
+	Volatile(ExprId),
 
 	// Specialize
 	Spec {
@@ -245,6 +250,7 @@ impl Expr {
 				| ExprKind::ForIn { .. }
 				| ExprKind::Unsafe { .. }
 				| ExprKind::Relaxed { .. }
+				| ExprKind::Volatile { .. }
 		)
 	}
 }

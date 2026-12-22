@@ -53,6 +53,7 @@ pub enum Projection {
 pub struct Place {
 	pub local: LocalId,
 	pub proj: Vec<Projection>,
+	pub volatile: bool,
 }
 
 impl Place {
@@ -60,6 +61,7 @@ impl Place {
 		Self {
 			local,
 			proj: Vec::new(),
+			volatile: false,
 		}
 	}
 

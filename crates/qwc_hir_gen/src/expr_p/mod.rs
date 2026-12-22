@@ -55,6 +55,8 @@ mod spec_p;
 mod try_p;
 mod variant_p;
 
+pub use variant_p::VariantLow;
+
 
 /// How a place read through a trait was built; see `CacheMap::imm_places`.
 #[derive(Clone)]
@@ -98,10 +100,18 @@ impl ImmPlace {
 			hir::ExprKind::Field { target, idx } => {
 				Self::to_mut(ctx, sum, target)?.map(|target| hir::ExprKind::Field { target, idx })
 			}
-			hir::ExprKind::Index { target, index } => {
+			hir::ExprKind::Index {
+				target,
+				index,
+				volatile,
+			} => {
 				let target_ty = ctx.resolve_infer(ctx.cre.get(target).ety);
 				if matches!(ctx.get(target_ty).kind, hir::TypeKind::Array(..)) {
-					Self::to_mut(ctx, sum, target)?.map(|target| hir::ExprKind::Index { target, index })
+					Self::to_mut(ctx, sum, target)?.map(|target| hir::ExprKind::Index {
+						target,
+						index,
+						volatile,
+					})
 				} else {
 					None
 				}
@@ -336,6 +346,7 @@ impl ExprLow {
 			// Scope
 			Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok)?,
 			Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok)?,
+			Volatile(blok) => scope_p::low_volatile(ctx, fctx, sum, it, blok)?,
 
 			_ => {
 				let what = match it.kind {

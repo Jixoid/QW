@@ -69,3 +69,9 @@ pub using f64;
 ![cfg(not(arch = "circt"))]
 ![lang = "type::f128"]
 pub using f128;
+
+
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub use crate::endian::{
+	u16be, u16le, i16be, i16le, u32be, u32le, i32be, i32le, u64be, u64le, i64be, i64le, u128be, u128le, i128be, i128le,
+};

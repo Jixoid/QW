@@ -55,11 +55,10 @@ pub enum Const {
 
 	Bool(bool),
 
-	I8(u8),
-	I16(u16),
-	I32(u32),
-	I64(u64),
-	I128(u128),
+	Int {
+		bits: u16,
+		val: u128,
+	},
 
 	F16(ieee::Half),
 	F32(ieee::Single),
@@ -70,6 +69,26 @@ pub enum Const {
 	Struct { kind: TypeId, rng: ValueRng },
 
 	Str(Sid),
+}
+
+impl Const {
+	/// The low `bits` bits of `val`.
+	pub fn int(bits: u16, val: u128) -> Self {
+		let masked = if bits >= 128 {
+			val
+		} else {
+			val & (u128::MAX >> (128 - bits as u32))
+		};
+		Const::Int { bits, val: masked }
+	}
+
+	/// The width and bits of an integer.
+	pub fn as_int(self) -> Option<(u16, u128)> {
+		match self {
+			Const::Int { bits, val } => Some((bits, val)),
+			_ => None,
+		}
+	}
 }
 
 
@@ -128,6 +147,7 @@ mod int_s {
 	pub enum IntUnaryOp {
 		Not,
 		Neg,
+		SwapBytes,
 	}
 }
 pub use int_s::*;
@@ -244,6 +264,16 @@ pub enum AtomicOp {
 	CompareExchange,
 }
 
+/// See `hir::AtomicOrdering`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum AtomicOrdering {
+	Relaxed,
+	Acquire,
+	Release,
+	AcqRel,
+	SeqCst,
+}
+
 /// See `hir::SubgroupOp`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SubgroupOp {
@@ -289,10 +319,12 @@ pub enum Expr {
 		target: Value,
 		kind: TypeId,
 		value: Value,
+		volatile: bool,
 	},
 	HeapLoad {
 		target: Value,
 		kind: TypeId,
+		volatile: bool,
 	},
 
 	Call {
@@ -329,10 +361,13 @@ pub enum Expr {
 	/// An atomic operation on the `kind` that `ptr` points to, with the arguments of `op`.
 	Atomic {
 		op: AtomicOp,
+		order: AtomicOrdering,
+		fail_order: AtomicOrdering,
 		kind: TypeId,
 		ptr: Value,
 		args: ValueRng,
 	},
+	AtomicFence(AtomicOrdering),
 	/// An operation across the invocations of a subgroup, with the arguments of `op`.
 	Subgroup {
 		op: SubgroupOp,
@@ -368,6 +403,7 @@ pub enum Expr {
 		kind: TypeId,
 	},
 
+	/// The result is a `kind`; with `Checked`, a struct of it and whether it overflowed.
 	IntArithmetic {
 		op: IntArithmeticOp,
 		flg: IntArithmeticFlg,
@@ -477,6 +513,7 @@ impl Expr {
 			Expr::Demote => false,
 			Expr::NonUniform { .. } => true,
 			Expr::Barrier(_) => false,
+			Expr::AtomicFence(_) => false,
 			Expr::Atomic { op, .. } => *op != AtomicOp::Store,
 			Expr::Subgroup { .. } => true,
 			Expr::Texture { op, .. } => *op != TexOp::Store,

@@ -29,10 +29,27 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 
 - **`str`:** `len`, `ptr`, and `as_bytes`. A string literal's length does not count the NUL byte that ends its data for C functions.
 - **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), plus `&[T]::from_raw(ptr, len)` and `&mut [T]::from_raw(ptr, len)` (not available on GPU targets).
-- **Integers:** `abs` (signed only), `min`, `max`, and `clamp`.
+- **Integers:** `abs` (signed only), `min`, `max`, and `clamp`. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
 - **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees` (`to_radians`/`to_degrees` are not declared on GPU targets).
 - **Raw Pointers (`^T`, `^mut T`):** Support `==`, `!=`, `<`, `<=`, `>`, `>=` via `PartialEq`/`PartialOrd` (not on GPU targets).
 - **Safety & Literals:** `ptr`, `mut_ptr`, and `from_raw` require an `unsafe` block. On a literal (e.g. `(-5).abs()`, `3.min(x)`), the method of the literal's final inferred type is used.
+
+---
+
+### Non-zero values, registers and atomics
+
+Not available on GPU targets or CIRCT.
+
+- **`core::num::NonZero<T>`** holds an integer other than zero (`E008d` for other types): `new(value) -> ?NonZero<T>` and `get`. `?NonZero<T>` is as large as `T`.
+- **`core::ptr::NonNull<T>`** holds a `^mut T` other than null: `new(ptr) -> ?NonNull<T>`, `from_ref` and `as_ptr`. `?NonNull<T>` is one pointer.
+- **`core::ptr::Volatile<T>`** is a device register, with `read(&self) -> T` and `write(&self, val)`, for structs laid over registers. They need no `volatile` block:
+  ```qw
+  struct UartRegs { data: Volatile<u32>; status: Volatile<u32>; }
+  ```
+- **`core::sync::atomic::Atomic<T>`** is shared between threads through `&Atomic<T>`. `T` is an 8- to 64-bit integer, `bool` or a raw pointer (`E008d`).
+  - `new`, `load`, `store`, `swap`, `fetch_add`, `fetch_sub` (integers), `fetch_and`, `fetch_or`, `fetch_xor` (integers and `bool`); all but `store` give the value they found.
+  - `compare_exchange(expected, new, success, failure) -> <T ! T>` gives the value found, as an error if it was not `expected`.
+  - Each takes an `Ordering` (`Relaxed`, `Acquire`, `Release`, `AcqRel`, `SeqCst`), which must be a constant (`E008b`) that suits the operation (`E008c`). `fence(order)` orders the accesses around it.
 
 ---
 

@@ -96,6 +96,7 @@ fn keywords_table() {
 		("continue", WK::Continue),
 		("unsafe", WK::Unsafe),
 		("relaxed", WK::Relaxed),
+		("volatile", WK::Volatile),
 		("true", WK::True),
 		("false", WK::False),
 		("undef", WK::Undef),

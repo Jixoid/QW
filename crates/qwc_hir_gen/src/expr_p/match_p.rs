@@ -446,7 +446,14 @@ impl MatchLow {
 						pos,
 						ctx.prims.ty_usize,
 					);
-					(hir::ExprKind::Index { target: cur, index }, elem)
+					(
+						hir::ExprKind::Index {
+							target: cur,
+							index,
+							volatile: false,
+						},
+						elem,
+					)
 				}
 			};
 			cur = Self::expr(ctx, kind, pos, ety);

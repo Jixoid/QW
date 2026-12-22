@@ -9,9 +9,10 @@
 
 
 use qwc_ast::{AttrKind, Attribute, Ident};
-use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
+use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, LangKey, LangNs, PushOkApi, TypeAttr};
 use qwc_resolve::Resolver;
+use qwc_string_interner::Sid;
 
 use crate::{Ctx, Specialization, type_p::resolve_p};
 
@@ -107,11 +108,6 @@ impl Derive {
 			);
 		};
 
-		let impl_path = ctx.cre.push(hir::DefPath::Impl {
-			base: ctx.type_path(trait_ty).unwrap_or(ctx.path),
-			spec: ctx.type_path(self_ty).unwrap_or(ctx.path),
-		});
-
 		let trait_methods: Vec<(_, _)> = ctx
 			.extra_get(methods)
 			.filter_map(|id| match *ctx.get(id) {
@@ -120,7 +116,7 @@ impl Derive {
 			})
 			.collect();
 
-		let mut method_ids = Vec::with_capacity(trait_methods.len());
+		let mut ops = Vec::with_capacity(trait_methods.len());
 		for (method, fun_ty) in trait_methods {
 			let key_name = format!("fn::{class}::{}", ctx.sin.str(method));
 			let Some(key) = LangKey::parse(&key_name).filter(|key| key.ns() == LangNs::Op) else {
@@ -133,37 +129,11 @@ impl Derive {
 				);
 			};
 
-			let kind = Self::subst(ctx, fun_ty, self_ty);
-			let path = ctx.cre.push(hir::DefPath::Path {
-				base: impl_path,
-				name: method,
-			});
-			let id = hir::Item {
-				name: Some(method),
-				kind: hir::ItemKind::Function { kind, expr: None },
-				path,
-				vis: hir::ItemVis::Public(hir::SymVis::Internal),
-				attr: hir::ItemAttr::empty(),
-			}
-			.push(ctx.cre);
-			ctx.cre.push_lang(key, id);
-			method_ids.push(id);
+			let kind = Self::subst(ctx, fun_ty, None, self_ty);
+			ops.push((method, kind, key));
 		}
 
-		let methods = ctx.cre.extra(&method_ids);
-		let impl_item = hir::Item {
-			name: None,
-			kind: hir::ItemKind::Impl {
-				type_ty: self_ty,
-				trait_ty: Some(trait_ty),
-				methods,
-			},
-			path: impl_path,
-			vis: hir::ItemVis::Public(hir::SymVis::Internal),
-			attr: hir::ItemAttr::empty(),
-		}
-		.push(ctx.cre);
-		ctx.cmap.derived_impls.push(impl_item);
+		let method_ids = Self::push_impl(ctx, self_ty, Some(trait_ty), ops);
 		if let Some(generic) = crate::GenericImpl::generic_in(ctx, self_ty) {
 			for method in method_ids {
 				ctx.cmap.generic_items.insert(method, generic);
@@ -173,8 +143,136 @@ impl Derive {
 		Status::Success(())
 	}
 
-	/// The trait's signature with `Self` and its associated types replaced by `self_ty`.
-	fn subst(ctx: &mut Ctx, ty: hir::TypeId, self_ty: hir::TypeId) -> hir::TypeId {
+	/// Gives the integer `self_ty` the operations of `like` that the compiler emits inline.
+	pub fn like(ctx: &mut Ctx, sum: &mut Summary, self_ty: hir::TypeId, like: hir::TypeId) {
+		let hir::TypeKind::Int(bits, _) = ctx.get(self_ty).kind else {
+			unreachable!()
+		};
+		let impls: Vec<_> = ctx
+			.imods
+			.iter()
+			.flat_map(|&cid| ctx.ideps.get(cid).impl_items())
+			.filter_map(|id| match ctx.get(id).kind {
+				hir::ItemKind::Impl {
+					type_ty,
+					trait_ty,
+					methods,
+				} if type_ty == like => Some((trait_ty, methods)),
+				_ => None,
+			})
+			.collect();
+
+		for (trait_ty, methods) in impls {
+			let methods: Vec<_> = ctx
+				.extra_get(methods)
+				.filter_map(|id| {
+					let it = ctx.get(id);
+					let hir::ItemKind::Function { kind, expr: None } = it.kind else {
+						return None;
+					};
+					let key = crate::LangOp::key_of(ctx, id)?;
+					crate::LangOp::fits_width(key, bits).then_some((it.name?, kind, key))
+				})
+				.collect();
+			if methods.is_empty() {
+				continue;
+			}
+
+			let trait_ty = trait_ty.map(|ty| match ctx.spec_of_type(ty) {
+				Some(crate::SpecInfo {
+					generic,
+					origin: hir::SpecOrigin::Type(template),
+					args,
+				}) => {
+					let args: Vec<_> = args
+						.into_iter()
+						.map(|arg| {
+							if arg == like.to_any() {
+								self_ty.to_any()
+							} else {
+								arg
+							}
+						})
+						.collect();
+					Specialization::spec_type(ctx, sum, generic, &args, template)
+				}
+				_ => ty,
+			});
+			let methods = methods
+				.into_iter()
+				.map(|(name, kind, key)| (name, Self::subst(ctx, kind, Some(like), self_ty), key))
+				.collect::<Vec<_>>();
+			Self::push_impl(ctx, self_ty, trait_ty, methods);
+		}
+	}
+
+	/// An impl whose methods are the operations of their keys.
+	fn push_impl(
+		ctx: &mut Ctx,
+		self_ty: hir::TypeId,
+		trait_ty: Option<hir::TypeId>,
+		methods: Vec<(Sid, hir::TypeId, LangKey)>,
+	) -> Vec<hir::ItemId> {
+		let impl_path = ctx.cre.push(hir::DefPath::Impl {
+			base: trait_ty
+				.and_then(|ty| ctx.type_path(ty))
+				.unwrap_or(ctx.path),
+			spec: ctx.type_path(self_ty).unwrap_or(ctx.path),
+		});
+
+		let mut ids = Vec::with_capacity(methods.len());
+		for (name, kind, key) in methods {
+			let path = ctx.cre.push(hir::DefPath::Path {
+				base: impl_path,
+				name,
+			});
+			let id = hir::Item {
+				name: Some(name),
+				kind: hir::ItemKind::Function { kind, expr: None },
+				path,
+				vis: hir::ItemVis::Public(hir::SymVis::Internal),
+				attr: hir::ItemAttr::empty(),
+			}
+			.push(ctx.cre);
+			ctx.cre.push_lang(key, id);
+			ids.push(id);
+		}
+
+		let methods = ctx.cre.extra(&ids);
+		let impl_item = hir::Item {
+			name: None,
+			kind: hir::ItemKind::Impl {
+				type_ty: self_ty,
+				trait_ty,
+				methods,
+			},
+			path: impl_path,
+			vis: hir::ItemVis::Public(hir::SymVis::Internal),
+			attr: hir::ItemAttr::empty(),
+		}
+		.push(ctx.cre);
+		ctx.cmap.derived_impls.push(impl_item);
+		ids
+	}
+
+	/// The signature with `Self`, its associated types and `from` replaced by `self_ty`.
+	pub fn subst(
+		ctx: &mut Ctx,
+		ty: hir::TypeId,
+		from: Option<hir::TypeId>,
+		self_ty: hir::TypeId,
+	) -> hir::TypeId {
+		if from == Some(ty) {
+			return self_ty;
+		}
+		if let Some(inner) = crate::VariantLow::option_inner(ctx, ty) {
+			let inner = Self::subst(ctx, inner, from, self_ty);
+			let mut sum = Summary::new();
+			return match crate::LangVariant::option(ctx, &mut sum, inner, Span::BUILTIN) {
+				Status::Success(ty) => ty,
+				Status::Fail => ty,
+			};
+		}
 		match ctx.get(ty).kind {
 			hir::TypeKind::GenericSelfType | hir::TypeKind::AssociatedType { .. } => self_ty,
 
@@ -186,7 +284,7 @@ impl Derive {
 				lifetime,
 				view,
 			} => {
-				let kind = Self::subst(ctx, kind, self_ty);
+				let kind = Self::subst(ctx, kind, from, self_ty);
 				ctx.tin
 					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addrspace, lifetime, view)
 			}
@@ -207,13 +305,13 @@ impl Derive {
 				let params: Vec<hir::ThingId> = params
 					.into_iter()
 					.map(|(name, ty)| {
-						let ty = Self::subst(ctx, ty, self_ty);
+						let ty = Self::subst(ctx, ty, from, self_ty);
 						hir::Thing::NamedType(name, ty).push(ctx.cre)
 					})
 					.collect();
 				let args = ctx.cre.extra(&params);
-				let self_kind = self_kind.map(|ty| Self::subst(ctx, ty, self_ty));
-				let ret = Self::subst(ctx, ret, self_ty);
+				let self_kind = self_kind.map(|ty| Self::subst(ctx, ty, from, self_ty));
+				let ret = Self::subst(ctx, ret, from, self_ty);
 
 				hir::Type {
 					kind: hir::TypeKind::Fun {

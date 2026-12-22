@@ -375,6 +375,15 @@ pub const POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE: CodedMsg = CodedMsg::new(
 	0x0089,
 	"`&?uniq` requires a mutable place or a `&?uniq` reference",
 );
+pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
+	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
+pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(
+	0x008b,
+	"the ordering of an atomic operation must be a constant",
+);
+pub const ORDERING_X_IS_NOT_VALID_FOR_X: CodedMsg =
+	CodedMsg::new(0x008c, "ordering `{}` is not valid for {}");
+pub const X_NEEDS_X_FOUND_X: CodedMsg = CodedMsg::new(0x008d, "`{}` needs {}, but found `{}`");
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
 pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");

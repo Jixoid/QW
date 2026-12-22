@@ -286,6 +286,10 @@ impl FunBuilder {
 	}
 
 	pub fn build_store(&mut self, target: Value, kind: TypeId, value: Value) {
+		self.build_store_as(target, kind, value, false);
+	}
+
+	pub fn build_store_as(&mut self, target: Value, kind: TypeId, value: Value, volatile: bool) {
 		if self.dialect.contains(DialectOption::DENY_HEAP) {
 			panic!("dialect setted: DENY_HEAP")
 		}
@@ -294,16 +298,25 @@ impl FunBuilder {
 			target,
 			kind,
 			value,
+			volatile,
 		});
 	}
 
 	pub fn build_load(&mut self, target: Value, kind: TypeId) -> Value {
+		self.build_load_as(target, kind, false)
+	}
+
+	pub fn build_load_as(&mut self, target: Value, kind: TypeId, volatile: bool) -> Value {
 		if self.dialect.contains(DialectOption::DENY_HEAP) {
 			panic!("dialect setted: DENY_HEAP")
 		}
 
 		self
-			.emit(mir::Expr::HeapLoad { target, kind })
+			.emit(mir::Expr::HeapLoad {
+				target,
+				kind,
+				volatile,
+			})
 			.unwrap()
 			.into()
 	}

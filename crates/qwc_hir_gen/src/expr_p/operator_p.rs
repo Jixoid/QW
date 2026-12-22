@@ -46,6 +46,7 @@ pub fn low_binary(
 	let ex = match op {
 		// Arithmetic
 		Add | Sub | Mul | Div | Rem => low_binary_arithmetic(ctx, sum, it, op, lhs, rhs)?,
+		AddSat | SubSat | MulSat => low_binary_saturating(ctx, sum, it, op, lhs, rhs)?,
 
 		Gt | Lt | GtEq | LtEq | Eq | Ne => low_binary_condition(ctx, sum, it, op, lhs, rhs)?,
 
@@ -119,6 +120,59 @@ fn low_binary_arithmetic(
 	};
 
 	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Value)
+}
+
+fn low_binary_saturating(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let lhs_ety = ctx.cre.get(lhs).ety;
+	let rhs_ety = ctx.cre.get(rhs).ety;
+	try_unify_numeric(ctx, lhs_ety, rhs_ety, it.pos);
+	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
+
+	let ety = ctx.resolve_infer(lhs_ety);
+	if !matches!(
+		ctx.get(ety).kind,
+		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_) | hir::TypeKind::InferInt(..)
+	) {
+		let op_name = match op {
+			ast::BinaryOp::AddSat => "+|",
+			ast::BinaryOp::SubSat => "-|",
+			ast::BinaryOp::MulSat => "*|",
+			_ => unreachable!(),
+		};
+		ret_err!(
+			sum,
+			Message::error(
+				X_NEEDS_X_FOUND_X.args(&[op_name, "an integer", &ctx.type_name(sum, ety)]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+
+	let iop = match op {
+		ast::BinaryOp::AddSat => hir::IntArithmeticOp::Add,
+		ast::BinaryOp::SubSat => hir::IntArithmeticOp::Sub,
+		ast::BinaryOp::MulSat => hir::IntArithmeticOp::Mul,
+		_ => unreachable!(),
+	};
+	hir::Expr {
+		kind: hir::ExprKind::IntArithmetic {
+			op: iop,
+			flg: hir::IntArithmeticFlg::Saturating,
+			lhs,
+			rhs,
+		},
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
 }
 
 fn low_binary_condition(
@@ -489,11 +543,7 @@ fn low_binary_overlap(
 		.push(ctx.cre);
 
 		let zero_const = match ctx.get(repr).kind {
-			hir::TypeKind::Int(8, false) => hir::Const::U8(0),
-			hir::TypeKind::Int(16, false) => hir::Const::U16(0),
-			hir::TypeKind::Int(32, false) => hir::Const::U32(0),
-			hir::TypeKind::Int(64, false) => hir::Const::U64(0),
-			hir::TypeKind::Int(128, false) => hir::Const::U128(0),
+			hir::TypeKind::Int(bits, false) => hir::Const::uint(bits, 0).unwrap(),
 			_ => hir::Const::U64(0),
 		};
 
@@ -723,7 +773,7 @@ pub fn index_place(
 
 	// `p.^[i]` on a slice indexes through `p`
 	if let hir::TypeKind::Slice(_) = ctx.get(target_ety).kind
-		&& let hir::ExprKind::Deref(inner) = ctx.cre.get(target).kind
+		&& let hir::ExprKind::Deref(inner, _) = ctx.cre.get(target).kind
 	{
 		target = inner;
 		target_ety = ctx.resolve_infer(ctx.cre.get(inner).ety);
@@ -766,10 +816,15 @@ pub fn index_place(
 				None,
 			)?;
 
+			let is_ptr_or_ref = matches!(
+				ctx.get(target_ety).kind,
+				hir::TypeKind::Ptr { .. } | hir::TypeKind::Ref { .. }
+			);
 			return hir::Expr {
 				kind: hir::ExprKind::Index {
 					target,
 					index: idx_expr,
+					volatile: is_ptr_or_ref && ctx.cmap.volatile_level > 0,
 				},
 				category: cat,
 				pos,
@@ -813,7 +868,7 @@ pub fn index_place(
 				);
 			}
 			let deref_target = hir::Expr {
-				kind: hir::ExprKind::Deref(target),
+				kind: hir::ExprKind::Deref(target, ctx.cmap.volatile_level > 0),
 				category: if ism {
 					ExprCategory::LValueMut
 				} else {
@@ -916,7 +971,7 @@ pub fn index_place(
 
 	if matches!(ctx.get(op_ret).kind, hir::TypeKind::Ref { .. }) {
 		let place = hir::Expr {
-			kind: hir::ExprKind::Deref(call_expr),
+			kind: hir::ExprKind::Deref(call_expr, ctx.cmap.volatile_level > 0),
 			category: out_cat,
 			pos,
 			ety: out_ty,
@@ -1663,7 +1718,7 @@ fn low_member_chain(
 				active_view = view;
 			}
 			field_base = hir::Expr {
-				kind: hir::ExprKind::Deref(field_base),
+				kind: hir::ExprKind::Deref(field_base, ctx.cmap.volatile_level > 0),
 				category: ExprCategory::lvalue(ism || view.uniq != 0),
 				pos: ctx.cre.get(field_base).pos,
 				ety: kind,

@@ -58,27 +58,31 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 		("any", AttrKind::List(list)) => list.iter().any(|p| eval_pred(cre, sin, p, cfg)),
 		("not", AttrKind::List(list)) => list.len() == 1 && !eval_pred(cre, sin, &list[0], cfg),
 
-		("os" | "target_os", kind) => {
+		("os", kind) => {
 			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.2.matches_cfg(v))
 		}
 
-		("arch" | "target_arch", kind) => {
+		("arch", kind) => {
 			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.0.matches_cfg(v))
 		}
 
-		("abi" | "target_abi", kind) => {
+		("abi", kind) => {
 			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.3.matches_cfg(v))
 		}
 
-		("vendor" | "target_vendor", kind) => {
+		("vendor", kind) => {
 			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.1.matches_cfg(v))
 		}
 
-		("pointer_width" | "target_pointer_width", kind) => {
+		("pointer_width", kind) => {
 			let bits = cfg.triple.0.pointer_bits();
 			extract_str_val(cre, sin, kind)
 				.and_then(|v| v.parse::<u32>().ok())
 				.is_some_and(|v| v == bits)
+		}
+
+		("endian", kind) => {
+			extract_str_val(cre, sin, kind).is_some_and(|v| v == cfg.triple.0.endian())
 		}
 
 		("feature", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.feats.contains(v)),

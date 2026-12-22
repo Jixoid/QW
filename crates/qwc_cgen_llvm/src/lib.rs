@@ -8,11 +8,13 @@
 // Copyright Kadir Aydın
 
 
+mod atomic_p;
 mod blok_p;
 mod cgen;
 mod fun_ctx;
 mod inst_p;
 mod math_p;
+mod overflow_p;
 mod symb_p;
 mod type_p;
 mod value_p;

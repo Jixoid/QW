@@ -10,6 +10,7 @@
 
 #![feature(char_to_u32)]
 
+mod atomic;
 mod blok_p;
 mod builder;
 mod expr_p;
@@ -27,6 +28,7 @@ use {symb_p::*, type_p::*, blok_p::*, expr_p::*};
 use builder::*;
 use layout::Layouter;
 use variant::VariantShape;
+use atomic::AtomicLow;
 
 pub use lgen::{LGen, CacheMap};
 pub use niche::{Niche, VariantEncoding};

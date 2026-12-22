@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::types::*;
+use crate::cell::*;
+use crate::option::*;
+
+
+// How an atomic operation orders the accesses around it. The compiler reads these values.
+![lang = "type::AtomicOrdering"]
+pub enum Ordering: u8 {
+	Relaxed = 0,
+	Acquire = 1,
+	Release = 2,
+	AcqRel = 3,
+	SeqCst = 4,
+}
+
+
+![lang = "fn::atomic::fence"]
+pub fun fence(order: Ordering);
+
+
+// A value that threads share. The orderings must be constants.
+generic<T> {
+	![lang = "type::Atomic"]
+	pub struct Atomic {
+		cell: UnsafeCell<T>;
+	}
+}
+
+generic<T> {
+	impl Atomic<T> {
+		pub fun new(value: T) -> Atomic<T> {
+			Atomic::<T> { cell: UnsafeCell::<T>::new(value) }
+		}
+
+		![lang = "fn::atomic::load"] pub fun load(&self, order: Ordering) -> T;
+		![lang = "fn::atomic::store"] pub fun store(&self, val: T, order: Ordering);
+
+		// Each of these gives the value it found.
+		![lang = "fn::atomic::exchange"] pub fun swap(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::add"] pub fun fetch_add(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::sub"] pub fun fetch_sub(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::and"] pub fun fetch_and(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::or"] pub fun fetch_or(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::xor"] pub fun fetch_xor(&self, val: T, order: Ordering) -> T;
+
+		// Writes `new` if the value is `expected`. Gives the value it found, as an error if it was
+		// another one.
+		![lang = "fn::atomic::compare_exchange"]
+		pub fun compare_exchange(&self, expected: T, new: T, success: Ordering, failure: Ordering) -> <T ! T>;
+	}
+}

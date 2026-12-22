@@ -8,12 +8,15 @@
 // Copyright Kadir Aydın
 
 
+use inkwell::values::BasicValue;
 use qwc_lir::{self as mir, Expr, SSA};
 
 use crate::{
 	FunCtx, TypeLow, ValueLow,
 	cgen::{CtxI, CtxM},
 	math_p::MathLow,
+	atomic_p::AtomicLow,
+	overflow_p::{Intrinsic, OverflowLow},
 };
 
 
@@ -40,11 +43,18 @@ impl InstLow {
 			// Memory
 			Expr::HeapStore { .. } => panic!(),
 
-			Expr::HeapLoad { target, kind } => {
+			Expr::HeapLoad {
+				target,
+				kind,
+				volatile,
+			} => {
 				let target = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
 				let kind = TypeLow::low_basic_cached(uctx, ictx, kind);
 
 				let loaded = ictx.builder.build_load(kind, target, "").unwrap();
+				if volatile && let Some(inst) = loaded.as_instruction_value() {
+					inst.set_volatile(true).unwrap();
+				}
 
 				fctx.ssa_map.insert(dest, loaded);
 			}
@@ -85,7 +95,7 @@ impl InstLow {
 			| Expr::Demote
 			| Expr::NonUniform { .. }
 			| Expr::Barrier(_)
-			| Expr::Atomic { .. }
+			| Expr::AtomicFence(_)
 			| Expr::Subgroup { .. }
 			| Expr::Texture { .. }
 			| Expr::ArrayLength { .. } => {
@@ -177,10 +187,23 @@ impl InstLow {
 				fctx.ssa_map.insert(dest, res);
 			}
 
+			Expr::Atomic {
+				op,
+				order,
+				fail_order,
+				kind,
+				ptr,
+				args,
+			} => {
+				let atomic = AtomicLow::new(uctx, ictx, fctx, kind, ptr, args);
+				let res = atomic.result(op, order, fail_order);
+				fctx.ssa_map.insert(dest, res);
+			}
+
 			// Binary
 			Expr::IntArithmetic {
 				op,
-				flg: _,
+				flg,
 				flg2,
 				kind: _,
 				lhs,
@@ -191,6 +214,12 @@ impl InstLow {
 
 				use inkwell::values::InstructionOpcode as Op;
 				use mir::IntArithmeticFlg2::*;
+
+				if flg != mir::IntArithmeticFlg::Overflow {
+					let res = OverflowLow { ictx }.low(op, flg, flg2 == Signed, lhs, rhs);
+					fctx.ssa_map.insert(dest, res);
+					return;
+				}
 
 				let op = match (op, flg2) {
 					(mir::IntArithmeticOp::Add, _) => Op::Add,
@@ -302,6 +331,7 @@ impl InstLow {
 					let res = match op {
 						mir::IntUnaryOp::Neg => ictx.builder.build_int_neg(v, "").unwrap(),
 						mir::IntUnaryOp::Not => ictx.builder.build_not(v, "").unwrap(),
+						mir::IntUnaryOp::SwapBytes => unreachable!("an operation on scalars"),
 					};
 					fctx.ssa_map.insert(dest, res.into());
 					return;
@@ -310,6 +340,11 @@ impl InstLow {
 				let is_bool = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Bool);
 
 				match op {
+					mir::IntUnaryOp::SwapBytes => {
+						let ty = val.get_type().into();
+						let res = Intrinsic::call(ictx, "llvm.bswap", ty, &[val.into()]);
+						fctx.ssa_map.insert(dest, res);
+					}
 					mir::IntUnaryOp::Not => {
 						let res = if is_bool {
 							let i8_ty = ictx.ctx.i8_type();
@@ -595,11 +630,13 @@ impl InstLow {
 				target,
 				kind: _,
 				value,
+				volatile,
 			} => {
 				let target = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
 				let value = ValueLow::low(uctx, ictx, fctx, &value);
 
-				ictx.builder.build_store(target, value).unwrap();
+				let inst = ictx.builder.build_store(target, value).unwrap();
+				inst.set_volatile(volatile).unwrap();
 			}
 
 			Expr::HeapLoad { .. } => panic!(),
@@ -633,11 +670,32 @@ impl InstLow {
 			| Expr::Demote
 			| Expr::NonUniform { .. }
 			| Expr::Barrier(_)
-			| Expr::Atomic { .. }
 			| Expr::Subgroup { .. }
 			| Expr::Texture { .. }
 			| Expr::ArrayLength { .. } => {
 				unreachable!("shader-only expression")
+			}
+
+			Expr::Atomic {
+				op,
+				order,
+				fail_order,
+				kind,
+				ptr,
+				args,
+			} => {
+				let atomic = AtomicLow::new(uctx, ictx, fctx, kind, ptr, args);
+				if op == mir::AtomicOp::Store {
+					atomic.store(order);
+				} else {
+					atomic.result(op, order, fail_order);
+				}
+			}
+			Expr::AtomicFence(order) => {
+				ictx
+					.builder
+					.build_fence(AtomicLow::ordering(order), false, "")
+					.unwrap();
 			}
 
 			Expr::CallIndirect {

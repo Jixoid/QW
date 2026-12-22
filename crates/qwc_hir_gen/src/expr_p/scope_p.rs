@@ -10,7 +10,8 @@
 
 use qwc_ast as ast;
 use qwc_hir as hir;
-use qwc_diagnostic::{Status, Summary};
+use qwc_diagnostic::{Label, Message, Status, Summary, msg::X_IS_NOT_AVAILABLE_IN_X_SHADERS, ret_err};
+use qwc_target::DialectOption;
 
 use crate::{Ctx, FunCtx, ExprLow};
 
@@ -37,6 +38,32 @@ pub fn low_relaxed(
 	ctx.cmap.relaxed_level += 1;
 	let blok = ExprLow::low(ctx, fctx, sum, blok);
 	ctx.cmap.relaxed_level -= 1;
+
+	blok
+}
+
+pub fn low_volatile(
+	ctx: &mut Ctx,
+	fctx: &FunCtx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	blok: ast::ExprId,
+) -> Status<hir::ExprId> {
+	if ctx
+		.dialect
+		.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+	{
+		ret_err!(
+			sum,
+			Message::error(
+				X_IS_NOT_AVAILABLE_IN_X_SHADERS.args(&["volatile", "GPU"]),
+				Label::new_pos(it.pos)
+			)
+		);
+	}
+	ctx.cmap.volatile_level += 1;
+	let blok = ExprLow::low(ctx, fctx, sum, blok);
+	ctx.cmap.volatile_level -= 1;
 
 	blok
 }

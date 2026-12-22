@@ -72,6 +72,7 @@ impl<'a> Lexer<'a> {
 		"continue",
 		"unsafe",
 		"relaxed",
+		"volatile",
 		"true",
 		"false",
 		"undef",
@@ -655,6 +656,7 @@ impl<'a> Lexer<'a> {
 
 							b"unsafe" => WK::Unsafe,
 							b"relaxed" => WK::Relaxed,
+							b"volatile" => WK::Volatile,
 
 							b"true" => WK::True,
 							b"false" => WK::False,

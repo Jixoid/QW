@@ -162,6 +162,21 @@ pub fn pre_relaxed(ctx: &mut Ctx) -> Status<ExprId> {
 	.push_ok(cre)
 }
 
+pub fn pre_volatile(ctx: &mut Ctx) -> Status<ExprId> {
+	ctx!(ctx => cre, sin, far, lex, sum, side);
+	let start = lex.get(sum)?;
+
+	let blok = ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?;
+
+
+	// Post
+	Expr {
+		pos: lex.pos_extend(start),
+		kind: ExprKind::Volatile(blok),
+	}
+	.push_ok(cre)
+}
+
 
 // Variable
 pub fn pre_let(ctx: &mut Ctx) -> Status<ExprId> {

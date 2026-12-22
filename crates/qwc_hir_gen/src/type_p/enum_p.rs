@@ -18,24 +18,11 @@ use crate::{Ctx, ExprLow, FunCtx, TypeLow, type_p::helper};
 
 
 fn int_bounds(bits: u16, signed: bool) -> (i128, u128) {
+	let unused = 128 - bits as u32;
 	if signed {
-		match bits {
-			8 => (i8::MIN as i128, i8::MAX as u128),
-			16 => (i16::MIN as i128, i16::MAX as u128),
-			32 => (i32::MIN as i128, i32::MAX as u128),
-			64 => (i64::MIN as i128, i64::MAX as u128),
-			128 => (i128::MIN, i128::MAX as u128),
-			_ => (i64::MIN as i128, i64::MAX as u128),
-		}
+		(i128::MIN >> unused, (i128::MAX >> unused) as u128)
 	} else {
-		match bits {
-			8 => (0, u8::MAX as u128),
-			16 => (0, u16::MAX as u128),
-			32 => (0, u32::MAX as u128),
-			64 => (0, u64::MAX as u128),
-			128 => (0, u128::MAX),
-			_ => (0, u64::MAX as u128),
-		}
+		(0, u128::MAX >> unused)
 	}
 }
 
@@ -43,35 +30,6 @@ fn repr_spec(ctx: &Ctx, ty: hir::TypeId) -> Option<(u16, bool)> {
 	match ctx.get(ty).kind {
 		hir::TypeKind::Int(bits, signed) => Some((bits, signed)),
 		hir::TypeKind::ArchInt(signed) => Some((64, signed)),
-		_ => None,
-	}
-}
-
-fn make_const_signed(bits: u16, signed: bool, v: i128) -> Option<hir::Const> {
-	if signed {
-		match bits {
-			8 => i8::try_from(v).ok().map(hir::Const::I8),
-			16 => i16::try_from(v).ok().map(hir::Const::I16),
-			32 => i32::try_from(v).ok().map(hir::Const::I32),
-			64 => i64::try_from(v).ok().map(hir::Const::I64),
-			128 => Some(hir::Const::I128(v)),
-			_ => None,
-		}
-	} else {
-		if v < 0 {
-			return None;
-		}
-		make_const_unsigned(bits, v as u128)
-	}
-}
-
-fn make_const_unsigned(bits: u16, v: u128) -> Option<hir::Const> {
-	match bits {
-		8 => u8::try_from(v).ok().map(hir::Const::U8),
-		16 => u16::try_from(v).ok().map(hir::Const::U16),
-		32 => u32::try_from(v).ok().map(hir::Const::U32),
-		64 => u64::try_from(v).ok().map(hir::Const::U64),
-		128 => Some(hir::Const::U128(v)),
 		_ => None,
 	}
 }
@@ -204,7 +162,7 @@ pub fn low_enum(
 	for (name, val) in entries {
 		let fits = val >= bound_min && (val < 0 || (val as u128) <= bound_max);
 		let Some(cons) = (if fits {
-			make_const_signed(bits, signed, val)
+			hir::Const::int(bits, signed, val)
 		} else {
 			None
 		}) else {
@@ -326,7 +284,7 @@ pub fn low_flags(
 
 	for (name, val) in entries {
 		let Some(cons) = (if val <= bound_max {
-			make_const_unsigned(bits, val)
+			hir::Const::uint(bits, val)
 		} else {
 			None
 		}) else {

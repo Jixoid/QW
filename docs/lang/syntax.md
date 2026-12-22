@@ -17,7 +17,7 @@ Keyword        <- Pub / Priv / Prot / Crate / Super / Mut / Uniq
                 / Enum / Flags / Variant / Impl / Generic / Use / Mod
                 / If / Ef / Else / Match / Loop / While / For / In
                 / Ret / Break / Continue / As
-                / Unsafe / Relaxed / True / False / Undef / Unreachable
+                / Unsafe / Relaxed / Volatile / True / False / Undef / Unreachable
                 / SelfB / SelfS / TypeKwd
 
 IdentStart     <- [a-zA-Z_] / XID_Start
@@ -79,6 +79,7 @@ As          <- "as" Spacing
 # Contexts & Intrinsics
 Unsafe      <- "unsafe" Spacing
 Relaxed     <- "relaxed" Spacing
+Volatile    <- "volatile" Spacing
 True        <- "true" Spacing
 False       <- "false" Spacing
 Undef       <- "undef" Spacing
@@ -417,6 +418,7 @@ ControlExpr   <- IfExpr
                / JumpExpr
                / UnsafeExpr
                / RelaxedExpr
+               / VolatileExpr
 
 IfExpr        <- If Expression CodeBlock ( Ef Expression CodeBlock )* ( Else CodeBlock )?
 MatchExpr     <- Match Expression '{' Spacing MatchArm* '}' Spacing
@@ -436,6 +438,7 @@ JumpExpr      <- Ret ( '`' Identifier )? Expression?
 
 UnsafeExpr    <- Unsafe CodeBlock
 RelaxedExpr   <- Relaxed CodeBlock
+VolatileExpr  <- Volatile CodeBlock
 ```
 
 `for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` (see [`type-system.md`](type-system.md)).

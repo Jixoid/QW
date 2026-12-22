@@ -223,6 +223,9 @@ impl InstLow {
 							.unwrap();
 						}
 					}
+					mir::IntUnaryOp::SwapBytes => {
+						return Err("byte swaps are not supported in CIRCT".to_string());
+					}
 					mir::IntUnaryOp::Neg => {
 						writeln!(
 							ctx.adap.stream(),

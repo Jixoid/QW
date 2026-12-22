@@ -572,7 +572,10 @@ impl DumpHandler for Expr {
 				write!(f, "{}{}", op("&"), kw(if ism { "uniq" } else { "" }))?;
 			}
 
-			ExprKind::Deref(e) => {
+			ExprKind::Deref(e, vol) => {
+				if vol {
+					write!(f, "{} ", kw("volatile"))?;
+				}
 				e.dump(ctx, f, indent)?;
 				write!(f, "{}", op("^"))?;
 			}
@@ -803,7 +806,7 @@ impl DumpHandler for Expr {
 				write!(f, "{}{}", punct("."), idx)?;
 			}
 
-			ExprKind::Index { target, index } => {
+			ExprKind::Index { target, index, .. } => {
 				target.dump(ctx, f, indent)?;
 				write!(f, "{}", punct("["))?;
 				index.dump(ctx, f, indent)?;
@@ -950,6 +953,12 @@ impl DumpHandler for Expr {
 			}
 
 			// Floating
+			ExprKind::IntSwapBytes(val) => {
+				write!(f, "{}", punct("swap_bytes "))?;
+				val.dump(ctx, f, indent)?;
+			}
+
+			// Floating
 			ExprKind::FloatArithmetic { op: fop, lhs, rhs } => {
 				write!(f, "{}", punct("("))?;
 				lhs.dump(ctx, f, indent)?;
@@ -1034,8 +1043,16 @@ impl DumpHandler for Expr {
 					format!("{barrier:?}").to_lowercase()
 				)?;
 			}
-			ExprKind::Atomic { op, args } => {
-				write!(f, "{}{}(", kw("atomic."), format!("{op:?}").to_lowercase())?;
+			ExprKind::AtomicFence(order) => write!(f, "{}{order:?}()", kw("atomic.fence."))?,
+			ExprKind::Atomic {
+				op, order, args, ..
+			} => {
+				write!(
+					f,
+					"{}{}.{order:?}(",
+					kw("atomic."),
+					format!("{op:?}").to_lowercase()
+				)?;
 				for (i, id) in ctx.extra_get(args).into_iter().enumerate() {
 					if i > 0 {
 						write!(f, "{}", punct(", "))?;
@@ -1304,6 +1321,15 @@ impl DumpHandler for Const {
 				punct("{i128}"),
 				punct("("),
 				lit_num(i),
+				punct(")")
+			)?,
+
+			Const::Int { bits, signed, val } => write!(
+				f,
+				"{}{}{}{}",
+				punct(format!("{{{}{bits}}}", if signed { 'i' } else { 'u' })),
+				punct("("),
+				lit_num(Const::sign_extend(bits, signed, val)),
 				punct(")")
 			)?,
 
