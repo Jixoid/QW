@@ -118,9 +118,9 @@ pub struct CacheMap {
 	pub(crate) current_trait: Vec<hir::TypeId>,
 	/// The `self` parameter of the block of each trait in `current_trait`.
 	pub(crate) receivers: Vec<Option<hir::TypeId>>,
-	/// Stack of `(param_name, param_ty)` (including `"self"` at index 0 for methods) while lowering
+	/// Stack of `(param_name, param_ty, place)` (including `"self"` at index 0 for methods) while lowering
 	/// a function return type, used to resolve and validate `@param` / `@(a, b)` lifetimes.
-	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId)>>,
+	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId, Option<Span>)>>,
 	pub(crate) lowering_types: FxHashSet<ast::TypeId>,
 	/// The module outside of which a field or method cannot be used.
 	pub(crate) seen_in: FxHashMap<hir::AnyId, ast::AnyId>,

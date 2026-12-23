@@ -67,6 +67,7 @@ impl PropLow {
 		acc: PropAccessor,
 	) -> Status<hir::ExprId> {
 		if let Some(Success(callee)) = Self::lookup(ctx, this, name, acc) {
+			ctx.note_callee(name, callee);
 			return Success(callee);
 		}
 

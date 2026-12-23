@@ -11,12 +11,10 @@
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU32, Ordering};
-use tokio::sync::RwLock;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{LanguageServer, LspService};
 
 use qwc_lsp::{Backend, CoreUnit};
-use qwc_vfs::Vfs;
 
 
 const SRC: &str = r#"
@@ -71,14 +69,7 @@ async fn complete(mark: u8, typed: &str) -> Option<HashSet<String>> {
 
 fn service() -> LspService<Backend> {
 	let core = core();
-	let (service, _socket) = LspService::new(|client| Backend {
-		client,
-		vfs: Arc::new(RwLock::new(Vfs::new())),
-		analysis: Arc::new(RwLock::new(None)),
-		core,
-		workspace_root: Arc::new(RwLock::new(None)),
-		published_files: Arc::new(RwLock::new(HashSet::new())),
-	});
+	let (service, _socket) = LspService::new(|client| Backend::new(client, core));
 	service
 }
 
@@ -740,7 +731,7 @@ impl Folder {
 			service: service(),
 			dir,
 		};
-		*fx.service.inner().workspace_root.write().await = Some(fx.dir.clone());
+		fx.service.inner().set_roots(vec![fx.dir.clone()]).await;
 		let (rel, body) = files.last().unwrap();
 		let text = String::from_utf8_lossy(body).into_owned();
 		fx.edit(rel, text).await;
@@ -759,13 +750,12 @@ impl Folder {
 
 	/// Whether the last analysis ended and covered `rel`.
 	async fn covers(&self, rel: &str) -> bool {
-		let published = self.service.inner().published_files.read().await;
-		published.contains(&self.uri(rel))
+		self.service.inner().covers(&self.uri(rel)).await
 	}
 
 	/// Whether the code was understood, so that requests get answers.
 	async fn understood(&self) -> bool {
-		self.service.inner().analysis.read().await.is_some()
+		self.service.inner().understood().await
 	}
 }
 

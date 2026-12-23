@@ -10,16 +10,18 @@
 
 use std::path::Path;
 use tower_lsp::lsp_types::{
-	Hover, HoverContents, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, Position,
-	Range, SignatureHelp, SignatureInformation,
+	Documentation, Hover, HoverContents, MarkupContent, MarkupKind, ParameterInformation,
+	ParameterLabel, Position, Range, SignatureHelp, SignatureInformation,
 };
 
+use qwc_diagnostic::Span;
 use qwc_hir as hir;
 use qwc_resolve::ExportMap;
 
 use crate::AnalysisState;
 use crate::complete::{Cursor, Namespace, Receiver, Step};
 use crate::members::Val;
+use crate::names::{DeclKind, Name};
 
 
 /// A function's signature as one line, with where each parameter sits in it.
@@ -84,6 +86,26 @@ impl AnalysisState {
 		pos: Position,
 		path: &Path,
 	) -> Option<Hover> {
+		let known = self.name_at(text, pos, path).copied();
+		let def = self.def_at(crates, text, pos, path);
+		let docs = def.and_then(|def| self.docs_at(def));
+		let hover = |code: String, range| Hover {
+			contents: HoverContents::Markup(MarkupContent {
+				kind: MarkupKind::Markdown,
+				value: match &docs {
+					Some(docs) => format!("```qw\n{code}\n```\n\n---\n\n{docs}"),
+					None => format!("```qw\n{code}\n```"),
+				},
+			}),
+			range,
+		};
+		if let Some(code) = known.and_then(|name| self.describe_name(&name)) {
+			return Some(hover(
+				code,
+				Cursor::word_at(text, pos).map(|(_, range, _)| range),
+			));
+		}
+
 		let (recv, range, col) = Cursor::word_at(text, pos)?;
 		let (fid, off, scope) = self.point(path, pos.line, col);
 		let fid = fid?;
@@ -114,13 +136,57 @@ impl AnalysisState {
 			return None;
 		};
 
-		Some(Hover {
-			contents: HoverContents::Markup(MarkupContent {
-				kind: MarkupKind::Markdown,
-				value: format!("```qw\n{text}\n```"),
-			}),
-			range: Some(range),
-		})
+		Some(hover(text, Some(range)))
+	}
+
+	/// The declaration of a name the analysis resolved.
+	fn describe_name(&self, name: &Name) -> Option<String> {
+		if let Some(decl) = self.names.decls.get(&name.def) {
+			let text = &decl.name;
+			let ty = decl.ty.map(|ty| self.type_name(ty));
+			match (decl.kind, ty) {
+				(DeclKind::Param, Some(ty)) => return Some(format!("{text}: {ty}")),
+				(DeclKind::Local, Some(ty)) => {
+					let kw = if self.is_var(name.def) { "var" } else { "let" };
+					return Some(format!("{kw} {text}: {ty}"));
+				}
+				(DeclKind::Module | DeclKind::ModuleFile, _) => return Some(format!("mod {text}")),
+				(DeclKind::TypeParam, _) => return Some(format!("generic<{text}>")),
+				(DeclKind::ValueParam | DeclKind::AssocType, _) => {
+					return Some(decl.full.str(&self.files).to_string());
+				}
+				_ => {}
+			}
+		}
+		let text = name.def.str(&self.files);
+		Some(self.describe(text, self.val_of_name(name)?))
+	}
+
+	fn is_var(&self, def: Span) -> bool {
+		let tables = self
+			.hir_cid
+			.map(|cid| self.hir_deps.get(cid).local_tables());
+		let mut vars = tables
+			.into_iter()
+			.flatten()
+			.flat_map(|(_, table)| &table.vars);
+		vars.any(|var| var.span == def && var.ism)
+	}
+
+	/// The `///` comment above the line `def` is on.
+	pub(crate) fn docs_at(&self, def: Span) -> Option<String> {
+		let text = self.source(def.fid());
+		let line_start = text.get(..def.range().start)?.rfind('\n')?;
+		let mut docs: Vec<&str> = text[..line_start]
+			.lines()
+			.rev()
+			.map(str::trim)
+			.skip_while(|line| line.starts_with("!["))
+			.map_while(|line| line.strip_prefix("///"))
+			.map(|line| line.strip_prefix(' ').unwrap_or(line))
+			.collect();
+		docs.reverse();
+		(!docs.is_empty()).then(|| docs.join("\n"))
 	}
 
 	pub fn signature_help(
@@ -158,12 +224,15 @@ impl AnalysisState {
 			return None;
 		};
 		let sig = self.signature(&name, fun)?;
+		let docs = self
+			.def_of(crates, scope, fid?, off, &recv)
+			.and_then(|def| self.docs_at(def));
 
 		let active = (commas as u32).min(sig.params.len().saturating_sub(1) as u32);
 		Some(SignatureHelp {
 			signatures: vec![SignatureInformation {
 				label: sig.label,
-				documentation: None,
+				documentation: docs.map(Documentation::String),
 				parameters: Some(
 					sig
 						.params
@@ -250,7 +319,7 @@ impl AnalysisState {
 		Some(Signature { label, params })
 	}
 
-	fn describe(&self, name: &str, val: Val) -> String {
+	pub(crate) fn describe(&self, name: &str, val: Val) -> String {
 		match val {
 			Val::Value(ty) => match self.signature(name, ty) {
 				Some(sig) => sig.label,

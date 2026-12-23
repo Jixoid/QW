@@ -394,6 +394,7 @@ impl TypeLow {
 					)
 				);
 			};
+			ctx.note_member(ident, resolved_ty, ident.sid());
 			if idx >= 64 {
 				ret_err!(
 					sum,
@@ -533,7 +534,10 @@ impl TypeLow {
 						)
 					);
 				};
-				let Some((idx, &(_, pty))) = params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
+				let Some((idx, &(_, pty, place))) = params
+					.iter()
+					.enumerate()
+					.find(|(_, (p, ..))| *p == id.sid())
 				else {
 					ret_err!(
 						sum,
@@ -543,6 +547,9 @@ impl TypeLow {
 						)
 					);
 				};
+				if let Some(place) = place {
+					ctx.note_place(id, place);
+				}
 				if !Self::type_has_ref(ctx, pty) {
 					ret_err!(
 						sum,
@@ -567,8 +574,10 @@ impl TypeLow {
 				let mut mask = 0u64;
 				for tid in ctx.src.extra_get(rng) {
 					if let ast::ThingKind::Name(id) = ctx.src.get(tid).kind {
-						let Some((idx, &(_, pty))) =
-							params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
+						let Some((idx, &(_, pty, place))) = params
+							.iter()
+							.enumerate()
+							.find(|(_, (p, ..))| *p == id.sid())
 						else {
 							ret_err!(
 								sum,
@@ -578,6 +587,9 @@ impl TypeLow {
 								)
 							);
 						};
+						if let Some(place) = place {
+							ctx.note_place(id, place);
+						}
 						if !Self::type_has_ref(ctx, pty) {
 							ret_err!(
 								sum,

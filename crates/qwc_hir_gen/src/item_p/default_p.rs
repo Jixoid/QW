@@ -103,6 +103,7 @@ impl DefaultMethods {
 					let args = ctx.cmap.own_args[&generic][1..].to_vec();
 					let own = Specialization::spec_item(ctx, sum, block, &args, item);
 					ctx.cre.get_mut(own).path = ctx.cre.get(item).path;
+					Self::same_pos(ctx, item, own);
 					own
 				}
 				None => item,
@@ -355,9 +356,17 @@ impl DefaultMethods {
 			let it = ctx.cre.get_mut(item);
 			it.path = path;
 			it.vis = hir::ItemVis::Public(hir::SymVis::Internal);
+			Self::same_pos(ctx, template, item);
 			made.push((template, item));
 		}
 		made
+	}
+
+	/// `item` is declared where `template` is; its path does not tell.
+	fn same_pos(ctx: &mut Ctx, template: hir::ItemId, item: hir::ItemId) {
+		if let Some(pos) = ctx.get_krate(template.cid()).pos(template.to_any()) {
+			ctx.cre.set_pos(item.to_any(), pos);
+		}
 	}
 
 	pub fn fill(ctx: &mut Ctx, sum: &mut Summary, made: &[(hir::ItemId, hir::ItemId)]) {

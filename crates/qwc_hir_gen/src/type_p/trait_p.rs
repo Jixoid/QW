@@ -150,6 +150,7 @@ pub fn low_trait(
 						None => hir::Thing::Name(it.name.unwrap().sid()),
 					}
 					.push(ctx.cre) as hir::ThingId;
+					ctx.cre.set_pos(id.to_any(), it.name.unwrap().into());
 
 					types.push(id);
 				}

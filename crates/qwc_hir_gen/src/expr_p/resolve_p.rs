@@ -10,7 +10,7 @@
 
 use qwc_ast::{self as ast, Ident};
 use qwc_diagnostic::{
-	Label, Message,
+	Label, Message, Span,
 	Status::{self, Success},
 	Summary,
 	msg::*,
@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, PushOkApi, TypeAttr};
 use qwc_resolve::{self as resolve, Resolver};
 
-use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx};
+use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx, infer_p::Infer};
 
 
 // Resolve
@@ -134,13 +134,7 @@ pub fn low_path(
 			);
 		};
 
-		return crate::infer_p::Infer::lookup_static_method(
-			ctx,
-			sum,
-			self_ty,
-			method_ident.sid(),
-			it.pos,
-		);
+		return low_assoc(ctx, sum, self_ty, method_ident, it.pos);
 	}
 
 	// First element is a type: `&[u8]::from_raw(...)`, `Box::<i32>::new(...)`
@@ -179,13 +173,7 @@ pub fn low_path(
 			);
 		};
 
-		return crate::infer_p::Infer::lookup_static_method(
-			ctx,
-			sum,
-			target_ty,
-			method_ident.sid(),
-			it.pos,
-		);
+		return low_assoc(ctx, sum, target_ty, method_ident, it.pos);
 	}
 
 	// Extract identifiers
@@ -232,13 +220,7 @@ pub fn low_path(
 			if is_type {
 				let target_ty = crate::type_p::resolve_p::low_resolved_kind(ctx, sum, it.pos, kind, lscp)?;
 				let target_ty = TypeLow::apply_defaults(ctx, sum, target_ty);
-				return crate::infer_p::Infer::lookup_static_method(
-					ctx,
-					sum,
-					target_ty,
-					method_ident.sid(),
-					it.pos,
-				);
+				return low_assoc(ctx, sum, target_ty, method_ident, it.pos);
 			}
 		}
 	}
@@ -249,6 +231,19 @@ pub fn low_path(
 	low_resolved(ctx, sum, it, kind, lscp)
 }
 
+
+/// `ty::name`: a function of the type or a value it lists.
+fn low_assoc(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	ty: hir::TypeId,
+	name: Ident,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let found = Infer::lookup_static_method(ctx, sum, ty, name.sid(), pos)?;
+	ctx.note_callee(name, found);
+	Success(found)
+}
 
 pub fn low_resolved(
 	ctx: &mut Ctx,

@@ -1806,6 +1806,7 @@ pub fn low_field_create(
 				if !Privacy::sees_field(ctx, kind, idx) {
 					return Privacy::refuse(sum, name.str(ctx.far), name.into());
 				}
+				ctx.note_member(name, kind, name.sid());
 				let kind = field_ty;
 				if kind != expr_ty {
 					expr = Coerce::to(ctx, sum, kind, expr, ctx.cre.get(expr).pos)?;
@@ -1987,6 +1988,7 @@ fn low_member_chain(
 			hidden = matches!(ctx.cre.get(chain).kind, hir::ExprKind::Field { idx, .. }
 				if !Privacy::sees_field(ctx, base_ty, idx));
 			if !hidden {
+				ctx.note_member(ident, base_ty, ident.sid());
 				current_id = chain;
 				continue;
 			}
@@ -1998,6 +2000,7 @@ fn low_member_chain(
 		let isearch = Infer::lookup_method(ctx, sum, current_id, ident.sid());
 
 		if let Success(chain) = isearch {
+			ctx.note_callee(ident, chain);
 			current_id = chain;
 			continue;
 		}

@@ -193,6 +193,7 @@ impl NamedArgs {
 					)
 				);
 			}
+			ctx.note_param(name, fn_ty);
 			if !params[positional..].iter().any(|&(p, _)| p == sid) {
 				ret_err!(
 					sum,

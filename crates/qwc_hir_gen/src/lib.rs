@@ -21,6 +21,7 @@ mod infer_p;
 mod item_p;
 mod lang_op;
 mod privacy;
+mod uses;
 mod specialize;
 mod ty_interner;
 mod type_p;

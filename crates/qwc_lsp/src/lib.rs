@@ -8,478 +8,259 @@
 // Copyright Kadir Aydın
 
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use qwc_target::DialectOption;
-use tokio::sync::RwLock;
-use tower_lsp::jsonrpc::Result;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::sync::{Mutex, RwLock};
+use tower_lsp::jsonrpc::{Error, Result};
+use tower_lsp::lsp_types::request::{
+	GotoImplementationParams, GotoImplementationResponse, GotoTypeDefinitionParams,
+	GotoTypeDefinitionResponse,
+};
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
-use qwc_arena::Files;
-use qwc_ast as ast;
-use qwc_hir as hir;
-use qwc_borrow::BorrowChecker;
-use qwc_diagnostic::Summary;
-use qwc_hir_gen::HGen;
-use qwc_mir_gen::MirGen;
-use qwc_intrinsic::CoreKrate;
-use qwc_parse::{ModuleLoader, SourceFiles};
-use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
-use qwc_string_interner::StrInterner;
+use qwc_parse::SourceFiles;
+use qwc_resolve::ExportMap;
 use qwc_vfs::Vfs;
 
 
+mod analysis;
 mod complete;
 mod goto;
 mod hints;
 mod info;
 mod members;
+mod names;
+mod query;
+mod text;
 
+pub use analysis::{AnalysisState, CoreUnit};
 pub use complete::Cursor;
 
+use analysis::{Analysis, OpenFiles, Project};
+use query::Renaming;
+use text::{Structure, Text};
 
-#[derive(Clone)]
-pub struct CoreUnit {
-	pub base_interner: StrInterner,
-	pub base_files: Files,
-	pub core_exp: ExportMap,
-	pub core_name_sid: qwc_string_interner::Sid,
-	pub core_cid: hir::CID,
-	pub core_cre: hir::Krate,
-	pub core_prims: hir::PrimTypes,
+
+/// A project some document belongs to, as last analysed.
+struct Open {
+	dir: PathBuf,
+	/// The `Backend::edits` it was analysed at.
+	seen: u64,
+	/// Of the last code that could be resolved.
+	state: Option<Arc<AnalysisState>>,
+	/// Every file it was made of.
+	published: HashSet<Url>,
 }
 
-impl CoreUnit {
-	pub fn new() -> std::result::Result<Self, String> {
-		let mut sin = StrInterner::default();
-		let mut far = Files::default();
-		let mut deps = hir::Deps::default();
-		let cfg = qwc_ast::CfgCtx::new(qwc_target::Triple::host());
-		let core = CoreKrate::build(
-			&mut deps,
-			&mut sin,
-			&mut far,
-			&cfg,
-			qwc_target::DialectOption::empty(),
-		)
-		.map_err(|sum| {
-			sum
-				.into_iter()
-				.map(|msg| msg.display_human(&far).to_string())
-				.collect::<Vec<_>>()
-				.join("\n")
-		})?;
-		let core_name_sid = sin.sid_core();
-
-		Ok(Self {
-			base_interner: sin,
-			base_files: far,
-			core_exp: core.exp,
-			core_name_sid,
-			core_cid: core.cid,
-			core_cre: deps.get(core.cid).clone(),
-			core_prims: *deps.prims().unwrap(),
-		})
+impl Open {
+	/// Whether the diagnostics of `uri` are for this project to show, not for the one in `dir`.
+	/// Its own analysis of a file finds more than that of a project depending on it.
+	fn takes(&self, uri: &Url, dir: &Path) -> bool {
+		let Ok(path) = uri.to_file_path() else {
+			return false;
+		};
+		let nearer = self.dir.components().count() > dir.components().count();
+		path.starts_with(&self.dir) && (nearer || !path.starts_with(dir))
 	}
 }
 
-pub struct AnalysisState {
-	pub scope_map: ScopeMap,
-	pub impl_for: Vec<ImplFor>,
-	pub krate: ast::Krate,
-	pub interner: StrInterner,
-	pub files: Files,
-	pub hir_cid: Option<hir::CID>,
-	pub hir_deps: hir::Deps,
-	pub dep_exports: Vec<(String, ExportMap)>,
+/// What the editor can be asked for.
+#[derive(Default)]
+struct Editor {
+	refresh_hints: bool,
+	refresh_tokens: bool,
+	watch_files: bool,
 }
 
 #[derive(Clone)]
 pub struct Backend {
-	pub client: Client,
-	pub vfs: Arc<RwLock<Vfs>>,
-	pub analysis: Arc<RwLock<Option<AnalysisState>>>,
-	pub core: Arc<CoreUnit>,
-	pub workspace_root: Arc<RwLock<Option<PathBuf>>>,
-	pub published_files: Arc<RwLock<HashSet<Url>>>,
-}
-
-struct LoadedDep {
-	name: String,
-	sid: qwc_string_interner::Sid,
-	exp: ExportMap,
-	cid: hir::CID,
-}
-
-
-/// Builds a project's dependencies the way the driver does: each one after its own.
-struct DepLoader<'a> {
-	core: &'a CoreUnit,
-	core_cid: hir::CID,
-	vfs: &'a Vfs,
-	sin: &'a mut StrInterner,
-	far: &'a mut Files,
-	deps: &'a mut hir::Deps,
-	summary: &'a mut Summary,
-	loaded: Vec<LoadedDep>,
-	active: Vec<String>,
-}
-
-impl DepLoader<'_> {
-	/// Loads the dependencies the `qw.conf` in `dir` names and gives their places in `loaded`.
-	fn load_deps_of(&mut self, dir: &Path) -> Vec<usize> {
-		if !dir.join("qw.conf").exists() {
-			return vec![];
-		}
-		let Ok(conf) = qwc_config::read_conf(dir, &mut Files::default()) else {
-			return vec![];
-		};
-		if conf.deps.is_empty() {
-			return vec![];
-		}
-
-		let mut sum = Summary::new();
-		let found = qwc_deps::find_deps(&mut sum, dir, &conf.deps);
-		*self.summary += sum;
-		let qwc_diagnostic::Status::Success(list) = found else {
-			return vec![];
-		};
-
-		list
-			.into_iter()
-			.filter_map(|(name, dir)| self.load(name, &dir))
-			.collect()
-	}
-
-	fn load(&mut self, name: String, dir: &Path) -> Option<usize> {
-		if let Some(idx) = self.loaded.iter().position(|d| d.name == name) {
-			return Some(idx);
-		}
-		if self.active.contains(&name) {
-			return None;
-		}
-
-		self.active.push(name.clone());
-		let direct = self.load_deps_of(dir);
-		let built = self.build(&name, dir, &direct);
-		self.active.pop();
-
-		let (exp, cid) = built?;
-		let sid = self.sin.sid(&name);
-		self.loaded.push(LoadedDep {
-			name,
-			sid,
-			exp,
-			cid,
-		});
-		Some(self.loaded.len() - 1)
-	}
-
-	fn build(&mut self, name: &str, dir: &Path, direct: &[usize]) -> Option<(ExportMap, hir::CID)> {
-		let entry = [dir.join("src/lib.qw"), dir.join("src/main.qw")]
-			.into_iter()
-			.find(|p| OpenFiles(self.vfs).is_file(p))?;
-
-		let mut cre = ast::Krate::default();
-		let root_path = cre.push(ast::DefPath::Root(self.sin.sid(name)));
-		let cfg = ast::CfgCtx::new(qwc_target::Triple::host());
-		let (root, sum) = ModuleLoader::new(&mut cre, self.sin, self.far, &cfg, &OpenFiles(self.vfs))
-			.load(&entry, root_path);
-		let clean = sum.sumerr() == 0;
-		*self.summary += sum;
-		let root_id = cre.push(root);
-		cre.set_root(root_id);
-		if !clean {
-			return None;
-		}
-
-		let mut imods = vec![Imod::new(self.core.core_name_sid, &self.core.core_exp)];
-		let mut cids = vec![self.core_cid];
-		for &idx in direct {
-			let dep = &self.loaded[idx];
-			imods.push(Imod::new(dep.sid, &dep.exp));
-			cids.push(dep.cid);
-		}
-
-		let (scope_map, impl_for) = match ScopeCollector::collect(&cre, self.sin, &imods) {
-			Ok(v) => v,
-			Err(sum) => {
-				*self.summary += sum;
-				return None;
-			}
-		};
-		let (cid, sum) = HGen::low(
-			&cre,
-			self.sin,
-			self.far,
-			&scope_map,
-			impl_for,
-			&cids,
-			self.deps,
-			DialectOption::empty(),
-		);
-		*self.summary += sum;
-		let cid = cid?;
-		let exp = ExportMap::visit(self.deps.get(cid), self.deps, self.sin).ok()?;
-		Some((exp, cid))
-	}
-}
-
-
-/// The documents open in the editor, and the disk for the rest.
-struct OpenFiles<'a>(&'a Vfs);
-
-impl OpenFiles<'_> {
-	fn open_text(&self, path: &Path) -> Option<&[u8]> {
-		let file = self.0.get_by_path(path)?;
-		file.is_overlay().then(|| file.content())
-	}
-}
-
-impl SourceFiles for OpenFiles<'_> {
-	fn is_file(&self, path: &Path) -> bool {
-		self.open_text(path).is_some() || path.is_file()
-	}
-
-	fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-		match self.open_text(path) {
-			Some(text) => Ok(text.to_vec()),
-			None => std::fs::read(path),
-		}
-	}
-}
-
-
-/// What one analysis covers: a project, or a file that belongs to none.
-struct Project {
-	dir: PathBuf,
-	entry: PathBuf,
-}
-
-impl Project {
-	/// The project nearest to `file`, then the workspace's own, then `file` alone.
-	fn find(file: Option<&Path>, ws_root: Option<&Path>, src: &OpenFiles) -> Option<Self> {
-		let near = file.and_then(|f| f.ancestors().skip(1).find_map(|d| Self::at(d, src)));
-		if near.is_some() {
-			return near;
-		}
-
-		match file {
-			Some(file) => src.is_file(file).then(|| Self {
-				dir: file.parent().unwrap_or(Path::new(".")).to_path_buf(),
-				entry: file.to_path_buf(),
-			}),
-			None => Self::at(ws_root?, src),
-		}
-	}
-
-	fn at(dir: &Path, src: &OpenFiles) -> Option<Self> {
-		let entry = ["src/main.qw", "src/lib.qw"]
-			.into_iter()
-			.map(|p| dir.join(p))
-			.find(|p| src.is_file(p))?;
-		Some(Self {
-			dir: dir.to_path_buf(),
-			entry,
-		})
-	}
-
-	fn name(&self) -> String {
-		let conf = qwc_config::read_conf(&self.dir, &mut Files::default());
-		conf.map(|c| c.name).unwrap_or_else(|_| {
-			let name = self.dir.file_name().and_then(|s| s.to_str());
-			name.unwrap_or("main").to_string()
-		})
-	}
-}
-
-fn path_to_uri(path: &Path) -> Option<Url> {
-	if path.is_absolute() {
-		Url::from_file_path(path).ok()
-	} else if let Ok(abs) = path.canonicalize() {
-		Url::from_file_path(abs).ok()
-	} else if let Ok(cwd) = std::env::current_dir() {
-		Url::from_file_path(cwd.join(path)).ok()
-	} else {
-		None
-	}
-}
-
-/// The outcome of one analysis: the diagnostics of every file it read, and the state that
-/// requests are answered from when the code could be resolved.
-struct Analysis {
-	diags: Vec<(Url, Vec<Diagnostic>)>,
-	state: Option<AnalysisState>,
-}
-
-impl Analysis {
-	/// Deeply nested code recurses deeper than a worker thread's stack allows.
-	const STACK_SIZE: usize = 256 << 20;
-
-	fn run(core: &CoreUnit, vfs: &Vfs, project: &Project) -> Self {
-		let mut far = core.base_files.clone();
-		let mut sin = core.base_interner.clone();
-		let mut summary = Summary::new();
-
-		let mut deps = hir::Deps::default();
-		deps.set_prims(core.core_prims);
-		let core_cid = deps.add(core.core_cre.clone());
-
-		let mut loader = DepLoader {
-			core,
-			core_cid,
-			vfs,
-			sin: &mut sin,
-			far: &mut far,
-			deps: &mut deps,
-			summary: &mut summary,
-			loaded: Vec::new(),
-			active: Vec::new(),
-		};
-		let direct = loader.load_deps_of(&project.dir);
-		let dep_exps = loader.loaded;
-
-		let mut imods_for_main = vec![Imod::new(core.core_name_sid, &core.core_exp)];
-		let mut imod_cids_for_main = vec![core_cid];
-		for &idx in &direct {
-			let dep = &dep_exps[idx];
-			imods_for_main.push(Imod::new(dep.sid, &dep.exp));
-			imod_cids_for_main.push(dep.cid);
-		}
-
-		// Parse AST for Main Crate
-		let mut main_cre = ast::Krate::default();
-		let main_krate_name = project.name();
-		let main_root_path = main_cre.push(ast::DefPath::Root(sin.sid(&main_krate_name)));
-		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
-		let (main_root_item, main_ssum) = ModuleLoader::new(
-			&mut main_cre,
-			&mut sin,
-			&mut far,
-			&main_cfg,
-			&OpenFiles(vfs),
-		)
-		.load(&project.entry, main_root_path);
-
-		// A broken dependency is reported in its own files; it does not hold the crate back.
-		let main_parsed = main_ssum.sumerr() == 0;
-		summary += main_ssum;
-		let main_root_id = main_cre.push(main_root_item);
-		main_cre.set_root(main_root_id);
-
-		let scope_res =
-			main_parsed.then(|| ScopeCollector::collect(&main_cre, &mut sin, &imods_for_main));
-
-		let mut hir_state = None;
-		match scope_res {
-			Some(Ok((scope_map, impl_for))) => {
-				let (hir_cid, hir_sum) = HGen::low(
-					&main_cre,
-					&sin,
-					&far,
-					&scope_map,
-					impl_for.clone(),
-					&imod_cids_for_main,
-					&mut deps,
-					DialectOption::empty(),
-				);
-				let hir_ok = hir_sum.sumerr() == 0;
-				summary += hir_sum;
-				if hir_ok && let Some(cid) = hir_cid {
-					let hir_cre = deps.get(cid);
-					let (mut mir_cre, ty_info) = MirGen::lower(hir_cre, &deps, &sin);
-					BorrowChecker::check(hir_cre, &deps, &mut mir_cre, &ty_info, &sin, &mut summary);
-				}
-				hir_state = Some((scope_map, impl_for, hir_cid, deps));
-			}
-			Some(Err(scope_sum)) => summary += scope_sum,
-			None => {}
-		}
-
-		let diags = (0..far.len() as u16)
-			.filter_map(|fid| {
-				let uri = path_to_uri(Path::new(far.get(fid).fpath()))?;
-				Some((uri, summary.to_lsp(&far, fid)))
-			})
-			.collect();
-		let state = hir_state.map(|(scope_map, impl_for, hir_cid, deps)| AnalysisState {
-			scope_map,
-			impl_for,
-			krate: main_cre,
-			interner: sin,
-			files: far,
-			hir_cid,
-			hir_deps: deps,
-			dep_exports: dep_exps.into_iter().map(|d| (d.name, d.exp)).collect(),
-		});
-
-		Self { diags, state }
-	}
+	client: Client,
+	vfs: Arc<RwLock<Vfs>>,
+	core: Arc<CoreUnit>,
+	roots: Arc<RwLock<Vec<PathBuf>>>,
+	/// Grows with every change to a document or file.
+	edits: Arc<AtomicU64>,
+	/// By the entry file; locked while one is analysed.
+	projects: Arc<Mutex<HashMap<PathBuf, Open>>>,
+	editor: Arc<OnceLock<Editor>>,
 }
 
 impl Backend {
+	/// How long the text has to rest before it is analysed for its diagnostics.
+	const REST: Duration = Duration::from_millis(120);
+
+	pub fn new(client: Client, core: Arc<CoreUnit>) -> Self {
+		Self {
+			client,
+			vfs: Arc::new(RwLock::new(Vfs::new())),
+			core,
+			roots: Default::default(),
+			edits: Default::default(),
+			projects: Default::default(),
+			editor: Default::default(),
+		}
+	}
+
+	pub async fn set_roots(&self, roots: Vec<PathBuf>) {
+		*self.roots.write().await = roots;
+	}
+
+	/// Whether the last analysis of some project covered `uri`.
+	pub async fn covers(&self, uri: &Url) -> bool {
+		let projects = self.projects.lock().await;
+		projects.values().any(|open| open.published.contains(uri))
+	}
+
+	/// Whether the code of some project was understood, so that requests get answers.
+	pub async fn understood(&self) -> bool {
+		let projects = self.projects.lock().await;
+		projects.values().any(|open| open.state.is_some())
+	}
+
+	fn changed(&self) -> u64 {
+		self.edits.fetch_add(1, Ordering::SeqCst) + 1
+	}
+
 	async fn text_of(&self, path: &Path) -> Option<String> {
 		let vfs = self.vfs.read().await;
-		let file = vfs.get_by_path(path)?;
-		Some(String::from_utf8_lossy(file.content()).into_owned())
+		let text = match vfs.get_by_path(path) {
+			Some(file) => file.content().to_vec(),
+			None => std::fs::read(path).ok()?,
+		};
+		Some(String::from_utf8_lossy(&text).into_owned())
 	}
 
-	/// `core` and every dependency, by the name code reaches them with.
-	fn crates<'a>(&'a self, analysis: &'a AnalysisState) -> Vec<(&'a str, &'a ExportMap)> {
-		let core_name = self.core.base_interner.str(self.core.core_name_sid);
-		std::iter::once((core_name, &self.core.core_exp))
-			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
-			.collect()
-	}
+	/// The project `file` belongs to as it is now, or the first one of the workspace. A crash
+	/// or code that cannot be resolved keeps the last good state.
+	async fn settle(&self, file: Option<&Path>) -> Option<Arc<AnalysisState>> {
+		let mut projects = self.projects.lock().await;
+		let edits = self.edits.load(Ordering::SeqCst);
 
-	/// Analyzes what `trigger_uri` belongs to. The documents stay locked until the result is stored,
-	/// so that an older one cannot replace it. A crash keeps the last good state.
-	async fn analyze_workspace(&self, trigger_uri: Option<&Url>) {
-		let ws_root = self.workspace_root.read().await.clone();
-		let file = trigger_uri.and_then(|u| u.to_file_path().ok());
+		let project = {
+			let vfs = self.vfs.read().await;
+			let roots = self.roots.read().await;
+			let src = OpenFiles(&vfs);
+			let mut roots = roots.iter().map(|root| Some(root.as_path())).chain([None]);
+			roots.find_map(|root| Project::find(file, root, &src))
+		};
+		let Some(project) = project else {
+			self.leave(&mut projects).await;
+			return None;
+		};
+		let key = project.entry.clone();
+		if let Some(open) = projects.get(&key)
+			&& open.seen == edits
+		{
+			return open.state.clone();
+		}
 
-		let vfs = self.vfs.clone().read_owned().await;
+		let dir = project.dir.clone();
+		let vfs = self.vfs.read().await.clone();
 		let core = self.core.clone();
-		let (tx, rx) = tokio::sync::oneshot::channel();
-		let thread = std::thread::Builder::new()
-			.name("analysis".into())
-			.stack_size(Analysis::STACK_SIZE)
-			.spawn(move || {
-				let project = Project::find(file.as_deref(), ws_root.as_deref(), &OpenFiles(&vfs));
-				let analysis = project.map(|p| Analysis::run(&core, &vfs, &p));
-				let _ = tx.send((analysis, vfs));
-			});
-		let outcome = match thread {
-			Ok(_) => rx.await.ok(),
-			Err(_) => None,
-		};
-		let Some((analysis, _vfs)) = outcome else {
+		let analysis = Self::on_big_stack(move || Analysis::run(&core, &vfs, &project)).await;
+		let Some(analysis) = analysis else {
 			self.log_crash("the analysis").await;
-			return;
+			let open = projects.get_mut(&key)?;
+			open.seen = edits;
+			return open.state.clone();
 		};
-		let (diags, state) = analysis.map_or((vec![], None), |a| (a.diags, a.state));
 
-		let mut published = self.published_files.write().await;
-		let current: HashSet<Url> = diags.iter().map(|(uri, _)| uri.clone()).collect();
-		for (uri, diags) in diags {
+		let current: HashSet<Url> = analysis.diags.iter().map(|(uri, _)| uri.clone()).collect();
+		let shown = |uri: &Url| {
+			let mut others = projects.iter().filter(|(entry, _)| **entry != key);
+			!others.any(|(_, other)| other.takes(uri, &dir))
+		};
+		for (uri, diags) in analysis.diags.into_iter().filter(|(uri, _)| shown(uri)) {
 			self.client.publish_diagnostics(uri, diags, None).await;
 		}
 		// Clear diagnostics for files that had errors before but now don't
-		for old_uri in published.difference(&current) {
-			self
-				.client
-				.publish_diagnostics(old_uri.clone(), vec![], None)
-				.await;
+		let gone: Vec<Url> = match projects.get(&key) {
+			Some(open) => open.published.difference(&current).cloned().collect(),
+			None => vec![],
+		};
+		for old_uri in gone.into_iter().filter(shown) {
+			self.client.publish_diagnostics(old_uri, vec![], None).await;
 		}
-		*published = current;
 
-		if let Some(state) = state {
-			*self.analysis.write().await = Some(state);
-			let _ = self.client.inlay_hint_refresh().await;
+		let open = projects.entry(key).or_insert_with(|| Open {
+			dir,
+			seen: edits,
+			state: None,
+			published: HashSet::new(),
+		});
+		open.seen = edits;
+		open.published = current;
+		if let Some(state) = analysis.state {
+			open.state = Some(Arc::new(state));
+			self.refresh();
 		}
+		open.state.clone()
+	}
+
+	/// Forgets the projects whose entry file is gone.
+	async fn leave(&self, projects: &mut HashMap<PathBuf, Open>) {
+		let vfs = self.vfs.read().await.clone();
+		let gone: Vec<PathBuf> = projects
+			.keys()
+			.filter(|entry| !OpenFiles(&vfs).is_file(entry))
+			.cloned()
+			.collect();
+		for entry in gone {
+			for uri in projects.remove(&entry).unwrap().published {
+				self.client.publish_diagnostics(uri, vec![], None).await;
+			}
+		}
+	}
+
+	/// Analyses the project of `file`, then the others it is a part of.
+	async fn settle_all(&self, file: &Path) {
+		self.settle(Some(file)).await;
+		let Ok(uri) = Url::from_file_path(file) else {
+			return;
+		};
+		let others: Vec<PathBuf> = {
+			let projects = self.projects.lock().await;
+			let holds = |open: &Open| open.published.contains(&uri) || file.starts_with(&open.dir);
+			let others = projects.iter().filter(|(_, open)| holds(open));
+			others.map(|(entry, _)| entry.clone()).collect()
+		};
+		for entry in others {
+			self.settle(Some(&entry)).await;
+		}
+	}
+
+	/// Deeply nested code recurses deeper than a worker thread's stack allows.
+	async fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		std::thread::Builder::new()
+			.name("analysis".into())
+			.stack_size(Analysis::STACK_SIZE)
+			.spawn(move || {
+				let _ = tx.send(f());
+			})
+			.ok()?;
+		rx.await.ok()
+	}
+
+	fn refresh(&self) {
+		let Some(editor) = self.editor.get() else {
+			return;
+		};
+		let client = self.client.clone();
+		let (hints, tokens) = (editor.refresh_hints, editor.refresh_tokens);
+		tokio::spawn(async move {
+			if hints {
+				let _ = client.inlay_hint_refresh().await;
+			}
+			if tokens {
+				let _ = client.semantic_tokens_refresh().await;
+			}
+		});
 	}
 
 	async fn log_crash(&self, what: &str) {
@@ -487,21 +268,20 @@ impl Backend {
 		self.client.log_message(MessageType::ERROR, text).await;
 	}
 
-	/// Answers a request about the document `uri` from the last good analysis. A crash gives no
-	/// answer, instead of ending the server.
+	/// Answers a request about the document `uri` from its project. A crash gives no answer,
+	/// instead of ending the server.
 	async fn answer<T>(
 		&self,
 		uri: &Url,
 		f: impl FnOnce(&AnalysisState, &[(&str, &ExportMap)], &str, &Path) -> Option<T>,
 	) -> Option<T> {
 		let path = uri.to_file_path().ok()?;
+		let state = self.settle(Some(&path)).await?;
 		let text = self.text_of(&path).await?;
 
 		let found = {
-			let analysis = self.analysis.read().await;
-			let analysis = analysis.as_ref()?;
-			let crates = self.crates(analysis);
-			catch_unwind(AssertUnwindSafe(|| f(analysis, &crates, &text, &path)))
+			let crates = state.crates(&self.core);
+			catch_unwind(AssertUnwindSafe(|| f(&state, &crates, &text, &path)))
 		};
 		match found {
 			Ok(found) => found,
@@ -511,43 +291,166 @@ impl Backend {
 			}
 		}
 	}
+
+	/// The edits of a renaming, once the code is known to mean the same with them.
+	async fn checked_rename(
+		&self,
+		path: &Path,
+		pos: Position,
+		new: &str,
+	) -> std::result::Result<WorkspaceEdit, String> {
+		let state = self.settle(Some(path)).await;
+		let state = state.ok_or("the code cannot be understood")?;
+		let mut vfs = self.vfs.read().await.clone();
+		let text = self.text_of(path).await.ok_or("the file cannot be read")?;
+		let Renaming {
+			edits,
+			mut probe,
+			count,
+		} = state.rename(&text, pos, path, new)?;
+
+		let mut changes = HashMap::new();
+		let mut probe_path = None;
+		for (fid, places) in edits {
+			let uri = state.uri_of(fid).ok_or("a file has no path")?;
+			let file = uri.to_file_path().map_err(|_| "a file has no path")?;
+			let old = state.source(fid);
+			if self.text_of(&file).await.is_some_and(|now| now != old) {
+				return Err("the code is being changed or cannot be understood".into());
+			}
+			if fid == probe.0 {
+				probe_path = Some(file.clone());
+			}
+			let renamed = Renaming::apply(old, &places, new);
+			vfs.set_overlay(&file, renamed.into_bytes(), 0);
+			let lines = Text::new(old);
+			let edit = |place| TextEdit::new(lines.range(place), new.to_string());
+			changes.insert(uri, places.into_iter().map(edit).collect());
+		}
+
+		let project = Project::find(Some(path), None, &OpenFiles(&vfs));
+		let project = project.ok_or("the file is in no project")?;
+		let core = self.core.clone();
+		let after = Self::on_big_stack(move || Analysis::run(&core, &vfs, &project)).await;
+		let after = after.and_then(|after| after.state);
+		let same = after.is_some_and(|after| {
+			probe.0 = probe_path
+				.and_then(|path| after.fid_of(&path))
+				.unwrap_or(probe.0);
+			after.errors <= state.errors && after.count_at(probe, new) == count
+		});
+		if !same {
+			return Err(format!(
+				"with the name `{new}` the code would mean something else"
+			));
+		}
+		Ok(WorkspaceEdit::new(changes))
+	}
+
+	/// Has the editor report changes to files that are not open in it.
+	async fn watch_files(&self) {
+		let globs = ["**/*.qw", "**/qw.conf"];
+		let watchers = globs.map(|glob| FileSystemWatcher {
+			glob_pattern: GlobPattern::String(glob.into()),
+			kind: None,
+		});
+		let options = DidChangeWatchedFilesRegistrationOptions {
+			watchers: watchers.to_vec(),
+		};
+		let registration = Registration {
+			id: "files".into(),
+			method: "workspace/didChangeWatchedFiles".into(),
+			register_options: serde_json::to_value(options).ok(),
+		};
+		let _ = self.client.register_capability(vec![registration]).await;
+	}
+
+	fn capabilities() -> ServerCapabilities {
+		ServerCapabilities {
+			text_document_sync: Some(TextDocumentSyncCapability::Kind(
+				TextDocumentSyncKind::INCREMENTAL,
+			)),
+			hover_provider: Some(HoverProviderCapability::Simple(true)),
+			signature_help_provider: Some(SignatureHelpOptions {
+				trigger_characters: Some(vec!["(".into(), ",".into()]),
+				retrigger_characters: None,
+				work_done_progress_options: Default::default(),
+			}),
+			definition_provider: Some(OneOf::Left(true)),
+			type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
+			implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
+			references_provider: Some(OneOf::Left(true)),
+			document_highlight_provider: Some(OneOf::Left(true)),
+			document_symbol_provider: Some(OneOf::Left(true)),
+			workspace_symbol_provider: Some(OneOf::Left(true)),
+			rename_provider: Some(OneOf::Right(RenameOptions {
+				prepare_provider: Some(true),
+				work_done_progress_options: Default::default(),
+			})),
+			call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
+			folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
+			selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
+			semantic_tokens_provider: Some(
+				SemanticTokensOptions {
+					legend: SemanticTokensLegend {
+						token_types: AnalysisState::TOKENS.to_vec(),
+						token_modifiers: AnalysisState::TOKEN_MODIFIERS.to_vec(),
+					},
+					range: Some(true),
+					full: Some(SemanticTokensFullOptions::Bool(true)),
+					..Default::default()
+				}
+				.into(),
+			),
+			inlay_hint_provider: Some(OneOf::Left(true)),
+			code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+			completion_provider: Some(CompletionOptions {
+				resolve_provider: Some(false),
+				trigger_characters: Some(vec![".".to_string(), ":".to_string()]),
+				..Default::default()
+			}),
+			workspace: Some(WorkspaceServerCapabilities {
+				workspace_folders: Some(WorkspaceFoldersServerCapabilities {
+					supported: Some(true),
+					change_notifications: Some(OneOf::Left(true)),
+				}),
+				file_operations: None,
+			}),
+			..Default::default()
+		}
+	}
 }
 
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
 	async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
-		if let Some(folders) = params.workspace_folders {
-			if let Some(first) = folders.first()
-				&& let Ok(path) = first.uri.to_file_path()
-			{
-				*self.workspace_root.write().await = Some(path);
-			}
-		} else if let Some(uri) = params.root_uri
-			&& let Ok(path) = uri.to_file_path()
-		{
-			*self.workspace_root.write().await = Some(path);
+		let folders = params.workspace_folders.unwrap_or_default();
+		let mut roots: Vec<Url> = folders.into_iter().map(|folder| folder.uri).collect();
+		if roots.is_empty() {
+			roots.extend(params.root_uri);
 		}
+		let roots = roots.iter().filter_map(|uri| uri.to_file_path().ok());
+		self.set_roots(roots.collect()).await;
+
+		let workspace = params.capabilities.workspace.unwrap_or_default();
+		let _ = self.editor.set(Editor {
+			refresh_hints: workspace
+				.inlay_hint
+				.is_some_and(|it| it.refresh_support == Some(true)),
+			refresh_tokens: workspace
+				.semantic_tokens
+				.is_some_and(|it| it.refresh_support == Some(true)),
+			watch_files: workspace
+				.did_change_watched_files
+				.is_some_and(|it| it.dynamic_registration == Some(true)),
+		});
 
 		Ok(InitializeResult {
-			capabilities: ServerCapabilities {
-				text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
-				hover_provider: Some(HoverProviderCapability::Simple(true)),
-				signature_help_provider: Some(SignatureHelpOptions {
-					trigger_characters: Some(vec!["(".into(), ",".into()]),
-					retrigger_characters: None,
-					work_done_progress_options: Default::default(),
-				}),
-				definition_provider: Some(OneOf::Left(true)),
-				inlay_hint_provider: Some(OneOf::Left(true)),
-				code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
-				completion_provider: Some(CompletionOptions {
-					resolve_provider: Some(false),
-					trigger_characters: Some(vec![".".to_string(), ":".to_string()]),
-					..Default::default()
-				}),
-				..Default::default()
-			},
-			..Default::default()
+			capabilities: Self::capabilities(),
+			server_info: Some(ServerInfo {
+				name: "qw-lsp".into(),
+				version: Some(env!("CARGO_PKG_VERSION").into()),
+			}),
 		})
 	}
 
@@ -556,7 +459,10 @@ impl LanguageServer for Backend {
 			.client
 			.log_message(MessageType::INFO, "QW Language Server initialized!")
 			.await;
-		self.analyze_workspace(None).await;
+		if self.editor.get().is_some_and(|editor| editor.watch_files) {
+			self.watch_files().await;
+		}
+		self.settle(None).await;
 	}
 
 	async fn shutdown(&self) -> Result<()> {
@@ -564,41 +470,71 @@ impl LanguageServer for Backend {
 	}
 
 	async fn did_open(&self, params: DidOpenTextDocumentParams) {
-		let uri = params.text_document.uri;
-		let text = params.text_document.text;
-		let version = params.text_document.version;
-
-		if let Ok(path) = uri.to_file_path() {
-			{
-				let mut vfs = self.vfs.write().await;
-				vfs.set_overlay(&path, text.into_bytes(), version);
-			}
-			self.analyze_workspace(Some(&uri)).await;
+		let it = params.text_document;
+		if let Ok(path) = it.uri.to_file_path() {
+			let text = it.text.into_bytes();
+			self.vfs.write().await.set_overlay(&path, text, it.version);
+			self.changed();
+			self.settle(Some(&path)).await;
 		}
 	}
 
 	async fn did_change(&self, params: DidChangeTextDocumentParams) {
-		let uri = params.text_document.uri;
-		let version = params.text_document.version;
-
-		if let Some(change) = params.content_changes.into_iter().last()
-			&& let Ok(path) = uri.to_file_path()
-		{
-			{
-				let mut vfs = self.vfs.write().await;
-				vfs.set_overlay(&path, change.text.into_bytes(), version);
+		let it = params.text_document;
+		let Ok(path) = it.uri.to_file_path() else {
+			return;
+		};
+		let edits = {
+			let mut vfs = self.vfs.write().await;
+			let text = vfs.get_by_path(&path).map(|file| file.content().to_vec());
+			let text = String::from_utf8_lossy(&text.unwrap_or_default()).into_owned();
+			let text = params.content_changes.into_iter().fold(text, Text::edit);
+			vfs.set_overlay(&path, text.into_bytes(), it.version);
+			self.changed()
+		};
+		let this = self.clone();
+		tokio::spawn(async move {
+			tokio::time::sleep(Self::REST).await;
+			if this.edits.load(Ordering::SeqCst) == edits {
+				this.settle_all(&path).await;
 			}
-			self.analyze_workspace(Some(&uri)).await;
-		}
+		});
 	}
 
 	async fn did_close(&self, params: DidCloseTextDocumentParams) {
-		let uri = params.text_document.uri;
-		if let Ok(path) = uri.to_file_path() {
-			let mut vfs = self.vfs.write().await;
-			vfs.remove_overlay(&path);
+		if let Ok(path) = params.text_document.uri.to_file_path() {
+			self.vfs.write().await.remove_overlay(&path);
+			self.changed();
+			self.settle(Some(&path)).await;
 		}
-		self.analyze_workspace(Some(&uri)).await;
+	}
+
+	async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
+		self.changed();
+		for change in params.changes {
+			if let Ok(path) = change.uri.to_file_path() {
+				let known = {
+					let projects = self.projects.lock().await;
+					projects
+						.values()
+						.any(|open| open.published.contains(&change.uri) || path.starts_with(&open.dir))
+				};
+				if known {
+					self.settle_all(&path).await;
+				}
+			}
+		}
+	}
+
+	async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
+		let paths = |folders: Vec<WorkspaceFolder>| -> Vec<PathBuf> {
+			let paths = folders.iter().map(|folder| folder.uri.to_file_path().ok());
+			paths.flatten().collect()
+		};
+		let removed = paths(params.event.removed);
+		let mut roots = self.roots.write().await;
+		roots.retain(|root| !removed.contains(root));
+		roots.extend(paths(params.event.added));
 	}
 
 	async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
@@ -652,6 +588,199 @@ impl LanguageServer for Backend {
 			})
 			.await;
 		Ok(found.map(GotoDefinitionResponse::Scalar))
+	}
+
+	async fn goto_type_definition(
+		&self,
+		params: GotoTypeDefinitionParams,
+	) -> Result<Option<GotoTypeDefinitionResponse>> {
+		let at = params.text_document_position_params;
+		let found = self
+			.answer(&at.text_document.uri, |analysis, _, text, path| {
+				analysis.type_definition(text, at.position, path)
+			})
+			.await;
+		Ok(found.map(GotoTypeDefinitionResponse::Scalar))
+	}
+
+	async fn goto_implementation(
+		&self,
+		params: GotoImplementationParams,
+	) -> Result<Option<GotoImplementationResponse>> {
+		let at = params.text_document_position_params;
+		let found = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.implementations(crates, text, at.position, path)
+			})
+			.await;
+		Ok(found.map(GotoImplementationResponse::Array))
+	}
+
+	async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+		let at = params.text_document_position;
+		let declared = params.context.include_declaration;
+		let found = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.references(crates, text, at.position, path, declared)
+			})
+			.await;
+		Ok(found)
+	}
+
+	async fn document_highlight(
+		&self,
+		params: DocumentHighlightParams,
+	) -> Result<Option<Vec<DocumentHighlight>>> {
+		let at = params.text_document_position_params;
+		let found = self
+			.answer(&at.text_document.uri, |analysis, _, text, path| {
+				analysis.highlights(text, at.position, path)
+			})
+			.await;
+		Ok(found)
+	}
+
+	async fn document_symbol(
+		&self,
+		params: DocumentSymbolParams,
+	) -> Result<Option<DocumentSymbolResponse>> {
+		let found = self
+			.answer(&params.text_document.uri, |analysis, _, text, path| {
+				analysis.document_symbols(text, path)
+			})
+			.await;
+		Ok(found.map(DocumentSymbolResponse::Nested))
+	}
+
+	async fn symbol(&self, params: WorkspaceSymbolParams) -> Result<Option<Vec<SymbolInformation>>> {
+		let projects = self.projects.lock().await;
+		let states = projects.values().filter_map(|open| open.state.as_ref());
+		let found = states.flat_map(|state| state.workspace_symbols(&params.query));
+		Ok(Some(found.collect()))
+	}
+
+	async fn prepare_rename(
+		&self,
+		params: TextDocumentPositionParams,
+	) -> Result<Option<PrepareRenameResponse>> {
+		let found = self
+			.answer(&params.text_document.uri, |analysis, _, text, path| {
+				Some(analysis.can_rename(text, params.position, path))
+			})
+			.await;
+		match found {
+			None => Ok(None),
+			Some(Ok((range, placeholder))) => Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+				range,
+				placeholder,
+			})),
+			Some(Err(why)) => Err(Error::invalid_params(why)),
+		}
+	}
+
+	async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+		let at = params.text_document_position;
+		let Ok(path) = at.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let edit = self
+			.checked_rename(&path, at.position, &params.new_name)
+			.await;
+		edit.map(Some).map_err(Error::invalid_params)
+	}
+
+	async fn prepare_call_hierarchy(
+		&self,
+		params: CallHierarchyPrepareParams,
+	) -> Result<Option<Vec<CallHierarchyItem>>> {
+		let at = params.text_document_position_params;
+		let found = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.prepare_calls(crates, text, at.position, path)
+			})
+			.await;
+		Ok(found)
+	}
+
+	async fn incoming_calls(
+		&self,
+		params: CallHierarchyIncomingCallsParams,
+	) -> Result<Option<Vec<CallHierarchyIncomingCall>>> {
+		let found = self
+			.answer(&params.item.uri, |analysis, _, _, _| {
+				analysis.calls_to(&params.item)
+			})
+			.await;
+		Ok(found)
+	}
+
+	async fn outgoing_calls(
+		&self,
+		params: CallHierarchyOutgoingCallsParams,
+	) -> Result<Option<Vec<CallHierarchyOutgoingCall>>> {
+		let found = self
+			.answer(&params.item.uri, |analysis, _, _, _| {
+				analysis.calls_from(&params.item)
+			})
+			.await;
+		Ok(found)
+	}
+
+	async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
+		let Ok(path) = params.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		Ok(
+			self
+				.text_of(&path)
+				.await
+				.map(|text| Structure::folds(&text)),
+		)
+	}
+
+	async fn selection_range(
+		&self,
+		params: SelectionRangeParams,
+	) -> Result<Option<Vec<SelectionRange>>> {
+		let Ok(path) = params.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let text = self.text_of(&path).await;
+		let around = |text: String| {
+			let all = params.positions.iter();
+			all.map(|&pos| Structure::selection(&text, pos)).collect()
+		};
+		Ok(text.map(around))
+	}
+
+	async fn semantic_tokens_full(
+		&self,
+		params: SemanticTokensParams,
+	) -> Result<Option<SemanticTokensResult>> {
+		let found = self
+			.answer(&params.text_document.uri, |analysis, _, text, path| {
+				analysis.semantic_tokens(text, path, None)
+			})
+			.await;
+		Ok(found.map(|data| {
+			let result_id = None;
+			SemanticTokens { result_id, data }.into()
+		}))
+	}
+
+	async fn semantic_tokens_range(
+		&self,
+		params: SemanticTokensRangeParams,
+	) -> Result<Option<SemanticTokensRangeResult>> {
+		let found = self
+			.answer(&params.text_document.uri, |analysis, _, text, path| {
+				analysis.semantic_tokens(text, path, Some(params.range))
+			})
+			.await;
+		Ok(found.map(|data| {
+			let result_id = None;
+			SemanticTokens { result_id, data }.into()
+		}))
 	}
 
 	async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
@@ -720,23 +849,10 @@ pub fn start() -> std::result::Result<(), String> {
 		.build()
 		.map_err(|_| String::from("runtime cannot started"))?
 		.block_on(async {
-			let stdin = tokio::io::stdin();
-			let stdout = tokio::io::stdout();
-
-			let vfs = Arc::new(RwLock::new(Vfs::new()));
-			let analysis = Arc::new(RwLock::new(None));
-			let workspace_root = Arc::new(RwLock::new(None));
-			let published_files = Arc::new(RwLock::new(HashSet::new()));
-			let (service, socket) = LspService::new(|client| Backend {
-				client,
-				vfs,
-				analysis,
-				core,
-				workspace_root,
-				published_files,
-			});
-
-			Server::new(stdin, stdout, socket).serve(service).await;
+			let (service, socket) = LspService::new(|client| Backend::new(client, core));
+			Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
+				.serve(service)
+				.await;
 		});
 
 	Ok(())

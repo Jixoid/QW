@@ -1,7 +1,7 @@
 {
   "name": "qw-vscode",
   "displayName": "QW Lang",
-  "description": "Word mapping based syntax highlighter and language support for QW programming language.",
+  "description": "Language support for the QW programming language.",
   "version": "0.1.0",
   "publisher": "qaos",
   "engines": {
@@ -62,8 +62,5 @@
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
-  },
-  "scripts": {
-    "test": "node test.js"
   }
 }

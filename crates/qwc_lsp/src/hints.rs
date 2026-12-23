@@ -10,48 +10,12 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
+use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Range};
 
 use qwc_hir as hir;
 
 use crate::AnalysisState;
-use crate::complete::Cursor;
-
-
-struct Shift {
-	prefix: usize,
-	old_tail: usize,
-	delta: isize,
-}
-
-impl Shift {
-	fn new(old: &[u8], new: &[u8]) -> Self {
-		let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-		let max = old.len().min(new.len()) - prefix;
-		let suffix = old
-			.iter()
-			.rev()
-			.zip(new.iter().rev())
-			.take(max)
-			.take_while(|(a, b)| a == b)
-			.count();
-		Self {
-			prefix,
-			old_tail: old.len() - suffix,
-			delta: new.len() as isize - old.len() as isize,
-		}
-	}
-
-	fn map(&self, off: usize) -> Option<usize> {
-		if off <= self.prefix {
-			Some(off)
-		} else if off >= self.old_tail {
-			Some((off as isize + self.delta) as usize)
-		} else {
-			None
-		}
-	}
-}
+use crate::text::{Shift, Text};
 
 
 struct Hint {
@@ -75,8 +39,9 @@ impl AnalysisState {
 		self.param_hints(cre, fid, old, &mut hints);
 
 		let shift = Shift::new(old, text.as_bytes());
-		let from = Self::offset_of(text, range.start);
-		let to = Self::offset_of(text, range.end);
+		let lines = Text::new(text);
+		let from = lines.offset(range.start);
+		let to = lines.offset(range.end);
 
 		let mut seen = HashSet::new();
 		hints
@@ -85,7 +50,7 @@ impl AnalysisState {
 				let off = shift.map(h.off)?;
 				(from <= off && off <= to && seen.insert((off, h.kind == InlayHintKind::TYPE))).then(|| {
 					InlayHint {
-						position: Self::position_of(text, off),
+						position: lines.position(off),
 						padding_right: (h.kind == InlayHintKind::PARAMETER).then_some(true),
 						label: InlayHintLabel::String(h.label),
 						kind: Some(h.kind),
@@ -188,27 +153,5 @@ impl AnalysisState {
 				});
 			}
 		}
-	}
-
-	fn offset_of(text: &str, pos: Position) -> usize {
-		let mut start = 0;
-		for _ in 0..pos.line {
-			match text[start..].find('\n') {
-				Some(nl) => start += nl + 1,
-				None => return text.len(),
-			}
-		}
-		let line = text[start..].split('\n').next().unwrap_or("");
-		start + Cursor::byte_col(line, pos.character)
-	}
-
-	fn position_of(text: &str, off: usize) -> Position {
-		let off = off.min(text.len());
-		let head = text.get(..off).unwrap_or(text);
-		let line_start = head.rfind('\n').map_or(0, |i| i + 1);
-		Position::new(
-			head.matches('\n').count() as u32,
-			head[line_start..].encode_utf16().count() as u32,
-		)
 	}
 }

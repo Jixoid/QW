@@ -9,7 +9,7 @@
 
 
 use std::path::Path;
-use tower_lsp::lsp_types::{Location, Position, Range, Url};
+use tower_lsp::lsp_types::{Location, Position, Url};
 
 use qwc_ast as ast;
 use qwc_diagnostic::Span;
@@ -17,7 +17,10 @@ use qwc_resolve::{ExportKind, ExportMap, ScopeKind, ScopeKindHir};
 
 use crate::AnalysisState;
 use crate::complete::{Cursor, Namespace, Receiver, Step};
+use crate::analysis::path_to_uri;
 use crate::members::Val;
+use crate::names::Name;
+use crate::text::{Shift, Text};
 
 
 impl AnalysisState {
@@ -28,13 +31,35 @@ impl AnalysisState {
 		pos: Position,
 		path: &Path,
 	) -> Option<Location> {
-		let (recv, _, col) = Cursor::word_at(text, pos)?;
-		let (fid, off, scope) = self.point(path, pos.line, col);
-		let span = self.def_of(crates, scope, fid?, off, &recv)?;
-		self.location(span)
+		self.location(self.def_at(crates, text, pos, path)?)
 	}
 
-	fn def_of(
+	/// The name under the cursor, as the last analysis resolved it.
+	pub(crate) fn name_at(&self, text: &str, pos: Position, path: &Path) -> Option<&Name> {
+		let fid = self.fid_of(path)?;
+		let shift = Shift::new(text.as_bytes(), self.source(fid).as_bytes());
+		let off = shift.map(Text::new(text).offset(pos))?;
+		self.names.at(fid, off as u32)
+	}
+
+	/// Where the name under the cursor is declared; one the analysis did not reach is looked up
+	/// from what is written before it.
+	pub(crate) fn def_at(
+		&self,
+		crates: &[(&str, &ExportMap)],
+		text: &str,
+		pos: Position,
+		path: &Path,
+	) -> Option<Span> {
+		if let Some(name) = self.name_at(text, pos, path) {
+			return Some(name.def);
+		}
+		let (recv, _, col) = Cursor::word_at(text, pos)?;
+		let (fid, off, scope) = self.point(path, pos.line, col);
+		self.def_of(crates, scope, fid?, off, &recv)
+	}
+
+	pub(crate) fn def_of(
 		&self,
 		crates: &[(&str, &ExportMap)],
 		scope: Option<ast::AnyId>,
@@ -112,7 +137,7 @@ impl AnalysisState {
 	}
 
 	/// Where a member is declared; the members of an instance are declared in its template.
-	fn member_def(&self, val: Val, name: &str) -> Option<Span> {
+	pub(crate) fn member_def(&self, val: Val, name: &str) -> Option<Span> {
 		let found = self
 			.find_member(val, name)
 			.and_then(|(_, def)| self.def_pos(def?));
@@ -126,29 +151,15 @@ impl AnalysisState {
 		self.def_pos(self.find_member(origin, name)?.1?)
 	}
 
-	fn location(&self, span: Span) -> Option<Location> {
-		let file = self.files.get(span.fid());
-		let path = Path::new(file.fpath());
-		let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-		let uri = Url::from_file_path(path).ok()?;
+	pub(crate) fn location(&self, span: Span) -> Option<Location> {
+		let text = Text::new(self.source(span.fid()));
+		Some(Location::new(
+			self.uri_of(span.fid())?,
+			text.range(span.range()),
+		))
+	}
 
-		let map = file.map();
-		let text = &map[..map.len().saturating_sub(8)];
-		let rng = span.range();
-		let at = |off: usize| -> Position {
-			let off = off.min(text.len());
-			let line_start = text[..off]
-				.iter()
-				.rposition(|&b| b == b'\n')
-				.map_or(0, |i| i + 1);
-			let line = text[..line_start].iter().filter(|&&b| b == b'\n').count() as u32;
-			let col = String::from_utf8_lossy(&text[line_start..off])
-				.encode_utf16()
-				.count() as u32;
-			Position::new(line, col)
-		};
-		let (start, end) = (at(rng.start), at(rng.end));
-		let end = if end.line == start.line { end } else { start };
-		Some(Location::new(uri, Range::new(start, end)))
+	pub(crate) fn uri_of(&self, fid: u16) -> Option<Url> {
+		path_to_uri(Path::new(self.files.get(fid).fpath()))
 	}
 }

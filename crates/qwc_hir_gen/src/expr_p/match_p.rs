@@ -257,7 +257,10 @@ impl MatchLow {
 			ast::ExprKind::Wildcard => return Success(Pat::Any),
 
 			ast::ExprKind::Nick(name) => match Self::case_named(ctx, ty, name.sid()) {
-				Some(case) => return Self::case_pat(ctx, fctx, sum, ty, case, name, &[], it.pos),
+				Some(case) => {
+					ctx.note_member(name, ty, name.sid());
+					return Self::case_pat(ctx, fctx, sum, ty, case, name, &[], it.pos);
+				}
 				None => return Success(Pat::Bind(name)),
 			},
 
@@ -392,7 +395,9 @@ impl MatchLow {
 			}
 			_ => return None,
 		};
-		Some((Self::case_named(ctx, ty, name.sid())?, name))
+		let case = Self::case_named(ctx, ty, name.sid())?;
+		ctx.note_member(name, ty, name.sid());
+		Some((case, name))
 	}
 
 	fn test(

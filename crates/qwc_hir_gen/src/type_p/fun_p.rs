@@ -44,6 +44,7 @@ pub fn low_fun(
 			let ty = TypeLow::low(ctx, sum, kind);
 			ctx.cmap.resource_param = false;
 			let id = hir::Thing::NamedType(name.sid(), ty?).push(ctx.cre);
+			ctx.cre.set_pos(id.to_any(), name.into());
 
 			ctn.push(id);
 		}
@@ -83,11 +84,11 @@ pub fn low_fun(
 	// verify that each named parameter actually carries a reference.
 	let mut param_names = Vec::new();
 	if let Some(st) = self_kind {
-		param_names.push((ctx.sin.sid_self(), st));
+		param_names.push((ctx.sin.sid_self(), st, None));
 	}
 	for tid in ctx.cre.extra_get(args) {
 		if let hir::Thing::NamedType(name, ty) = *ctx.cre.get(tid) {
-			param_names.push((name, ty));
+			param_names.push((name, ty, ctx.cre.pos(tid.to_any())));
 		}
 	}
 	ctx.cmap.fn_ret_params.push(param_names);

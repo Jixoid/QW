@@ -125,6 +125,9 @@ impl Bounds {
 					)
 				);
 			};
+			if let Some(&(_, def)) = ctx.lscp.get(&name.sid()) {
+				ctx.note_place(name, def);
+			}
 			let ty = ctx.tin.ty_generic_type(ctx.cre, generic, idx as u32);
 
 			for id in ctx.src.extra_get(traits) {
@@ -1281,7 +1284,10 @@ impl Bounds {
 		}
 		match found[..] {
 			[] => Success(None),
-			[(trait_ty, idx)] => Success(Some(Self::project(ctx, sum, ty, trait_ty, idx))),
+			[(trait_ty, idx)] => {
+				ctx.note_member(name, trait_ty, name.sid());
+				Success(Some(Self::project(ctx, sum, ty, trait_ty, idx)))
+			}
 			_ => ret_err!(
 				sum,
 				Message::error(

@@ -357,6 +357,53 @@ impl AnalysisState {
 		self.type_name_in(ty, 4)
 	}
 
+	/// The arguments of the instance at `path`.
+	fn spec_args(&self, path: hir::DefPathId) -> Vec<hir::AnyId> {
+		let cre = self.hir_deps.get(path.cid());
+		match *cre.get(path) {
+			hir::DefPath::Spec { args, .. } => {
+				self.hir_deps.get(args.cid()).extra_any_get(args).collect()
+			}
+			_ => vec![],
+		}
+	}
+
+	fn param_name(&self, generic: hir::ItemId, idx: u32) -> String {
+		let cre = self.hir_deps.get(generic.cid());
+		let hir::ItemKind::GenericNS { args, .. } = cre.get(generic).kind else {
+			return "_".into();
+		};
+		match cre.extra_get(args).nth(idx as usize).map(|id| *cre.get(id)) {
+			Some(
+				hir::Thing::Name(sid) | hir::Thing::NamedType(sid, _) | hir::Thing::DefaultType(sid, _),
+			) => self.interner.str(sid).to_string(),
+			_ => "_".into(),
+		}
+	}
+
+	fn const_name(&self, id: hir::ExprId) -> String {
+		use hir::Const::*;
+		match self.hir_deps.get(id.cid()).get(id).kind {
+			hir::ExprKind::GenericExpr { generic, idx } => self.param_name(generic, idx),
+			hir::ExprKind::Const(val) => match val {
+				Bool(v) => v.to_string(),
+				Char(v) => format!("{v:?}"),
+				U8(v) => v.to_string(),
+				U16(v) => v.to_string(),
+				U32(v) => v.to_string(),
+				U64(v) => v.to_string(),
+				U128(v) => v.to_string(),
+				I8(v) => v.to_string(),
+				I16(v) => v.to_string(),
+				I32(v) => v.to_string(),
+				I64(v) => v.to_string(),
+				I128(v) => v.to_string(),
+				_ => "_".into(),
+			},
+			_ => "_".into(),
+		}
+	}
+
 	fn type_name_in(&self, ty: hir::TypeId, depth: u8) -> String {
 		if depth == 0 {
 			return "..".into();
@@ -367,9 +414,23 @@ impl AnalysisState {
 
 		if let Some(path) = kind.path() {
 			let segs = self.hir_segments(path);
-			return segs
+			let base = segs
 				.last()
 				.map_or_else(|| "_".into(), |s| self.interner.str(*s).to_string());
+			let args: Vec<_> = self
+				.spec_args(path)
+				.into_iter()
+				.map(|arg| match arg.kind() {
+					hir::id::NodeKind::Type => name(hir::TypeId::from_any(arg)),
+					_ => self.const_name(hir::ExprId::from_any(arg)),
+				})
+				.collect();
+			return match &args[..] {
+				[] => base,
+				[some] if base == "Option" => format!("?{some}"),
+				[ok, err] if base == "Result" => format!("<{ok} ! {err}>"),
+				_ => format!("{base}<{}>", args.join(", ")),
+			};
 		}
 
 		match kind {
@@ -384,12 +445,18 @@ impl AnalysisState {
 			hir::TypeKind::Unit => "()".into(),
 			hir::TypeKind::Never => "never".into(),
 			hir::TypeKind::Ref { kind, ism, .. } => {
-				format!("&{}{}", if ism { "mut " } else { "" }, name(kind))
+				format!("&{}{}", if ism { "uniq " } else { "" }, name(kind))
 			}
 			hir::TypeKind::Ptr { kind, ism, .. } => {
-				format!("*{}{}", if ism { "mut " } else { "" }, name(kind))
+				format!("^{}{}", if ism { "mut " } else { "" }, name(kind))
 			}
-			hir::TypeKind::Array(elem, _) => format!("[{}; _]", name(elem)),
+			hir::TypeKind::Array(elem, len) => format!("[{}; {}]", name(elem), self.const_name(len)),
+			hir::TypeKind::Vector(elem, len) => format!("[{} * {}]", name(elem), self.const_name(len)),
+			hir::TypeKind::VScale(elem) => format!("[{} *]", name(elem)),
+			hir::TypeKind::DynTrait(of, _) => format!("dyn {}", name(of)),
+			hir::TypeKind::GenericRaw { kind, .. } => name(kind),
+			hir::TypeKind::GenericSelfType => "Self".into(),
+			hir::TypeKind::GenericType { generic, idx } => self.param_name(generic, idx),
 			hir::TypeKind::Slice(elem) => format!("[{}]", name(elem)),
 			hir::TypeKind::Tuple(rng) => {
 				let parts: Vec<_> = cre.extra_get(rng).map(name).collect();
