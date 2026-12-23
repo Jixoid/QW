@@ -24,8 +24,10 @@ IdentStart     <- [a-zA-Z_] / XID_Start
 IdentContinue  <- [a-zA-Z0-9_] / XID_Continue
 Identifier     <- !Keyword IdentStart IdentContinue* Spacing
 IntegerLiteral <- [0-9]+ Spacing
-StringLiteral  <- '"' (!'"' ('\\' . / .))* '"' Spacing
-CharLiteral    <- '\'' (!'\'' ('\\' . / .))* '\'' Spacing
+StringLiteral  <- '"' (!'"' (Escape / .))* '"' Spacing
+CharLiteral    <- '\'' (!'\'' (Escape / .)) '\'' Spacing
+Escape         <- '\\' ([nrt0\\'"] / 'x' [0-7] Hex / 'u{' Hex+ '}')        # any other is E00a8
+Hex            <- [0-9a-fA-F]
 FloatLiteral   <- [0-9]+ ('.' [0-9]+ Exponent? / Exponent) Spacing
 Exponent       <- [eE] [+-]? [0-9]+
 EOF            <- !.

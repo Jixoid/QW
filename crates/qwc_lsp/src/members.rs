@@ -131,7 +131,7 @@ impl AnalysisState {
 	}
 
 	/// Whether an impl for `impl_ty` serves values of `ty`; an instance takes the impls of its
-	/// template as well as those of any other instance of it.
+	/// template as well as those of any other instance of it, and the template those of all.
 	fn impl_serves(&self, impl_ty: hir::TypeId, ty: hir::TypeId) -> bool {
 		if impl_ty == ty {
 			return true;
@@ -152,6 +152,7 @@ impl AnalysisState {
 		match (self.spec_of(impl_ty), self.spec_of(ty)) {
 			(Some(s1), Some(s2)) => s1 == s2,
 			(None, Some((_, origin))) => origin == hir::SpecOrigin::Type(impl_ty),
+			(Some((_, origin)), None) => origin == hir::SpecOrigin::Type(ty),
 			_ => false,
 		}
 	}

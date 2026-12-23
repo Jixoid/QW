@@ -54,6 +54,7 @@ pub fn low_cast(
 			hir::TypeKind::Int(..)
 				| hir::TypeKind::ArchInt(..)
 				| hir::TypeKind::InferInt(..)
+				| hir::TypeKind::Char
 				| hir::TypeKind::ItemEnum { .. }
 				| hir::TypeKind::ItemFlag { .. }
 		)
@@ -66,8 +67,12 @@ pub fn low_cast(
 	};
 
 
-	// Inter integer / enum / flags cast
-	if is_int_like(expr_ty) && is_int(target) {
+	// Every `u8` is a character, but not every wider number
+	let to_char = matches!(ctx.get(target).kind, hir::TypeKind::Char)
+		&& ctx.resolve_infer(expr_ty) == ctx.prims.ty_u8;
+
+	// Inter integer / character / enum / flags cast
+	if is_int_like(expr_ty) && is_int(target) || to_char {
 		return hir::Expr {
 			kind: hir::ExprKind::IntCast(expr),
 			category: ExprCategory::RValue,
@@ -193,7 +198,7 @@ fn cast_to_iface_ref(
 	let kind = ctx.resolve_infer(kind);
 	let default = match ctx.get(kind).kind {
 		hir::TypeKind::InferInt(..) => Some(ctx.prims.ty_i32),
-		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f64),
+		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f32),
 		_ => None,
 	};
 	let expr_unwrap = match default {

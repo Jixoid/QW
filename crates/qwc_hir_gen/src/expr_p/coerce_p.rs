@@ -87,6 +87,81 @@ impl Coerce {
 		Self::slice_of(ctx, expr).unwrap_or(expr)
 	}
 
+	/// Whether the type of `expr` has numbers whose type is not known yet.
+	pub fn is_open(ctx: &Ctx, expr: hir::ExprId) -> bool {
+		Self::is_open_ty(ctx, ctx.cre.get(expr).ety)
+	}
+
+	fn is_open_ty(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		use hir::TypeKind as K;
+
+		match ctx.get(ctx.resolve_infer(ty)).kind {
+			K::InferInt(..) | K::InferFloat(..) => true,
+			K::Array(kind, _) | K::Ref { kind, .. } => Self::is_open_ty(ctx, kind),
+			K::Tuple(items) => ctx.extra_get(items).any(|item| Self::is_open_ty(ctx, item)),
+			_ => false,
+		}
+	}
+
+	/// The type of `expr` with its open numbers given their default type.
+	pub fn settled_ty(ctx: &mut Ctx, expr: hir::ExprId) -> hir::TypeId {
+		let it = *ctx.cre.get(expr);
+		Self::settle_ty(ctx, it.ety, it.pos)
+	}
+
+	fn settle_ty(ctx: &mut Ctx, ty: hir::TypeId, pos: Span) -> hir::TypeId {
+		use hir::TypeKind as K;
+
+		let ty = ctx.resolve_infer(ty);
+		let it = *ctx.get(ty);
+		let kind = match it.kind {
+			K::InferInt(..) | K::InferFloat(..) => {
+				let default = match it.kind {
+					K::InferInt(..) => ctx.prims.ty_i32,
+					_ => ctx.prims.ty_f32,
+				};
+				let _ = TypeMatch::matches(ctx, &mut Summary::new(), default, ty, pos, None);
+				return default;
+			}
+			K::Array(elem, len) => {
+				let settled = Self::settle_ty(ctx, elem, pos);
+				if settled == elem {
+					return ty;
+				}
+				K::Array(settled, len)
+			}
+			K::Tuple(items) => {
+				let items = ctx.extra_get(items).collect::<Vec<_>>();
+				let settled: Vec<_> = items
+					.iter()
+					.map(|&item| Self::settle_ty(ctx, item, pos))
+					.collect();
+				if settled == items {
+					return ty;
+				}
+				K::Tuple(ctx.cre.extra(&settled))
+			}
+			K::Ref {
+				kind,
+				ism,
+				poly_mut,
+				addrspace,
+				lifetime,
+				view,
+			} => {
+				let settled = Self::settle_ty(ctx, kind, pos);
+				if settled == kind {
+					return ty;
+				}
+				return ctx
+					.tin
+					.ty_ref_full(ctx.cre, settled, ism, poly_mut, addrspace, lifetime, view);
+			}
+			_ => return ty,
+		};
+		hir::Type { kind, ..it }.push(ctx.cre)
+	}
+
 	/// Gives the numbers of the array `expr` refers to their default type if they have none yet.
 	pub fn settle(ctx: &mut Ctx, expr: hir::ExprId) {
 		let Some(elem) = Self::array_elem(ctx, expr) else {
@@ -95,7 +170,7 @@ impl Coerce {
 		let elem = ctx.resolve_infer(elem);
 		let default = match ctx.get(elem).kind {
 			hir::TypeKind::InferInt(..) => ctx.prims.ty_i32,
-			hir::TypeKind::InferFloat(..) => ctx.prims.ty_f64,
+			hir::TypeKind::InferFloat(..) => ctx.prims.ty_f32,
 			_ => return,
 		};
 		let pos = ctx.cre.get(expr).pos;
@@ -110,19 +185,6 @@ impl Coerce {
 				ctx.get(ctx.resolve_infer(have)).kind,
 				hir::TypeKind::Array(..)
 			)
-	}
-
-	/// Whether `expr` is an array or a slice, or refers to one.
-	pub fn is_sequence(ctx: &Ctx, expr: hir::ExprId) -> bool {
-		let ty = ctx.resolve_infer(ctx.cre.get(expr).ety);
-		let of = match ctx.get(ty).kind {
-			hir::TypeKind::Ref { kind, .. } => ctx.resolve_infer(kind),
-			_ => ty,
-		};
-		matches!(
-			ctx.get(of).kind,
-			hir::TypeKind::Array(..) | hir::TypeKind::Slice(_)
-		)
 	}
 
 	/// The array `target`, or the one it refers to, as the slice whose `Index` is used.

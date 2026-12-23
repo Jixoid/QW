@@ -170,7 +170,7 @@ pub trait IdentSave {
 	fn ident(self, sum: &mut Summary, sin: &mut StrInterner, far: &Files) -> Status<Ident>;
 	/// The parts of a number between its dots, as the names of tuple fields.
 	fn number_idents(self, sin: &mut StrInterner, far: &Files) -> Vec<Ident>;
-	fn string_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid>;
+	fn string_sid(self, sum: &mut Summary, sin: &mut StrInterner, far: &Files) -> Status<Sid>;
 	fn raw_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid>;
 }
 
@@ -206,13 +206,20 @@ impl IdentSave for Word {
 		idents
 	}
 
-	fn string_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid> {
+	fn string_sid(self, sum: &mut Summary, sin: &mut StrInterner, far: &Files) -> Status<Sid> {
 		let (off, len, fid, _) = self.to();
 
 		let str = {
 			let bytes =
 				&far.get(fid).map()[(off as usize) + 1..(off as usize) + (len.get() as usize) - 1];
 			String::from_utf8(bytes.to_vec()).unwrap()
+		};
+		let str = match unescape(&str) {
+			Ok(str) => str,
+			Err(escape) => ret_err!(
+				sum,
+				Message::error(UNKNOWN_ESCAPE_X.args(&[&escape]), Label::new_pos(self))
+			),
 		};
 
 		let sid = sin.sid(&str);
@@ -457,4 +464,45 @@ impl SizeApi for AnyId {
 		(size_of::<AstId<SpecAny>>() * cre.extra_data.0.allocated_len())
 			+ (size_of::<NodeKind>() * cre.extra_data.1.allocated_len())
 	}
+}
+
+
+/// The text of a literal with its escapes replaced; an escape there is none of, as an error.
+fn unescape(text: &str) -> Result<String, String> {
+	let mut out = String::with_capacity(text.len());
+	let mut rest = text;
+	while let Some(at) = rest.find('\\') {
+		out.push_str(&rest[..at]);
+		rest = &rest[at + 1..];
+
+		let mut chars = rest.chars();
+		let kind = chars.next().unwrap_or_default();
+		let tail = chars.as_str();
+		let code = |digits: &str, most: u32| {
+			let hex = digits.bytes().all(|b| b.is_ascii_hexdigit());
+			let code = u32::from_str_radix(digits, 16).ok().filter(|_| hex);
+			code.filter(|&code| code <= most).and_then(char::from_u32)
+		};
+		let (found, used) = match kind {
+			'n' => (Some('\n'), 0),
+			't' => (Some('\t'), 0),
+			'r' => (Some('\r'), 0),
+			'0' => (Some('\0'), 0),
+			'\\' | '"' | '\'' => (Some(kind), 0),
+			'x' => (tail.get(..2).and_then(|digits| code(digits, 0x7f)), 2),
+			'u' => {
+				let digits = tail.strip_prefix('{').and_then(|tail| tail.split_once('}'));
+				let used = digits.map_or(0, |(digits, _)| digits.len() + 2);
+				(digits.and_then(|(digits, _)| code(digits, u32::MAX)), used)
+			}
+			_ => (None, 0),
+		};
+		let Some(found) = found else {
+			return Err(format!("\\{kind}"));
+		};
+		out.push(found);
+		rest = &tail[used..];
+	}
+	out.push_str(rest);
+	Ok(out)
 }

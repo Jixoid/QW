@@ -152,43 +152,55 @@ impl ExprLow {
 		sum: &mut Summary,
 		id: ast::ExprId,
 	) -> Status<hir::ExprId> {
-		let ret = Self::low_allow_generic(ctx, fctx, sum, id)?;
-		let ret = Self::apply_defaults(ctx, fctx, sum, ret);
-
-		let it = ctx.cre.get(ret);
-		if matches!(it.kind, hir::ExprKind::GenericRaw { .. }) {
-			let pos = it.pos;
-			let text = pos.str(ctx.far);
-
-			// `f<T>()` parses as a comparison; there only `::` is missing.
-			let followed_by_lt = !pos.is_builtin() && {
-				let (off, len, fid) = pos.to();
-				let src = ctx.far.get(fid).map();
-				src[(off as usize) + (len.get() as usize)..]
-					.iter()
-					.find(|c| !c.is_ascii_whitespace())
-					== Some(&b'<')
-			};
-			let replacement = if followed_by_lt {
-				format!("{text}::")
-			} else {
-				format!("{text}::<...>")
-			};
-			ret_err!(
-				sum,
-				Message::error(
-					GENERIC_X_REQUIRES_TYPE_ARGUMENTS.args(&[text]),
-					Label::new_pos(pos)
-				) + Suggestion::new(
-					USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
-					Applicability::MaybeIncorrect,
-					replacement,
-					Label::new_pos(pos)
-				)
-			);
+		let ret = Self::low_open(ctx, fctx, sum, id)?;
+		if matches!(ctx.cre.get(ret).kind, hir::ExprKind::GenericRaw { .. }) {
+			return Self::needs_args(ctx, sum, ret);
 		}
-
 		Status::Success(ret)
+	}
+
+	/// `id`, which may be a generic function whose arguments are not given.
+	pub fn low_open(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let ret = Self::low_allow_generic(ctx, fctx, sum, id)?;
+		Status::Success(Self::apply_defaults(ctx, fctx, sum, ret))
+	}
+
+	/// Reports the generic function `id` whose arguments are not known.
+	pub fn needs_args<T>(ctx: &Ctx, sum: &mut Summary, id: hir::ExprId) -> Status<T> {
+		let pos = ctx.cre.get(id).pos;
+		let text = pos.str(ctx.far);
+
+		// `f<T>()` parses as a comparison; there only `::` is missing.
+		let followed_by_lt = !pos.is_builtin() && {
+			let (off, len, fid) = pos.to();
+			let src = ctx.far.get(fid).map();
+			src[(off as usize) + (len.get() as usize)..]
+				.iter()
+				.find(|c| !c.is_ascii_whitespace())
+				== Some(&b'<')
+		};
+		let replacement = if followed_by_lt {
+			format!("{text}::")
+		} else {
+			format!("{text}::<...>")
+		};
+		ret_err!(
+			sum,
+			Message::error(
+				GENERIC_X_REQUIRES_TYPE_ARGUMENTS.args(&[text]),
+				Label::new_pos(pos)
+			) + Suggestion::new(
+				USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
+				Applicability::MaybeIncorrect,
+				replacement,
+				Label::new_pos(pos)
+			)
+		)
 	}
 
 	fn apply_defaults(

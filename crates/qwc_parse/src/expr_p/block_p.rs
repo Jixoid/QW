@@ -17,7 +17,7 @@ use qwc_diagnostic::{
 };
 use qwc_lexer::WK;
 
-use crate::{ExprParser, ctx, WordCheck, parse::Ctx, PattParser, TypeParser};
+use crate::{ExprParser, expr_p::ExprRestriction, ctx, WordCheck, parse::Ctx, PattParser, TypeParser};
 
 
 // Block
@@ -64,7 +64,8 @@ impl ExprParser {
 					_ => {}
 				}
 
-				match ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side)) {
+				let inner = ctx!(cre, sin, far, lex, sum, side);
+				match ExprParser::rest_read_expr(inner, ExprRestriction::STATEMENT) {
 					Success(ex_id) => match lex.peek_k(sum)? {
 						(WK::Semicolon, _) => {
 							lex.bump(sum)?;

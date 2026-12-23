@@ -37,6 +37,8 @@ bitflags! {
 		const NO_INDEX = 2;
 		/// A `>` closes the list the expression is in, as in `f::<40>()`.
 		const NO_GT = 4;
+		/// The expression is a statement: a `(` or `[` after its block starts the next one.
+		const STATEMENT = 8;
 	}
 }
 
@@ -59,7 +61,8 @@ impl ExprParser {
 
 	fn rest_read_expr_sub(ctx: &mut Ctx, rest: ExprRestriction, min_bp: u8) -> Status<ExprId> {
 		// Starter / Pre Unary
-		let mut lhs = match ctx.lex.peek(ctx.sum)?.kind() {
+		let first = ctx.lex.peek(ctx.sum)?.kind();
+		let mut lhs = match first {
 			// Literal
 			WK::SelfB => literal_p::pre_self_big(ctx, rest)?,
 			WK::SelfS => literal_p::pre_self_small(ctx)?,
@@ -143,11 +146,18 @@ impl ExprParser {
 			),
 		};
 
+		let paren = first == WK::ParenL;
+		let blok = rest.contains(ExprRestriction::STATEMENT) && !paren;
+		let blok = (blok && ctx.cre.get(lhs).is_like_blok()).then_some(lhs);
+		let rest = rest - ExprRestriction::STATEMENT;
+
 		// Post Unary
 		loop {
 			let start = ctx.cre.get(lhs).pos;
 
 			lhs = match ctx.lex.peek(ctx.sum)?.kind() {
+				WK::ParenL | WK::BracketL if blok == Some(lhs) => break,
+
 				// Access
 				WK::Dot => postfix_p::post_member(ctx, start, lhs, rest)?,
 

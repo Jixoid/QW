@@ -156,6 +156,31 @@ impl GenericImpl {
 		binds.into_iter().collect()
 	}
 
+	/// The arguments of `generic` that the values given for its parameters fix, as far as they
+	/// do. What does not fit is left to the check of the call.
+	pub fn bind_values(
+		ctx: &Ctx,
+		generic: hir::ItemId,
+		pairs: &[(hir::TypeId, hir::TypeId)],
+		binds: &mut [Option<hir::AnyId>],
+	) {
+		use hir::TypeKind as K;
+
+		for &(pat, ty) in pairs {
+			let (pat, ty) = match (ctx.get(pat).kind, ctx.get(ty).kind) {
+				// `&uniq T` is taken as `&T`, and a reference to an array as one to a slice.
+				(K::Ref { kind: a, .. }, K::Ref { kind: b, .. }) => {
+					match (ctx.get(a).kind, ctx.get(b).kind) {
+						(K::Slice(a), K::Array(b, _)) => (a, b),
+						_ => (a, b),
+					}
+				}
+				_ => (pat, ty),
+			};
+			Self::unify(ctx, generic, pat, ty, binds);
+		}
+	}
+
 	/// Whether the requirements of the block of an impl of `pat` hold for `ty`.
 	pub fn applies(ctx: &mut Ctx, sum: &mut Summary, pat: hir::TypeId, ty: hir::TypeId) -> bool {
 		match Self::args(ctx, pat, ty) {
@@ -278,26 +303,23 @@ impl GenericImpl {
 				// An instance of the same template whose arguments name the parameters.
 				pat_origin == origin
 					&& pat_args.len() == args.len()
-					&& pat_args
-						.iter()
-						.zip(&args)
-						.all(|(&a, &b)| match a.kind() {
-							hir::id::NodeKind::Type if b.kind() == a.kind() => Self::unify(
-								ctx,
-								generic,
-								hir::TypeId::from_any(a),
-								hir::TypeId::from_any(b),
-								binds,
-							),
-							hir::id::NodeKind::Expr if b.kind() == a.kind() => Self::unify_expr(
-								ctx,
-								generic,
-								hir::ExprId::from_any(a),
-								hir::ExprId::from_any(b),
-								binds,
-							),
-							_ => a == b,
-						})
+					&& pat_args.iter().zip(&args).all(|(&a, &b)| match a.kind() {
+						hir::id::NodeKind::Type if b.kind() == a.kind() => Self::unify(
+							ctx,
+							generic,
+							hir::TypeId::from_any(a),
+							hir::TypeId::from_any(b),
+							binds,
+						),
+						hir::id::NodeKind::Expr if b.kind() == a.kind() => Self::unify_expr(
+							ctx,
+							generic,
+							hir::ExprId::from_any(a),
+							hir::ExprId::from_any(b),
+							binds,
+						),
+						_ => a == b,
+					})
 			}
 		}
 	}

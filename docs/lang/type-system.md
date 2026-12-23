@@ -358,6 +358,7 @@ Type arguments are written differently depending on position:
 
 - **Type position:** plain angle brackets, `Pair<i32>`.
 - **Expression position:** turbofish `::<...>`, e.g. `Pair::<i32> { a: 1, b: 2 }` or `core::size_of::<Pair<i64>>()`. Without `::`, `name<T>` parses as a comparison and is rejected with `E0033`.
+- **In a call** they may be left out when the arguments give them: `max(a, 5)` is `max::<u8>(a, 5)` for a `u8`. A number takes the type the other arguments give, else `i32` or `f32`. A parameter no argument mentions has to be written, unless it has a default (`E0033`).
 
 ```qw
 let p: Pair<i64> = Pair::<i64> { a: 3, b: 4 };

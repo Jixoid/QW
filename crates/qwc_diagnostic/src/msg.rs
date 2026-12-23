@@ -444,6 +444,10 @@ pub const DYN_X_LEAVES_X_OPEN: CodedMsg = CodedMsg::new(
 	0x00a6,
 	"`dyn {}` does not say what the associated type `{}` is; only what its one method returns can, as in `dyn Trait(&self) -> i32`",
 );
+pub const UNKNOWN_ESCAPE_X: CodedMsg = CodedMsg::new(
+	0x00a8,
+	"`{}` does not start an escape; write `\\\\` for a backslash",
+);
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(

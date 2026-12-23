@@ -351,8 +351,16 @@ impl<'a> Evaluator<'a> {
 			})
 		}
 
-		let int = Int::of(val);
+		let int = match val {
+			Const::Char(c) => Some(Int {
+				bits: 32,
+				signed: false,
+				raw: c as u128,
+			}),
+			_ => Int::of(val),
+		};
 		match to {
+			TypeKind::Char => char::from_u32(int?.raw as u32).map(Const::Char),
 			TypeKind::Int(..) | TypeKind::ArchInt(_) => {
 				let (bits, signed) = match to {
 					TypeKind::Int(bits, signed) => (bits, signed),

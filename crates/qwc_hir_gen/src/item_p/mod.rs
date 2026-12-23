@@ -41,12 +41,15 @@ impl ItemLow {
 			return Status::Success(id);
 		}
 
-		// A use elsewhere may come first; the path is that of the scope it is written in.
+		// A use elsewhere may come first; the path and names are those of where it is written.
 		let scope = ctx.cmap.item_scopes.get(&id).copied();
 		let path = scope
 			.and_then(|scope| ctx.scope_path(scope))
 			.unwrap_or(ctx.path);
-		let ctx = ctx!(path path -> ctx);
+		let lscp = scope
+			.and_then(|scope| ctx.scp.get(&scope))
+			.unwrap_or(ctx.lscp);
+		let ctx = ctx!(lscp, path -> ctx);
 
 		let src_it = ctx.src.get(id);
 		let it = src_it;

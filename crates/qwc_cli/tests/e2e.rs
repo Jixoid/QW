@@ -6589,7 +6589,7 @@ generic<A> { pub fun f(a: A) {} }
 		(
 			r#"
 ![C] fun exit(code: i32);
-generic<A> { pub fun f(a: A) {} }
+generic<A> { pub fun f(a: i32) {} }
 ![entry] pub fun main() { f(1); }
 "#,
 			"E0033",
@@ -10558,12 +10558,8 @@ generic<T> reqs T: P { fun g(x: &T) -> T::Out { let r: T::Out = x.get(); r } }
 ![entry] pub fun main() { let b = B::<u8> { v: 8 }; let r: u8 = g::<B<u8>>(b.&); exit(r as i32); }
 "#,
 		),
-	] {
-		assert_eq!(env.compile_and_run(src), code, "{src}");
-	}
-	for (code, src) in [
 		(
-			"E0033",
+			5,
 			r#"
 ![C] fun exit(code: i32);
 trait Shape { type Out; fun get(&self) -> Self::Out; }
@@ -10573,6 +10569,10 @@ generic<T> reqs T: Shape { fun g(x: &T) -> T::Out { x.get() } }
 ![entry] pub fun main() { let a = A { n: 5 }; exit(g(a.&)); }
 "#,
 		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
 		(
 			"E0007",
 			r#"
@@ -11737,4 +11737,366 @@ use lib::*;
 ![entry] pub fun main() { exit(g::<i32>(1, 8) + m2::f() * 10 + m1::f()); }
 "#;
 	assert_eq!(env.run_with_lib(lib, app), 38);
+}
+
+
+#[test]
+fn e2e_arguments_of_a_generic_function_from_its_call() {
+	let env = QwTestEnv::new("arguments_of_a_generic_function_from_its_call");
+	for (code, src) in [
+		(
+			42,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun id(x: T) -> T { x } }
+![entry] pub fun main() { let n: i64 = 40; let s = id("abc"); exit(id(n) as i32 + id(s).len() as i32 - id(1)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::*; use core::marker::Copy;
+generic<T> reqs T: PartialOrd<T> + Copy { fun max(a: T, b: T) -> T { if a > b { a } else { b } } }
+![entry] pub fun main() { let n: u8 = 7; exit(max(5, n) as i32 + max(-1, -3) + (max(0.5, 1.5) as i32)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*; use core::marker::Copy;
+generic<T> reqs T: Copy { fun last(a: &[T]) -> T { a[a.len() - 1] } }
+generic<T; N: usize> { fun len(a: &[T; N]) -> usize { N } }
+![entry] pub fun main() { let a = [1, 2, 3]; let b: [u16; 2] = [4, 1]; exit(last(a.&) + len(b.&) as i32 + last(b.&) as i32); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { struct B { v: T; } fun get(b: B<T>) -> T { b.v } fun or(o: ?T, d: T) -> T { o.unwrap_or(d) } }
+generic<T, U = T> { fun two(x: T) -> usize { core::size_of::<U>() } }
+![entry] pub fun main() { let k = 3; exit(get(B::<i32> { v: 1 }) + or(Option::<i32>::Some(4), 2) + two(k) as i32); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun set(p: &uniq T, v: T) { p.^ = v; } fun peek(p: &T) -> i32 { 0 } }
+![entry] pub fun main() { var x = 1; set(x.&uniq, 5); exit(x + peek(x.&)); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun inn(x: T) -> usize { core::size_of::<T>() } }
+generic<U> { fun out(u: U) -> usize { inn((u, 1)) + inn::<i32>(1) } }
+![entry] pub fun main() { exit(out(2) as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0033",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun make(n: i32) -> i32 { n } }
+![entry] pub fun main() { exit(make(1)); }
+"#,
+		),
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+trait A {} generic<T> reqs T: A { fun f(n: T) -> i32 { 1 } }
+![entry] pub fun main() { exit(f(1)); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun f(a: T, b: T) -> i32 { 1 } }
+![entry] pub fun main() { let a: i32 = 1; let b: i64 = 2; exit(f(a, b)); }
+"#,
+		),
+		(
+			"E000f",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun f(a: T) -> i32 { 1 } }
+![entry] pub fun main() { exit(f(1, 2)); }
+"#,
+		),
+		(
+			"E0006",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { exit(nope(2)); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_unknown_escapes() {
+	let env = QwTestEnv::new("unknown_escapes");
+	for (code, src) in [
+		(
+			"E00a8",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = "a\q"; }
+"#,
+		),
+		(
+			"E00a8",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = "\xff"; }
+"#,
+		),
+		(
+			"E00a8",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = "\u{d800}"; }
+"#,
+		),
+		(
+			"E00a8",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = "\u12"; }
+"#,
+		),
+		(
+			"E0024",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = 'ab'; }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_characters_as_numbers() {
+	let env = QwTestEnv::new("characters_as_numbers");
+	for (code, src) in [
+		(
+			65,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let c = 'A'; exit(c as i32); }
+"#,
+		),
+		(
+			66,
+			r#"
+![C] fun exit(code: i32);
+let K: u32 = 'B' as u32;
+![entry] pub fun main() { let b: u8 = 66; let c = b as char; if c != 'B' { exit(1); } if 'é' as u32 != 233 { exit(2); } if '😀' as u8 != 0 { exit(3); } exit(K as i32); }
+"#,
+		),
+		(
+			66,
+			r#"
+![C] fun exit(code: i32);
+let C: char = 66 as u8 as char;
+![entry] pub fun main() { exit(C as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	let src = r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let b: u32 = 66; let c = b as char; exit(1); }
+"#;
+	env.check_err(src, "E0017");
+}
+
+
+#[test]
+fn e2e_item_used_before_its_module() {
+	let env = QwTestEnv::new("item_used_before_its_module");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+mod a { pub fun f(x: i32) -> i32 { if x > 0 { ret g(x); } h(x) } fun g(x: i32) -> i32 { x } fun h(x: i32) -> i32 { x } }
+mod b { use crate::a::f; pub fun k() -> i32 { f(3) } }
+![entry] pub fun main() { exit(b::k()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+mod b { use crate::a::f; pub fun k() -> i32 { f(3) } }
+mod a { pub fun f(x: i32) -> i32 { if x > 0 { ret g(x); } h(x) } fun g(x: i32) -> i32 { x } fun h(x: i32) -> i32 { x } }
+![entry] pub fun main() { exit(b::k()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+mod b { use crate::a::{S, f}; pub fun k() -> i32 { f(3) } mod c { use crate::a::f; pub fun z() -> i32 { f(3) } } }
+mod a { use crate::b::k; pub struct S {} pub fun f(x: i32) -> i32 { if x > 0 { ret g(x); } h(x) } fun g(x: i32) -> i32 { x } fun h(x: i32) -> i32 { x } }
+![entry] pub fun main() { exit(b::k()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+mod b { use crate::a::f; pub fun k() -> i32 { f(3).unwrap_or(0) } }
+mod a { use core::option::*; pub fun f(x: i32) -> ?i32 { if !g(x) { ret Option::<i32>::None; } Option::<i32>::Some(3) } fun g(x: i32) -> bool { true } }
+![entry] pub fun main() { exit(b::k()); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_method_named_as_a_function() {
+	let env = QwTestEnv::new("method_named_as_a_function");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+struct S { x: i32; }
+impl S { pub fun get(&self) -> i32 { get(self) } }
+fun get(s: &S) -> i32 { s.x }
+![entry] pub fun main() { let s = S { x: 3 }; exit(s.get()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+struct S { x: i32; }
+trait T { fun other(&self) -> i32; fun get(&self) -> i32 { other() } }
+impl S: T { fun other(&self) -> i32 { other() } }
+fun other() -> i32 { 3 }
+![entry] pub fun main() { let s = S { x: 3 }; exit(s.get()); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	let src = r#"
+![C] fun exit(code: i32);
+struct S { x: i32; }
+impl S { pub fun get(&self) -> i32 { other(self) } pub fun other(&self) -> i32 { 1 } }
+![entry] pub fun main() { let s = S { x: 3 }; exit(s.get()); }
+"#;
+	env.check_err(src, "E0006");
+}
+
+
+#[test]
+fn e2e_statement_after_a_block() {
+	let env = QwTestEnv::new("statement_after_a_block");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+fun f() -> (i32, i32) { var i = 0; while i < 2 { i += 1; } (i, 1) }
+fun g() -> [i32; 1] { if true { } [0] }
+![entry] pub fun main() { let (a, b) = f(); let k = g(); let q = unsafe { 1 } + 2; exit(a + b + k[0]); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+fun f() -> i32 { let a = [5, 6]; ({ a })[0] }
+fun f2(a: [i32; 2]) -> i32 { let z = if true { a } else { a }[0]; z }
+![entry] pub fun main() { exit(f2([5, 6])); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+fun f(a: i32) -> i32 { if a > 1 { 4 } else { 3 } + 5 }
+![entry] pub fun main() { exit(f(2)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	let src = r#"
+![C] fun exit(code: i32);
+fun f() -> i32 { let a = [5, 6]; { a }[0] }
+![entry] pub fun main() { exit(f()); }
+"#;
+	env.check_err(src, "E000c");
+}
+
+
+#[test]
+fn e2e_index_of_own_type_by_a_range() {
+	let env = QwTestEnv::new("index_of_own_type_by_a_range");
+	for (code, src) in [
+		(
+			2,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*; use core::iter::*;
+struct V { a: [i32; 4]; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { self.a[i].& } }
+impl V: Index(&self, Range<usize>) { type Output = &[i32]; fun index(&self, i: Range<usize>) -> &[i32] { self.a[i].& } }
+![entry] pub fun main() { let v = V { a: [1, 2, 3, 4] }; let r = v[1..3].&; exit(r[0] * v[0]); }
+"#,
+		),
+		(
+			2,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*; use core::iter::*;
+generic<T> { struct V { a: [T; 4]; }
+impl V<T>: Index(&self, usize) { type Output = &T; fun index(&self, i: usize) -> &T { self.a[i].& } }
+impl V<T>: Index(&self, Range<usize>) { type Output = &[T]; fun index(&self, i: Range<usize>) -> &[T] { self.a[i].& } } }
+![entry] pub fun main() { let v = V::<i32> { a: [1, 2, 3, 4] }; let r = v[1..3].&; exit(r[0] * v[0]); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_same_method_twice() {
+	let env = QwTestEnv::new("same_method_twice");
+	let src = r#"
+![C] fun exit(code: i32);
+struct S { x: i32; }
+impl S { pub fun a(&self) -> i32 { 1 } pub fun a(&self) -> i32 { 1 } }
+![entry] pub fun main() { }
+"#;
+	env.check_err(src, "duplicate identifier");
 }

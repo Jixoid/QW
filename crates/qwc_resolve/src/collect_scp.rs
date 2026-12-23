@@ -217,12 +217,12 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 				}
 
 				ItemKind::Impl { ctn, .. } => {
-					self.process_impl(id, ctn, container_id);
+					self.process_members(id, ctn, container_id);
 				}
 
 				ItemKind::ItemTy(kind) => {
 					if let TypeKind::Trait { fields: rng, .. } = self.cre.get(kind).kind {
-						self.process_trait(id, rng, container_id);
+						self.process_members(id, rng, container_id);
 					}
 				}
 
@@ -236,58 +236,30 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 		Scope::inside(parent, self.scp.get(&parent).unwrap())
 	}
 
-	fn process_trait(&mut self, trait_item: ItemId, rng: FieldRng, parent_container: AnyId) {
-		let mut trait_scope = self.scope_inside(parent_container);
+	/// The scope of a trait or impl: its associated types. Its methods are not names of their own,
+	/// they are found through a value or `Self`.
+	fn process_members(&mut self, item: ItemId, members: FieldRng, parent_container: AnyId) {
+		let mut scope = self.scope_inside(parent_container);
+		let mut methods = self.scope_inside(parent_container);
 		let mut assoc_idx = 0;
-		for field_id in self.cre.extra_get(rng) {
+		for field_id in self.cre.extra_get(members) {
 			let field = self.cre.get(field_id);
+			let Some(name) = field.name else {
+				continue;
+			};
 			match field.kind {
 				FieldKind::Type(..) => {
-					if let Some(name) = field.name {
-						trait_scope.insert(
-							name,
-							ScopeKindAst::AssocType(assoc_idx, field_id),
-							&mut self.sum,
-						);
-						assoc_idx += 1;
-					}
+					let kind = ScopeKindAst::AssocType(assoc_idx, field_id);
+					scope.insert(name, kind, &mut self.sum);
+					assoc_idx += 1;
 				}
 				FieldKind::Fun { .. } => {
-					if let Some(name) = field.name {
-						trait_scope.insert(name, ScopeKindAst::Expr(trait_item), &mut self.sum);
-					}
+					methods.insert(name, ScopeKindAst::Expr(item), &mut self.sum);
 				}
 				_ => {}
 			}
 		}
-		self.scp.map.insert(trait_item.to_any(), trait_scope);
-	}
-
-	fn process_impl(&mut self, impl_item: ItemId, ctn: FieldRng, parent_container: AnyId) {
-		let mut impl_scope = self.scope_inside(parent_container);
-		let mut assoc_idx = 0;
-		for field_id in self.cre.extra_get(ctn) {
-			let field = self.cre.get(field_id);
-			match field.kind {
-				FieldKind::Type(..) => {
-					if let Some(name) = field.name {
-						impl_scope.insert(
-							name,
-							ScopeKindAst::AssocType(assoc_idx, field_id),
-							&mut self.sum,
-						);
-						assoc_idx += 1;
-					}
-				}
-				FieldKind::Fun { .. } => {
-					if let Some(name) = field.name {
-						impl_scope.insert(name, ScopeKindAst::Expr(impl_item), &mut self.sum);
-					}
-				}
-				_ => {}
-			}
-		}
-		self.scp.map.insert(impl_item.to_any(), impl_scope);
+		self.scp.map.insert(item.to_any(), scope);
 	}
 
 

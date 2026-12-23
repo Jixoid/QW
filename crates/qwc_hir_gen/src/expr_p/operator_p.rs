@@ -26,7 +26,7 @@ use super::named_p::NamedArgs;
 use crate::{
 	Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
 	expr_p::{Coerce, const_p},
-	FunCtx, Infer, OpUse, Privacy,
+	FunCtx, Infer, OpUse, Privacy, Specialization,
 };
 
 
@@ -804,16 +804,15 @@ pub fn low_index(
 	let target = low_place(ctx, fctx, sum, callee, want_mut)?;
 	err_bypass!(ctx, it.pos, target);
 
-	let of_seq = Coerce::is_sequence(ctx, target);
 	let mut arg_ids = Vec::with_capacity(args.count() as usize);
 	for id in ctx.src.extra_get(args) {
 		let lowered = match ctx.src.get(id).kind {
-			// The ends of a part of a slice are indices.
+			// The ends of a range between `[` and `]` are indices.
 			ast::ExprKind::Binary {
 				op: ast::BinaryOp::Range,
 				lhs,
 				rhs,
-			} if of_seq => {
+			} => {
 				let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
 				let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
 				err_bypass!(ctx, it.pos, lhs, rhs);
@@ -1145,8 +1144,18 @@ pub fn low_call(
 	callee: ast::ExprId,
 	args: ast::ExprRng,
 ) -> Status<hir::ExprId> {
-	let callee = ExprLow::low(ctx, fctx, sum, callee)?;
+	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee)?;
 	let named = NamedArgs::low(ctx, fctx, sum, args)?;
+	if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind {
+		for id in named.exprs() {
+			err_bypass!(ctx, it.pos, id);
+		}
+		let pairs = named.pairs(ctx, ctx.cre.get(kind).ety);
+		let Some(args) = Specialization::infer_args(ctx, sum, generic, &pairs, it.pos) else {
+			return ExprLow::needs_args(ctx, sum, callee);
+		};
+		callee = Specialization::spec_expr(ctx, sum, generic, &args, kind);
+	}
 	call_with(ctx, sum, callee, named, it.pos)
 }
 

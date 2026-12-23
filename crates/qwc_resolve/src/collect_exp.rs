@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::Summary;
-use qwc_hir::{AnyId, Deps, ItemAttr, ItemId, ItemKind, ItemVis, Krate, ReExport};
+use qwc_hir::{AnyId, Deps, Item, ItemAttr, ItemId, ItemKind, ItemVis, Krate, ReExport};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 
 use qwc_string_interner::StrInterner;
@@ -50,6 +50,15 @@ impl<'a> ExportCollector<'a> {
 			collector.process_container(root_id.to_any());
 		}
 
+		// Instances have no name of their own, but the templates that use them do.
+		for idx in 0..cre.len::<Item>() {
+			let id = cre.id_at::<Item>(idx);
+			let it = cre.get(id);
+			if it.attr.contains(ItemAttr::Reached) && matches!(it.kind, ItemKind::Function { .. }) {
+				collector.add_symbol(id);
+			}
+		}
+
 		if collector.sum.is_empty() {
 			Ok(collector.scp)
 		} else {
@@ -57,6 +66,20 @@ impl<'a> ExportCollector<'a> {
 		}
 	}
 
+
+	fn add_symbol(&mut self, id: ItemId) {
+		let it = self.cre.get(id);
+		let is_function = matches!(it.kind, ItemKind::Function { .. });
+		let sym = match it.name {
+			_ if is_function && it.attr.contains(ItemAttr::Entry) => String::from("qw_entry"),
+			Some(name) if it.attr.is_bare_mangling() => self.sin.str(name).to_string(),
+			None if it.attr.is_bare_mangling() => {
+				ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
+			}
+			_ => ManglerQW::generate(self.cre, self.deps, self.sin, it.path),
+		};
+		self.scp.add_symbol(id, sym);
+	}
 
 	fn process_container(&mut self, container_id: AnyId) {
 		// Export tablosunda 'parent' zinciri tutulmaz; sadece sembol sözlüğü üretilir:
@@ -119,50 +142,15 @@ impl<'a> ExportCollector<'a> {
 					},
 				),
 
-				ItemKind::Variable { kind, .. } => {
-					let sym = if it.attr.is_bare_mangling() {
-						if let Some(name) = it.name {
-							self.sin.str(name).to_string()
-						} else {
-							ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
-						}
-					} else {
-						ManglerQW::generate(self.cre, self.deps, self.sin, it.path)
-					};
-					self.scp.add_symbol(id, sym);
-					(it.name.unwrap(), ExportKind::Expr(id, kind))
-				}
-
-				ItemKind::Function { kind, .. } => {
-					let sym = if it.attr.contains(ItemAttr::Entry) {
-						String::from("qw_entry")
-					} else if it.attr.is_bare_mangling() {
-						if let Some(name) = it.name {
-							self.sin.str(name).to_string()
-						} else {
-							ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
-						}
-					} else {
-						ManglerQW::generate(self.cre, self.deps, self.sin, it.path)
-					};
-					self.scp.add_symbol(id, sym);
+				ItemKind::Variable { kind, .. } | ItemKind::Function { kind, .. } => {
+					self.add_symbol(id);
 					(it.name.unwrap(), ExportKind::Expr(id, kind))
 				}
 
 				ItemKind::Impl { methods, .. } => {
 					for method_id in self.cre.extra_get(methods) {
-						let m_it = self.cre.get(method_id);
-						if let ItemKind::Function { .. } = m_it.kind {
-							let sym = if m_it.attr.is_bare_mangling() {
-								if let Some(name) = m_it.name {
-									self.sin.str(name).to_string()
-								} else {
-									ManglerBare::generate(self.cre, self.deps, self.sin, m_it.path)
-								}
-							} else {
-								ManglerQW::generate(self.cre, self.deps, self.sin, m_it.path)
-							};
-							self.scp.add_symbol(method_id, sym);
+						if let ItemKind::Function { .. } = self.cre.get(method_id).kind {
+							self.add_symbol(method_id);
 						}
 					}
 					continue;
@@ -187,7 +175,10 @@ impl<'a> ExportCollector<'a> {
 				ReExport::GenericExpr(generic, id, ty) => ExportKind::GenericExpr(generic, id, ty),
 				ReExport::NameSpace(id) => ExportKind::NameSpace(id),
 			};
-			current_exports.map.entry(self.sin.str(name).to_string()).or_insert(kind);
+			current_exports
+				.map
+				.entry(self.sin.str(name).to_string())
+				.or_insert(kind);
 		}
 
 		// Kapsamı kaydet

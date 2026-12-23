@@ -62,6 +62,24 @@ impl NamedArgs {
 		self.args.iter().map(|&(_, id)| id)
 	}
 
+	/// Each argument with the type of its parameter in `fn_ty`; the value of a `?T` parameter with
+	/// `T`.
+	pub fn pairs(&self, ctx: &Ctx, fn_ty: hir::TypeId) -> Vec<(hir::TypeId, hir::ExprId)> {
+		let Some((params, _)) = Self::params(ctx, fn_ty) else {
+			return vec![];
+		};
+		let param = |(at, &(name, id)): (usize, &(Option<Ident>, hir::ExprId))| {
+			let Some(name) = name else {
+				return Some((params.get(at)?.1, id));
+			};
+			let &(_, ty) = params.iter().find(|(p, _)| *p == name.sid())?;
+			let optional = VariantLow::option_inner(ctx, ctx.cre.get(id).ety).is_some();
+			let inner = VariantLow::option_inner(ctx, ty).filter(|_| !optional);
+			Some((inner.unwrap_or(ty), id))
+		};
+		self.args.iter().enumerate().filter_map(param).collect()
+	}
+
 	/// The arguments in the order of `fn_ty`'s parameters: a missing `?T` parameter gets `()`, and
 	/// a value given to one is wrapped as present.
 	pub fn order(

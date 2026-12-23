@@ -17,6 +17,7 @@ use rustc_hash::FxHashMap;
 
 use crate::{
 	Bounds, Ctx, ExprLow, FunCtx, HiddenSpace, ReqCheck, TypeLow,
+	expr_p::Coerce,
 	infer_lit::{PendingFloatLit, PendingIntLit},
 	generic_impl::GenericImpl,
 	type_p::TypeMatch,
@@ -216,14 +217,65 @@ impl<'a> Specialization<'a> {
 			args.push(ty.to_any());
 		}
 
-		if !Self::is_identity(ctx, generic, &args) {
+		Self::check_later(ctx, generic, &args, pos);
+		Status::Success(args)
+	}
+
+	fn check_later(ctx: &mut Ctx, generic: hir::ItemId, args: &[hir::AnyId], pos: Span) {
+		if !Self::is_identity(ctx, generic, args) {
 			ctx.cmap.req_checks.push(ReqCheck {
 				generic,
-				args: args.clone(),
+				args: args.to_vec(),
 				pos,
 			});
 		}
-		Status::Success(args)
+	}
+
+	/// The arguments of `generic` that a call fixes, given each parameter type with its value; none
+	/// if one stays open.
+	pub fn infer_args(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		values: &[(hir::TypeId, hir::ExprId)],
+		pos: Span,
+	) -> Option<Vec<hir::AnyId>> {
+		let params = Self::params(ctx, generic);
+		let mut binds = vec![None; params.len()];
+
+		// A number takes the type of the other arguments: `max(x, 5)`.
+		let (open, known): (Vec<_>, Vec<_>) = values
+			.iter()
+			.copied()
+			.partition(|&(_, value)| Coerce::is_open(ctx, value));
+		let known: Vec<_> = known
+			.into_iter()
+			.map(|(pat, value)| (pat, ctx.resolve_infer(ctx.cre.get(value).ety)))
+			.collect();
+		GenericImpl::bind_values(ctx, generic, &known, &mut binds);
+		for (pat, value) in open {
+			if let hir::TypeKind::GenericType { idx, .. } = ctx.get(pat).kind
+				&& matches!(binds.get(idx as usize), Some(Some(_)))
+			{
+				continue;
+			}
+			let ty = Coerce::settled_ty(ctx, value);
+			GenericImpl::bind_values(ctx, generic, &[(pat, ty)], &mut binds);
+		}
+
+		let mut args = vec![];
+		for (param, bind) in izip!(params, binds) {
+			let arg = match (bind, param) {
+				(Some(arg), _) => arg,
+				(None, hir::Thing::DefaultType(_, default)) => {
+					Self::spec_type(ctx, sum, generic, &args, default).to_any()
+				}
+				_ => return None,
+			};
+			args.push(arg);
+		}
+		Self::check_later(ctx, generic, &args, pos);
+		Some(args)
 	}
 
 	pub fn spec_type(
