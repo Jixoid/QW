@@ -9,6 +9,7 @@
 
 
 use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use qwc_target::DialectOption;
@@ -21,11 +22,11 @@ use qwc_arena::Files;
 use qwc_ast as ast;
 use qwc_hir as hir;
 use qwc_borrow::BorrowChecker;
-use qwc_diagnostic::{Label, Message, Summary, msg::*};
+use qwc_diagnostic::Summary;
 use qwc_hir_gen::HGen;
 use qwc_mir_gen::MirGen;
 use qwc_intrinsic::CoreKrate;
-use qwc_parse::Parse;
+use qwc_parse::{ModuleLoader, SourceFiles};
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
 use qwc_vfs::Vfs;
@@ -180,14 +181,13 @@ impl DepLoader<'_> {
 	fn build(&mut self, name: &str, dir: &Path, direct: &[usize]) -> Option<(ExportMap, hir::CID)> {
 		let entry = [dir.join("src/lib.qw"), dir.join("src/main.qw")]
 			.into_iter()
-			.find(|p| self.vfs.exists(p))?;
+			.find(|p| OpenFiles(self.vfs).is_file(p))?;
 
 		let mut cre = ast::Krate::default();
 		let root_path = cre.push(ast::DefPath::Root(self.sin.sid(name)));
 		let cfg = ast::CfgCtx::new(qwc_target::Triple::host());
-		let (root, sum) = Backend::load_module_file(
-			&entry, root_path, &mut cre, self.sin, self.far, self.vfs, &cfg,
-		);
+		let (root, sum) = ModuleLoader::new(&mut cre, self.sin, self.far, &cfg, &OpenFiles(self.vfs))
+			.load(&entry, root_path);
 		let clean = sum.sumerr() == 0;
 		*self.summary += sum;
 		let root_id = cre.push(root);
@@ -229,48 +229,70 @@ impl DepLoader<'_> {
 }
 
 
-fn find_project_root(start_path: &Path, ws_root: Option<&Path>) -> PathBuf {
-	let abs_start = start_path
-		.canonicalize()
-		.unwrap_or_else(|_| start_path.to_path_buf());
+/// The documents open in the editor, and the disk for the rest.
+struct OpenFiles<'a>(&'a Vfs);
 
-	if let Some(ws) = ws_root {
-		let abs_ws = ws.canonicalize().unwrap_or_else(|_| ws.to_path_buf());
-		if abs_start.starts_with(&abs_ws)
-			&& (abs_ws.join("qw.conf").exists()
-				|| abs_ws.join("src/main.qw").exists()
-				|| abs_ws.join("src/lib.qw").exists())
-		{
-			return abs_ws;
+impl OpenFiles<'_> {
+	fn open_text(&self, path: &Path) -> Option<&[u8]> {
+		let file = self.0.get_by_path(path)?;
+		file.is_overlay().then(|| file.content())
+	}
+}
+
+impl SourceFiles for OpenFiles<'_> {
+	fn is_file(&self, path: &Path) -> bool {
+		self.open_text(path).is_some() || path.is_file()
+	}
+
+	fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+		match self.open_text(path) {
+			Some(text) => Ok(text.to_vec()),
+			None => std::fs::read(path),
+		}
+	}
+}
+
+
+/// What one analysis covers: a project, or a file that belongs to none.
+struct Project {
+	dir: PathBuf,
+	entry: PathBuf,
+}
+
+impl Project {
+	/// The project nearest to `file`, then the workspace's own, then `file` alone.
+	fn find(file: Option<&Path>, ws_root: Option<&Path>, src: &OpenFiles) -> Option<Self> {
+		let near = file.and_then(|f| f.ancestors().skip(1).find_map(|d| Self::at(d, src)));
+		if near.is_some() {
+			return near;
+		}
+
+		match file {
+			Some(file) => src.is_file(file).then(|| Self {
+				dir: file.parent().unwrap_or(Path::new(".")).to_path_buf(),
+				entry: file.to_path_buf(),
+			}),
+			None => Self::at(ws_root?, src),
 		}
 	}
 
-	let mut cur = if abs_start.is_file() {
-		abs_start.parent().unwrap_or(Path::new(".")).to_path_buf()
-	} else {
-		abs_start.clone()
-	};
-
-	let mut candidate = None;
-	loop {
-		if cur.join("qw.conf").exists()
-			|| cur.join("src/main.qw").exists()
-			|| cur.join("src/lib.qw").exists()
-		{
-			candidate = Some(cur.clone());
-		}
-		match cur.parent() {
-			Some(parent) if parent != cur => cur = parent.to_path_buf(),
-			_ => break,
-		}
+	fn at(dir: &Path, src: &OpenFiles) -> Option<Self> {
+		let entry = ["src/main.qw", "src/lib.qw"]
+			.into_iter()
+			.map(|p| dir.join(p))
+			.find(|p| src.is_file(p))?;
+		Some(Self {
+			dir: dir.to_path_buf(),
+			entry,
+		})
 	}
 
-	if let Some(c) = candidate {
-		c
-	} else if let Some(ws) = ws_root {
-		ws.canonicalize().unwrap_or_else(|_| ws.to_path_buf())
-	} else {
-		abs_start
+	fn name(&self) -> String {
+		let conf = qwc_config::read_conf(&self.dir, &mut Files::default());
+		conf.map(|c| c.name).unwrap_or_else(|_| {
+			let name = self.dir.file_name().and_then(|s| s.to_str());
+			name.unwrap_or("main").to_string()
+		})
 	}
 }
 
@@ -286,141 +308,30 @@ fn path_to_uri(path: &Path) -> Option<Url> {
 	}
 }
 
-impl Backend {
-	fn load_module_file(
-		fpath: &Path,
-		base_path: ast::DefPathId,
-		cre: &mut ast::Krate,
-		sin: &mut StrInterner,
-		far: &mut Files,
-		vfs: &Vfs,
-		cfg: &ast::CfgCtx,
-	) -> (ast::Item, Summary) {
-		let fid = match vfs.get_by_path(fpath) {
-			Some(vfile) => far.add_buffer(fpath, vfile.content().to_vec()),
-			None => {
-				if fpath.exists() {
-					far.add(fpath)
-				} else {
-					return (
-						ast::Item {
-							pos: qwc_diagnostic::Span::new(0, std::num::NonZeroU16::MIN, 0),
-							vis: ast::Visibility::Inherited,
-							name: None,
-							kind: ast::ItemKind::Krate(ast::Rng::empty()),
-							path: base_path,
-						},
-						Summary::new(),
-					);
-				}
-			}
-		};
+/// The outcome of one analysis: the diagnostics of every file it read, and the state that
+/// requests are answered from when the code could be resolved.
+struct Analysis {
+	diags: Vec<(Url, Vec<Diagnostic>)>,
+	state: Option<AnalysisState>,
+}
 
-		let fi = far.get(fid);
-		let (start, rng, mut sum) = Parse::parse(cre, base_path, sin, far, fi);
-		let rng = ast::filter_cfg_items(cre, sin, rng, cfg);
+impl Analysis {
+	/// Deeply nested code recurses deeper than a worker thread's stack allows.
+	const STACK_SIZE: usize = 256 << 20;
 
-		let mut submods_to_load = Vec::new();
-		for id in cre.extra_get(rng) {
-			let it = cre.get(id);
-
-			if let ast::ItemKind::ModuleUnloaded = it.kind {
-				let name = sin.str(it.name.unwrap().sid()).to_string();
-				let parent_dir = fpath.parent().unwrap_or(Path::new("."));
-				let path1 = parent_dir.join(name.clone() + ".qw");
-				let path2 = parent_dir.join(&name).join("mod.qw");
-
-				let path = if vfs.exists(&path1) {
-					path1
-				} else if vfs.exists(&path2) {
-					path2
-				} else {
-					sum.add(Message::error(
-						COULD_NOT_FIND_MODULE_FILE,
-						Label::new(
-							it.name.unwrap(),
-							NOT_FOUND_IN_OR2.args(&[path1.to_str().unwrap_or(""), path2.to_str().unwrap_or("")]),
-						),
-					));
-					continue;
-				};
-
-				submods_to_load.push((id, path));
-			}
-		}
-
-		for (id, sub_path) in submods_to_load {
-			let mod_path = cre.get(id).path;
-			let (it, ssum) = Self::load_module_file(&sub_path, mod_path, cre, sin, far, vfs, cfg);
-			let sub_rng = if let ast::ItemKind::Krate(rng) = it.kind {
-				rng
-			} else {
-				ast::Rng::empty()
-			};
-			let this: &mut ast::Item = cre.get_mut(id);
-			this.kind = ast::ItemKind::ModuleFile(sub_rng, it.pos.fid());
-			sum += ssum;
-		}
-
-		let this = ast::Item {
-			pos: start,
-			vis: ast::Visibility::Inherited,
-			name: None,
-			kind: ast::ItemKind::Krate(rng),
-			path: base_path,
-		};
-
-		(this, sum)
-	}
-
-	async fn text_of(&self, path: &Path) -> Option<String> {
-		let vfs = self.vfs.read().await;
-		let file = vfs.get_by_path(path)?;
-		Some(String::from_utf8_lossy(file.content()).into_owned())
-	}
-
-	/// `core` and every dependency, by the name code reaches them with.
-	fn crates<'a>(&'a self, analysis: &'a AnalysisState) -> Vec<(&'a str, &'a ExportMap)> {
-		let core_name = self.core.base_interner.str(self.core.core_name_sid);
-		std::iter::once((core_name, &self.core.core_exp))
-			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
-			.collect()
-	}
-
-	async fn analyze_workspace(&self, trigger_uri: Option<&Url>) {
-		let ws_root = self.workspace_root.read().await.clone();
-		let target_path = trigger_uri.and_then(|u| u.to_file_path().ok());
-
-		let project_root = target_path
-			.as_deref()
-			.map(|p| find_project_root(p, ws_root.as_deref()))
-			.or_else(|| ws_root.clone())
-			.unwrap_or_else(|| PathBuf::from("."));
-
-		let main_entry = if project_root.is_file() {
-			project_root.clone()
-		} else if project_root.join("src/main.qw").exists() {
-			project_root.join("src/main.qw")
-		} else if project_root.join("src/lib.qw").exists() {
-			project_root.join("src/lib.qw")
-		} else {
-			project_root.clone()
-		};
-
-		let vfs = self.vfs.read().await;
-
-		let mut far = self.core.base_files.clone();
-		let mut sin = self.core.base_interner.clone();
+	fn run(core: &CoreUnit, vfs: &Vfs, project: &Project) -> Self {
+		let mut far = core.base_files.clone();
+		let mut sin = core.base_interner.clone();
 		let mut summary = Summary::new();
 
 		let mut deps = hir::Deps::default();
-		deps.set_prims(self.core.core_prims);
-		let core_cid = deps.add(self.core.core_cre.clone());
+		deps.set_prims(core.core_prims);
+		let core_cid = deps.add(core.core_cre.clone());
 
 		let mut loader = DepLoader {
-			core: &self.core,
+			core,
 			core_cid,
-			vfs: &vfs,
+			vfs,
 			sin: &mut sin,
 			far: &mut far,
 			deps: &mut deps,
@@ -428,10 +339,10 @@ impl Backend {
 			loaded: Vec::new(),
 			active: Vec::new(),
 		};
-		let direct = loader.load_deps_of(&project_root);
+		let direct = loader.load_deps_of(&project.dir);
 		let dep_exps = loader.loaded;
 
-		let mut imods_for_main = vec![Imod::new(self.core.core_name_sid, &self.core.core_exp)];
+		let mut imods_for_main = vec![Imod::new(core.core_name_sid, &core.core_exp)];
 		let mut imod_cids_for_main = vec![core_cid];
 		for &idx in &direct {
 			let dep = &dep_exps[idx];
@@ -441,27 +352,17 @@ impl Backend {
 
 		// Parse AST for Main Crate
 		let mut main_cre = ast::Krate::default();
-		let main_krate_name = qwc_config::read_conf(&project_root, &mut Files::default())
-			.ok()
-			.map(|c| c.name)
-			.unwrap_or_else(|| {
-				project_root
-					.file_name()
-					.and_then(|s| s.to_str())
-					.unwrap_or("main")
-					.to_string()
-			});
+		let main_krate_name = project.name();
 		let main_root_path = main_cre.push(ast::DefPath::Root(sin.sid(&main_krate_name)));
 		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
-		let (main_root_item, main_ssum) = Self::load_module_file(
-			&main_entry,
-			main_root_path,
+		let (main_root_item, main_ssum) = ModuleLoader::new(
 			&mut main_cre,
 			&mut sin,
 			&mut far,
-			&vfs,
 			&main_cfg,
-		);
+			&OpenFiles(vfs),
+		)
+		.load(&project.entry, main_root_path);
 
 		// A broken dependency is reported in its own files; it does not hold the crate back.
 		let main_parsed = main_ssum.sumerr() == 0;
@@ -499,46 +400,116 @@ impl Backend {
 			None => {}
 		}
 
-		// Publish diagnostics to ALL files in far
-		let mut current_diag_files = HashSet::new();
+		let diags = (0..far.len() as u16)
+			.filter_map(|fid| {
+				let uri = path_to_uri(Path::new(far.get(fid).fpath()))?;
+				Some((uri, summary.to_lsp(&far, fid)))
+			})
+			.collect();
+		let state = hir_state.map(|(scope_map, impl_for, hir_cid, deps)| AnalysisState {
+			scope_map,
+			impl_for,
+			krate: main_cre,
+			interner: sin,
+			files: far,
+			hir_cid,
+			hir_deps: deps,
+			dep_exports: dep_exps.into_iter().map(|d| (d.name, d.exp)).collect(),
+		});
 
-		for fid in 0..far.len() as u16 {
-			let file_ref = far.get(fid);
-			let fpath = Path::new(file_ref.fpath());
-			let Some(uri) = path_to_uri(fpath) else {
-				continue;
-			};
+		Self { diags, state }
+	}
+}
 
-			let diags = summary.to_lsp(&far, fid);
-			current_diag_files.insert(uri.clone());
+impl Backend {
+	async fn text_of(&self, path: &Path) -> Option<String> {
+		let vfs = self.vfs.read().await;
+		let file = vfs.get_by_path(path)?;
+		Some(String::from_utf8_lossy(file.content()).into_owned())
+	}
+
+	/// `core` and every dependency, by the name code reaches them with.
+	fn crates<'a>(&'a self, analysis: &'a AnalysisState) -> Vec<(&'a str, &'a ExportMap)> {
+		let core_name = self.core.base_interner.str(self.core.core_name_sid);
+		std::iter::once((core_name, &self.core.core_exp))
+			.chain(analysis.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
+			.collect()
+	}
+
+	/// Analyzes what `trigger_uri` belongs to. The documents stay locked until the result is stored,
+	/// so that an older one cannot replace it. A crash keeps the last good state.
+	async fn analyze_workspace(&self, trigger_uri: Option<&Url>) {
+		let ws_root = self.workspace_root.read().await.clone();
+		let file = trigger_uri.and_then(|u| u.to_file_path().ok());
+
+		let vfs = self.vfs.clone().read_owned().await;
+		let core = self.core.clone();
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		let thread = std::thread::Builder::new()
+			.name("analysis".into())
+			.stack_size(Analysis::STACK_SIZE)
+			.spawn(move || {
+				let project = Project::find(file.as_deref(), ws_root.as_deref(), &OpenFiles(&vfs));
+				let analysis = project.map(|p| Analysis::run(&core, &vfs, &p));
+				let _ = tx.send((analysis, vfs));
+			});
+		let outcome = match thread {
+			Ok(_) => rx.await.ok(),
+			Err(_) => None,
+		};
+		let Some((analysis, _vfs)) = outcome else {
+			self.log_crash("the analysis").await;
+			return;
+		};
+		let (diags, state) = analysis.map_or((vec![], None), |a| (a.diags, a.state));
+
+		let mut published = self.published_files.write().await;
+		let current: HashSet<Url> = diags.iter().map(|(uri, _)| uri.clone()).collect();
+		for (uri, diags) in diags {
 			self.client.publish_diagnostics(uri, diags, None).await;
 		}
-
 		// Clear diagnostics for files that had errors before but now don't
-		let mut published = self.published_files.write().await;
-		for old_uri in published.difference(&current_diag_files) {
+		for old_uri in published.difference(&current) {
 			self
 				.client
 				.publish_diagnostics(old_uri.clone(), vec![], None)
 				.await;
 		}
-		*published = current_diag_files;
+		*published = current;
 
-		if let Some((scope_map, impl_for, hir_cid, deps)) = hir_state {
-			let dep_exports = dep_exps.into_iter().map(|d| (d.name, d.exp)).collect();
-			let mut analysis = self.analysis.write().await;
-			*analysis = Some(AnalysisState {
-				scope_map,
-				impl_for,
-				krate: main_cre,
-				interner: sin,
-				files: far,
-				hir_cid,
-				hir_deps: deps,
-				dep_exports,
-			});
-			drop(analysis);
+		if let Some(state) = state {
+			*self.analysis.write().await = Some(state);
 			let _ = self.client.inlay_hint_refresh().await;
+		}
+	}
+
+	async fn log_crash(&self, what: &str) {
+		let text = format!("{what} crashed; this is a bug in QW");
+		self.client.log_message(MessageType::ERROR, text).await;
+	}
+
+	/// Answers a request about the document `uri` from the last good analysis. A crash gives no
+	/// answer, instead of ending the server.
+	async fn answer<T>(
+		&self,
+		uri: &Url,
+		f: impl FnOnce(&AnalysisState, &[(&str, &ExportMap)], &str, &Path) -> Option<T>,
+	) -> Option<T> {
+		let path = uri.to_file_path().ok()?;
+		let text = self.text_of(&path).await?;
+
+		let found = {
+			let analysis = self.analysis.read().await;
+			let analysis = analysis.as_ref()?;
+			let crates = self.crates(analysis);
+			catch_unwind(AssertUnwindSafe(|| f(analysis, &crates, &text, &path)))
+		};
+		match found {
+			Ok(found) => found,
+			Err(_) => {
+				self.log_crash("a request").await;
+				None
+			}
 		}
 	}
 }
@@ -633,69 +604,42 @@ impl LanguageServer for Backend {
 
 	async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
 		let at = params.text_document_position;
-		let Ok(path) = at.text_document.uri.to_file_path() else {
-			return Ok(None);
-		};
-		let Some(text) = self.text_of(&path).await else {
-			return Ok(None);
-		};
-		let Some(cursor) = Cursor::new(&text, at.position) else {
-			return Ok(None);
-		};
-
-		let analysis = self.analysis.read().await;
-		let Some(analysis) = analysis.as_ref() else {
-			return Ok(None);
-		};
-		let items = analysis.complete(&self.crates(analysis), &cursor, &path);
-		Ok(Some(CompletionResponse::Array(items)))
+		let items = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				let cursor = Cursor::new(text, at.position)?;
+				Some(analysis.complete(crates, &cursor, path))
+			})
+			.await;
+		Ok(items.map(CompletionResponse::Array))
 	}
 
 	async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
 		let at = params.text_document_position_params;
-		let Ok(path) = at.text_document.uri.to_file_path() else {
-			return Ok(None);
-		};
-		let Some(text) = self.text_of(&path).await else {
-			return Ok(None);
-		};
-
-		let analysis = self.analysis.read().await;
-		let Some(analysis) = analysis.as_ref() else {
-			return Ok(None);
-		};
-		Ok(analysis.signature_help(&self.crates(analysis), &text, at.position, &path))
+		let help = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.signature_help(crates, text, at.position, path)
+			})
+			.await;
+		Ok(help)
 	}
 
 	async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
 		let at = params.text_document_position_params;
-		let Ok(path) = at.text_document.uri.to_file_path() else {
-			return Ok(None);
-		};
-		let Some(text) = self.text_of(&path).await else {
-			return Ok(None);
-		};
-
-		let analysis = self.analysis.read().await;
-		let Some(analysis) = analysis.as_ref() else {
-			return Ok(None);
-		};
-		Ok(analysis.hover(&self.crates(analysis), &text, at.position, &path))
+		let hover = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.hover(crates, text, at.position, path)
+			})
+			.await;
+		Ok(hover)
 	}
 
 	async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
-		let Ok(path) = params.text_document.uri.to_file_path() else {
-			return Ok(None);
-		};
-		let Some(text) = self.text_of(&path).await else {
-			return Ok(None);
-		};
-
-		let analysis = self.analysis.read().await;
-		let Some(analysis) = analysis.as_ref() else {
-			return Ok(None);
-		};
-		Ok(Some(analysis.inlay_hints(&text, &path, params.range)))
+		let hints = self
+			.answer(&params.text_document.uri, |analysis, _, text, path| {
+				Some(analysis.inlay_hints(text, path, params.range))
+			})
+			.await;
+		Ok(hints)
 	}
 
 	async fn goto_definition(
@@ -703,18 +647,11 @@ impl LanguageServer for Backend {
 		params: GotoDefinitionParams,
 	) -> Result<Option<GotoDefinitionResponse>> {
 		let at = params.text_document_position_params;
-		let Ok(path) = at.text_document.uri.to_file_path() else {
-			return Ok(None);
-		};
-		let Some(text) = self.text_of(&path).await else {
-			return Ok(None);
-		};
-
-		let analysis = self.analysis.read().await;
-		let Some(analysis) = analysis.as_ref() else {
-			return Ok(None);
-		};
-		let found = analysis.definition(&self.crates(analysis), &text, at.position, &path);
+		let found = self
+			.answer(&at.text_document.uri, |analysis, crates, text, path| {
+				analysis.definition(crates, text, at.position, path)
+			})
+			.await;
 		Ok(found.map(GotoDefinitionResponse::Scalar))
 	}
 

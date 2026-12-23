@@ -8,11 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_diagnostic::ICE;
-
-
 fn main() {
-	ICE::register();
 	if let Err(e) = qwc_lsp::start() {
 		eprintln!("{e}");
 		std::process::exit(1);

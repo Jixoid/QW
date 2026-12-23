@@ -12,6 +12,7 @@ mod attr_p;
 mod expr_p;
 mod field_p;
 mod item_p;
+mod load;
 mod meta_p;
 mod parse;
 mod patt_p;
@@ -28,4 +29,5 @@ use {
 	field_p::FieldParser,
 };
 
+pub use load::{DiskFiles, ModuleLoader, SourceFiles};
 pub use parse::Parse;

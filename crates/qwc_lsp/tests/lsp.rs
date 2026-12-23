@@ -69,6 +69,19 @@ async fn complete(mark: u8, typed: &str) -> Option<HashSet<String>> {
 }
 
 
+fn service() -> LspService<Backend> {
+	let core = core();
+	let (service, _socket) = LspService::new(|client| Backend {
+		client,
+		vfs: Arc::new(RwLock::new(Vfs::new())),
+		analysis: Arc::new(RwLock::new(None)),
+		core,
+		workspace_root: Arc::new(RwLock::new(None)),
+		published_files: Arc::new(RwLock::new(HashSet::new())),
+	});
+	service
+}
+
 /// A project holding `src` with every marker but `$<mark>` removed, opened, then edited so the
 /// marker's line reads `typed` there.
 struct Fixture {
@@ -96,7 +109,6 @@ impl Fixture {
 		mark: u8,
 		typed: &str,
 	) -> Self {
-		let core = core();
 		static ID: AtomicU32 = AtomicU32::new(0);
 		let dir = std::env::temp_dir().join(format!(
 			"qw_lsp_{}_{}",
@@ -132,14 +144,7 @@ impl Fixture {
 		std::fs::write(&main, &valid).unwrap();
 		let uri = Url::from_file_path(&main).unwrap();
 
-		let (service, _socket) = LspService::new(|client| Backend {
-			client,
-			vfs: Arc::new(RwLock::new(Vfs::new())),
-			analysis: Arc::new(RwLock::new(None)),
-			core,
-			workspace_root: Arc::new(RwLock::new(None)),
-			published_files: Arc::new(RwLock::new(HashSet::new())),
-		});
+		let service = service();
 		let backend = service.inner();
 
 		backend
@@ -706,4 +711,134 @@ async fn hints_follow_an_edit_above_them() {
 	got.sort();
 	assert!(got.iter().any(|h| h == "total: i32"), "{got:?}");
 	assert!(got.iter().any(|h| h == "by:4"), "{got:?}");
+}
+
+
+/// Files on disk with the last of them open in the editor. `name` keeps tests apart.
+struct Folder {
+	service: LspService<Backend>,
+	dir: std::path::PathBuf,
+}
+
+impl Drop for Folder {
+	fn drop(&mut self) {
+		let _ = std::fs::remove_dir_all(&self.dir);
+	}
+}
+
+impl Folder {
+	async fn open(name: &str, files: &[(&str, &[u8])]) -> Self {
+		let dir = std::env::temp_dir().join(format!("qw_lsp_{name}_{}", std::process::id()));
+		for (rel, body) in files {
+			let path = dir.join(rel);
+			std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+			std::fs::write(path, body).unwrap();
+		}
+		let dir = dir.canonicalize().unwrap();
+
+		let fx = Self {
+			service: service(),
+			dir,
+		};
+		*fx.service.inner().workspace_root.write().await = Some(fx.dir.clone());
+		let (rel, body) = files.last().unwrap();
+		let text = String::from_utf8_lossy(body).into_owned();
+		fx.edit(rel, text).await;
+		fx
+	}
+
+	fn uri(&self, rel: &str) -> Url {
+		Url::from_file_path(self.dir.join(rel)).unwrap()
+	}
+
+	async fn edit(&self, rel: &str, text: String) {
+		let text_document = TextDocumentItem::new(self.uri(rel), "qw".into(), 1, text);
+		let params = DidOpenTextDocumentParams { text_document };
+		self.service.inner().did_open(params).await;
+	}
+
+	/// Whether the last analysis ended and covered `rel`.
+	async fn covers(&self, rel: &str) -> bool {
+		let published = self.service.inner().published_files.read().await;
+		published.contains(&self.uri(rel))
+	}
+
+	/// Whether the code was understood, so that requests get answers.
+	async fn understood(&self) -> bool {
+		self.service.inner().analysis.read().await.is_some()
+	}
+}
+
+const MAIN: &[u8] = b"fun main() -> i32 { 0 }\n";
+const CONF: &[u8] = b"name: \"t\"\ndesc: \"\"\nvers: \"0.1.0\"\n";
+
+#[tokio::test]
+async fn a_file_without_a_project_stands_alone() {
+	let fx = Folder::open("alone", &[("a.qw", MAIN)]).await;
+	assert!(fx.covers("a.qw").await && fx.understood().await);
+}
+
+#[tokio::test]
+async fn a_conf_without_an_entry_file() {
+	let fx = Folder::open("no_entry", &[("qw.conf", CONF), ("a.qw", MAIN)]).await;
+	assert!(fx.covers("a.qw").await && fx.understood().await);
+	fx.service.inner().initialized(InitializedParams {}).await;
+}
+
+#[tokio::test]
+async fn the_nearest_project_is_used() {
+	let files: &[(&str, &[u8])] = &[
+		("src/main.qw", MAIN),
+		("sub/qw.conf", CONF),
+		("sub/src/b.qw", b"pub fun b() {}\n"),
+		("sub/src/lib.qw", b"pub mod b;\n"),
+	];
+	let fx = Folder::open("nearest", files).await;
+	assert!(fx.covers("sub/src/b.qw").await && !fx.covers("src/main.qw").await);
+}
+
+#[tokio::test]
+async fn an_entry_file_deleted_while_open() {
+	let fx = Folder::open("deleted", &[("src/main.qw", MAIN)]).await;
+	std::fs::remove_file(fx.dir.join("src/main.qw")).unwrap();
+	fx.edit("src/main.qw", "fun main() -> i32 { 1 }\n".into())
+		.await;
+	assert!(fx.covers("src/main.qw").await);
+
+	let text_document = TextDocumentIdentifier::new(fx.uri("src/main.qw"));
+	let params = DidCloseTextDocumentParams { text_document };
+	fx.service.inner().did_close(params).await;
+	assert!(!fx.covers("src/main.qw").await);
+}
+
+#[tokio::test]
+async fn modules_that_load_each_other() {
+	let files: &[(&str, &[u8])] = &[
+		("src/a.qw", b"mod b;\n"),
+		("src/b.qw", b"mod a;\n"),
+		("src/main.qw", b"mod a;\nmod main;\nfun main() -> i32 { 0 }\n"),
+	];
+	let fx = Folder::open("cycle", files).await;
+	assert!(fx.covers("src/main.qw").await && fx.covers("src/b.qw").await);
+}
+
+#[tokio::test]
+async fn a_module_file_that_is_not_utf8() {
+	let files: &[(&str, &[u8])] = &[
+		("src/a.qw", b"fun \xff\xfe() {}\n"),
+		("src/main.qw", b"mod a;\nfun main() -> i32 { 0 }\n"),
+	];
+	let fx = Folder::open("utf8", files).await;
+	assert!(fx.covers("src/main.qw").await && fx.covers("src/a.qw").await);
+}
+
+#[tokio::test]
+async fn deeply_nested_code() {
+	let blocks = format!("{}0{}", "{".repeat(3000), "}".repeat(3000));
+	let sum = vec!["1"; 5000].join(" + ");
+	for (name, body) in [("blocks", blocks), ("sum", sum)] {
+		let src = format!("fun main() -> i32 {{ {body} }}\n");
+		let fx = Folder::open(name, &[("src/main.qw", src.as_bytes())]).await;
+		assert!(fx.covers("src/main.qw").await, "{name}");
+	}
 }

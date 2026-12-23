@@ -9316,3 +9316,10 @@ impl V { fun at(&self) -> &i32 { self.a.& } fun st(&uniq self) -> &uniq i32 { se
 		env.check_err(src, code);
 	}
 }
+
+
+#[test]
+fn e2e_module_loading_itself_errors() {
+	let env = QwTestEnv::new("module_loading_itself");
+	env.check_err("mod main;\nfun main() -> i32 { 0 }\n", "E009c");
+}

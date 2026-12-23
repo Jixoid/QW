@@ -32,8 +32,12 @@ pub fn read_conf(fpath: &Path, far: &mut Files) -> Result<Config, String> {
 		return Err("could not find `qw.conf`".to_string());
 	}
 
+	let text = std::fs::read(&conf).map_err(|e| format!("cannot read `qw.conf`: {e}"))?;
+	if str::from_utf8(&text).is_err() {
+		return Err("`qw.conf` is not valid UTF-8".to_string());
+	}
 	let fi = {
-		let fid = far.add(&conf);
+		let fid = far.add_buffer(&conf, text);
 		far.get(fid)
 	};
 

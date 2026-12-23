@@ -415,6 +415,12 @@ pub const UNSIZED_X_CANNOT_BE_SELF: CodedMsg = CodedMsg::new(
 	0x009a,
 	"`{}` has no size, so a method cannot take it as `self`; use `&self` or `&uniq self`",
 );
+pub const FILE_IS_NOT_UTF8: CodedMsg = CodedMsg::new(0x009b, "file is not valid UTF-8");
+pub const MODULE_X_LOADS_ITSELF: CodedMsg = CodedMsg::new(
+	0x009c,
+	"module `{}` loads a file that is already being loaded",
+);
+pub const CANNOT_READ_FILE_X: CodedMsg = CodedMsg::new(0x009d, "cannot read file `{}`: {}");
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

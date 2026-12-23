@@ -82,7 +82,6 @@ const WORD_MAP = new Map([
   ['return', 'keyword'],
   ['break', 'keyword'],
   ['continue', 'keyword'],
-  ['die', 'keyword'],
 
   // Primitive & Standard Types
   ['i8', 'type'],
