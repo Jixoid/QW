@@ -71,6 +71,14 @@ qw build [OPTIONS]
 
 ---
 
+#### Unchanged packages
+
+Each package of the dependency graph is compiled once, after the packages it depends on. A package whose sources, `qw.conf`, options, compiler and dependencies are the same as in its last build is not compiled again; its warnings are shown again from `out.diag`. With `-v` such a package is listed as `Fresh`, and with `-vv` one that is compiled again is listed as `Stale` with the reason. The comparison uses file contents, not modification times. `qw clean` forces a full build.
+
+Packages that depend on each other, and two packages with the same name, are errors.
+
+---
+
 ### 2.3 `qw run`
 Compiles and links the package into a native executable and runs it immediately, returning its exit code:
 
@@ -83,7 +91,7 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`.
 ---
 
 ### 2.4 `qw check`
-Runs Pass 1 (Lexing, Parsing, Scoping) and Pass 2 (HIR Lowering and Type Checking) without invoking MIR generation, codegen, or linking:
+Runs Pass 1 (Lexing, Parsing, Scoping) and Pass 2 (HIR Lowering and Type Checking) without invoking MIR generation, codegen, or linking. Dependencies are built first if they changed, because the crate is checked against their `.qwu` units:
 
 ```bash
 qw check [OPTIONS]
@@ -95,9 +103,9 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw
 
 ### 2.5 `qw clean`, `qw compile`, `qw explain`, `qw lsp`
 - **`qw clean [--path <PATH>]`**: Cleans generated `build/` outputs.
-- **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.).
+- **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.). A unit that only a dependency needs is given with `--indirect-dep NAME=PATH`; the crate cannot name it.
 - **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).
-- **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary.
+- **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary (see [Section 7](#7-language-server)).
 
 #### Shared libraries
 
@@ -211,5 +219,22 @@ my_project/
         ├── out.o        # Native object file (LLVM backend)
         ├── out.ll       # Emitted textual LLVM IR (when --dump target is passed)
         ├── out.qwu      # Compiled binary QW Unit
+        ├── out.diag     # Warnings of the last build, shown again while it is unchanged
+        ├── .stamp       # What the last build was made from
         └── ...          # Linked executable, or `out.spv` / `out.hlsl` / `out.mlir`
 ```
+
+---
+
+## 7. Language Server
+
+`qw lsp` speaks the Language Server Protocol over standard input and output. A file is analysed as part of the nearest package above it, or on its own if there is none; several packages can be open at once.
+
+- **While typing:** diagnostics, completion, signature help, inlay hints, quick fixes.
+- **Navigation:** definition, type definition, implementations, references, highlights, call hierarchy, document and workspace symbols.
+- **Display:** hover with types and `///` comments, semantic colors, folding, selection ranges.
+- **Rename:** the crate is analysed again with the new name before the edit is offered. A name that would change what the code means, a name declared in another crate, and the name of a module file are refused.
+
+Built-in types such as `i32` have no declaration, so they have no references. References are found within one package. There is no code formatting, since QW has no formatter.
+
+The VS Code extension is in `lsp/`; the setting `qw.lsp.serverPath` gives the path of `qw-lsp`.

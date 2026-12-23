@@ -237,7 +237,8 @@ pub trait Encoder {
 pub struct DecodeCtx<'a> {
 	pub file: &'a mut dyn Read,
 	pub map: Option<&'a dyn MapDecoder>,
-	pub cid_remap: Option<(u16, u16)>,
+	/// The number each crate has here, by the one it had when the data was written.
+	pub cid_remap: Option<&'a [u16]>,
 }
 
 impl<'a> DecodeCtx<'a> {
@@ -257,7 +258,7 @@ impl<'a> DecodeCtx<'a> {
 		}
 	}
 
-	pub fn with_cid_remap(mut self, remap: Option<(u16, u16)>) -> Self {
+	pub fn with_cid_remap(mut self, remap: Option<&'a [u16]>) -> Self {
 		self.cid_remap = remap;
 		self
 	}

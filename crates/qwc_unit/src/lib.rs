@@ -9,7 +9,10 @@
 
 
 use std::io::{Read, Write};
-use std::sync::Arc;
+use std::{
+	hash::{DefaultHasher, Hasher},
+	sync::Arc,
+};
 use byteorder::{ByteOrder, LittleEndian};
 
 use qwc_hir as hir;
@@ -22,13 +25,13 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 
 
 struct UnitLoader {
 	raw: Arc<[u8]>,
 	local_sids: Vec<Sid>,
-	cid_remap: Option<(u16, u16)>,
+	cid_remap: Vec<u16>,
 	type_offsets: Vec<u32>,
 	expr_offsets: Vec<u32>,
 	item_offsets: Vec<u32>,
@@ -41,7 +44,7 @@ impl hir::LazyLoader for UnitLoader {
 		let offset = self.type_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
 		let mut dec =
-			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(Some(&self.cid_remap));
 		hir::Type::decode(&mut dec).expect("failed to decode lazy type")
 	}
 
@@ -49,7 +52,7 @@ impl hir::LazyLoader for UnitLoader {
 		let offset = self.expr_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
 		let mut dec =
-			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(Some(&self.cid_remap));
 		hir::Expr::decode(&mut dec).expect("failed to decode lazy expr")
 	}
 
@@ -57,7 +60,7 @@ impl hir::LazyLoader for UnitLoader {
 		let offset = self.item_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
 		let mut dec =
-			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(Some(&self.cid_remap));
 		hir::Item::decode(&mut dec).expect("failed to decode lazy item")
 	}
 
@@ -65,7 +68,7 @@ impl hir::LazyLoader for UnitLoader {
 		let offset = self.thin_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
 		let mut dec =
-			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(Some(&self.cid_remap));
 		hir::Thing::decode(&mut dec).expect("failed to decode lazy thing")
 	}
 
@@ -73,18 +76,51 @@ impl hir::LazyLoader for UnitLoader {
 		let offset = self.dpath_offsets[idx] as usize;
 		let mut slice = &self.raw[offset..];
 		let mut dec =
-			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(self.cid_remap);
+			DecodeCtx::new_with_map(&mut slice, &self.local_sids).with_cid_remap(Some(&self.cid_remap));
 		hir::DefPath::decode(&mut dec).expect("failed to decode lazy defpath")
 	}
 }
 
 
-pub struct Unit;
+/// A crate a unit refers to: its name, and which build of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitDep {
+	pub name: String,
+	pub hash: u64,
+}
+
+
+/// A `.qwu` file: one compiled crate. Inside it crates are numbers, so it names, in that order,
+/// the ones it was compiled with.
+pub struct Unit {
+	name: String,
+	deps: Vec<UnitDep>,
+	hash: u64,
+	raw: Vec<u8>,
+	body: usize,
+}
 
 impl Unit {
+	pub fn name(&self) -> &str {
+		&self.name
+	}
+
+	pub fn deps(&self) -> &[UnitDep] {
+		&self.deps
+	}
+
+	pub fn as_dep(&self) -> UnitDep {
+		UnitDep {
+			name: self.name.clone(),
+			hash: self.hash,
+		}
+	}
+
+	/// `deps` are the crates loaded before `hir`, in order.
 	pub fn serialize(
 		w: &mut dyn Write,
 		hir: &hir::Krate,
+		deps: &[UnitDep],
 		exp: &ExportMap,
 		sin: &StrInterner,
 	) -> Result<(), String> {
@@ -93,9 +129,16 @@ impl Unit {
 		let mut enc = EncodeCtx::new_with_map(&mut buf, &mut str_map);
 
 
-		// Header placeholder (49 bytes)
+		// Header
 		MAGIC.encode(&mut enc)?;
 		VERSION.encode(&mut enc)?;
+		let name = hir.name().map_or("", |sid| sin.str(sid));
+		name.to_string().encode(&mut enc)?;
+		(deps.len() as u32).encode(&mut enc)?;
+		for dep in deps {
+			dep.name.encode(&mut enc)?;
+			dep.hash.encode(&mut enc)?;
+		}
 		hir.cid().encode(&mut enc)?;
 		hir.root().encode(&mut enc)?;
 
@@ -232,41 +275,61 @@ impl Unit {
 		Ok(())
 	}
 
-	pub fn deserialize(
-		r: &mut dyn Read,
-		sin: &mut StrInterner,
-	) -> Result<(hir::Krate, ExportMap), String> {
-		Self::deserialize_with_cid(r, sin, None)
-	}
-
-	pub fn deserialize_with_cid(
-		r: &mut dyn Read,
-		sin: &mut StrInterner,
-		target_cid: Option<hir::CID>,
-	) -> Result<(hir::Krate, ExportMap), String> {
-		let mut buffer = Vec::new();
-		r.read_to_end(&mut buffer)
+	/// Reads what the unit is and needs; `load` reads the crate itself.
+	pub fn read(r: &mut dyn Read) -> Result<Self, String> {
+		let mut raw = Vec::new();
+		r.read_to_end(&mut raw)
 			.map_err(|e| format!("io read error: {e}"))?;
 
-		let mut slice = &buffer[..];
+		let mut slice = &raw[..];
 		let mut dec = DecodeCtx::new(&mut slice);
 
 		let magic = <[u8; 8]>::decode(&mut dec)?;
 		if magic != MAGIC {
 			return Err(String::from("corrupt qwu: invalid magic"));
 		}
-
 		let version = u32::decode(&mut dec)?;
 		if version != VERSION {
 			return Err(format!("unsupported qwu version: {version}"));
 		}
 
-		let old_cid = hir::CID::decode(&mut dec)?;
-		let (cid, cid_remap) = match target_cid {
-			Some(new_cid) if new_cid != old_cid => (new_cid, Some((old_cid.as_u16(), new_cid.as_u16()))),
-			_ => (old_cid, None),
-		};
-		dec.cid_remap = cid_remap;
+		let name = String::decode(&mut dec)?;
+		let mut deps = vec![];
+		for _ in 0..u32::decode(&mut dec)? {
+			let name = String::decode(&mut dec)?;
+			let hash = u64::decode(&mut dec)?;
+			deps.push(UnitDep { name, hash });
+		}
+
+		let body = raw.len() - slice.len();
+		let mut hasher = DefaultHasher::new();
+		hasher.write(&raw);
+		Ok(Self {
+			name,
+			deps,
+			hash: hasher.finish(),
+			raw,
+			body,
+		})
+	}
+
+	/// The crate, numbered `cid`; `deps` are the numbers of the crates `deps()` names.
+	pub fn load(
+		self,
+		sin: &mut StrInterner,
+		cid: hir::CID,
+		deps: &[hir::CID],
+	) -> Result<(hir::Krate, ExportMap), String> {
+		let cid_remap: Vec<u16> = deps.iter().chain([&cid]).map(|cid| cid.as_u16()).collect();
+		if deps.len() != self.deps.len() {
+			return Err(String::from("not all crates the unit needs are given"));
+		}
+		let buffer = self.raw;
+		let mut slice = &buffer[self.body..];
+		let mut dec = DecodeCtx::new(&mut slice).with_cid_remap(Some(&cid_remap));
+		if hir::CID::decode(&mut dec)? != cid {
+			return Err(String::from("corrupt qwu: the crate is not the last one"));
+		}
 		let root = Option::<hir::ItemId>::decode(&mut dec)?;
 
 		let types_count = u32::decode(&mut dec)? as usize;
@@ -342,7 +405,7 @@ impl Unit {
 
 		// Decode ExtraData
 		let mut slice = &buffer[extra_offset..];
-		let mut ext_dec = DecodeCtx::new(&mut slice).with_cid_remap(cid_remap);
+		let mut ext_dec = DecodeCtx::new(&mut slice).with_cid_remap(Some(&cid_remap));
 		let extra_cnt = u32::decode(&mut ext_dec)? as usize;
 		if extra_cnt > buffer.len() {
 			return Err(String::from("corrupt qwu: extra_cnt exceeds buffer"));
@@ -356,7 +419,7 @@ impl Unit {
 
 		// Decode Impl Table
 		let mut slice = &buffer[impl_offset..];
-		let mut imp_dec = DecodeCtx::new(&mut slice).with_cid_remap(cid_remap);
+		let mut imp_dec = DecodeCtx::new(&mut slice).with_cid_remap(Some(&cid_remap));
 		let impl_items = Vec::<hir::ItemId>::decode(&mut imp_dec)?;
 		let lang_keys = Vec::<hir::LangKey>::decode(&mut imp_dec)?;
 		let lang_ids = Vec::<hir::ItemId>::decode(&mut imp_dec)?;
@@ -368,11 +431,11 @@ impl Unit {
 		let hidden = Vec::<hir::AnyId>::decode(&mut imp_dec)?;
 
 		// Wrap raw buffer and create Lazy Krate
-		let raw: Arc<[u8]> = Arc::from(buffer.into_boxed_slice());
+		let raw: Arc<[u8]> = Arc::from(buffer);
 		let loader = Arc::new(UnitLoader {
 			raw: raw.clone(),
 			local_sids: local_sids.clone(),
-			cid_remap,
+			cid_remap: cid_remap.clone(),
 			type_offsets,
 			expr_offsets,
 			item_offsets,
@@ -383,7 +446,7 @@ impl Unit {
 
 		// Decode ExportMap
 		let mut slice = &raw[export_offset..];
-		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids).with_cid_remap(cid_remap);
+		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids).with_cid_remap(Some(&cid_remap));
 		let exp =
 			ExportMap::decode(&mut exp_dec).map_err(|e| format!("export map decode error: {e}"))?;
 		let local_items = Vec::<hir::ItemId>::decode(&mut exp_dec)?;
@@ -432,10 +495,10 @@ mod tests {
 		let exp = ExportMap::new(cid, None);
 
 		let mut buf = Vec::new();
-		Unit::serialize(&mut buf, &krate, &exp, &sin).unwrap();
+		Unit::serialize(&mut buf, &krate, &[], &exp, &sin).unwrap();
 
 		let mut cursor = Cursor::new(buf);
-		let (loaded_krate, _loaded_exp) = Unit::deserialize(&mut cursor, &mut sin).unwrap();
+		let (loaded_krate, _loaded_exp) = Unit::read(&mut cursor).unwrap().load(&mut sin, cid, &[]).unwrap();
 
 		assert_eq!(loaded_krate.cid(), cid);
 		assert_eq!(loaded_krate.root(), None);
@@ -463,10 +526,10 @@ mod tests {
 		let exp = ExportMap::new(cid, Some(item_id));
 
 		let mut buf = Vec::new();
-		Unit::serialize(&mut buf, &krate, &exp, &sin).unwrap();
+		Unit::serialize(&mut buf, &krate, &[], &exp, &sin).unwrap();
 
 		let mut cursor = Cursor::new(buf);
-		let (loaded_krate, _loaded_exp) = Unit::deserialize(&mut cursor, &mut sin).unwrap();
+		let (loaded_krate, _loaded_exp) = Unit::read(&mut cursor).unwrap().load(&mut sin, cid, &[]).unwrap();
 
 		assert_eq!(loaded_krate.cid(), cid);
 		assert_eq!(loaded_krate.root(), Some(item_id));
@@ -494,9 +557,9 @@ mod tests {
 
 		let exp = ExportMap::new(cid, None);
 		let mut buf = Vec::new();
-		Unit::serialize(&mut buf, &krate, &exp, &sin).unwrap();
+		Unit::serialize(&mut buf, &krate, &[], &exp, &sin).unwrap();
 
-		let (loaded_krate, _) = Unit::deserialize(&mut Cursor::new(buf), &mut sin).unwrap();
+		let (loaded_krate, _) = Unit::read(&mut Cursor::new(buf)).unwrap().load(&mut sin, cid, &[]).unwrap();
 		assert_eq!(loaded_krate.lang_item(hir::LangKey::TypeI32), Some(item_id));
 		assert_eq!(loaded_krate.lang_item(hir::LangKey::TypeI64), None);
 	}

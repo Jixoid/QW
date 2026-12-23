@@ -67,6 +67,21 @@ impl DefaultDep {
 		Err(env_key.to_string())
 	}
 
+	/// The runtime start objects, when no other place is asked for.
+	pub fn rtl() -> Option<PathBuf> {
+		if let Ok(dir) = std::env::var("QW_RTL")
+			&& !dir.is_empty()
+			&& Path::new(&dir).exists()
+		{
+			return Some(PathBuf::from(dir));
+		}
+		let sys_path = Path::new("/usr/lib/qwc/rtl");
+		if sys_path.exists() {
+			return Some(sys_path.to_path_buf());
+		}
+		Self::beside_exe("rtl")
+	}
+
 	/// `libs/<name>` of the tree the running binary was built in: `target/debug`, or
 	/// `target/<triple>/debug` when cargo builds for an explicit target.
 	pub fn beside_exe(name: &str) -> Option<PathBuf> {
@@ -127,6 +142,8 @@ pub fn find_deps(
 	// Find Deps
 	let mut list: Vec<(String, PathBuf)> = vec![];
 
+	let mut deps: Vec<_> = deps.iter().collect();
+	deps.sort_by_key(|(name, _)| *name);
 	for (entry_name, dep) in deps {
 		match &dep.from {
 			qwc_config::RepoFrom::Default => {

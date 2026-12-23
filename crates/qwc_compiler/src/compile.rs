@@ -10,7 +10,6 @@
 
 use std::{
 	env, fs,
-	io::Write,
 	path::{Path, PathBuf},
 	time::{Duration, Instant},
 };
@@ -36,6 +35,7 @@ use rustc_hash::FxHashMap;
 
 use crate::{
 	BuildStartRoutine, BuildVariant, CodeModel, DumpStage, Error, LinkMode, OptLevel, RelocMode,
+	report::Report, units::Units,
 };
 
 
@@ -73,6 +73,8 @@ pub struct CompileInfo<'a> {
 	pub execute: bool,
 	pub dolink: bool,
 	pub deps: Vec<DepArtifact>,
+	/// What `deps` need themselves and `path` may not name.
+	pub indirect: Vec<DepArtifact>,
 	pub krate_name: Option<String>,
 }
 
@@ -82,6 +84,7 @@ pub fn build_ast_krate(
 	far: &mut Files,
 	krate_name: &str,
 	cfg: &ast::CfgCtx,
+	rep: &Report,
 ) -> Result<(ast::Krate, StrInterner, BuildKind, Duration), Error> {
 	let mut cre = ast::Krate::default();
 	let mut sin = StrInterner::default();
@@ -131,17 +134,7 @@ pub fn build_ast_krate(
 	};
 	let time = now.elapsed();
 
-	if !sum.is_empty() {
-		for emsg in &sum {
-			eprintln!("{}", emsg.display_human(far))
-		}
-
-		eprint!("{}", sum);
-
-		if sum.sumerr() > 0 {
-			return Err(Error::New | "");
-		}
-	}
+	rep.show(&sum, far)?;
 
 	cre.set_root(root);
 
@@ -153,6 +146,7 @@ pub fn build_ast_scope(
 	sin: &mut StrInterner,
 	far: &Files,
 	imods: &[Imod<'_>],
+	rep: &Report,
 ) -> Result<(ScopeMap, Vec<ImplFor>, Duration), Error> {
 	let now = Instant::now();
 	let ret = ScopeCollector::collect(ast_cre, sin, imods);
@@ -161,12 +155,7 @@ pub fn build_ast_scope(
 	match ret {
 		Ok((v1, v2)) => Ok((v1, v2, time)),
 		Err(sum) => {
-			for emsg in &sum {
-				eprintln!("{}", emsg.display_human(far))
-			}
-
-			eprint!("{}", sum);
-
+			rep.show(&sum, far)?;
 			Err(Error::New | "")
 		}
 	}
@@ -182,22 +171,13 @@ pub fn build_hir_krate(
 	imods: &[hir::CID],
 	ideps: &mut hir::Deps,
 	dialect: DialectOption,
+	rep: &Report,
 ) -> Result<(hir::CID, Duration), Error> {
 	let now = Instant::now();
 	let (cid, sum) = HGen::low(ast_cre, sin, far, ast_scp, implst, imods, ideps, dialect);
 	let time = now.elapsed();
 
-	if !sum.is_empty() {
-		for emsg in &sum {
-			eprintln!("{}", emsg.display_human(far))
-		}
-
-		eprintln!("{}", sum);
-
-		if sum.sumerr() > 0 {
-			return Err(Error::New | "");
-		}
-	}
+	rep.show(&sum, far)?;
 
 	cid.map(|cid| (cid, time)).ok_or(Error::New | "unknown")
 }
@@ -207,6 +187,7 @@ pub fn build_hir_export(
 	deps: &hir::Deps,
 	sin: &StrInterner,
 	far: &Files,
+	rep: &Report,
 ) -> Result<(ExportMap, Duration), Error> {
 	let now = Instant::now();
 	let ret = ExportMap::visit(hir_cre, deps, sin);
@@ -215,12 +196,7 @@ pub fn build_hir_export(
 	match ret {
 		Ok(v) => Ok((v, time)),
 		Err(sum) => {
-			for emsg in &sum {
-				eprintln!("{}", emsg.display_human(far))
-			}
-
-			eprint!("{}", sum);
-
+			rep.show(&sum, far)?;
 			Err(Error::New | "")
 		}
 	}
@@ -231,6 +207,7 @@ pub fn build_mir_krate(
 	deps: &hir::Deps,
 	sin: &StrInterner,
 	far: &Files,
+	rep: &Report,
 ) -> Result<(mir::Krate, Duration), Error> {
 	let now = Instant::now();
 	let (mut mir_cre, ty_info) = MirGen::lower(hir_cre, deps, sin);
@@ -238,17 +215,7 @@ pub fn build_mir_krate(
 	BorrowChecker::check(hir_cre, deps, &mut mir_cre, &ty_info, sin, &mut sum);
 	let time = now.elapsed();
 
-	if !sum.is_empty() {
-		for emsg in &sum {
-			eprintln!("{}", emsg.display_human(far))
-		}
-
-		eprint!("{}", sum);
-
-		if sum.sumerr() > 0 {
-			return Err(Error::New | "");
-		}
-	}
+	rep.show(&sum, far)?;
 
 	Ok((mir_cre, time))
 }
@@ -263,22 +230,13 @@ pub fn build_lir_krate(
 	layinfo: &lir::LayoutInfo,
 	expmaps: &[ExportMap],
 	dialect: DialectOption,
+	rep: &Report,
 ) -> Result<(lir::Krate, Duration), Error> {
 	let now = Instant::now();
 	let (lir_cre, sum) = LGen::low(hir_cre, deps, mir_cre, sin, layinfo, expmaps, dialect);
 	let time = now.elapsed();
 
-	if !sum.is_empty() {
-		for emsg in &sum {
-			eprintln!("{}", emsg.display_human(far))
-		}
-
-		eprint!("{}", sum);
-
-		if sum.sumerr() > 0 {
-			return Err(Error::New | "");
-		}
-	}
+	rep.show(&sum, far)?;
 
 	Ok((lir_cre.unwrap(), time))
 }
@@ -411,19 +369,7 @@ pub fn build_link(
 		match rtl {
 			Some(s) => Ok(resolve_base(Path::new(s))),
 			None => {
-				if let Ok(env_rtl) = std::env::var("QW_RTL")
-					&& !env_rtl.is_empty()
-				{
-					let p = Path::new(&env_rtl);
-					if p.exists() {
-						return Ok(resolve_base(p));
-					}
-				}
-				let sys_path = Path::new("/usr/lib/qwc/rtl");
-				if sys_path.exists() {
-					return Ok(resolve_base(sys_path));
-				}
-				if let Some(rtl) = qwc_deps::DefaultDep::beside_exe("rtl") {
+				if let Some(rtl) = qwc_deps::DefaultDep::rtl() {
 					return Ok(resolve_base(&rtl));
 				}
 				Err(Error::New | "rtl sources not found")
@@ -597,7 +543,7 @@ pub fn build_link(
 
 	let args: Vec<&str> = owned_args.iter().map(|s| s.as_str()).collect();
 
-	for dep in &info.deps {
+	for dep in info.deps.iter().chain(&info.indirect) {
 		deps.push(dep.path.clone());
 	}
 	deps.extend(extra.iter().cloned());
@@ -655,6 +601,13 @@ pub fn build_link(
 	Ok(())
 }
 
+
+/// Replaces the file at once: another build may be reading it.
+fn write_whole(path: &Path, data: &[u8]) -> Result<(), Error> {
+	let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+	fs::write(&tmp, data)?;
+	Ok(fs::rename(tmp, path)?)
+}
 
 pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if let Some(outfile) = &info.outfile {
@@ -738,6 +691,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	let mut far = Files::default();
+	let rep = Report::default();
 
 	// PASS 1 (parse)
 	if info.verbose > 1 {
@@ -745,7 +699,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 	let cfg = ast::CfgCtx::new(info.triple);
 	let (ast_cre, mut sin, bld_kind, time_pass1_parse) =
-		build_ast_krate(info.path, &mut far, &crate_name, &cfg)?;
+		build_ast_krate(info.path, &mut far, &crate_name, &cfg, &rep)?;
 	if info.dump.contains(&DumpStage::Ast) {
 		eprintln!(
 			"{}",
@@ -758,66 +712,25 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	// Core setup
+	let core_fids = far.len() as u16..;
 	let mut deps = hir::Deps::default();
 	let core =
 		CoreKrate::build(&mut deps, &mut sin, &mut far, &cfg, info.dialect).map_err(|sum| {
-			for emsg in &sum {
-				eprintln!("{}", emsg.display_human(&far))
-			}
-			eprint!("{}", sum);
+			let _ = rep.show(&sum, &far);
 			Error::New | "could not build `core`"
 		})?;
 	let core_cid = core.cid;
-	let core_exp = core.exp;
-	let core_name = sin.sid_core();
 
 	// Load external dependency units (.qwu)
-	let mut dep_exps = Vec::with_capacity(info.deps.len());
-	let mut imod_cids = Vec::with_capacity(1 + info.deps.len());
-	imod_cids.push(core_cid);
-
-	for dep in &info.deps {
-		let mut file = fs::File::open(dep.path.join("out.qwu")).map_err(|e| {
-			Error::New
-				| format!(
-					"cannot open dependency '{}' at {:?}: {}",
-					dep.name,
-					dep.path.join("out.qwu"),
-					e
-				)
-		})?;
-		let target_cid = deps.get_next_id();
-		let (dep_hir, dep_exp) = Unit::deserialize_with_cid(&mut file, &mut sin, Some(target_cid))
-			.map_err(|e| {
-				Error::New
-					| format!(
-						"cannot deserialize dependency '{}' at {:?}: {}",
-						dep.name,
-						dep.path.join("out.qwu"),
-						e
-					)
-			})?;
-		let dep_cid = deps.add(dep_hir);
-		imod_cids.push(dep_cid);
-		dep_exps.push(dep_exp);
-	}
-
-	let mut all_exps = Vec::with_capacity(1 + info.deps.len());
-	all_exps.push(core_exp);
-	all_exps.extend(dep_exps);
-
-	let mut imods = Vec::with_capacity(all_exps.len());
-	imods.push(Imod::new(core_name, &all_exps[0]));
-	for (dep, exp) in info.deps.iter().zip(all_exps[1..].iter()) {
-		let name_sid = sin.sid(&dep.name);
-		imods.push(Imod::new(name_sid, exp));
-	}
+	let mut units = Units::new(core_cid, core.exp, &sin, &far, core_fids);
+	units.load(&info.deps, &info.indirect, &mut sin, &mut deps)?;
+	let imods = units.imods(&mut sin);
 
 	// PASS 1 (scope)
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 1 (scope)".red().bold())
 	}
-	let (scp, implst, time_pass1_scope) = build_ast_scope(&ast_cre, &mut sin, &far, &imods)?;
+	let (scp, implst, time_pass1_scope) = build_ast_scope(&ast_cre, &mut sin, &far, &imods, &rep)?;
 	if info.dump.contains(&DumpStage::Scope) {
 		eprintln!(
 			"{}",
@@ -839,9 +752,10 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		&far,
 		&scp,
 		implst,
-		&imod_cids,
+		units.cids(),
 		&mut deps,
 		info.dialect,
+		&rep,
 	)?;
 	let hir_cre = deps.get(hir_cid);
 	if info.dump.contains(&DumpStage::Hir) {
@@ -859,7 +773,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 3 (mgen)".red().bold())
 	}
-	let (mir_cre, time_pass3_mgen) = build_mir_krate(hir_cre, &deps, &sin, &far)?;
+	let (mir_cre, time_pass3_mgen) = build_mir_krate(hir_cre, &deps, &sin, &far, &rep)?;
 	if info.dump.contains(&DumpStage::Mir) {
 		eprint!(
 			"{}",
@@ -881,7 +795,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 2 (export)".red().bold())
 	}
-	let (exp, time_pass2_export) = build_hir_export(hir_cre, &deps, &sin, &far)?;
+	let (exp, time_pass2_export) = build_hir_export(hir_cre, &deps, &sin, &far, &rep)?;
 	if info.dump.contains(&DumpStage::Export) {
 		eprintln!(
 			"{}",
@@ -896,9 +810,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	// QWU save
-	let mut qwu = fs::File::create(outdir.join("out.qwu"))?;
-	Unit::serialize(&mut qwu, hir_cre, &exp, &sin)?;
-	qwu.flush()?;
+	let mut qwu = vec![];
+	Unit::serialize(&mut qwu, hir_cre, units.known(), &exp, &sin)?;
+	write_whole(&outdir.join("out.qwu"), &qwu)?;
 
 	// PASS 4 (lgen)
 	if info.verbose > 1 {
@@ -911,8 +825,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		&sin,
 		&far,
 		&lir_layinfo,
-		&all_exps,
+		units.exps(),
 		info.dialect,
+		&rep,
 	)?;
 	if info.dump.contains(&DumpStage::Lir) {
 		eprint!(
@@ -962,7 +877,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if should_link && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
-		let (core_mir, _) = build_mir_krate(deps.get(core_cid), &deps, &sin, &far)?;
+		let (core_mir, _) = build_mir_krate(deps.get(core_cid), &deps, &sin, &far, &rep)?;
 		let (core_lir, _) = build_lir_krate(
 			deps.get(core_cid),
 			&deps,
@@ -972,6 +887,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			&lir_layinfo,
 			&[],
 			info.dialect,
+			&rep,
 		)?;
 		build_cgen(
 			&info,
@@ -988,6 +904,13 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 	if should_link {
 		build_link(&info, backend.link_obj().as_ref(), outdir, bld_kind, &extra)?;
+	}
+
+	let diag = outdir.join(Report::FILE);
+	match rep.into_text() {
+		text if !text.is_empty() => fs::write(diag, text)?,
+		_ if diag.exists() => fs::remove_file(diag)?,
+		_ => {}
 	}
 
 	if info.verbose > 0 {

@@ -42,6 +42,19 @@ fn find_sibling_binary(candidates: &[&str]) -> Option<PathBuf> {
 	None
 }
 
+/// The program `launch_external` and `run_external` would start.
+pub fn find_binary(candidates: &[&str]) -> Option<PathBuf> {
+	find_sibling_binary(candidates).or_else(|| {
+		let dirs = std::env::var_os("PATH")?;
+		let suffix = std::env::consts::EXE_SUFFIX;
+		candidates.iter().find_map(|name| {
+			std::env::split_paths(&dirs)
+				.map(|dir| dir.join(format!("{name}{suffix}")))
+				.find(|path| path.is_file())
+		})
+	})
+}
+
 pub fn launch_external(label: &str, candidates: &[&str], args: &[String]) -> ! {
 	if let Some(candidate) = find_sibling_binary(candidates) {
 		match Command::new(&candidate).args(args).status() {

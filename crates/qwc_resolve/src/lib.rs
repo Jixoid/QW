@@ -21,7 +21,7 @@ mod scope;
 pub mod import;
 
 pub use scope::{
-	Scope, ScopeMap, ScopeKind, ScopeKindAst, ScopeKindHir, ImportDef, ImportSegment, ImportStatus,
+	Scope, ScopeMap, ScopeKind, UseDef, Uses, ScopeKindAst, ScopeKindHir, ImportDef, ImportSegment, ImportStatus,
 	InsertResult,
 };
 pub use export::{Export, ExportMap, ExportKind};

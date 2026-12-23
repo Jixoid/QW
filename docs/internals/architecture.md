@@ -75,7 +75,8 @@ The QW compiler is designed around four foundational principles:
 - **Default methods (`item_p/default_p.rs`):** the default bodies of a trait are functions of a hidden generic over `Self: Trait` and the parameters of the trait's block, `ItemTrait::defaults`. An impl that leaves one out gets an instance as its own method, in any crate. Instances of a function whose body is not lowered yet wait in `CacheMap::open_fn_insts` until it is.
 - **Method tables:** `hir::DynMethod::all` gives the methods of `dyn Trait` in the order of their slots: the trait's own, then those of each trait it requires. Type checking and `qwc_lir_gen` both use it. A table is made only for a type and trait that a cast needs.
 - **Export Resolution (`qwc_resolve::ExportMap`):** Determines the visibility of all top-level items (Internal, Export, Import).
-- **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`.
+- **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`. The header has the name of the crate and the name and hash of each unit it was compiled against, so units load in the right order whatever numbers the crates had, and one built against another version of a dependency is refused.
+- **Uses of names (`ScopeMap::keep_uses`):** for the language server, resolving a name also records its span and what it refers to. The compiler does not turn this on.
 
 ### Pass 3: Low-Level Intermediate Representation (LIR) & Layout
 

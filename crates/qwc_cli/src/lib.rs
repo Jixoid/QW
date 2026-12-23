@@ -18,6 +18,7 @@ mod error;
 pub mod exec;
 mod init;
 mod run;
+mod stamp;
 //mod deps;
 //mod pkg;
 

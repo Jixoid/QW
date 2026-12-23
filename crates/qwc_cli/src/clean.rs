@@ -24,24 +24,25 @@ pub struct CleanInfo<'a> {
 }
 
 pub fn clean(info: CleanInfo) -> Result<(), Error> {
-	let outdir: PathBuf = info
+	clean_once(info, &mut vec![])
+}
+
+fn clean_once(info: CleanInfo, done: &mut Vec<PathBuf>) -> Result<(), Error> {
+	let dir = info
 		.path
 		.canonicalize()
-		.unwrap_or_else(|_| info.path.to_path_buf())
-		.join("build");
+		.unwrap_or_else(|_| info.path.to_path_buf());
+	if done.contains(&dir) {
+		return Ok(());
+	}
+	done.push(dir.clone());
 
-	clear_directory(outdir)?;
+	clear_directory(dir.join("build"))?;
 
 	let mut far = Files::default();
 
 	// Config
-	let conf = qwc_config::read_conf(
-		&info
-			.path
-			.canonicalize()
-			.unwrap_or_else(|_| info.path.to_path_buf()),
-		&mut far,
-	)?;
+	let conf = qwc_config::read_conf(&dir, &mut far)?;
 
 	if !conf.deps.is_empty() {
 		let mut sum = Summary::new();
@@ -57,7 +58,7 @@ pub fn clean(info: CleanInfo) -> Result<(), Error> {
 			let mut sub_info = info.clone();
 			sub_info.path = path;
 
-			clean(sub_info)?;
+			clean_once(sub_info, done)?;
 		}
 	}
 

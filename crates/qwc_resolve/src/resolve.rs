@@ -20,7 +20,7 @@ use qwc_hir::{self as hir, CID, Deps};
 use qwc_string_interner::StrInterner;
 use strsim::damerau_levenshtein;
 
-use crate::{LocalScopeManager, Scope, ScopeKind, ScopeKindAst, ScopeKindHir, ScopeMap};
+use crate::{LocalScopeManager, Scope, ScopeKind, ScopeKindAst, ScopeKindHir, ScopeMap, UseDef};
 
 
 #[derive(Copy, Clone)]
@@ -101,7 +101,9 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 
 
 	pub fn lookup(&self, sum: &mut Summary, ident: ast::Ident) -> Status<LookupResult<'ast>> {
-		self.lookup_in_scope(sum, ident, self.current)
+		let found = self.lookup_in_scope(sum, ident, self.current)?;
+		self.note(ident, &found);
+		Success(found)
 	}
 
 	pub fn resolve_path(
@@ -124,6 +126,7 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 
 		// İlk segmenti ara
 		let current_target = self.lookup_in_scope(sum, segments[0], scope)?;
+		self.note(segments[0], &current_target);
 
 		self.resolve_from_target(sum, current_target, segments[0], &segments[1..])
 	}
@@ -281,12 +284,18 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 					);
 				}
 			}
+			self.note(seg, &current_target);
 			prev_seg = seg;
 		}
 
 		Success(current_target)
 	}
 
+
+	fn note(&self, name: ast::Ident, found: &LookupResult) {
+		let def = || UseDef::of_scope(found.kind, found.span);
+		self.scp.note_use(name, def);
+	}
 
 	fn lookup_in_scope(
 		&self,
@@ -326,19 +335,15 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 		// Dış Bağımlılıklar Fallback
 		for &cid in self.imods {
 			let krate = self.ideps.get(cid);
-			if let Some(root_id) = krate.root() {
-				let root_item = krate.get(root_id);
-				let crate_sid = match krate.get(root_item.path) {
-					hir::DefPath::Root(crate_sid) => Some(*crate_sid),
-					_ => root_item.name,
-				};
-				if crate_sid == Some(ident.sid()) {
-					return Success(LookupResult {
-						kind: ScopeKind::Hir(ScopeKindHir::Module(root_id)),
-						in_scope: scope,
-						span: ident.into(),
-					});
-				}
+			if let Some(root_id) = krate.root()
+				&& krate.name() == Some(ident.sid())
+				&& !self.ideps.is_indirect(cid)
+			{
+				return Success(LookupResult {
+					kind: ScopeKind::Hir(ScopeKindHir::Module(root_id)),
+					in_scope: scope,
+					span: ident.into(),
+				});
 			}
 		}
 
@@ -361,16 +366,10 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 			}
 
 			for &cid in self.imods {
-				let krate = self.ideps.get(cid);
-				if let Some(root_id) = krate.root() {
-					let root_item = krate.get(root_id);
-					let crate_sid = match krate.get(root_item.path) {
-						hir::DefPath::Root(crate_sid) => Some(*crate_sid),
-						_ => root_item.name,
-					};
-					if let Some(crate_sid) = crate_sid {
-						pool.push((self.sin.str(crate_sid), ident.into()));
-					}
+				if let Some(name) = self.ideps.get(cid).name()
+					&& !self.ideps.is_indirect(cid)
+				{
+					pool.push((self.sin.str(name), ident.into()));
 				}
 			}
 

@@ -274,12 +274,9 @@ impl IRun for GenLLVM {
 		let mut cmd = Command::new(exe);
 		cmd.args(args);
 
-		let out = cmd.output().map_err(|err| format!("program: {err}"))?;
+		let status = cmd.status().map_err(|err| format!("program: {err}"))?;
 
-		print!("{}", String::from_utf8_lossy(&out.stdout));
-		eprint!("{}", String::from_utf8_lossy(&out.stderr));
-
-		Ok(out.status.code().unwrap_or(0))
+		Ok(status.code().unwrap_or(0))
 	}
 }
 

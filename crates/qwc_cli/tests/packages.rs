@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+#![cfg(target_os = "linux")]
+
+
+use std::{fs, path::PathBuf, process::Command};
+
+
+/// Packages in a directory of their own, built with `qw`.
+struct Packages {
+	dir: PathBuf,
+}
+
+impl Packages {
+	/// `packages` are a name, the names of its dependencies, and its source; one with an entry
+	/// point becomes a program.
+	fn new(test: &str, packages: &[(&str, &[&str], &str)]) -> Self {
+		let dir = std::env::temp_dir().join(format!("qw_packages_{test}_{}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		let this = Self { dir };
+		for (name, deps, src) in packages {
+			let deps: String = deps
+				.iter()
+				.map(|dep| format!("\t{dep}: {{ path: \"../{dep}\" }}\n"))
+				.collect();
+			let conf = format!("name: \"{name}\"\ndesc: \"\"\nvers: \"0.1.0\"\ndeps: {{\n{deps}}}\n");
+			fs::create_dir_all(this.dir.join(name).join("src")).unwrap();
+			fs::write(this.dir.join(name).join("qw.conf"), conf).unwrap();
+			this.write(name, src);
+		}
+		this
+	}
+
+	fn src(&self, name: &str) -> PathBuf {
+		let src = self.dir.join(name).join("src");
+		let main = src.join("main.qw");
+		if main.exists() { main } else { src.join("lib.qw") }
+	}
+
+	fn write(&self, name: &str, src: &str) {
+		let file = if src.contains("![entry]") { "main.qw" } else { "lib.qw" };
+		fs::write(self.dir.join(name).join("src").join(file), src).unwrap();
+	}
+
+	/// Whether `qw <args>` in the package succeeds, and what it prints without colors.
+	fn qw(&self, name: &str, args: &[&str]) -> (bool, String) {
+		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+			.args(args)
+			.current_dir(self.dir.join(name))
+			.output()
+			.unwrap();
+		let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+		let mut plain = String::new();
+		for (idx, part) in text.split('\x1b').enumerate() {
+			plain += if idx == 0 { part } else { part.split_once('m').unwrap().1 };
+		}
+		(out.status.success(), plain)
+	}
+
+	/// The packages `qw run` compiled and those it left as they were.
+	fn run(&self, name: &str) -> (Vec<String>, Vec<String>) {
+		let (ok, text) = self.qw(name, &["run", "-v"]);
+		assert!(ok, "{text}");
+		assert!(text.contains("Exit Code: 42"), "{text}");
+		let list = |what: &str| {
+			let mut names: Vec<_> = text
+				.lines()
+				.filter_map(|line| line.strip_prefix(what))
+				.map(str::to_string)
+				.collect();
+			names.sort();
+			names
+		};
+		(list("Compiling: "), list("Fresh: "))
+	}
+}
+
+impl Drop for Packages {
+	fn drop(&mut self) {
+		let _ = fs::remove_dir_all(&self.dir);
+	}
+}
+
+
+const BASE: &str = "pub struct Num { pub v: i32; }\nimpl Num { pub fun get(&self) -> i32 { ret self.v; } }\npub fun two() -> i32 { ret 2; }\n";
+const LEFT: &str = "pub fun left() -> base::Num { ret base::Num { v: base::two() * 10 }; }\n";
+const RIGHT: &str = "pub fun right() -> base::Num { ret base::Num { v: base::two() + 20 }; }\n";
+const APP: &str = "![C] fun exit(code: i32);\n![entry] pub fun main() { exit(alpha::left().get() + zeta::right().get()); }\n";
+
+/// `base` is needed twice, and `app` does not name it itself.
+fn diamond(test: &str) -> Packages {
+	Packages::new(
+		test,
+		&[
+			("base", &[], BASE),
+			("alpha", &["base"], LEFT),
+			("zeta", &["base"], RIGHT),
+			("app", &["alpha", "zeta"], APP),
+		],
+	)
+}
+
+
+#[test]
+fn each_package_is_compiled_once() {
+	let pkg = diamond("once");
+	let (compiled, fresh) = pkg.run("app");
+	assert_eq!(compiled, ["alpha", "app", "base", "zeta"]);
+	assert!(fresh.is_empty());
+
+	let (compiled, fresh) = pkg.run("app");
+	assert!(compiled.is_empty(), "{compiled:?}");
+	assert_eq!(fresh, ["alpha", "app", "base", "zeta"]);
+}
+
+#[test]
+fn a_change_reaches_what_depends_on_it() {
+	let pkg = diamond("change");
+	pkg.run("app");
+
+	pkg.write("alpha", &format!("// moved\n{LEFT}"));
+	let (compiled, fresh) = pkg.run("app");
+	assert_eq!((compiled, fresh), (vec!["alpha".into(), "app".into()], vec!["base".into(), "zeta".into()]));
+
+	pkg.write("base", &format!("// moved\n{BASE}"));
+	assert_eq!(pkg.run("app").0, ["alpha", "app", "base", "zeta"]);
+
+	fs::remove_file(pkg.dir.join("zeta/build/debug/out.o")).unwrap();
+	let (compiled, _) = pkg.run("app");
+	assert!(compiled.iter().any(|name| name == "zeta"), "{compiled:?}");
+
+	fs::remove_file(pkg.dir.join("app/build/debug/out")).unwrap();
+	assert_eq!(pkg.run("app").0, ["app"]);
+
+	let (ok, text) = pkg.qw("app", &["build", "-v", "-O", "O2"]);
+	assert!(ok && text.contains("Compiling: base"), "{text}");
+}
+
+#[test]
+fn a_failed_build_is_not_fresh() {
+	let pkg = diamond("failed");
+	pkg.run("app");
+	pkg.write("base", "pub fun two() -> i32 { ret nothing; }\n");
+	for _ in 0..2 {
+		let (ok, text) = pkg.qw("app", &["run"]);
+		assert!(!ok && text.contains("nothing"), "{text}");
+	}
+	pkg.write("base", BASE);
+	pkg.run("app");
+}
+
+#[test]
+fn an_indirect_dependency_has_no_name() {
+	let pkg = diamond("indirect");
+	let src = APP.replace("alpha::left().get()", "base::two()");
+	pkg.write("app", &src);
+	let (ok, text) = pkg.qw("app", &["build"]);
+	assert!(!ok && text.contains("base"), "{text}");
+
+	pkg.write("app", &format!("use base::two;\n{APP}"));
+	assert!(!pkg.qw("app", &["build"]).0);
+}
+
+#[test]
+fn check_builds_what_it_needs() {
+	let pkg = diamond("check");
+	for _ in 0..2 {
+		let (ok, text) = pkg.qw("app", &["check"]);
+		assert!(ok, "{text}");
+	}
+	assert!(!pkg.dir.join("app/build/debug/out.qwu").exists());
+
+	pkg.write("app", &APP.replace("left()", "nothing()"));
+	assert!(!pkg.qw("app", &["check"]).0);
+}
+
+#[test]
+fn a_skipped_package_still_warns() {
+	let src = "![C] fun exit(code: i32);\n![entry] pub fun main() { exit(42); exit(1); ret; exit(2); }\n";
+	let pkg = Packages::new("warns", &[("app", &[], src)]);
+	let (ok, first) = pkg.qw("app", &["build"]);
+	assert!(ok && first.contains("unreachable"), "{first}");
+	let (_, second) = pkg.qw("app", &["build"]);
+	assert_eq!(first, second);
+}
+
+#[test]
+fn packages_that_depend_on_each_other() {
+	let pkg = Packages::new("cycle", &[("a", &["b"], ""), ("b", &["a"], "")]);
+	let (ok, text) = pkg.qw("a", &["build"]);
+	assert!(!ok && text.contains("depend on each other"), "{text}");
+	assert!(pkg.qw("a", &["clean"]).0);
+}
+
+#[test]
+fn two_packages_of_one_name() {
+	let pkg = diamond("twins");
+	let conf = pkg.dir.join("zeta/qw.conf");
+	let text = fs::read_to_string(&conf).unwrap();
+	fs::write(conf, text.replace("name: \"zeta\"", "name: \"alpha\"")).unwrap();
+	let (ok, text) = pkg.qw("app", &["build"]);
+	assert!(!ok && text.contains("two packages are named `alpha`"), "{text}");
+}
+
+#[test]
+fn a_unit_of_another_build_is_refused() {
+	let pkg = diamond("other");
+	pkg.run("app");
+	pkg.write("base", &format!("pub fun one() -> i32 {{ ret 1; }}\n{BASE}"));
+	assert!(pkg.qw("base", &["build"]).0);
+
+	let dep = |name: &str| format!("{name}={}", pkg.dir.join(name).join("build/debug").display());
+	let main = pkg.src("app");
+	let args = ["compile", "--no-link", "--path", main.to_str().unwrap(), "--dep"];
+	let (alpha, zeta, base) = (dep("alpha"), dep("zeta"), dep("base"));
+	let (ok, text) = pkg.qw("app", &[&args[..], &[&alpha, "--dep", &zeta]].concat());
+	assert!(!ok && text.contains("--indirect-dep base="), "{text}");
+	let all = [&args[..], &[&alpha, "--dep", &zeta, "--indirect-dep", &base]].concat();
+	let (ok, text) = pkg.qw("app", &all);
+	assert!(!ok && text.contains("another build of `base`"), "{text}");
+}

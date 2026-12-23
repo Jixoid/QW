@@ -9,6 +9,7 @@
 
 
 use qwc_ast::{self as ast, Ident};
+use std::sync::Mutex;
 use qwc_hir as hir;
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
@@ -18,9 +19,59 @@ use qwc_diagnostic::{Label, Message, Span, Summary, msg::*};
 #[derive(Default)]
 pub struct ScopeMap {
 	pub(crate) map: FxHashMap<ast::AnyId, Scope>,
+	uses: Option<Mutex<Uses>>,
+}
+
+/// What each name in the source was resolved to, by its place.
+pub type Uses = FxHashMap<Span, UseDef>;
+
+/// What a name refers to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UseDef {
+	/// What is declared at a place in this crate.
+	Place(Span),
+	Node(hir::AnyId),
+	/// The field, case or trait method of a type.
+	Member(hir::TypeId, Sid),
+}
+
+impl UseDef {
+	pub fn of_scope(kind: ScopeKind, place: Span) -> Self {
+		match kind {
+			ScopeKind::Ast(_) => Self::Place(place),
+			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
+				Self::Node(ty.to_any())
+			}
+			ScopeKind::Hir(
+				ScopeKindHir::Expr(item, _)
+				| ScopeKindHir::GenericExpr(_, item, _)
+				| ScopeKindHir::Module(item),
+			) => Self::Node(item.to_any()),
+		}
+	}
 }
 
 impl ScopeMap {
+	/// Keeps what names are resolved to from now on; only tools need it.
+	pub fn keep_uses(&mut self) {
+		self.uses = Some(Mutex::default());
+	}
+
+	pub fn has_uses(&self) -> bool {
+		self.uses.is_some()
+	}
+
+	pub fn note_use(&self, name: Ident, def: impl FnOnce() -> UseDef) {
+		if let Some(uses) = &self.uses {
+			uses.lock().unwrap().insert(name.into(), def());
+		}
+	}
+
+	pub fn take_uses(&mut self) -> Uses {
+		let uses = self.uses.take().map(|uses| uses.into_inner().unwrap());
+		uses.unwrap_or_default()
+	}
+
 	pub fn get(&self, id: &ast::AnyId) -> Option<&Scope> {
 		self.map.get(id)
 	}

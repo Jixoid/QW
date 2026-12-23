@@ -34,10 +34,9 @@ impl CID {
 impl qwc_serial::Decoder for CID {
 	fn decode(ctx: &mut qwc_serial::DecodeCtx) -> Result<Self, qwc_serial::DecodeErr> {
 		let mut raw = u16::decode(ctx)?;
-		if let Some((old, new)) = ctx.cid_remap
-			&& raw == old
-		{
-			raw = new;
+		if let Some(remap) = ctx.cid_remap {
+			let known = usize::from(raw).checked_sub(1).and_then(|idx| remap.get(idx));
+			raw = *known.ok_or(qwc_serial::DecodeErr::ImpossibleData)?;
 		}
 		let nz = NonZero::<u16>::new(raw).ok_or(qwc_serial::DecodeErr::ImpossibleData)?;
 		Ok(CID(nz))
@@ -49,6 +48,7 @@ impl qwc_serial::Decoder for CID {
 pub struct Deps {
 	imod: Vec<Krate>,
 	prims: Option<PrimTypes>,
+	indirect: Vec<CID>,
 }
 
 impl Deps {
@@ -58,6 +58,15 @@ impl Deps {
 
 	pub fn prims(&self) -> Option<&PrimTypes> {
 		self.prims.as_ref()
+	}
+
+	/// The crates only other dependencies ask for: their impls count, their names do not.
+	pub fn set_indirect(&mut self, cids: Vec<CID>) {
+		self.indirect = cids;
+	}
+
+	pub fn is_indirect(&self, cid: CID) -> bool {
+		self.indirect.contains(&cid)
 	}
 
 	pub fn add(&mut self, cre: Krate) -> CID {
@@ -220,6 +229,14 @@ impl Krate {
 	// Root
 	pub fn root(&self) -> Option<ItemId> {
 		self.root
+	}
+
+	pub fn name(&self) -> Option<Sid> {
+		let root = self.get(self.root?);
+		match self.get(root.path) {
+			DefPath::Root(sid) => Some(*sid),
+			_ => root.name,
+		}
 	}
 
 	pub fn set_root(&mut self, id: ItemId) {

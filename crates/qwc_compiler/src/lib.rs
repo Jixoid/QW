@@ -16,6 +16,8 @@ use qwc_target::{Arch, Triple, get_dialect};
 
 pub mod compile;
 pub mod error;
+pub mod report;
+pub mod units;
 
 pub use error::Error;
 
@@ -38,6 +40,10 @@ pub struct CompilerCli {
 	/// External dependencies (format: NAME=PATH_TO_DIR)
 	#[arg(long = "dep", value_name = "NAME=PATH")]
 	pub deps: Vec<String>,
+
+	/// A crate that a dependency needs and this one may not name (format: NAME=PATH_TO_DIR)
+	#[arg(long = "indirect-dep", value_name = "NAME=PATH")]
+	pub indirect_deps: Vec<String>,
 
 	/// Optimization Level
 	#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
@@ -124,15 +130,17 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		base.join("build").join(variant_dir)
 	});
 
-	let mut dep_artifacts = Vec::new();
-	for dep_str in cli.deps {
-		if let Some((name, path)) = dep_str.split_once('=') {
-			dep_artifacts.push(compile::DepArtifact {
+	let artifacts = |deps: &[String]| -> Vec<compile::DepArtifact> {
+		deps
+			.iter()
+			.filter_map(|dep| dep.split_once('='))
+			.map(|(name, path)| compile::DepArtifact {
 				name: name.to_string(),
 				path: PathBuf::from(path),
-			});
-		}
-	}
+			})
+			.collect()
+	};
+	let (deps, indirect) = (artifacts(&cli.deps), artifacts(&cli.indirect_deps));
 
 	let triple = if let Some(target_str) = cli.target {
 		let Some(t) = Triple::parse(&target_str) else {
@@ -180,7 +188,8 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		dump: cli.dump,
 		check_only: cli.check_only,
 		execute,
-		deps: dep_artifacts,
+		deps,
+		indirect,
 		krate_name: cli.krate_name,
 		dolink: !cli.no_link,
 	};
