@@ -297,7 +297,7 @@ impl SymbLow {
 		} else {
 			match convert_vis(it) {
 				mir::SymbolStat::Private => mir::SymbolStat::Private,
-				_ => mir::SymbolStat::Export,
+				_ => Self::exported(ctx, it),
 			}
 		};
 
@@ -523,6 +523,13 @@ impl SymbLow {
 	}
 
 
+	fn exported(ctx: &Ctx, it: &hir::Item) -> mir::SymbolStat {
+		match *ctx.get(it.path) {
+			hir::DefPath::Spec { .. } => mir::SymbolStat::Shared,
+			_ => mir::SymbolStat::Export,
+		}
+	}
+
 	fn low_method_sym(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -561,11 +568,11 @@ impl SymbLow {
 		};
 
 		let stat = if is_trait {
-			mir::SymbolStat::Export
+			Self::exported(ctx, it)
 		} else {
 			match convert_vis(it) {
 				mir::SymbolStat::Private => mir::SymbolStat::Private,
-				_ => mir::SymbolStat::Export,
+				_ => Self::exported(ctx, it),
 			}
 		};
 

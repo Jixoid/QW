@@ -227,3 +227,19 @@ fn a_unit_of_another_build_is_refused() {
 	let (ok, text) = pkg.qw("app", &all);
 	assert!(!ok && text.contains("another build of `base`"), "{text}");
 }
+
+#[test]
+fn two_crates_with_the_same_instance_of_a_generic() {
+	let base = "pub trait Get { fun get(&self) -> i32; }
+generic<T> { pub struct Boxed { pub v: T; } }
+generic<T> { impl Boxed<T>: Get { fun get(&self) -> i32 { 21 } } }
+generic<T> { pub fun show(v: T) -> i32 { let b = Boxed::<T> { v: v }; (b.& as &dyn Get).get() } }
+";
+	let mid = "pub fun mid() -> i32 { base::show(1) }\n";
+	let app = "![C] fun exit(code: i32);\n![entry] pub fun main() { exit(mid::mid() + base::show(2)); }\n";
+	let pkg = Packages::new(
+		"instances",
+		&[("base", &[], base), ("mid", &["base"], mid), ("app", &["mid", "base"], app)],
+	);
+	pkg.run("app");
+}

@@ -997,6 +997,7 @@ impl DumpHandler for SymbolStat {
 			SymbolStat::Private => write!(f, "{} ", kw("private"))?,
 			SymbolStat::Internal => write!(f, "{} ", kw("internal"))?,
 			SymbolStat::Export => write!(f, "{} ", kw("export"))?,
+			SymbolStat::Shared => write!(f, "{} ", kw("shared"))?,
 			SymbolStat::Import => write!(f, "{} ", kw("import"))?,
 		}
 		Ok(())

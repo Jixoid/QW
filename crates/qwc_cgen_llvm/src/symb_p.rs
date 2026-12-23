@@ -39,8 +39,12 @@ impl SymbLow {
 	}
 
 	pub fn declare_symbols<'ctx>(uctx: &mut CtxM<'ctx>, ictx: &CtxI<'ctx, '_>) {
-		for idx in 0..ictx.cre.symbols_len() {
-			let symb_id = SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb));
+		let is_import = |id: &SymbId| matches!(ictx.cre.get(*id).stat, SymbolStat::Import);
+		let ids = (0..ictx.cre.symbols_len())
+			.map(|idx| SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb)));
+		let (imports, own): (Vec<_>, Vec<_>) = ids.partition(is_import);
+
+		for symb_id in own.into_iter().chain(imports) {
 			let it = ictx.cre.get(symb_id);
 			let name = ictx.cre.sym_str(it.name);
 
@@ -65,6 +69,10 @@ impl SymbLow {
 							gv.set_linkage(Linkage::External);
 							gv.set_visibility(GlobalVisibility::Default);
 						}
+						SymbolStat::Shared => {
+							gv.set_linkage(Linkage::WeakODR);
+							gv.set_visibility(GlobalVisibility::Default);
+						}
 						SymbolStat::Import => {
 							gv.set_linkage(Linkage::External);
 						}
@@ -76,6 +84,14 @@ impl SymbLow {
 				SymbolKind::Function { .. } => {
 					let fn_any_ty = TypeLow::low(ictx, ictx.cre.get(it.ety));
 					let fn_ty = fn_any_ty.into_function_type();
+					// Several modules may declare the same `![C]` function.
+					if is_import(&symb_id)
+						&& let Some(fv) = ictx.mol.get_function(name)
+						&& fv.get_type() == fn_ty
+					{
+						uctx.symbols.insert(symb_id, SymbolVal::Function(fv));
+						continue;
+					}
 					let fv = ictx.mol.add_function(name, fn_ty, None);
 					fv.set_call_conventions(0);
 
@@ -121,6 +137,11 @@ impl SymbLow {
 						}
 						SymbolStat::Export => {
 							fv.set_linkage(Linkage::External);
+							fv.as_global_value()
+								.set_visibility(GlobalVisibility::Default);
+						}
+						SymbolStat::Shared => {
+							fv.set_linkage(Linkage::WeakODR);
 							fv.as_global_value()
 								.set_visibility(GlobalVisibility::Default);
 						}

@@ -11366,6 +11366,19 @@ generic<T; N: usize> { struct A { x: [T; N]; } }
 
 
 #[test]
+fn e2e_c_function_declared_in_two_modules() {
+	let env = QwTestEnv::new("c_function_declared_in_two_modules");
+	let src = r#"
+mod a { ![C] fun abs(x: i32) -> i32; pub fun f() -> i32 { abs(-3) } }
+mod b { ![C] fun abs(x: i32) -> i32; pub fun f() -> i32 { abs(-4) } }
+![C] fun exit(code: i32);
+![entry] pub fun main() { exit(a::f() + b::f()); }
+"#;
+	assert_eq!(env.compile_and_run(src), 7);
+}
+
+
+#[test]
 fn e2e_dyn_supertraits() {
 	let env = QwTestEnv::new("dyn_supertraits");
 	for (code, src) in [

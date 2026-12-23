@@ -46,6 +46,8 @@ pub enum SymbolStat {
 	Private,  // Private, only in module
 	Internal, // Inter-Modules
 	Export,
+	/// An exported instance of a generic. Other crates may have the same one.
+	Shared,
 	Import,
 }
 
