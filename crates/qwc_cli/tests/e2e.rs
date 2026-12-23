@@ -10472,3 +10472,198 @@ use core::cell::UnsafeCell;
 		env.check_err(src, code);
 	}
 }
+
+
+#[test]
+fn e2e_associated_types_by_name() {
+	let env = QwTestEnv::new("associated_types_by_name");
+	for (code, src) in [
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; fun get(&self) -> Self::Out; }
+struct A { n: i32; }
+impl A: Shape { type Out = i32; fun get(&self) -> i32 { self.n } }
+generic<T> reqs T: Shape { fun g(x: &T) -> T::Out { x.get() } }
+![entry] pub fun main() { let a = A { n: 5 }; exit(g::<A>(a.&)); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; fun put(&self, o: Self::Out) -> i32; }
+struct A { n: i32; }
+impl A: Shape { type Out = i32; fun put(&self, o: i32) -> i32 { self.n + o } }
+generic<T> reqs T: Shape { fun g(x: &T, o: T::Out) -> i32 { x.put(o) } }
+![entry] pub fun main() { let a = A { n: 2 }; exit(g::<A>(a.&, 3)); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; fun get(&self) -> Self::Out; }
+struct A { n: i32; }
+impl A: Shape { type Out = i32; fun get(&self) -> i32 { self.n } }
+generic<T> reqs T: Shape { struct W { v: T::Out; } }
+![entry] pub fun main() { let w = W::<A> { v: 5 }; exit(w.v); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; fun get(&self) -> Self::Out; }
+struct A { n: i32; }
+impl A: Shape { type Out = i32; fun get(&self) -> i32 { self.n } }
+fun f(x: A::Out) -> i32 { x }
+![entry] pub fun main() { let y: A::Out = 5; exit(f(y)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+trait It { type Item; fun nx(&uniq self) -> ?Self::Item; }
+struct C { n: i32; }
+impl C: It { type Item = i32; fun nx(&uniq self) -> ?i32 { self.n = self.n + 1; Option::<i32>::Some(self.n) } }
+generic<T> reqs T: It { fun first(x: &uniq T, d: T::Item) -> T::Item { match x.nx() { Some(v) => v, None => d } } }
+![entry] pub fun main() { var c = C { n: 6 }; exit(first::<C>(c.&uniq, 0)); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait P { type Out; fun get(&self) -> Self::Out; }
+trait Q: P { fun q(&self) -> i32; }
+struct A { n: i32; }
+impl A: P { type Out = i32; fun get(&self) -> i32 { self.n } }
+impl A: Q { fun q(&self) -> i32 { 1 } }
+generic<T> reqs T: Q { fun g(x: &T) -> T::Out { x.get() } }
+![entry] pub fun main() { let a = A { n: 5 }; exit(g::<A>(a.&)); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+use core::marker::Copy;
+trait P { type Out; fun get(&self) -> Self::Out; }
+generic<T> reqs T: Copy { struct B { v: T; } impl B<T>: P { type Out = T; fun get(&self) -> T { self.v } } }
+generic<T> reqs T: P { fun g(x: &T) -> T::Out { let r: T::Out = x.get(); r } }
+![entry] pub fun main() { let b = B::<u8> { v: 8 }; let r: u8 = g::<B<u8>>(b.&); exit(r as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0033",
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; fun get(&self) -> Self::Out; }
+struct A { n: i32; }
+impl A: Shape { type Out = i32; fun get(&self) -> i32 { self.n } }
+generic<T> reqs T: Shape { fun g(x: &T) -> T::Out { x.get() } }
+![entry] pub fun main() { let a = A { n: 5 }; exit(g(a.&)); }
+"#,
+		),
+		(
+			"E0007",
+			r#"
+![C] fun exit(code: i32);
+trait Shape { type Out; }
+generic<T> reqs T: Shape { fun g(x: &T) -> T::Nope { x.get() } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E0007",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun g(x: &T) -> T::Out { x.get() } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E00a3",
+			r#"
+![C] fun exit(code: i32);
+trait P { type Out; }
+trait Q { type Out; }
+generic<T> reqs T: P + Q { fun g(x: &T) -> T::Out { ret 1; } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+trait P { type Out; fun get(&self) -> Self::Out; }
+struct A { n: i32; }
+impl A: P { type Out = i32; fun get(&self) -> i32 { self.n } }
+generic<T> reqs T: P { fun g(x: &T) -> T::Out { 5 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_references_and_parts_after_a_move() {
+	let env = QwTestEnv::new("references_and_parts_after_a_move");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+struct P { n: i32; }
+![entry] pub fun main() { let a = P { n: 1 }; let b = P { n: 2 }; var r = a.&; let k = r.n.&; r = b.&; exit(k.^ + r.n); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+struct L { v: i32; n: ^L; }
+struct M { v: i32; n: &M2; }
+struct M2 { v: i32; }
+![entry] pub fun main() { let c = M2 { v: 2 }; let b = M { v: 4, n: c.& }; var r = b.&; let q = r.n; r = b.&; exit(q.v + r.v); }
+"#,
+		),
+		(
+			21,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+struct Q { a: D; b: D; }
+struct P { q: Q; }
+fun t(d: D) {}
+![entry] pub fun main() { { let p = P { q: Q { a: D { v: 2 }, b: D { v: 1 } } }; t(p.q.a); t(p.q.b); } exit(N); }
+"#,
+		),
+		(
+			2,
+			r#"
+![C] fun exit(code: i32);
+struct D { v: i32; }
+struct Q { a: D; b: D; }
+fun t(d: D) {}
+fun u(q: Q) -> i32 { q.a.v }
+![entry] pub fun main() { var q = Q { a: D { v: 9 }, b: D { v: 1 } }; t(q.a); q.a = D { v: 2 }; exit(u(q)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}

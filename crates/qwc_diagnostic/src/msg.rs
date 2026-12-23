@@ -432,6 +432,10 @@ pub const INDEX_X_IS_OUT_OF_BOUNDS_OF_X: CodedMsg = CodedMsg::new(
 	"index {} is out of bounds for an array of {} elements",
 );
 pub const X_IS_PRIVATE: CodedMsg = CodedMsg::new(0x00a2, "`{}` is private");
+pub const MORE_THAN_ONE_TRAIT_OF_X_HAS_X: CodedMsg = CodedMsg::new(
+	0x00a3,
+	"more than one trait of `{}` has an associated type `{}`",
+);
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

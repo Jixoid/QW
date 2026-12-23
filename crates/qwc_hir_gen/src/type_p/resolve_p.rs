@@ -145,10 +145,55 @@ pub fn low_path(
 		}
 	}
 
+	if let Some(ty) = low_assoc_path(ctx, sum, it, &segment)? {
+		return Status::Success(ty);
+	}
+
 	let (kind, lscp, _) = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods)
 		.resolve_path(sum, &segment)?
 		.get_k();
 	low_resolved(ctx, sum, it, kind, lscp)
+}
+
+
+/// `T::Out`: the start of the path names a type, the rest associated types.
+fn low_assoc_path(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Type,
+	segments: &[Ident],
+) -> Status<Option<hir::TypeId>> {
+	use resolve::{ScopeKind::*, ScopeKindAst, ScopeKindHir};
+
+	let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
+	let start = (1..segments.len()).find_map(|len| {
+		let found = resolver.resolve_path(&mut Summary::new(), &segments[..len]);
+		let (kind, lscp, _) = found.ok()?.get_k();
+		let is_type = matches!(
+			kind,
+			Ast(ScopeKindAst::Type(_) | ScopeKindAst::TypeParam(..) | ScopeKindAst::AssocType(..))
+				| Hir(ScopeKindHir::Type(_))
+		);
+		is_type.then_some((len, kind, lscp))
+	});
+	let Some((len, kind, lscp)) = start else {
+		return Status::Success(None);
+	};
+
+	let mut ty = low_resolved(ctx, sum, it, kind, lscp)?;
+	for &name in &segments[len..] {
+		let Some(found) = crate::Bounds::assoc_named(ctx, sum, ty, name)? else {
+			ret_err!(
+				sum,
+				Message::error(
+					NOT_FOUND_IN_SCOPE.args(&[name.str(ctx.far), &ctx.type_name(sum, ty)]),
+					Label::new_pos(name)
+				)
+			);
+		};
+		ty = found;
+	}
+	Status::Success(Some(ty))
 }
 
 

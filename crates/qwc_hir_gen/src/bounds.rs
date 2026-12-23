@@ -882,6 +882,87 @@ impl Bounds {
 		found
 	}
 
+	/// The associated type `idx` of `trait_ty` for `self_ty`, which stays open for a parameter.
+	fn project(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		self_ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+		idx: u32,
+	) -> hir::TypeId {
+		if let Some(ty) = Self::assoc(ctx, sum, self_ty, trait_ty, idx) {
+			return ty;
+		}
+		let owner = ctx.tin.ty_trait_from(ctx.cre, self_ty, trait_ty);
+		hir::Type {
+			kind: hir::TypeKind::AssociatedType {
+				trait_ty: owner,
+				idx,
+			},
+			layout: hir::Layout::STATIC,
+			attr: TypeAttr::empty(),
+		}
+		.push(ctx.cre)
+	}
+
+	/// The type `ty::name`, by a requirement on the parameter `ty` or an impl of the type `ty`.
+	pub fn assoc_named(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		name: ast::Ident,
+	) -> Status<Option<hir::TypeId>> {
+		let traits: Vec<hir::TypeId> = if Self::is_param(ctx, ty) {
+			Self::of(ctx, ty).iter().map(|b| b.trait_ty).collect()
+		} else {
+			Self::traits_of(ctx, sum, ty)
+		};
+
+		let mut found: Vec<(hir::TypeId, u32)> = vec![];
+		for trait_ty in traits {
+			let idx = Self::assoc_names(ctx, trait_ty)
+				.iter()
+				.position(|&n| n == name.sid());
+			if let Some(idx) = idx
+				&& !found.iter().any(|&(of, _)| Self::same(ctx, of, trait_ty))
+			{
+				found.push((trait_ty, idx as u32));
+			}
+		}
+		match found[..] {
+			[] => Success(None),
+			[(trait_ty, idx)] => Success(Some(Self::project(ctx, sum, ty, trait_ty, idx))),
+			_ => ret_err!(
+				sum,
+				Message::error(
+					MORE_THAN_ONE_TRAIT_OF_X_HAS_X.args(&[&ctx.type_name(sum, ty), name.str(ctx.far)]),
+					Label::new_pos(name)
+				)
+			),
+		}
+	}
+
+	/// The traits the type `ty` implements.
+	fn traits_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Vec<hir::TypeId> {
+		let mut bases = vec![];
+		let written = ctx.type_impls.values().flat_map(|m| m.traits.keys());
+		let loaded = ctx.imods.iter().flat_map(|&cid| {
+			let krate = ctx.ideps.get(cid);
+			let of = |item: hir::ItemId| match krate.get(item).kind {
+				hir::ItemKind::Impl { trait_ty, .. } => trait_ty,
+				_ => None,
+			};
+			krate.impl_items().into_iter().filter_map(of)
+		});
+		for of in written.copied().chain(loaded) {
+			if !Self::assoc_names(ctx, of).is_empty() && !bases.contains(&of) {
+				bases.push(of);
+			}
+		}
+		bases.retain(|&of| Self::find_impl(ctx, sum, ty, of).is_some());
+		bases
+	}
+
 	/// `ty` of the declaration of `trait_ty`, with `Self` and its associated types those of
 	/// `self_ty`.
 	fn for_self(
@@ -897,19 +978,7 @@ impl Bounds {
 		let kind = match it.kind {
 			K::GenericSelfType => return self_ty,
 			K::AssociatedType { idx, .. } => {
-				if let Some(ty) = Self::assoc(ctx, sum, self_ty, trait_ty, idx) {
-					return ty;
-				}
-				let owner = ctx.tin.ty_trait_from(ctx.cre, self_ty, trait_ty);
-				return hir::Type {
-					kind: K::AssociatedType {
-						trait_ty: owner,
-						idx,
-					},
-					layout: hir::Layout::STATIC,
-					attr: TypeAttr::empty(),
-				}
-				.push(ctx.cre);
+				return Self::project(ctx, sum, self_ty, trait_ty, idx);
 			}
 
 			K::Ref {

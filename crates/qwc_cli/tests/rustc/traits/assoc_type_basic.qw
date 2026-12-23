@@ -1,6 +1,5 @@
 //@ from: tests/ui/associated-types/associated-types-basic.rs
 //@ run
-//@ known-bug: `X::T` cannot be named in a signature
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }
