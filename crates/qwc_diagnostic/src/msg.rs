@@ -391,6 +391,8 @@ pub const SIMD_INVALID_OP: CodedMsg = CodedMsg::new(
 	0x0093,
 	"SIMD operation `{}` is not valid for vector type `{}`",
 );
+pub const REPEATED_VALUE_IS_NOT_COPY: CodedMsg =
+	CodedMsg::new(0x0094, "a repeated value must be `Copy`");
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(
@@ -430,6 +432,7 @@ pub const REMOVE_TYPE_ARGUMENTS_SAME_GENERIC: CodedMsg = CodedMsg::new_str(
 );
 pub const USE_TURBOFISH_FOR_TYPE_ARGUMENTS: CodedMsg =
 	CodedMsg::new_str("in expressions, type arguments are written with `::<...>`");
+pub const WRITE_TYPE_ARGUMENTS: CodedMsg = CodedMsg::new_str("write its type arguments");
 pub const CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION: CodedMsg =
 	CodedMsg::new_str("cannot use generic type without specialization");
 pub const YOU_MIGHT_HAVE_MEANT_TO_BREAK_THE_LOOP: CodedMsg =

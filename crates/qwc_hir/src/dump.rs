@@ -1044,6 +1044,18 @@ impl DumpHandler for Expr {
 				)?;
 			}
 			ExprKind::AtomicFence(order) => write!(f, "{}{order:?}()", kw("atomic.fence."))?,
+			ExprKind::Repeat { items, count } => {
+				write!(f, "{}", punct("["))?;
+				for (i, item) in ctx.extra_get(items).into_iter().enumerate() {
+					if i > 0 {
+						write!(f, "{} ", punct(","))?;
+					}
+					item.dump(ctx, f, indent)?;
+				}
+				write!(f, "{} ", punct(";"))?;
+				count.dump(ctx, f, indent)?;
+				write!(f, "{}", punct("]"))?;
+			}
 			ExprKind::Simd { op, args, .. } => {
 				write!(f, "simd.{op:?}(")?;
 				for (i, a) in ctx.extra_get(args).into_iter().enumerate() {

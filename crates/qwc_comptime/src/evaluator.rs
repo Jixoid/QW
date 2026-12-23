@@ -213,26 +213,9 @@ impl GetConst for Const {
 	}
 
 	fn get_u64(self, sum: &mut Summary) -> Status<u64> {
-		let val = match self {
-			Const::U8(v) => v as u64,
-			Const::U16(v) => v as u64,
-			Const::U32(v) => v as u64,
-			Const::U64(v) => v,
-
-			Const::I8(v) if v >= 0 => v as u64,
-			Const::I16(v) if v >= 0 => v as u64,
-			Const::I32(v) if v >= 0 => v as u64,
-			Const::I64(v) if v >= 0 => v as u64,
-
-			Const::Int { bits, signed, val }
-				if Const::sign_extend(bits, signed, val) >= 0 && val <= u64::MAX as u128 =>
-			{
-				val as u64
-			}
-
-			_ => ret_err!(sum, Message::fatal(ICE_UNSUPPORTED_FEATURE)),
-		};
-
-		Status::Success(val)
+		match u64::try_from(self.get_u128(sum)?) {
+			Ok(val) => Status::Success(val),
+			Err(_) => ret_err!(sum, Message::error_nopos(CANNOT_CONVERT_TO_INT)),
+		}
 	}
 }

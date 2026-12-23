@@ -10,34 +10,46 @@
 
 use itertools::Itertools;
 use qwc_ast as ast;
-use qwc_hir::{self as hir, LangKey};
-use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
+use qwc_hir::{self as hir, LangKey, PushOkApi};
+use qwc_diagnostic::{Applicability, Label, Message, Status, Suggestion, Summary, msg::*, ret_err};
+use qwc_resolve::{self as resolve, Resolver};
 
-use crate::{Ctx, FunCtx, Specialization, TypeLow};
+use crate::{Ctx, FunCtx, ItemLow, Specialization, TypeLow};
 
 
 pub fn low_specialize(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	it: &ast::Type,
-	base: ast::TypeId,
+	base_id: ast::TypeId,
 	args: ast::AnyRng,
 ) -> Status<hir::TypeId> {
-	let base = TypeLow::low_allow_generic(ctx, sum, base)?;
+	let base = TypeLow::low_allow_generic(ctx, sum, base_id)?;
 
-	let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(base).kind else {
-		ret_err!(
-			sum,
-			Message::error(
-				TYPE_X_DOES_NOT_HAVE_A_GENERIC.args(&[&ctx.type_name(sum, base)]),
-				Label::new_pos(it.pos)
-			)
-		)
+	let (generic, kind) = match ctx.get(base).kind {
+		hir::TypeKind::GenericRaw { generic, kind } => (generic, kind),
+		_ => match TypeLow::own_block(ctx, base_id) {
+			Some(block) => {
+				let generic = ItemLow::generic_header(ctx, sum, block)?;
+				ctx.cmap.generic_types.insert(base, generic);
+				(generic, base)
+			}
+			None => ret_err!(
+				sum,
+				Message::error(
+					TYPE_X_DOES_NOT_HAVE_A_GENERIC.args(&[&ctx.type_name(sum, base)]),
+					Label::new_pos(it.pos)
+				)
+			),
+		},
 	};
 
 	let received = ctx.src.extra_any_get(args).collect_vec();
 	let fctx = FunCtx::new_const(it.pos);
 	let args = Specialization::low_args(ctx, sum, &fctx, generic, &received, it.pos)?;
+	if Specialization::is_identity(ctx, generic, &args) {
+		return Status::Success(kind);
+	}
 	let spec = Specialization::spec_type(ctx, sum, generic, &args, kind);
 
 	TypeLow::check_elements(ctx, sum, spec, &args, it.pos)?;
@@ -269,6 +281,192 @@ pub fn low_sam(
 }
 
 impl TypeLow {
+	pub(crate) fn note_generic_blocks(
+		ctx: &mut Ctx,
+		items: ast::ItemRng,
+		block: Option<ast::ItemId>,
+	) {
+		for id in ctx.src.extra_get(items) {
+			if let Some(block) = block {
+				ctx.cmap.generic_blocks.insert(id, block);
+			}
+			match ctx.src.get(id).kind {
+				ast::ItemKind::Module(rng) | ast::ItemKind::ModuleFile(rng, ..) => {
+					Self::note_generic_blocks(ctx, rng, None)
+				}
+				ast::ItemKind::Generic { ctn, .. } => Self::note_generic_blocks(ctx, ctn, Some(id)),
+				_ => {}
+			}
+		}
+	}
+
+	/// What the name `id` stands for, without reporting an unknown one.
+	fn named_kind(
+		ctx: &Ctx,
+		id: ast::TypeId,
+	) -> Option<resolve::ScopeKind> {
+		let mut scratch = Summary::new();
+		let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
+		let found = match ctx.src.get(id).kind {
+			ast::TypeKind::Nick(ident) => resolver.lookup(&mut scratch, ident),
+			ast::TypeKind::Path(rng) => {
+				let names = ctx
+					.src
+					.extra_get(rng)
+					.map(|id| match ctx.src.get(id).kind {
+						ast::TypeKind::Nick(ident) => Some(ident),
+						_ => None,
+					})
+					.collect::<Option<Vec<_>>>()?;
+				resolver.resolve_path(&mut scratch, &names)
+			}
+			_ => return None,
+		};
+		match found {
+			Status::Success(found) => Some(found.get_k().0),
+			Status::Fail => None,
+		}
+	}
+
+	/// The enclosing `generic` block, when `id` names a type written in it.
+	fn own_block(ctx: &Ctx, id: ast::TypeId) -> Option<ast::ItemId> {
+		match Self::named_kind(ctx, id)? {
+			resolve::ScopeKind::Ast(resolve::ScopeKindAst::Type(item)) => {
+				ctx.cmap.generic_blocks.get(&item).copied()
+			}
+			_ => None,
+		}
+	}
+
+	/// The generic whose block declares the type `template`.
+	pub(crate) fn generic_of_template(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		template: hir::TypeId,
+	) -> Status<Option<hir::ItemId>> {
+		let block = ctx.cmap.generic_blocks.iter().find_map(|(item, &block)| {
+			let ast::ItemKind::ItemTy(_) = ctx.src.get(*item).kind else {
+				return None;
+			};
+			let hir_item = (*ctx.cmap.cache_item.get(item)?)?;
+			matches!(ctx.get(hir_item).kind, hir::ItemKind::Using { kind } if kind == template)
+				.then_some(block)
+		});
+		let Some(block) = block else {
+			return Status::Success(None);
+		};
+		let generic = ItemLow::generic_header(ctx, sum, block)?;
+		ctx.cmap.generic_types.insert(template, generic);
+		Status::Success(Some(generic))
+	}
+
+	/// The value parameter `id` names: `N` alone parses as a type.
+	pub(crate) fn low_value_param(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::TypeId,
+	) -> Status<Option<hir::ExprId>> {
+		let Some(resolve::ScopeKind::Ast(resolve::ScopeKindAst::ExprParam(block, idx, _))) =
+			Self::named_kind(ctx, id)
+		else {
+			return Status::Success(None);
+		};
+		let generic = ItemLow::generic_header(ctx, sum, block)?;
+		let hir::Thing::NamedType(_, ety) = Specialization::params(ctx, generic)[idx as usize] else {
+			unreachable!()
+		};
+		let expr = hir::Expr {
+			kind: hir::ExprKind::GenericExpr { generic, idx },
+			category: hir::ExprCategory::RValue,
+			pos: ctx.src.get(id).pos,
+			ety,
+		}
+		.push(ctx.cre);
+		Status::Success(Some(expr))
+	}
+
+	pub(crate) fn missing_args<T>(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		id: ast::TypeId,
+		args: &str,
+	) -> Status<T> {
+		let pos = ctx.src.get(id).pos;
+		let text = pos.str(ctx.far);
+		ret_err!(
+			sum,
+			Message::error(
+				GENERIC_X_REQUIRES_TYPE_ARGUMENTS.args(&[text]),
+				Label::new_pos(pos)
+			) + Suggestion::new(
+				WRITE_TYPE_ARGUMENTS,
+				Applicability::MaybeIncorrect,
+				format!("{text}<{args}>"),
+				Label::new_pos(pos)
+			)
+		)
+	}
+
+	/// An impl names the parameters it is generic over, also for the types of its own block.
+	pub(crate) fn check_impl_header(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		type_ty: ast::TypeId,
+		trait_ty: Option<ast::TypeId>,
+	) -> Status<()> {
+		Self::check_header_type(ctx, sum, type_ty)?;
+		match trait_ty {
+			Some(trait_ty) => Self::check_header_type(ctx, sum, trait_ty),
+			None => Status::Success(()),
+		}
+	}
+
+	fn check_header_type(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<()> {
+		use ast::TypeKind as K;
+
+		match ctx.src.get(id).kind {
+			K::Nick(_) | K::Path(_) => {
+				let Some(block) = Self::own_block(ctx, id) else {
+					return Status::Success(());
+				};
+				let generic = ItemLow::generic_header(ctx, sum, block)?;
+				let names = Specialization::params(ctx, generic)
+					.iter()
+					.map(|param| match *param {
+						hir::Thing::Name(name)
+						| hir::Thing::NamedType(name, _)
+						| hir::Thing::DefaultType(name, _) => ctx.sin.str(name),
+						_ => unreachable!(),
+					})
+					.join(", ");
+				Self::missing_args(ctx, sum, id, &names)
+			}
+			K::Ptr { kind, .. }
+			| K::Ref { kind, .. }
+			| K::Vector(kind, _)
+			| K::VScale(kind)
+			| K::Array(kind, _)
+			| K::Slice(kind)
+			| K::Range(kind)
+			| K::Option(kind) => Self::check_header_type(ctx, sum, kind),
+			K::TupleAnon(items) => {
+				for item in ctx.src.extra_get(items) {
+					Self::check_header_type(ctx, sum, item)?;
+				}
+				Status::Success(())
+			}
+			K::Spec { args, .. } => {
+				for arg in ctx.src.extra_any_get(args) {
+					if arg.kind() == ast::id::NodeKind::Type {
+						Self::check_header_type(ctx, sum, ast::TypeId::from_any(arg))?;
+					}
+				}
+				Status::Success(())
+			}
+			_ => Status::Success(()),
+		}
+	}
+
 	/// The components of a vector or matrix are scalars.
 	pub fn check_elements(
 		ctx: &mut Ctx,

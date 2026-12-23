@@ -801,6 +801,21 @@ fn store_place(
 	Success(())
 }
 
+fn eval_operands(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	ops: &[hmir::Operand],
+) -> Status<Vec<Value>> {
+	let mut vals = Vec::with_capacity(ops.len());
+	for op in ops {
+		let val = eval_operand(ctx, sum, fbld, local_hir_tys, op)?;
+		vals.push(val.unwrap_or(Value::Const(lir::Const::Unit)));
+	}
+	Success(vals)
+}
+
 fn eval_operand(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
@@ -871,26 +886,8 @@ fn eval_rvalue(
 				Success(Some(fbld.build_load(slot, shape.ty())))
 			}
 			hmir::AggregateKind::Array => {
-				let arr_ty = TypeLow::low(ctx, sum, *ty)?;
-				let elem_hir_ty = match ctx.get(*ty).kind {
-					hir::TypeKind::Array(e, _) => e,
-					_ => unreachable!(),
-				};
-				let elem_lir_ty = TypeLow::low(ctx, sum, elem_hir_ty)?;
-				let slot = fbld.build_alloca(arr_ty);
-				for (i, op) in operands.iter().enumerate() {
-					let v = eval_operand(ctx, sum, fbld, local_hir_tys, op)?
-						.unwrap_or(Value::Const(lir::Const::Unit));
-					let eptr = fbld
-						.emit(lir::Expr::Gep {
-							target: slot,
-							kind: arr_ty,
-							idx: i as u32,
-						})
-						.unwrap();
-					fbld.build_store(eptr.into(), elem_lir_ty, v);
-				}
-				Success(Some(fbld.build_load(slot, arr_ty)))
+				let vals = eval_operands(ctx, sum, fbld, local_hir_tys, operands)?;
+				Success(Some(ExprLow::build_seq(ctx, sum, fbld, *ty, vals)?))
 			}
 			hmir::AggregateKind::Struct | hmir::AggregateKind::Tuple => {
 				let agg_ty = TypeLow::low(ctx, sum, *ty)?;
@@ -1579,6 +1576,10 @@ fn eval_op(
 				fail_order,
 			};
 			Success(Some(atomic.emit(ctx, fbld, kind, vals[0], &vals[1..])))
+		}
+		hir::ExprKind::Repeat { .. } => {
+			let vals = eval_operands(ctx, sum, fbld, local_hir_tys, ops)?;
+			Success(Some(ExprLow::build_seq(ctx, sum, fbld, it.ety, vals)?))
 		}
 		hir::ExprKind::Simd { op, vec_ty, .. } => {
 			let mut vals = Vec::with_capacity(ops.len());

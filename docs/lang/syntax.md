@@ -242,7 +242,7 @@ ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing ImplMember* '}' Spa
 ImplMember    <- Attributes? Visibility? ( StructFunc / PropDecl )
 ```
 
-An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box`, `impl Box<T>`, `impl [T]`, `impl &[T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
+An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box<T>`, `impl [T]`, `impl &[T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
 
 ### Properties (`prop`)
 ```peg

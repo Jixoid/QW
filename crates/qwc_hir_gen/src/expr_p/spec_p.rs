@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 	ret_err,
 };
 
-use crate::{Ctx, ExprLow, FunCtx, Specialization};
+use crate::{Ctx, ExprLow, FunCtx, Specialization, TypeLow};
 
 
 pub fn low_specialize(
@@ -40,14 +40,18 @@ pub fn low_specialize(
 	let (generic, kind_target) = match ctx.cre.get(callee).kind {
 		hir::ExprKind::GenericRaw { generic, kind } => (generic, KindTarget::Expr(kind)),
 		hir::ExprKind::TypeOf { kind } => {
-			let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(kind).kind else {
-				ret_err!(
-					sum,
-					Message::error(
-						EXPECTED_BUT_FOUND.args(&["generic", "type"]),
-						Label::new_pos(it.pos)
-					)
-				);
+			let (generic, kind) = match ctx.get(kind).kind {
+				hir::TypeKind::GenericRaw { generic, kind } => (generic, kind),
+				_ => match TypeLow::generic_of_template(ctx, sum, kind)? {
+					Some(generic) => (generic, kind),
+					None => ret_err!(
+						sum,
+						Message::error(
+							EXPECTED_BUT_FOUND.args(&["generic", "type"]),
+							Label::new_pos(it.pos)
+						)
+					),
+				},
 			};
 			(generic, KindTarget::Type(kind))
 		}
@@ -75,8 +79,12 @@ pub fn low_specialize(
 	let spec = match kind_target {
 		KindTarget::Expr(expr) => Specialization::spec_expr(ctx, sum, generic, &args, expr),
 		KindTarget::Type(kind) => {
-			let spec = Specialization::spec_type(ctx, sum, generic, &args, kind);
-			crate::TypeLow::check_elements(ctx, sum, spec, &args, it.pos)?;
+			let spec = if Specialization::is_identity(ctx, generic, &args) {
+				kind
+			} else {
+				Specialization::spec_type(ctx, sum, generic, &args, kind)
+			};
+			TypeLow::check_elements(ctx, sum, spec, &args, it.pos)?;
 
 			hir::Expr {
 				kind: hir::ExprKind::TypeOf { kind: spec },

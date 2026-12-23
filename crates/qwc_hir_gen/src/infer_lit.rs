@@ -14,6 +14,7 @@ use qwc_arena::Files;
 use qwc_diagnostic::{Label, Message, Span, Summary, msg::*};
 use qwc_hir::{self as hir, Const, Deps, PrimTypes};
 use rustc_apfloat::ieee;
+use rustc_hash::FxHashMap;
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,9 @@ pub struct LitInferTable {
 	vars: Vec<LitVarEntry>,
 	pub int_lits: Vec<PendingIntLit>,
 	pub float_lits: Vec<PendingFloatLit>,
+	/// Types of `[..]` literals that are arrays unless a vector is expected.
+	open_seqs: Vec<hir::TypeId>,
+	seqs: FxHashMap<hir::TypeId, hir::TypeId>,
 }
 
 impl LitInferTable {
@@ -90,6 +94,45 @@ impl LitInferTable {
 			LitVarEntry::Root { resolved, .. } => resolved,
 			LitVarEntry::Link(_) => unreachable!(),
 		}
+	}
+
+	pub fn new_seq(&mut self, ty: hir::TypeId) {
+		self.open_seqs.push(ty);
+	}
+
+	pub fn is_open_seq(&self, ty: hir::TypeId) -> bool {
+		self.open_seqs.contains(&ty)
+	}
+
+	pub fn seq_mark(&self) -> usize {
+		self.open_seqs.len()
+	}
+
+	/// The literals made since `mark` stay arrays.
+	pub fn close_seqs(&mut self, mark: usize) {
+		self.open_seqs.truncate(mark);
+	}
+
+	/// The literal type `ty` becomes `target`.
+	pub fn bind_seq(&mut self, ty: hir::TypeId, target: hir::TypeId) {
+		self.open_seqs.retain(|&seq| seq != ty);
+		self.seqs.insert(ty, target);
+	}
+
+	/// Two literals of one type: the second follows the first, and both are arrays if one is.
+	pub fn unify_seqs(&mut self, a: hir::TypeId, b: hir::TypeId) {
+		if self.is_open_seq(a) && self.is_open_seq(b) {
+			self.bind_seq(b, a);
+		} else {
+			self.open_seqs.retain(|&seq| seq != a && seq != b);
+		}
+	}
+
+	pub fn resolve_seq(&self, mut ty: hir::TypeId) -> hir::TypeId {
+		while let Some(&target) = self.seqs.get(&ty) {
+			ty = target;
+		}
+		ty
 	}
 
 	/// Unifies two inference variables of the same kind.
@@ -261,6 +304,10 @@ pub fn zonk_krate(
 				));
 			}
 		}
+	}
+
+	for &ty in table.seqs.keys() {
+		cre.get_mut(ty).kind = get_type_kind(cre, ideps, table.resolve_seq(ty));
 	}
 
 	// Replace all InferInt / InferFloat types in-place with concrete TypeKinds

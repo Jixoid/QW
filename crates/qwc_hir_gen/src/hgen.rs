@@ -140,6 +140,8 @@ pub struct CacheMap {
 	/// once all its items are lowered.
 	pub(crate) generic_items: FxHashMap<hir::ItemId, hir::ItemId>,
 	pub(crate) generic_types: FxHashMap<hir::TypeId, hir::ItemId>,
+	/// The generic block each item written in one belongs to.
+	pub(crate) generic_blocks: FxHashMap<ast::ItemId, ast::ItemId>,
 	/// The scope each impl is declared in; an impl lowered from a lookup elsewhere takes it.
 	pub(crate) impl_containers: FxHashMap<ast::ItemId, ast::AnyId>,
 	pub(crate) scope_paths: FxHashMap<ast::AnyId, hir::DefPathId>,
@@ -280,10 +282,16 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::InferInt(v) | hir::TypeKind::InferFloat(v) => {
 				self.cmap.lit_infer.borrow_mut().resolve(v).unwrap_or(ty)
 			}
+			hir::TypeKind::Array(..) => self.cmap.lit_infer.borrow().resolve_seq(ty),
 			_ => ty,
 		}
 	}
 
+
+	fn len_name(&self, len: hir::ExprId) -> String {
+		crate::specialize::const_count(self, len)
+			.map_or_else(|| "_".to_string(), |n| n.to_string())
+	}
 
 	pub fn poit<T: hir::HirKind + hir::GetApi<T> + PathApi>(&self, id: hir::HirId<T>) -> HPoit {
 		HPoit::new(self.cre, self.ideps, self.sin, self.get(id).path())
@@ -363,7 +371,6 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 		if let Some(name) = self.lang_type_name(sum, id) {
 			return name;
 		}
-		let eval = Evaluator::new(self.cre);
 
 		let it = self.get(id);
 
@@ -385,11 +392,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				};
 				self.sin.str(name).to_string()
 			}
-			hir::TypeKind::GenericRaw { generic, kind } => format!(
-				"<raw <{}>::{}>",
-				self.poit(generic),
-				self.type_name(sum, kind)
-			),
+			hir::TypeKind::GenericRaw { kind, .. } => self.type_name(sum, kind),
 			hir::TypeKind::GenericSelfType => "Self".to_string(),
 			hir::TypeKind::AssociatedType { trait_ty, idx } => {
 				format!("{}::<{}>", self.type_name(sum, trait_ty), idx)
@@ -465,22 +468,14 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			// Vector
 			hir::TypeKind::VScale(sub) => format!("[{} *]", self.type_name(sum, sub)),
 			hir::TypeKind::Vector(sub, len) => {
-				let n = if let hir::ExprKind::GenericExpr { .. } = self.get(len).kind {
-					"_".to_string()
-				} else {
-					eval.eval(sum, len).unwrap().get_u64(sum).unwrap().to_string()
-				};
+				let n = self.len_name(len);
 				format!("[{} * {n}]", self.type_name(sum, sub))
 			}
 
 			// Array
 			hir::TypeKind::Slice(sub) => format!("[{}]", self.type_name(sum, sub)),
 			hir::TypeKind::Array(sub, len) => {
-				let n = if let hir::ExprKind::GenericExpr { .. } = self.get(len).kind {
-					"_".to_string()
-				} else {
-					eval.eval(sum, len).unwrap().get_u64(sum).unwrap().to_string()
-				};
+				let n = self.len_name(len);
 				format!("[{}; {n}]", self.type_name(sum, sub))
 			}
 
@@ -700,6 +695,7 @@ impl<'ast, 'imod> HGen {
 			generic_headers: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),
+			generic_blocks: FxHashMap::default(),
 			impl_containers: FxHashMap::default(),
 			scope_paths: FxHashMap::default(),
 		};
@@ -903,6 +899,7 @@ impl<'ast, 'imod> HGen {
 		let mut type_impls: FxHashMap<hir::TypeId, TypeMethods> = FxHashMap::default();
 
 		if let ast::ItemKind::Krate(rng) = ctx.src.get(ctx.src.root().unwrap()).kind {
+			TypeLow::note_generic_blocks(ctx, rng, None);
 			ItemLow::traits_first(ctx, sum, rng);
 		}
 
@@ -920,6 +917,9 @@ impl<'ast, 'imod> HGen {
 			let lscp = ctx.scp.get(&container).unwrap();
 			let ctx = ctx!(lscp -> ctx);
 
+			if TypeLow::check_impl_header(ctx, sum, type_ty, trait_ty).is_fail() {
+				continue;
+			}
 			let type_ty = match TypeLow::low(ctx, sum, type_ty) {
 				Success(v) => v,
 				Fail => continue,

@@ -10,7 +10,7 @@
 
 use itertools::{Itertools, izip};
 use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
-use qwc_comptime::Evaluator;
+use qwc_comptime::{Evaluator, GetConst};
 use qwc_hir::{self as hir, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
 
@@ -43,6 +43,35 @@ impl<'a> Specialization<'a> {
 			unreachable!()
 		};
 		ctx.extra_get(args).map(|id| *ctx.get(id)).collect()
+	}
+
+	/// The parameter `N` of a braced argument `{N}`, which a pattern can bind.
+	fn unbraced(ctx: &Ctx, expr: hir::ExprId) -> hir::ExprId {
+		if let hir::ExprKind::Block {
+			stmt,
+			expr: Some(inner),
+		} = ctx.cre.get(expr).kind
+			&& stmt.count() == 0
+			&& matches!(ctx.cre.get(inner).kind, hir::ExprKind::GenericExpr { .. })
+		{
+			return inner;
+		}
+		expr
+	}
+
+	/// Whether `args` are the parameters of `generic` themselves, in order.
+	pub fn is_identity(ctx: &Ctx, generic: hir::ItemId, args: &[hir::AnyId]) -> bool {
+		args.iter().enumerate().all(|(n, &arg)| match arg.kind() {
+			hir::id::NodeKind::Type => matches!(
+				ctx.get(hir::TypeId::from_any(arg)).kind,
+				hir::TypeKind::GenericType { generic: g, idx } if g == generic && idx as usize == n
+			),
+			hir::id::NodeKind::Expr => matches!(
+				ctx.get(hir::ExprId::from_any(arg)).kind,
+				hir::ExprKind::GenericExpr { generic: g, idx } if g == generic && idx as usize == n
+			),
+			_ => false,
+		})
 	}
 
 	pub fn all_defaulted(ctx: &Ctx, generic: hir::ItemId) -> bool {
@@ -101,7 +130,7 @@ impl<'a> Specialization<'a> {
 					let expr = ExprLow::low(ctx, fctx, sum, ast::ExprId::from_any(rec_id))?;
 					let expr_ty = ctx.cre.get(expr).ety;
 					TypeMatch::matches(ctx, sum, expected_ty, expr_ty, ctx.cre.get(expr).pos, None)?;
-					args.push(expr.to_any());
+					args.push(Self::unbraced(ctx, expr).to_any());
 				}
 
 				(None, ast::id::NodeKind::Expr) => {
@@ -115,8 +144,15 @@ impl<'a> Specialization<'a> {
 					);
 				}
 
-				(Some(_), ast::id::NodeKind::Type) => {
-					let pos = ctx.src.get(ast::TypeId::from_any(rec_id)).pos;
+				(Some(expected_ty), ast::id::NodeKind::Type) => {
+					let id = ast::TypeId::from_any(rec_id);
+					let pos = ctx.src.get(id).pos;
+					if let Some(expr) = TypeLow::low_value_param(ctx, sum, id)? {
+						let expr_ty = ctx.cre.get(expr).ety;
+						TypeMatch::matches(ctx, sum, expected_ty, expr_ty, pos, None)?;
+						args.push(expr.to_any());
+						continue;
+					}
 					ret_err!(
 						sum,
 						Message::error(
@@ -604,8 +640,28 @@ impl<'a> Specialization<'a> {
 			K::VariantIs { val, case } => K::VariantIs { val: e!(val), case },
 			K::VariantPayload { val, case } => K::VariantPayload { val: e!(val), case },
 
-			K::Const(hir::Const::Array(ty, rng)) => K::Const(hir::Const::Array(t!(ty), r!(rng))),
+			K::Const(hir::Const::Array(ty, rng)) => {
+				let ety = t!(it.ety);
+				Self::check_vector(ctx, sum, ety, it.pos);
+				K::Const(hir::Const::Array(t!(ty), r!(rng)))
+			}
 			K::Const(c) => K::Const(c),
+			K::Repeat { items, count } => {
+				let ety = t!(it.ety);
+				Self::check_vector(ctx, sum, ety, it.pos);
+				let mut count = e!(count);
+				if let Some(val) = const_count(ctx, count) {
+					count = hir::Expr {
+						kind: K::Const(hir::Const::U64(val)),
+						..*ctx.get(count)
+					}
+					.push(ctx.cre);
+				}
+				K::Repeat {
+					items: r!(items),
+					count,
+				}
+			}
 
 			K::Ref(x, ism) => K::Ref(e!(x), ism),
 			K::Deref(x, vol) => K::Deref(e!(x), vol),
@@ -668,11 +724,15 @@ impl<'a> Specialization<'a> {
 				}
 			}
 			K::Syscall { args } => K::Syscall { args: r!(args) },
-			K::Simd { op, vec_ty, args } => K::Simd {
-				op,
-				vec_ty: t!(vec_ty),
-				args: r!(args),
-			},
+			K::Simd { op, vec_ty, args } => {
+				let vec_ty = t!(vec_ty);
+				Self::check_vector(ctx, sum, vec_ty, it.pos);
+				K::Simd {
+					op,
+					vec_ty,
+					args: r!(args),
+				}
+			}
 			K::BoundSelfMethod { callee, this } => K::BoundSelfMethod {
 				callee: e!(callee),
 				this: e!(this),
@@ -871,6 +931,26 @@ impl<'a> Specialization<'a> {
 		new_id
 	}
 
+	/// The arguments may give a vector an element or a length it cannot have.
+	fn check_vector(ctx: &Ctx, sum: &mut Summary, ty: hir::TypeId, pos: Span) {
+		let hir::TypeKind::Vector(elem, len) = ctx.get(ty).kind else {
+			return;
+		};
+		if const_count(ctx, len) == Some(0) {
+			sum.add(Message::error(
+				INVALID_VALUE.args(&["a vector of 0 lanes"]),
+				Label::new_pos(pos),
+			));
+		}
+		if !TypeLow::is_simd_scalar(ctx, elem) {
+			let name = ctx.type_name(sum, elem);
+			sum.add(Message::error(
+				SIMD_REQUIRES_SCALAR_ELEMENT.args(&[&name]),
+				Label::new_pos(pos),
+			));
+		}
+	}
+
 	fn owns(&self, ctx: &Ctx, item: hir::ItemId) -> bool {
 		if ctx.cmap.generic_items.get(&item) == Some(&self.generic)
 			|| HiddenSpace::hidden_of(ctx, item) == Some(self.generic)
@@ -1057,6 +1137,10 @@ fn expr_key(ctx: &Ctx, id: hir::ExprId) -> String {
 		Some(c) => format!("{c:?}"),
 		None => format!("{id:?}"),
 	}
+}
+
+pub(crate) fn const_count(ctx: &Ctx, id: hir::ExprId) -> Option<u64> {
+	const_arg(ctx, id)?.get_u64(&mut Summary::new()).ok()
 }
 
 pub(crate) fn const_arg(ctx: &Ctx, id: hir::ExprId) -> Option<hir::Const> {

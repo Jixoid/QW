@@ -1806,3 +1806,23 @@ fn reference_luminance_avg() {
 		],
 	);
 }
+
+#[test]
+fn spirv_sequence_literal_vectors() {
+	let env = ShaderTestEnv::new("sequence_literal_vectors");
+	let disasm = env.compile_validate_disasm(
+		r#"
+![compute]
+pub fun cs_main() {
+	var x: f32 = 1.0;
+	let v: [f32 * 4] = [x, 2.0; 2];
+	var w: [f32 * 4] = [1.0; 4];
+	w = v;
+	let a = [x + 1.0, x; 2];
+	x = a[3];
+}
+"#,
+	);
+	assert!(disasm.contains("OpCompositeConstruct"), "{disasm}");
+	assert!(disasm.contains("OpConstantComposite"), "{disasm}");
+}

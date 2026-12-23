@@ -36,12 +36,12 @@ generic<T = f32> {
 	![lang = "type::mat4"]
 	pub struct mat4 { pub c0: vec4; pub c1: vec4; pub c2: vec4; pub c3: vec4; }
 
-	impl vec2: Copy {}
-	impl vec3: Copy {}
-	impl vec4: Copy {}
-	impl mat2: Copy {}
-	impl mat3: Copy {}
-	impl mat4: Copy {}
+	impl vec2<T>: Copy {}
+	impl vec3<T>: Copy {}
+	impl vec4<T>: Copy {}
+	impl mat2<T>: Copy {}
+	impl mat3<T>: Copy {}
+	impl mat4<T>: Copy {}
 }
 
 pub using dvec2 = vec2<f64>;

@@ -40,7 +40,9 @@ pub fn low_block(
 			break;
 		}
 
+		let seqs = ctx.cmap.lit_infer.borrow().seq_mark();
 		let hir_id = ExprLow::low(ctx, fctx, sum, id);
+		ctx.cmap.lit_infer.borrow_mut().close_seqs(seqs);
 		if hir_id.is_fail() {
 			ctx.loc.pop_scope();
 			return Status::Fail;

@@ -14,7 +14,7 @@ use qwc_diagnostic::{
 	Label, Message, Span, Summary,
 	msg::{
 		CANNOT_MOVE_OUT_OF_DROP, CANNOT_MOVE_OUT_OF_REF, LINEAR_VALUE_NOT_CONSUMED,
-		USE_OF_MOVED_VALUE, VALUE_MOVED_HERE,
+		REPEATED_VALUE_IS_NOT_COPY, USE_OF_MOVED_VALUE, VALUE_MOVED_HERE,
 	},
 };
 use qwc_hir::{self as hir, TypeKind};
@@ -534,6 +534,19 @@ fn check_rvalue(
 		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
 			for op in operands {
 				check_operand(state, op, span, hir_cre, deps, body, ty_info, sin, sum);
+			}
+			if let Rvalue::Op { expr, ops } = rv
+				&& let hir::ExprKind::Repeat { items, count } = hir_cre.get(*expr).kind
+				&& hir_cre.get(count).kind != hir::ExprKind::Const(hir::Const::U64(1))
+			{
+				for (op, item) in ops.iter().zip(hir_cre.extra_get(items)) {
+					if matches!(op, Operand::Move(_)) {
+						sum.add(Message::error(
+							REPEATED_VALUE_IS_NOT_COPY,
+							Label::new_pos(hir_cre.get(item).pos),
+						));
+					}
+				}
 			}
 		}
 		Rvalue::Ref { place, .. } | Rvalue::Reborrow { place, .. } => {

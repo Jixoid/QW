@@ -44,6 +44,14 @@ impl ExprLow {
 
 		let it = match it.kind {
 			// Const
+			Const(hir::Const::Array(_, rng)) => {
+				let vals = Self::low_items(ctx, sum, bbld, rng)?;
+				Some(Self::build_seq(ctx, sum, bbld, it.ety, vals)?)
+			}
+			Repeat { items, .. } => {
+				let vals = Self::low_items(ctx, sum, bbld, items)?;
+				Some(Self::build_seq(ctx, sum, bbld, it.ety, vals)?)
+			}
 			Const(val) => Some(Self::low_const(ctx, sum, bbld, val)?),
 			SizeOf(ty) => {
 				let mty = TypeLow::low(ctx, sum, ty)?;
@@ -517,6 +525,79 @@ impl ExprLow {
 	}
 
 
+	fn low_items(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		rng: hir::ExprRng,
+	) -> Status<Vec<Value>> {
+		let ids: Vec<_> = ctx.src.extra_get(rng).collect();
+		let mut vals = Vec::with_capacity(ids.len());
+		for id in ids {
+			vals.push(Self::low(ctx, sum, bbld, id)?.unwrap_or(mir::Const::Unit.into()));
+		}
+		Success(vals)
+	}
+
+	/// An array or a vector `ety` filled with `vals`, repeated as often as they fit.
+	pub(crate) fn build_seq(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		ety: hir::TypeId,
+		vals: Vec<Value>,
+	) -> Status<Value> {
+		let seq_ty = TypeLow::low(ctx, sum, ety)?;
+		let all_const = vals.iter().all(|v| matches!(v, Value::Const(_)));
+
+		let (elem_ty, len) = match ctx.cre.get(seq_ty).kind {
+			mir::TypeKind::Array(elem, len) => (elem, len as usize),
+			mir::TypeKind::Vector(_, len) => {
+				let args = Self::repeat_vals(ctx, vals, len as usize);
+				if all_const {
+					return Success(
+						mir::Const::Struct {
+							kind: seq_ty,
+							rng: args,
+						}
+						.into(),
+					);
+				}
+				return Success(
+					mir::Expr::Construct { kind: seq_ty, args }
+						.emit(bbld)
+						.unwrap()
+						.into(),
+				);
+			}
+			_ => unreachable!(),
+		};
+
+		if all_const {
+			let rng = Self::repeat_vals(ctx, vals, len);
+			return Success(mir::Const::Array { kind: elem_ty, rng }.into());
+		}
+
+		let slot = bbld.build_alloca(seq_ty);
+		for (i, val) in vals.into_iter().cycle().take(len).enumerate() {
+			let elem_ptr = bbld
+				.emit(mir::Expr::Gep {
+					target: slot,
+					kind: seq_ty,
+					idx: i as u32,
+				})
+				.unwrap();
+			bbld.build_store(elem_ptr.into(), elem_ty, val);
+		}
+		Success(bbld.build_load(slot, seq_ty))
+	}
+
+	fn repeat_vals(ctx: &mut Ctx, vals: Vec<Value>, len: usize) -> mir::ValueRng {
+		let ids: Vec<mir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
+		let ids: Vec<_> = ids.into_iter().cycle().take(len).collect();
+		ctx.cre.extra(&ids)
+	}
+
 	// Const
 	fn low_const(
 		ctx: &mut Ctx,
@@ -544,7 +625,7 @@ impl ExprLow {
 			F64(fp) => mir::Const::F64(fp).into(),
 			F128(fp) => mir::Const::F128(fp).into(),
 
-			Array(kind, rng) => Self::low_const_array(ctx, sum, bbld, kind, rng)?,
+			Array(..) => unreachable!("lowered with its type"),
 
 			Str(sid) => Self::low_const_str(ctx, sum, bbld, sid)?,
 		};
@@ -609,59 +690,6 @@ impl ExprLow {
 
 		Success(fat_val)
 	}
-
-	fn low_const_array(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		bbld: &mut FunBuilder,
-		kind: hir::TypeId,
-		rng: hir::ExprRng,
-	) -> Status<Value> {
-		let elem_ty = TypeLow::low(ctx, sum, kind)?;
-
-		let mut vals = Vec::new();
-		let mut all_const = true;
-
-		for id in ctx.src.extra_get(rng) {
-			let it = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
-			if !matches!(it, Value::Const(..)) {
-				all_const = false;
-			}
-			vals.push(it);
-		}
-
-		if all_const {
-			let ids: Vec<mir::ValueId> = vals
-				.into_iter()
-				.map(|v| v.push(ctx.cre) as mir::ValueId)
-				.collect();
-			let rng = ctx.cre.extra(&ids);
-			return Success(mir::Const::Array { kind: elem_ty, rng }.into());
-		}
-
-		// Runtime / non-const array literal: construct via stack slot + GEP stores
-		let arr_kind = mir::TypeKind::Array(elem_ty, vals.len() as u64);
-		let arr_ty = mir::Type {
-			kind: arr_kind,
-			layout: crate::layout::Layouter::layout(sum, &arr_kind, ctx.tin.layinfo, ctx.cre)?,
-		}
-		.push(ctx.cre);
-
-		let slot = bbld.build_alloca(arr_ty);
-		for (i, val) in vals.into_iter().enumerate() {
-			let elem_ptr = bbld
-				.emit(mir::Expr::Gep {
-					target: slot,
-					kind: arr_ty,
-					idx: i as u32,
-				})
-				.unwrap();
-			bbld.build_store(elem_ptr.into(), elem_ty, val);
-		}
-
-		Success(bbld.build_load(slot, arr_ty))
-	}
-
 
 	// MemRef
 	pub(crate) fn low_global_ref(ctx: &mut Ctx, sum: &mut Summary, item: hir::ItemId) -> Status<Value> {
@@ -1000,6 +1028,14 @@ impl ExprLow {
 			Deref(inner, _) => {
 				let ptr_val = ExprLow::low(ctx, sum, bbld, inner)?.unwrap();
 				Success(ptr_val)
+			}
+
+			_ if it.category == hir::ExprCategory::RValue => {
+				let kind = TypeLow::low(ctx, sum, it.ety)?;
+				let val = Self::low(ctx, sum, bbld, id)?.unwrap_or(mir::Const::Unit.into());
+				let slot = bbld.build_alloca(kind);
+				bbld.build_store(slot, kind, val);
+				Success(slot)
 			}
 
 			_ => panic!("unexpected lvalue expression: {:?}", it.kind),

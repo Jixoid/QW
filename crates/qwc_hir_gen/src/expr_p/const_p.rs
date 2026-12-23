@@ -10,14 +10,13 @@
 
 use std::str::FromStr;
 
-use qwc_comptime::GetConst;
 use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, Const, ExprCategory, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
 use qwc_string_interner::Sid;
 use rustc_apfloat::ieee;
 
-use crate::{Ctx, ExprLow, FunCtx, TypeMatch, type_p::int_p::IntWidth};
+use crate::{Ctx, ExprLow, FunCtx, TypeLow, TypeMatch, type_p::int_p::IntWidth};
 
 
 // ZST
@@ -434,6 +433,67 @@ pub fn low_char(
 
 
 // Array
+/// The elements of a `[..]` literal and their common type.
+fn low_items(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fctx: &FunCtx,
+	args: ast::ExprRng,
+) -> Status<(hir::ExprRng, hir::TypeId)> {
+	let mut items = vec![];
+	let mut rety: Option<hir::TypeId> = None;
+
+	for rid in ctx.src.extra_get(args) {
+		let id = ExprLow::low(ctx, fctx, sum, rid)?;
+		let ty = ctx.cre.get(id).ety;
+
+		if let Some(expected_ty) = rety {
+			TypeMatch::matches(ctx, sum, expected_ty, ty, ctx.get(id).pos, None)?;
+		} else {
+			rety = Some(ty);
+		}
+
+		items.push(id);
+	}
+
+	Status::Success((ctx.cre.extra(&items), rety.unwrap_or(ctx.prims.ty_unit)))
+}
+
+/// A `[..]` literal of `len` elements: an array, unless a vector is expected.
+fn push_seq(
+	ctx: &mut Ctx,
+	it: &ast::Expr,
+	expr: hir::ExprKind,
+	elem: hir::TypeId,
+	len: hir::ExprId,
+) -> Status<hir::ExprId> {
+	let ety = hir::Type {
+		kind: hir::TypeKind::Array(elem, len),
+		attr: TypeAttr::empty(),
+		layout: Layout::STATIC,
+	}
+	.push(ctx.cre);
+	ctx.cmap.lit_infer.borrow_mut().new_seq(ety);
+
+	hir::Expr {
+		kind: expr,
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
+}
+
+fn push_len(ctx: &mut Ctx, it: &ast::Expr, len: u64) -> hir::ExprId {
+	hir::Expr {
+		kind: hir::ExprKind::Const(Const::U64(len)),
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.prims.ty_usize,
+	}
+	.push(ctx.cre)
+}
+
 pub fn low_array(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
@@ -441,48 +501,10 @@ pub fn low_array(
 	it: &ast::Expr,
 	args: ast::ExprRng,
 ) -> Status<hir::ExprId> {
-	let (items_rng, kind) = {
-		let mut items = vec![];
-		let mut rety: Option<hir::TypeId> = None;
-
-		for rid in ctx.src.extra_get(args) {
-			let id = ExprLow::low(ctx, fctx, sum, rid)?;
-			let ty = ctx.cre.get(id).ety;
-
-			if let Some(expected_ty) = rety {
-				TypeMatch::matches(ctx, sum, expected_ty, ty, ctx.get(id).pos, None)?;
-			} else {
-				rety = Some(ty);
-			}
-
-			items.push(id);
-		}
-
-		(ctx.cre.extra(&items), rety.unwrap_or(ctx.prims.ty_unit))
-	};
-
-	let len = hir::Expr {
-		kind: hir::ExprKind::Const(Const::U32(items_rng.count())),
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety: ctx.prims.ty_usize,
-	}
-	.push(ctx.cre);
-
-	let ety = hir::Type {
-		kind: hir::TypeKind::Array(kind, len),
-		attr: TypeAttr::empty(),
-		layout: Layout::STATIC,
-	}
-	.push(ctx.cre);
-
-	hir::Expr {
-		kind: hir::ExprKind::Const(Const::Array(kind, items_rng)),
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety,
-	}
-	.push_ok(ctx.cre)
+	let (items, elem) = low_items(ctx, sum, fctx, args)?;
+	let len = push_len(ctx, it, items.count() as u64);
+	let kind = hir::ExprKind::Const(Const::Array(elem, items));
+	push_seq(ctx, it, kind, elem, len)
 }
 
 pub fn low_tuple(
@@ -527,56 +549,40 @@ pub fn low_propagate(
 	args: ast::ExprRng,
 	count: ast::ExprId,
 ) -> Status<hir::ExprId> {
-	let count_fctx = FunCtx::new_const(ctx.src.get(count).pos);
-	let count_hir = ExprLow::low(ctx, &count_fctx, sum, count)?;
-	let count_val = qwc_comptime::Evaluator::new(ctx.cre)
-		.eval(sum, count_hir)?
-		.get_u64(sum)? as usize;
+	let (count_hir, val) = TypeLow::low_count(ctx, sum, count)?;
+	let (items, elem) = low_items(ctx, sum, fctx, args)?;
+	let per_round = items.count() as u64;
 
-	let mut base_items = vec![];
-	let mut rety: Option<hir::TypeId> = None;
-
-	for rid in ctx.src.extra_get(args) {
-		let id = ExprLow::low(ctx, fctx, sum, rid)?;
-		let ty = ctx.cre.get(id).ety;
-
-		if let Some(expected_ty) = rety {
-			TypeMatch::matches(ctx, sum, expected_ty, ty, ctx.get(id).pos, None)?;
-		} else {
-			rety = Some(ty);
+	let (count, len) = match val {
+		Some(val) => {
+			let Some(len) = val.checked_mul(per_round) else {
+				ret_err!(
+					sum,
+					Message::error(
+						FIXED_VALUE_CANNOT_BE_EVALUATED,
+						Label::new_pos(ctx.src.get(count).pos)
+					)
+				);
+			};
+			(push_len(ctx, it, val), push_len(ctx, it, len))
 		}
+		None if per_round == 1 => (count_hir, count_hir),
+		None => {
+			let len = hir::Expr {
+				kind: hir::ExprKind::IntArithmetic {
+					op: hir::IntArithmeticOp::Mul,
+					flg: hir::IntArithmeticFlg::Overflow,
+					lhs: count_hir,
+					rhs: push_len(ctx, it, per_round),
+				},
+				category: ExprCategory::RValue,
+				pos: it.pos,
+				ety: ctx.prims.ty_usize,
+			}
+			.push(ctx.cre);
+			(count_hir, len)
+		}
+	};
 
-		base_items.push(id);
-	}
-
-	let kind = rety.unwrap_or(ctx.prims.ty_unit);
-	let mut items = Vec::with_capacity(base_items.len().saturating_mul(count_val));
-	for _ in 0..count_val {
-		items.extend_from_slice(&base_items);
-	}
-
-	let items_rng = ctx.cre.extra(&items);
-
-	let len = hir::Expr {
-		kind: hir::ExprKind::Const(Const::U32(items_rng.count())),
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety: ctx.prims.ty_usize,
-	}
-	.push(ctx.cre);
-
-	let ety = hir::Type {
-		kind: hir::TypeKind::Array(kind, len),
-		attr: TypeAttr::empty(),
-		layout: Layout::STATIC,
-	}
-	.push(ctx.cre);
-
-	hir::Expr {
-		kind: hir::ExprKind::Const(Const::Array(kind, items_rng)),
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety,
-	}
-	.push_ok(ctx.cre)
+	push_seq(ctx, it, hir::ExprKind::Repeat { items, count }, elem, len)
 }

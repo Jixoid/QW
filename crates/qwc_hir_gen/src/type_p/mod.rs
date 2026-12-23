@@ -42,7 +42,11 @@ impl TypeLow {
 	/// A bare generic whose parameters all have defaults becomes its default instance
 	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: ast::TypeId) -> Status<hir::TypeId> {
 		let ty = Self::low_allow_generic(ctx, sum, id)?;
-		Status::Success(Self::apply_defaults(ctx, sum, ty))
+		let ty = Self::apply_defaults(ctx, sum, ty);
+		if matches!(ctx.get(ty).kind, hir::TypeKind::GenericRaw { .. }) {
+			return Self::missing_args(ctx, sum, id, "...");
+		}
+		Status::Success(ty)
 	}
 
 	pub fn read_layout(
@@ -625,6 +629,56 @@ impl TypeLow {
 		}
 	}
 
+	/// A constant count and its value, or `None` if it depends on a value parameter.
+	pub(crate) fn low_count(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<(hir::ExprId, Option<u64>)> {
+		let pos = ctx.src.get(id).pos;
+		let fctx = FunCtx::new_const(pos);
+		let count = ExprLow::low(ctx, &fctx, sum, id)?;
+
+		let mut stack = vec![count];
+		while let Some(id) = stack.pop() {
+			let kind = ctx.get(id).kind;
+			if matches!(
+				kind,
+				hir::ExprKind::GenericExpr { .. } | hir::ExprKind::SizeOf(_) | hir::ExprKind::AlignOf(_)
+			) {
+				return Success((count, None));
+			}
+			kind.for_each_child(ctx.get_krate(id.cid()), |child| stack.push(child));
+		}
+
+		match crate::specialize::const_count(ctx, count) {
+			Some(val) => Success((count, Some(val))),
+			None => ret_err!(
+				sum,
+				Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(pos))
+			),
+		}
+	}
+
+	/// The lane count of a fixed vector: a constant of at least one, or a value parameter.
+	pub(crate) fn low_lanes(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let (lanes, count) = Self::low_count(ctx, sum, id)?;
+		if count == Some(0) {
+			ret_err!(
+				sum,
+				Message::error(
+					INVALID_VALUE.args(&["a vector of 0 lanes"]),
+					Label::new_pos(ctx.src.get(id).pos)
+				)
+			);
+		}
+		Success(lanes)
+	}
+
 	// Vector
 	fn low_vector(
 		ctx: &mut Ctx,
@@ -657,8 +711,7 @@ impl TypeLow {
 			);
 		}
 
-		let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
-		let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
+		let len_expr = Self::low_lanes(ctx, sum, ext)?;
 
 
 		// Post
@@ -746,8 +799,7 @@ impl TypeLow {
 			);
 		}
 
-		let fctx = FunCtx::new_const(ctx.src.get(ext).pos);
-		let len_expr = ExprLow::low(ctx, &fctx, sum, ext)?;
+		let (len_expr, _) = Self::low_count(ctx, sum, ext)?;
 
 
 		// Post
@@ -1034,31 +1086,10 @@ impl TypeMatch {
 			}
 
 			(hir::TypeKind::Array(t1, l1), hir::TypeKind::Array(t2, l2)) => {
-				let len_eq = match (ctx.get(l1).kind, ctx.get(l2).kind) {
-					(
-						hir::ExprKind::GenericExpr {
-							generic: g1,
-							idx: i1,
-						},
-						hir::ExprKind::GenericExpr {
-							generic: g2,
-							idx: i2,
-						},
-					) => g1 == g2 && i1 == i2,
-					(hir::ExprKind::GenericExpr { .. }, _) | (_, hir::ExprKind::GenericExpr { .. }) => false,
-					_ => {
-						let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
-							.eval(sum, l1)?
-							.get_u64(sum)?;
-						let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
-							.eval(sum, l2)?
-							.get_u64(sum)?;
-						len1 == len2
-					}
-				};
-
-				if len_eq {
-					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
+				if Self::same_len(ctx, sum, l1, l2)? {
+					Self::matches(ctx, sum, t1, t2, pos, assoc_types)?;
+					ctx.cmap.lit_infer.borrow_mut().unify_seqs(ty1, ty2);
+					Status::Success(())
 				} else {
 					ret_err!(
 						sum,
@@ -1071,30 +1102,7 @@ impl TypeMatch {
 			}
 
 			(hir::TypeKind::Vector(t1, l1), hir::TypeKind::Vector(t2, l2)) => {
-				let len_eq = match (ctx.get(l1).kind, ctx.get(l2).kind) {
-					(
-						hir::ExprKind::GenericExpr {
-							generic: g1,
-							idx: i1,
-						},
-						hir::ExprKind::GenericExpr {
-							generic: g2,
-							idx: i2,
-						},
-					) => g1 == g2 && i1 == i2,
-					(hir::ExprKind::GenericExpr { .. }, _) | (_, hir::ExprKind::GenericExpr { .. }) => false,
-					_ => {
-						let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
-							.eval(sum, l1)?
-							.get_u64(sum)?;
-						let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
-							.eval(sum, l2)?
-							.get_u64(sum)?;
-						len1 == len2
-					}
-				};
-
-				if len_eq {
+				if Self::same_len(ctx, sum, l1, l2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
 					ret_err!(
@@ -1105,6 +1113,23 @@ impl TypeMatch {
 						)
 					);
 				}
+			}
+
+			// A `[..]` literal is a vector where one is expected.
+			(hir::TypeKind::Vector(t1, l1), hir::TypeKind::Array(t2, l2))
+			| (hir::TypeKind::Array(t1, l1), hir::TypeKind::Vector(t2, l2))
+				if {
+					let table = ctx.cmap.lit_infer.borrow();
+					table.is_open_seq(ty1) || table.is_open_seq(ty2)
+				} && Self::same_len(ctx, sum, l1, l2)? =>
+			{
+				Self::matches(ctx, sum, t1, t2, pos, assoc_types)?;
+				let (seq, vec) = match ty1_ty {
+					hir::TypeKind::Array(..) => (ty1, ty2),
+					_ => (ty2, ty1),
+				};
+				ctx.cmap.lit_infer.borrow_mut().bind_seq(seq, vec);
+				Status::Success(())
 			}
 
 			(hir::TypeKind::VScale(t1), hir::TypeKind::VScale(t2)) => {
@@ -1139,6 +1164,32 @@ impl TypeMatch {
 		}
 	}
 
+
+	fn same_len(ctx: &Ctx, sum: &mut Summary, l1: hir::ExprId, l2: hir::ExprId) -> Status<bool> {
+		use hir::ExprKind::GenericExpr;
+
+		Status::Success(match (ctx.get(l1).kind, ctx.get(l2).kind) {
+			(
+				GenericExpr {
+					generic: g1,
+					idx: i1,
+				},
+				GenericExpr {
+					generic: g2,
+					idx: i2,
+				},
+			) => g1 == g2 && i1 == i2,
+			(GenericExpr { .. }, _) | (_, GenericExpr { .. }) => false,
+			_ => {
+				let mut len = |id: hir::ExprId| {
+					Evaluator::new(ctx.get_krate(id.cid()))
+						.eval(sum, id)?
+						.get_u64(sum)
+				};
+				len(l1)? == len(l2)?
+			}
+		})
+	}
 
 	pub fn match_fun(
 		ctx: &Ctx,

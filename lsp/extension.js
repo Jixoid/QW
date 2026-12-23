@@ -29,7 +29,7 @@ const legend = new vscode.SemanticTokensLegend(tokenTypes, tokenModifiers);
 const DECLARATION_KEYWORDS = new Set([
   'fun', 'prop', 'task', 'let', 'var', 'using', 'type',
   'struct', 'iface', 'trait', 'enum', 'flags', 'impl', 'generic',
-  'mod', 'use', 'requires', 'static', 'const', 'mut', 'uniq',
+  'mod', 'use', 'reqs', 'static', 'const', 'mut', 'uniq',
   'pub', 'priv', 'prot', 'crate', 'super',
   'self', 'Self'
 ]);
@@ -56,7 +56,7 @@ const WORD_MAP = new Map([
   ['generic', 'keyword'],
   ['mod', 'keyword'],
   ['use', 'keyword'],
-  ['requires', 'keyword'],
+  ['reqs', 'keyword'],
   ['static', 'keyword'],
   ['const', 'keyword'],
   ['mut', 'keyword'],

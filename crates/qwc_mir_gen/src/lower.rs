@@ -587,6 +587,34 @@ fn lower_expr(
 			Operand::Move(Place::from_local(tmp))
 		}
 
+		ExprKind::Repeat { items, count } => {
+			let mut ops = vec![];
+			for item in cre.extra_get(items) {
+				let op = lower_expr(cre, deps, ty_info, bld, item);
+				ops.push(match op {
+					Operand::Move(p) if ty_info.is_copy(cre, deps, cre.get(item).ety) => Operand::Copy(p),
+					op => op,
+				});
+			}
+			// Nothing takes the elements, so they end here.
+			if cre.get(count).kind == ExprKind::Const(hir::Const::U64(0)) {
+				for op in ops.drain(..) {
+					if let Operand::Move(p) = op
+						&& p.is_local()
+					{
+						bld.push_stmt(qwc_mir::StatementKind::StorageDead(p.local), span);
+					}
+				}
+			}
+			let tmp = bld.new_temp(ty, span);
+			bld.push_assign(
+				Place::from_local(tmp),
+				Rvalue::Op { expr: id, ops },
+				span,
+			);
+			Operand::Move(Place::from_local(tmp))
+		}
+
 		ExprKind::GenericRaw { kind, .. } => lower_expr(cre, deps, ty_info, bld, kind),
 
 		ExprKind::LocalRef(_)

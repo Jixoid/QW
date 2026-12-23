@@ -657,6 +657,13 @@ pub enum ExprKind {
 		vec_ty: TypeId,
 		args: ExprRng,
 	},
+
+	/// `[a, b; N]`: `items` are evaluated once and copied `count` times. `count` is a `u64`
+	/// constant unless it depends on a value parameter.
+	Repeat {
+		items: ExprRng,
+		count: ExprId,
+	},
 }
 
 
@@ -789,6 +796,11 @@ impl ExprKind {
 			}
 
 			Syscall { args } | Simd { args, .. } => rng(args, &mut f),
+
+			Repeat { items, count } => {
+				rng(items, &mut f);
+				f(count);
+			}
 
 			IfaceCall { this, args, .. } => {
 				f(this);

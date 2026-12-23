@@ -154,6 +154,8 @@ pub fn explain(code: String) {
 		);
 	} else if USE_OF_MOVED_VALUE.code().unwrap() == code {
 		println!("A non-`Copy` value was moved and then accessed again. Implement `core::marker::Copy` if bitwise copying is valid, or borrow it with `.&`.");
+	} else if REPEATED_VALUE_IS_NOT_COPY.code().unwrap() == code {
+		println!("`[x; N]` evaluates `x` once and copies it, so its type must be `Copy`. Implement `core::marker::Copy` if bitwise copying is valid, or write the elements out as `[a, b]`.");
 	} else if LINEAR_VALUE_NOT_CONSUMED.code().unwrap() == code {
 		println!("A `![linear]` value cannot be dropped automatically; it must be explicitly consumed by a by-value method before leaving scope.");
 	} else if LINEAR_CANNOT_IMPL_X.code().unwrap() == code {

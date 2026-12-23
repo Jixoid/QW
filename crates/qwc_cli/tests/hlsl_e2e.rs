@@ -392,3 +392,22 @@ fn dxil_reference_shaders() {
 		);
 	}
 }
+
+#[test]
+fn hlsl_sequence_literal_vectors() {
+	let env = HlslTestEnv::new("sequence_literal_vectors");
+	let hlsl = env.compile(
+		r#"
+![compute(1, 1)]
+pub fun cs_main() {
+	var x: f32 = 1.0;
+	let v: [f32 * 4] = [x, 2.0; 2];
+	var w: [f32 * 4] = [1.0; 4];
+	w = v;
+	let a = [x + 1.0, x; 2];
+	x = a[3];
+}
+"#,
+	);
+	assert!(hlsl.contains("float4"), "{hlsl}");
+}

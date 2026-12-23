@@ -246,7 +246,15 @@ var buffer: [u8; 1024] = [0_u8; 1024];
 
 // Repeating a pattern: [1, 2, 1, 2]
 let pattern: [i32; 4] = [1, 2; 2];
+
+// The same literals fill a SIMD vector where one is expected:
+let v: [i32 * 2] = [0, 0];
+let w: [f32 * 8] = [1.0; 8];
 ```
+
+`[x; N]` evaluates `x` once, also when `N` is 0, and copies it. For `N` other than 1 the type of `x` must therefore be `Copy` (`E0094`); write the elements out (`[a, b]`) otherwise. `N` is a constant, which may be a value parameter: `[x; N]` in a `generic<T; N: usize>` block is a `[T; N]`.
+
+A `[...]` literal takes its type from its target: a variable's type, a parameter, a field, a return type, an operand. It is a `[T * N]` vector if the target is one, otherwise a `[T; N]` array. This holds for the literal only: `let a = [1, 2];` is an array, and an array is never converted to a vector (`E000c`; use `[T * N]::from_array`).
 
 ### GPU vectors and matrices (`core::gpu`)
 
@@ -362,7 +370,7 @@ let s: usize = core::size_of::<Pair<i64>>();
 - **Items of the same `generic` block** already use the block's parameters: call them without type arguments (`pass(x)`, not `pass::<T>(x)`, which is rejected with `E0034`). Recursion works the same way (`count(n - 1)`).
 - **Other generics** are called with explicit arguments, which may use the block's parameters: `id::<T>(x)`.
 - **Across crates:** generic functions of a dependency are instantiated in the crate that uses them.
-- **Default type arguments:** a type parameter can have a default, `generic<T = f32>`. Parameters with defaults come last (`E0039`), and a default may use earlier parameters only (`generic<A, B = A>`; otherwise `E003a`). Value parameters (`N: usize`) cannot have defaults (`E003b`). Missing trailing arguments are filled from the defaults, so `Pair` and `Pair<f32>` are the same type, and `size()` means `size::<f32>()` when every parameter has a default. Inside the generic block, bare names keep meaning the block's own parameters (`Box` is `Box<T>`). Defaults work across crates.
+- **Default type arguments:** a type parameter can have a default, `generic<T = f32>`. Parameters with defaults come last (`E0039`), and a default may use earlier parameters only (`generic<A, B = A>`; otherwise `E003a`). Value parameters (`N: usize`) cannot have defaults (`E003b`). Missing trailing arguments are filled from the defaults, so `Pair` and `Pair<f32>` are the same type, and `size()` means `size::<f32>()` when every parameter has a default. Inside the generic block, bare names keep meaning the block's own parameters (`Box` is `Box<T>`), except in the header of an `impl`. Defaults work across crates.
 
 ```qw
 generic<T = f32> {
@@ -377,7 +385,7 @@ let v: Vec2 = Vec2 { x: 1.0, y: 2.0 };   // Vec2<f32>
 let t = Two::<i16> { a: 1, b: 2 };       // Two<i16, i16>
 ```
 
-- **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: the block's own struct (`impl Box`), another generic with the parameters as arguments (`impl Box<T>`), or a type built from them (`impl [T]`, `impl &T`). A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)` or `&[u8]::from_raw(p, n)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
+- **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: a generic with the parameters as arguments (`impl Box<T>`, `impl Arr<T, N>`), or a type built from them (`impl [T]`, `impl &T`). The arguments are always written, also for a type of the same block: `impl Box` is rejected with `E0033`. A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)` or `&[u8]::from_raw(p, n)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
 
 ```qw
 generic<T> {

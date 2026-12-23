@@ -295,7 +295,8 @@ impl ItemLow {
 
 		fn is_const_global_expr(cre: &hir::Krate, id: hir::ExprId) -> bool {
 			match cre.get(id).kind {
-				hir::ExprKind::Const(hir::Const::Array(_, rng)) => {
+				hir::ExprKind::Const(hir::Const::Array(_, rng))
+				| hir::ExprKind::Repeat { items: rng, .. } => {
 					cre.extra_get(rng).all(|e| is_const_global_expr(cre, e))
 				}
 				hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..) => true,
