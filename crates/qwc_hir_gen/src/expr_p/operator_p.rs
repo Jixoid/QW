@@ -395,22 +395,31 @@ pub fn op_self(
 
 /// `&` of what the reference `this` refers to.
 fn reborrow_shared(ctx: &mut Ctx, this: hir::ExprId) -> hir::ExprId {
-	let it = *ctx.cre.get(this);
-	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(it.ety).kind else {
+	let place = deref_ref(ctx, this);
+	if place == this {
 		return this;
-	};
-	let place = hir::Expr {
-		kind: hir::ExprKind::Deref(this, false),
-		category: ExprCategory::lvalue(ism),
-		pos: it.pos,
-		ety: kind,
 	}
-	.push(ctx.cre);
+	let it = *ctx.cre.get(place);
 	hir::Expr {
 		kind: hir::ExprKind::Ref(place, false),
 		category: ExprCategory::RValue,
 		pos: it.pos,
-		ety: ctx.tin.ty_ref(ctx.cre, kind, false, None),
+		ety: ctx.tin.ty_ref(ctx.cre, it.ety, false, None),
+	}
+	.push(ctx.cre)
+}
+
+/// The place the reference `this` refers to.
+fn deref_ref(ctx: &mut Ctx, this: hir::ExprId) -> hir::ExprId {
+	let it = *ctx.cre.get(this);
+	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(it.ety).kind else {
+		return this;
+	};
+	hir::Expr {
+		kind: hir::ExprKind::Deref(this, false),
+		category: ExprCategory::lvalue(ism),
+		pos: it.pos,
+		ety: kind,
 	}
 	.push(ctx.cre)
 }
@@ -923,27 +932,7 @@ pub fn index_place(
 	}
 
 	// User-defined `core::ops::Index<Idx>` / `core::ops::IndexMut<Idx>`
-	let idx_expr = if arg_ids.len() == 1 {
-		arg_ids[0]
-	} else {
-		let arg_tys: Vec<hir::TypeId> = arg_ids.iter().map(|&id| ctx.cre.get(id).ety).collect();
-		let tuple_ty = hir::Type {
-			kind: hir::TypeKind::Tuple(ctx.cre.extra(&arg_tys)),
-			attr: hir::TypeAttr::empty(),
-			layout: hir::Layout::STATIC,
-		}
-		.push(ctx.cre);
-		hir::Expr {
-			kind: hir::ExprKind::CombinatedInit {
-				kind: tuple_ty,
-				fields: ctx.cre.extra(arg_ids),
-			},
-			category: ExprCategory::RValue,
-			pos,
-			ety: tuple_ty,
-		}
-		.push(ctx.cre)
-	};
+	let idx_expr = pack_args(ctx, arg_ids, pos);
 
 	if let Some(slice) = Coerce::index_target(ctx, sum, target, want_mut, pos)? {
 		target = slice;
@@ -994,6 +983,71 @@ pub fn index_place(
 		want_mut,
 		pos,
 	)
+}
+
+/// Several arguments as one: `(a, b)` for `a, b`.
+fn pack_args(ctx: &mut Ctx, args: &[hir::ExprId], pos: Span) -> hir::ExprId {
+	if let [arg] = args {
+		return *arg;
+	}
+	if args.is_empty() {
+		return hir::Expr {
+			kind: hir::ExprKind::Const(hir::Const::Unit),
+			category: ExprCategory::RValue,
+			pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push(ctx.cre);
+	}
+	let tys: Vec<hir::TypeId> = args.iter().map(|&id| ctx.cre.get(id).ety).collect();
+	let tuple_ty = hir::Type {
+		kind: hir::TypeKind::Tuple(ctx.cre.extra(&tys)),
+		attr: hir::TypeAttr::empty(),
+		layout: hir::Layout::STATIC,
+	}
+	.push(ctx.cre);
+	hir::Expr {
+		kind: hir::ExprKind::CombinatedInit {
+			kind: tuple_ty,
+			fields: ctx.cre.extra(args),
+		},
+		category: ExprCategory::RValue,
+		pos,
+		ety: tuple_ty,
+	}
+	.push(ctx.cre)
+}
+
+/// `f(args)` of a value that is not a function, through `Call`.
+fn call_value(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	this: hir::ExprId,
+	mut args: Vec<hir::ExprId>,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitCall, pos)?;
+	let this_ty = ctx.cre.get(this).ety;
+	if let Some(want) = crate::Bounds::call_args(ctx, sum, this_ty) {
+		let wants = match ctx.get(want).kind {
+			hir::TypeKind::Tuple(items) if args.len() > 1 => ctx.extra_get(items).collect(),
+			_ => vec![want],
+		};
+		for (arg, want) in args.iter_mut().zip(wants) {
+			*arg = Coerce::toward_param(ctx, want, *arg);
+			let is_uniq =
+				|ty: hir::TypeId| matches!(ctx.get(ty).kind, hir::TypeKind::Ref { ism: true, .. });
+			if !is_uniq(want) && is_uniq(ctx.cre.get(*arg).ety) {
+				*arg = reborrow_shared(ctx, *arg);
+			}
+		}
+	}
+	let args = pack_args(ctx, &args, pos);
+
+	let sid = ctx.sin.sid_call();
+	let found = lookup_place_op(ctx, sum, op_trt, this, Some(args), sid, false, pos)?;
+	let self_arg = op_self(ctx, sum, found.0, this, pos)?;
+	LangOp::call(ctx, sum, found, &[self_arg, args], pos)
 }
 
 /// Reports a constant index past the end of an array.
@@ -1301,6 +1355,16 @@ pub fn call_with(
 
 	for id in named.exprs() {
 		err_bypass!(ctx, pos, id);
+	}
+	if this.is_none() {
+		while let hir::TypeKind::Ref { .. } = ctx.get(ctx.cre.get(callee).ety).kind {
+			callee = deref_ref(ctx, callee);
+		}
+		let callee_ty = ctx.cre.get(callee).ety;
+		if !matches!(ctx.get(callee_ty).kind, hir::TypeKind::Fun { .. }) {
+			let args = named.order(ctx, sum, callee_ty, pos)?;
+			return call_value(ctx, sum, callee, args, pos);
+		}
 	}
 	let mut user_args = named.order(ctx, sum, ctx.cre.get(callee).ety, pos)?;
 

@@ -576,7 +576,7 @@ impl ExprLow {
 		vals: Vec<Value>,
 	) -> Status<Value> {
 		let seq_ty = TypeLow::low(ctx, sum, ety)?;
-		let all_const = vals.iter().all(|v| matches!(v, Value::Const(_)));
+		let all_const = vals.iter().all(|&v| Self::is_const(ctx, v));
 
 		let (elem_ty, len) = match ctx.cre.get(seq_ty).kind {
 			mir::TypeKind::Array(elem, len) => (elem, len as usize),
@@ -618,6 +618,15 @@ impl ExprLow {
 			bbld.build_store(elem_ptr.into(), elem_ty, val);
 		}
 		Success(bbld.build_load(slot, seq_ty))
+	}
+
+	/// Whether `val` is known before the program runs; a shader has no addresses.
+	fn is_const(ctx: &Ctx, val: Value) -> bool {
+		match val {
+			Value::Const(_) => true,
+			Value::GlobalRef(_) => ctx.dialect.is_empty(),
+			_ => false,
+		}
 	}
 
 	fn repeat_vals(ctx: &mut Ctx, vals: Vec<Value>, len: usize) -> mir::ValueRng {
@@ -1273,6 +1282,7 @@ impl ExprLow {
 		callee: hir::ExprId,
 		args: hir::ExprRng,
 	) -> Status<Value> {
+		let fn_ty = ctx.src.get(callee).ety;
 		let callee = ExprLow::low(ctx, sum, bbld, callee)?.unwrap();
 
 		let args = {
@@ -1288,9 +1298,29 @@ impl ExprLow {
 
 
 		// Post
-		let this = mir::Expr::Call { callee, args }.emit(bbld).unwrap();
+		let this = Self::call_of(ctx, sum, callee, fn_ty, args)?
+			.emit(bbld)
+			.unwrap();
 
 		Success(this.into())
+	}
+
+	/// A call of `callee`: a known function, or a pointer to one of the type `fn_ty`.
+	pub(crate) fn call_of(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		callee: Value,
+		fn_ty: hir::TypeId,
+		args: mir::ValueRng,
+	) -> Status<mir::Expr> {
+		Success(match callee {
+			Value::GlobalRef(_) => mir::Expr::Call { callee, args },
+			_ => mir::Expr::CallIndirect {
+				callee,
+				fn_ty: TypeLow::low_sign(ctx, sum, fn_ty)?,
+				args,
+			},
+		})
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -1441,9 +1471,7 @@ impl ExprLow {
 		for field_id in ctx.src.extra_get(fields) {
 			let field_val = ExprLow::low(ctx, sum, bbld, field_id)?.unwrap();
 			let field_ty = TypeLow::low(ctx, sum, ctx.src.get(field_id).ety)?;
-			if !matches!(field_val, Value::Const(..)) {
-				all_const = false;
-			}
+			all_const &= Self::is_const(ctx, field_val);
 			vals.push(field_val);
 			field_tys.push(field_ty);
 		}

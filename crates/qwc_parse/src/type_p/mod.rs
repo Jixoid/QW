@@ -75,7 +75,7 @@ impl TypeParser {
 	}
 
 	pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
-		helper::read_fun_args(ctx)
+		helper::read_fun_args(ctx, false)
 	}
 	pub fn read_fun(ctx: &mut Ctx) -> Status<TypeId> {
 		Self::pre_fun(ctx, false)
@@ -670,7 +670,8 @@ impl TypeParser {
 			lex.peek(sum)?
 		};
 
-		let (self_kind, args, named) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
+		let (self_kind, args, named) =
+			helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side), is_sub)?;
 
 		let ret = if lex.peek(sum)?.kind() == WK::ArrowRight {
 			lex.bump(sum)?;
@@ -702,7 +703,8 @@ impl TypeParser {
 			lex.peek(sum)?
 		};
 
-		let (self_kind, args, named) = helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
+		let (self_kind, args, named) =
+			helper::read_fun_args(ctx!(cre, sin, far, lex, sum, side), is_sub)?;
 
 		let ret = if lex.peek(sum)?.kind() == WK::ArrowRight {
 			lex.bump(sum)?;

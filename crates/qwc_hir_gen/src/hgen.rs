@@ -365,6 +365,25 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 	}
 
 
+	/// What a function of the type `ty` takes, `self` first, and what it returns.
+	pub fn sign_of(&self, ty: hir::TypeId) -> Option<(Vec<hir::TypeId>, hir::TypeId)> {
+		let hir::TypeKind::Fun {
+			self_kind,
+			args,
+			ret,
+			..
+		} = self.get(ty).kind
+		else {
+			return None;
+		};
+		let args = self.extra_get(args).filter_map(|id| match *self.get(id) {
+			hir::Thing::NamedType(_, ty) => Some(ty),
+			_ => None,
+		});
+		Some((self_kind.into_iter().chain(args).collect(), ret))
+	}
+
+
 	fn nominal_name(&self, sum: &mut Summary, path: hir::DefPathId) -> String {
 		let base = self.poit_path(self.base_path(path)).to_string();
 
@@ -599,10 +618,12 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				self_kind,
 				args,
 				ret,
-				..
+				named,
 			} => {
 				let krate = self.get_krate(id.cid());
 				let mut args_str = vec![];
+				let count = args.count() as usize + self_kind.is_some() as usize;
+				let first_named = count - named as usize;
 
 				if let Some(id) = self_kind {
 					args_str.push(self.type_name(sum, id));
@@ -613,11 +634,12 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 						unreachable!()
 					};
 
-					args_str.push(format!(
-						"{}: {}",
-						self.sin.str(name),
-						self.type_name(sum, kind)
-					));
+					let kind = self.type_name(sum, kind);
+					if args_str.len() >= first_named {
+						args_str.push(format!("?{}: {kind}", self.sin.str(name)));
+					} else {
+						args_str.push(kind);
+					}
 				}
 
 				let ret_name = self.type_name(sum, ret);

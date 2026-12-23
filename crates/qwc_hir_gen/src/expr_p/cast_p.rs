@@ -82,10 +82,10 @@ pub fn low_cast(
 		.push_ok(ctx.cre);
 	}
 
-	// Raw pointer / reference -> integer cast (requires unsafe)
+	// Raw pointer / reference / function -> integer cast (requires unsafe)
 	if matches!(
 		ctx.get(expr_ty).kind,
-		hir::TypeKind::Ptr { .. } | hir::TypeKind::Ref { .. }
+		hir::TypeKind::Ptr { .. } | hir::TypeKind::Ref { .. } | hir::TypeKind::Fun { .. }
 	) && is_int(target)
 	{
 		if ctx.cmap.unsafe_level == 0 {

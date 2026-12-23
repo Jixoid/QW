@@ -191,39 +191,190 @@ impl GenericImpl {
 
 	/// The generic whose parameter `ty` names.
 	pub(crate) fn generic_in(ctx: &Ctx, ty: hir::TypeId) -> Option<hir::ItemId> {
-		use hir::TypeKind as K;
-
-		match ctx.get(ty).kind {
-			K::GenericType { generic, .. } => Some(generic),
-			K::Ref { kind, .. }
-			| K::Ptr { kind, .. }
-			| K::Slice(kind)
-			| K::VScale(kind)
-			| K::Meta(kind) => Self::generic_in(ctx, kind),
-			K::Array(kind, len) | K::Vector(kind, len) => {
-				Self::generic_in(ctx, kind).or_else(|| Self::generic_in_expr(ctx, len))
-			}
-			K::Tuple(items) => ctx.extra_get(items).find_map(|t| Self::generic_in(ctx, t)),
-			_ => ctx.spec_of_type(ty).and_then(|spec| {
-				spec.args.iter().find_map(|&arg| match arg.kind() {
-					hir::id::NodeKind::Type => Self::generic_in(ctx, hir::TypeId::from_any(arg)),
-					_ => Self::generic_in_expr(ctx, hir::ExprId::from_any(arg)),
-				})
-			}),
-		}
+		let mut found = None;
+		Self::params_in(ctx, ty, &mut |generic, _| found = found.or(Some(generic)));
+		found
 	}
 
 	/// The generic whose parameter the count `id` depends on.
 	pub(crate) fn generic_in_expr(ctx: &Ctx, id: hir::ExprId) -> Option<hir::ItemId> {
-		let kind = ctx.get(id).kind;
-		if let hir::ExprKind::GenericExpr { generic, .. } = kind {
-			return Some(generic);
-		}
 		let mut found = None;
-		kind.for_each_child(ctx.get_krate(id.cid()), |child| {
-			found = found.or_else(|| Self::generic_in_expr(ctx, child));
-		});
+		Self::params_in_expr(ctx, id, &mut |generic, _| found = found.or(Some(generic)));
 		found
+	}
+
+	/// Calls `f` with the generic and index of every parameter `ty` names.
+	fn params_in(ctx: &Ctx, ty: hir::TypeId, f: &mut dyn FnMut(hir::ItemId, u32)) {
+		use hir::TypeKind as K;
+
+		match ctx.get(ty).kind {
+			K::GenericType { generic, idx } => f(generic, idx),
+			K::Ref { kind, .. }
+			| K::Ptr { kind, .. }
+			| K::Slice(kind)
+			| K::VScale(kind)
+			| K::Meta(kind) => Self::params_in(ctx, kind, f),
+			K::Array(kind, len) | K::Vector(kind, len) => {
+				Self::params_in(ctx, kind, f);
+				Self::params_in_expr(ctx, len, f);
+			}
+			K::Tuple(items) => {
+				for ty in ctx.extra_get(items) {
+					Self::params_in(ctx, ty, f);
+				}
+			}
+			K::Fun { .. } => {
+				let (params, ret) = ctx.sign_of(ty).unwrap();
+				for ty in params.into_iter().chain([ret]) {
+					Self::params_in(ctx, ty, f);
+				}
+			}
+			K::AssociatedType { trait_ty, .. } => Self::params_in(ctx, trait_ty, f),
+			K::TraitFrom { hidden, trait_ty } => {
+				Self::params_in(ctx, hidden, f);
+				Self::params_in(ctx, trait_ty, f);
+			}
+			_ => {
+				for arg in ctx.spec_of_type(ty).into_iter().flat_map(|spec| spec.args) {
+					match arg.kind() {
+						hir::id::NodeKind::Type => Self::params_in(ctx, hir::TypeId::from_any(arg), f),
+						_ => Self::params_in_expr(ctx, hir::ExprId::from_any(arg), f),
+					}
+				}
+			}
+		}
+	}
+
+	fn params_in_expr(ctx: &Ctx, id: hir::ExprId, f: &mut dyn FnMut(hir::ItemId, u32)) {
+		let kind = ctx.get(id).kind;
+		if let hir::ExprKind::GenericExpr { generic, idx } = kind {
+			return f(generic, idx);
+		}
+		kind.for_each_child(ctx.get_krate(id.cid()), |child| {
+			Self::params_in_expr(ctx, child, f);
+		});
+	}
+
+	/// `ty` with the parameters of `generic` that are known; none if it names another of them.
+	fn with_binds(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		ty: hir::TypeId,
+		binds: &[Option<hir::AnyId>],
+	) -> Option<hir::TypeId> {
+		let mut open = false;
+		Self::params_in(ctx, ty, &mut |of, idx| {
+			open |= of == generic && binds[idx as usize].is_none();
+		});
+		if open {
+			return None;
+		}
+		let error = ctx.prims.ty_error.to_any();
+		let args: Vec<_> = binds.iter().map(|bind| bind.unwrap_or(error)).collect();
+		Some(Specialization::spec_type(ctx, sum, generic, &args, ty))
+	}
+
+	/// The arguments the requirements of `generic` fix once others are known: `R` of
+	/// `F: Call(&self, i32) -> R` is what `F` returns.
+	pub fn bind_reqs(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		binds: &mut Vec<Option<hir::AnyId>>,
+	) {
+		let hir::ItemKind::GenericNS { reqs, .. } = ctx.get(generic).kind else {
+			return;
+		};
+		let reqs: Vec<_> = ctx.extra_get(reqs).map(|id| *ctx.get(id)).collect();
+
+		loop {
+			let known = binds.iter().flatten().count();
+			for req in &reqs {
+				let &hir::Thing::Require {
+					ty,
+					trait_ty: pat,
+					types,
+				} = req
+				else {
+					continue;
+				};
+				let Some(ty) = Self::with_binds(ctx, sum, generic, ty, binds) else {
+					continue;
+				};
+				let trait_ty = match Self::with_binds(ctx, sum, generic, pat, binds) {
+					Some(trait_ty) => trait_ty,
+					None => {
+						if let Some(of) = Bounds::sole_trait(ctx, sum, ty, pat) {
+							let mut tried = binds.clone();
+							if Self::unify_params(ctx, generic, pat, of, &mut tried) {
+								*binds = tried;
+							}
+						}
+						continue;
+					}
+				};
+				let names = Bounds::assoc_names(ctx, trait_ty);
+				for id in ctx.extra_get(types).collect::<Vec<_>>() {
+					let hir::Thing::NamedType(name, pat) = *ctx.get(id) else {
+						continue;
+					};
+					let idx = names.iter().position(|&n| n == name).unwrap();
+					if let Some(found) = Bounds::assoc(ctx, sum, ty, trait_ty, idx as u32) {
+						Self::unify(ctx, generic, pat, found, binds);
+					}
+				}
+			}
+			if binds.iter().flatten().count() == known {
+				return;
+			}
+		}
+	}
+
+	/// Unifies the parameters of two instances of one trait, whatever their receivers.
+	fn unify_params(
+		ctx: &Ctx,
+		generic: hir::ItemId,
+		pat: hir::TypeId,
+		of: hir::TypeId,
+		binds: &mut [Option<hir::AnyId>],
+	) -> bool {
+		let (Some(pat), Some(of)) = (ctx.spec_of_type(pat), ctx.spec_of_type(of)) else {
+			return false;
+		};
+		let first = Specialization::has_receiver(ctx, pat.generic) as usize;
+		pat.args[first..]
+			.iter()
+			.zip(&of.args[first..])
+			.all(|(&a, &b)| match a.kind() {
+				hir::id::NodeKind::Type => {
+					let (a, b) = (hir::TypeId::from_any(a), hir::TypeId::from_any(b));
+					Self::unify(ctx, generic, a, b, binds)
+				}
+				_ => {
+					let (a, b) = (hir::ExprId::from_any(a), hir::ExprId::from_any(b));
+					Self::unify_expr(ctx, generic, a, b, binds)
+				}
+			})
+	}
+
+	/// The trait of the impl `pat: pat_trait` for `ty`, if `ty` alone fixes the parameters.
+	pub fn trait_for(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		(pat, pat_trait): (hir::TypeId, hir::TypeId),
+		ty: hir::TypeId,
+	) -> Option<hir::TypeId> {
+		if Self::generic_of_pattern(ctx, pat, ty).is_none() {
+			return Bounds::same(ctx, pat, ty).then_some(pat_trait);
+		}
+		let (generic, args) = Self::args(ctx, pat, ty)?;
+		if !Bounds::satisfied(ctx, sum, generic, &args) {
+			return None;
+		}
+		Some(Specialization::spec_type(
+			ctx, sum, generic, &args, pat_trait,
+		))
 	}
 
 	fn bind(ctx: &Ctx, binds: &mut [Option<hir::AnyId>], idx: u32, arg: hir::AnyId) -> bool {
@@ -283,6 +434,18 @@ impl GenericImpl {
 						.zip(ctx.extra_get(b))
 						.collect::<Vec<_>>()
 						.into_iter()
+						.all(|(a, b)| Self::unify(ctx, generic, a, b, binds))
+			}
+
+			(K::Fun { .. }, K::Fun { .. }) => {
+				let (Some((a, a_ret)), Some((b, b_ret))) = (ctx.sign_of(pat), ctx.sign_of(ty)) else {
+					return false;
+				};
+				a.len() == b.len()
+					&& a
+						.into_iter()
+						.zip(b)
+						.chain([(a_ret, b_ret)])
 						.all(|(a, b)| Self::unify(ctx, generic, a, b, binds))
 			}
 

@@ -297,7 +297,8 @@ impl Derive {
 				view,
 			} => {
 				let kind = Self::subst(ctx, kind, from, self_ty);
-				ctx.tin
+				ctx
+					.tin
 					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addrspace, lifetime, view)
 			}
 
@@ -332,7 +333,7 @@ impl Derive {
 						ret,
 						named,
 					},
-					layout: hir::Layout::DST,
+					layout: hir::Layout::STATIC,
 					attr: TypeAttr::empty(),
 				}
 				.push(ctx.cre)

@@ -8,7 +8,9 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{IdentSave, PushOkApi, Rng, Thing, ThingKind, ThingRng, Type, TypeId, TypeKind, TypeRng};
+use qwc_ast::{
+	Ident, IdentSave, PushOkApi, Rng, Thing, ThingKind, ThingRng, Type, TypeId, TypeKind, TypeRng,
+};
 use qwc_diagnostic::{
 	ret_err, Label, Message,
 	Status::{self, Success},
@@ -43,7 +45,8 @@ pub fn read_bases(ctx: &mut Ctx) -> Status<TypeRng> {
 	}
 }
 
-pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
+/// The parameters of a function, or of a function type (`sign`), which may leave out their names.
+pub fn read_fun_args(ctx: &mut Ctx, sign: bool) -> Status<(Option<TypeId>, ThingRng, u16)> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?.expect_kind(sum, WK::ParenL)?;
 
@@ -145,6 +148,23 @@ pub fn read_fun_args(ctx: &mut Ctx) -> Status<(Option<TypeId>, ThingRng, u16)> {
 
 		let attrs = crate::AttrParser::read_attr(ctx!(cre, sin, far, lex, sum, side))?;
 		let mut names = vec![];
+		if sign && !(lex.peek(sum)?.kind() == WK::Word && lex.peek2(sum)?.kind() == WK::Colon) {
+			let kind = TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?;
+			let (off, len, fid) = cre.get(kind).pos.to();
+			let id = Thing {
+				kind: ThingKind::NamedType(Ident::new(off, len, fid, sin.sid("_")), kind),
+				pos: cre.get(kind).pos,
+			}
+			.push(cre);
+			args.push(id);
+
+			match lex.get_k(sum)? {
+				(WK::ParenR, _) => break,
+				(WK::Comma, _) => continue,
+
+				(_, c) => c.panic_kind2(sum, WK::Comma, WK::ParenR)?,
+			}
+		}
 		loop {
 			let is_named = lex.peek(sum)?.kind() == WK::Question;
 			if is_named {

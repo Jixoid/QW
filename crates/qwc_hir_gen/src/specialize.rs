@@ -263,6 +263,8 @@ impl<'a> Specialization<'a> {
 			GenericImpl::bind_values(ctx, generic, &[(pat, ty)], &mut binds);
 		}
 
+		GenericImpl::bind_reqs(ctx, sum, generic, &mut binds);
+
 		let mut args = vec![];
 		for (param, bind) in izip!(params, binds) {
 			let arg = match (bind, param) {
@@ -511,7 +513,7 @@ impl<'a> Specialization<'a> {
 						ret: self.sub_spec_type(ctx, sum, ret),
 						named,
 					},
-					layout: Layout::DSAT,
+					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				}
 				.push(ctx.cre)
@@ -1464,6 +1466,11 @@ fn type_key(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> String {
 			let parts = ctx.extra_get(rng).collect_vec();
 			let parts = parts.into_iter().map(|t| type_key(ctx, sum, t)).join(",");
 			format!("({parts})")
+		}
+		K::Fun { .. } => {
+			let (params, ret) = ctx.sign_of(ty).unwrap();
+			let params = params.into_iter().map(|t| type_key(ctx, sum, t)).join(",");
+			format!("fun({params})->{}", type_key(ctx, sum, ret))
 		}
 		kind => match kind.path() {
 			Some(path) => ctx.poit_path(path).to_string(),

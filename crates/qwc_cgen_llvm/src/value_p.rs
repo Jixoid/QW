@@ -43,7 +43,7 @@ impl ValueLow {
 				.get(ssa)
 				.unwrap_or_else(|| panic!("SSA register {:?} used before definition", ssa)),
 
-			Value::Const(cons) => Self::low_const(ictx, cons),
+			Value::Const(cons) => Self::low_const(uctx, ictx, cons),
 
 			Value::GlobalRef(symb) => Self::low_global_ref(uctx, *symb),
 
@@ -51,15 +51,35 @@ impl ValueLow {
 		}
 	}
 
-	/// `cons` inside a struct or array, see `TypeLow::low_part`.
-	fn low_const_part<'ctx>(ictx: &CtxI<'ctx, '_>, cons: &Const) -> BasicValueEnum<'ctx> {
-		match *cons {
-			Const::Bool(b) => ictx.ctx.i8_type().const_int(b as u64, false).into(),
-			_ => Self::low_const(ictx, cons),
+	/// The constant `id` inside a struct or array, see `TypeLow::low_part`.
+	fn low_const_part<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		id: qwc_lir::ValueId,
+	) -> BasicValueEnum<'ctx> {
+		match ictx.cre.get(id) {
+			Value::Const(Const::Bool(b)) => ictx.ctx.i8_type().const_int(*b as u64, false).into(),
+			_ => Self::low_const_item(uctx, ictx, id),
 		}
 	}
 
-	pub fn low_const<'ctx>(ictx: &CtxI<'ctx, '_>, cons: &Const) -> BasicValueEnum<'ctx> {
+	fn low_const_item<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		id: qwc_lir::ValueId,
+	) -> BasicValueEnum<'ctx> {
+		match ictx.cre.get(id) {
+			Value::Const(cons) => Self::low_const(uctx, ictx, cons),
+			Value::GlobalRef(symb) => Self::low_global_ref(uctx, *symb),
+			_ => unreachable!(),
+		}
+	}
+
+	pub fn low_const<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		cons: &Const,
+	) -> BasicValueEnum<'ctx> {
 		match *cons {
 			Const::Unit => ictx.ctx.const_struct(&[], false).into(),
 			Const::Bool(b) => ictx
@@ -147,13 +167,7 @@ impl ValueLow {
 				let rng = ictx
 					.cre
 					.extra_get(rng)
-					.map(|id| {
-						let Value::Const(cons) = ictx.cre.get(id) else {
-							unreachable!()
-						};
-
-						ValueLow::low_const_part(ictx, cons)
-					})
+					.map(|id| Self::low_const_part(uctx, ictx, id))
 					.collect_vec();
 
 				assert!(
@@ -171,15 +185,9 @@ impl ValueLow {
 				let vals = ictx
 					.cre
 					.extra_get(rng)
-					.map(|id| {
-						let Value::Const(cons) = ictx.cre.get(id) else {
-							unreachable!()
-						};
-
-						match is_struct {
-							true => ValueLow::low_const_part(ictx, cons),
-							false => ValueLow::low_const(ictx, cons),
-						}
+					.map(|id| match is_struct {
+						true => Self::low_const_part(uctx, ictx, id),
+						false => Self::low_const_item(uctx, ictx, id),
 					})
 					.collect_vec();
 

@@ -63,7 +63,7 @@ impl SymbLow {
 			let symb = match it.kind {
 				hir::ItemKind::Function { kind, .. } => {
 					let sym = ctx.get_symbol(id).unwrap().to_string();
-					let ety = TypeLow::low(ctx, sum, kind)?;
+					let ety = TypeLow::low_sign(ctx, sum, kind)?;
 					let symb = mir::Symbol {
 						name: ctx.cre.sym(&sym),
 						stat: mir::SymbolStat::Import,
@@ -256,7 +256,7 @@ impl SymbLow {
 			None
 		};
 
-		let ety = TypeLow::low(ctx, sum, kind)?;
+		let ety = TypeLow::low_sign(ctx, sum, kind)?;
 
 		let Some(expr) = expr else {
 			return mir::Symbol {
@@ -325,7 +325,7 @@ impl SymbLow {
 				ctx.simd_bits = bits;
 				ctx.simd_tier = Some(tier);
 				ctx.cmap.cache_type.clear();
-				let clone_ety = TypeLow::low(ctx, sum, kind)?;
+				let clone_ety = TypeLow::low_sign(ctx, sum, kind)?;
 				let clone_param_tys: Vec<mir::TypeId> =
 					if let mir::TypeKind::Fun { args, .. } = (ctx.cre.get(clone_ety) as &mir::Type).kind {
 						ctx.cre.extra_get(args).collect()
@@ -542,7 +542,7 @@ impl SymbLow {
 			ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 		};
 
-		let ety = TypeLow::low(ctx, sum, kind)?;
+		let ety = TypeLow::low_sign(ctx, sum, kind)?;
 
 		let is_ret_unit = {
 			let mir::TypeKind::Fun { ret, .. } = ctx.cre.get(ety).kind else {

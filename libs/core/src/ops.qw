@@ -232,6 +232,138 @@ generic<self, Idx> {
 }
 
 
+/// `f(a)` for every `f` that is not a function itself. Several arguments are one tuple, `(a, b)`,
+/// and none is `()`.
+///
+/// A closure implements it for `&self`, for `&uniq self` if it changes what it holds, or for `self`
+/// if it gives it away. What takes `&self` also takes the other two, and what takes `&uniq self`
+/// also `self`.
+![cfg(not(arch = "circt"))]
+generic<self, Args> {
+	![lang = "trait::Call"]
+	pub trait Call {
+		type Output;
+		fun call(self, args: Args) -> Output;
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<F, Args> reqs F: Call(&self, Args) {
+	impl F: Call(&uniq self, Args) -> F::Output {
+		type Output = F::Output;
+		fun call(&uniq self, args: Args) -> F::Output { self.^.&.call(args) }
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<F, Args> reqs F: Call(&uniq self, Args) {
+	impl F: Call(self, Args) -> F::Output {
+		type Output = F::Output;
+		fun call(self, args: Args) -> F::Output {
+			var f = self;
+			f.&uniq.call(args)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<R> {
+	impl fun() -> R: Call(&self, ()) -> R {
+		type Output = R;
+		fun call(&self, args: ()) -> R {
+			(self.^)()
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, R> {
+	impl fun(A) -> R: Call(&self, A) -> R {
+		type Output = R;
+		fun call(&self, args: A) -> R {
+			(self.^)(args)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, R> {
+	impl fun(A, B) -> R: Call(&self, (A, B)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B)) -> R {
+			let (a, b) = args;
+			(self.^)(a, b)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, R> {
+	impl fun(A, B, C) -> R: Call(&self, (A, B, C)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C)) -> R {
+			let (a, b, c) = args;
+			(self.^)(a, b, c)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, D, R> {
+	impl fun(A, B, C, D) -> R: Call(&self, (A, B, C, D)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C, D)) -> R {
+			let (a, b, c, d) = args;
+			(self.^)(a, b, c, d)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, D, E, R> {
+	impl fun(A, B, C, D, E) -> R: Call(&self, (A, B, C, D, E)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C, D, E)) -> R {
+			let (a, b, c, d, e) = args;
+			(self.^)(a, b, c, d, e)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, D, E, F, R> {
+	impl fun(A, B, C, D, E, F) -> R: Call(&self, (A, B, C, D, E, F)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C, D, E, F)) -> R {
+			let (a, b, c, d, e, f) = args;
+			(self.^)(a, b, c, d, e, f)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, D, E, F, G, R> {
+	impl fun(A, B, C, D, E, F, G) -> R: Call(&self, (A, B, C, D, E, F, G)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C, D, E, F, G)) -> R {
+			let (a, b, c, d, e, f, g) = args;
+			(self.^)(a, b, c, d, e, f, g)
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<A, B, C, D, E, F, G, H, R> {
+	impl fun(A, B, C, D, E, F, G, H) -> R: Call(&self, (A, B, C, D, E, F, G, H)) -> R {
+		type Output = R;
+		fun call(&self, args: (A, B, C, D, E, F, G, H)) -> R {
+			let (a, b, c, d, e, f, g, h) = args;
+			(self.^)(a, b, c, d, e, f, g, h)
+		}
+	}
+}
+
+
 /// Custom cleanup logic run automatically when a value goes out of scope.
 ![lang = "trait::Drop"]
 pub trait Drop {

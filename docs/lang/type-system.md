@@ -159,6 +159,38 @@ fun handle_event(e: WebEvent) {
 }
 ```
 
+### Function values (`fun(A, B) -> R`)
+
+The name of a function is a value of a function type: a pointer to it that can be copied, stored and passed on. Names of parameters may be written, and mean nothing.
+
+```qw
+fun twice(f: fun(i32) -> i32, x: i32) -> i32 { f(f(x)) }
+
+let OPS: [fun(i32, i32) -> i32; 2] = [add, sub];
+let n = twice(inc, 5) + OPS[0](1, 2) + (table.apply)(3);
+```
+
+- A method is a function whose first parameter is `self`: `S::get` is a `fun(&S) -> i32`.
+- A function fits a type with the same parameters and result. What it returns may live longer than the type says, not shorter.
+- An instance of a generic function is a value, `id::<i32>`; the generic function itself is not.
+- Functions the compiler builds in, such as `core::size_of`, can only be called (`E00a9`), and so can all functions in shaders.
+
+### What can be called (`core::ops::Call`)
+
+`f(a)` calls the method `call` of any other value. The arguments are one: `a` itself, the tuple `(a, b)` for two or more, and `()` for none.
+
+```qw
+use core::ops::*;
+
+generic<F, R> reqs F: Call(&self, (i32, i32)) -> R {
+	fun apply(f: F) -> R { f(3, 4) }
+}
+
+let n = apply(add);
+```
+
+Functions of up to eight parameters implement `Call`. What implements it for `&self` also does for `&uniq self` and `self`, and what does for `&uniq self` also for `self`, so a function asks for the least it needs: `self` to call once, `&uniq self` to call something that changes, `&self` otherwise.
+
 ---
 
 ## 4. Pointers & References

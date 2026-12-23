@@ -228,12 +228,10 @@ pub fn low_mir_body(
 							call_args.push(v.push(ctx.cre));
 						}
 						let args_rng = ctx.cre.extra(&call_args);
-						let res = lir::Expr::Call {
-							callee: callee_val,
-							args: args_rng,
-						}
-						.emit(&mut fbld)
-						.unwrap();
+						let fn_ty = operand_hir_ty(ctx, &local_hir_tys, callee);
+						let res = ExprLow::call_of(ctx, sum, callee_val, fn_ty, args_rng)?
+							.emit(&mut fbld)
+							.unwrap();
 						Some(res.into())
 					}
 				};

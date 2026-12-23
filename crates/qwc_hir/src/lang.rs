@@ -125,6 +125,7 @@ lang_keys! {
 	Trait "trait::Not" => TraitNot,
 	Trait "trait::Deref" => TraitDeref,
 	Trait "trait::Index" => TraitIndex,
+	Trait "trait::Call" => TraitCall,
 	Trait "trait::PartialEq" => TraitPartialEq,
 	Trait "trait::Eq" => TraitEq,
 	Trait "trait::PartialOrd" => TraitPartialOrd,

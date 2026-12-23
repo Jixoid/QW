@@ -448,6 +448,10 @@ pub const UNKNOWN_ESCAPE_X: CodedMsg = CodedMsg::new(
 	0x00a8,
 	"`{}` does not start an escape; write `\\\\` for a backslash",
 );
+pub const X_IS_NOT_A_VALUE_HERE: CodedMsg = CodedMsg::new(
+	0x00a9,
+	"the function `{}` can only be called: it is built in, or the target has no function pointers",
+);
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(

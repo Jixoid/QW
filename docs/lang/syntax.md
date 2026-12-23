@@ -335,7 +335,9 @@ SliceArrayVecType <- '[' Spacing Type (
 TupleType     <- '(' Spacing Type ( ',' Spacing Type )+ ','? ')' Spacing
 UnitType      <- '(' ')' Spacing
 
-FuncType      <- Fun '(' Spacing TypeArgs? ')' Spacing ( "->" Spacing Type )?
+FuncType      <- Fun '(' Spacing FuncTypeArgs? ')' Spacing ( "->" Spacing Type )?
+FuncTypeArgs  <- FuncTypeArg ( ',' Spacing FuncTypeArg )*
+FuncTypeArg   <- ( Identifier ':' Spacing )? Type
 TaskType      <- Task '(' Spacing TypeArgs? ')' Spacing ( "->" Spacing Type )?
 
 PostPath      <- "::" Spacing Identifier

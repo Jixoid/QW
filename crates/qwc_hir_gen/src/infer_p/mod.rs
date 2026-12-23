@@ -365,10 +365,12 @@ impl Infer {
 			hir::TypeKind::Ref { kind, .. } => kind,
 			_ => this_ty,
 		};
-		if let Some(methods) = ctx
-			.type_impls
-			.get(&this_ty)
-			.or_else(|| ctx.type_impls.get(&this_unwrapped))
+		// What a parameter has by its requirements goes before an impl for every type.
+		if !Bounds::is_param(ctx, this_unwrapped)
+			&& let Some(methods) = ctx
+				.type_impls
+				.get(&this_ty)
+				.or_else(|| ctx.type_impls.get(&this_unwrapped))
 			&& let Some(items) = methods.methods.get(&sid)
 		{
 			for &item in items {

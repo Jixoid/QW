@@ -179,7 +179,9 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 			count: (u32::MAX as u128) - 0x11_0000 + 1,
 		})),
 
-		hir::TypeKind::Ref { .. } | hir::TypeKind::Str => Success(Some(zero_niche(ptr_bits(ctx)))),
+		hir::TypeKind::Ref { .. } | hir::TypeKind::Str | hir::TypeKind::Fun { .. } => {
+			Success(Some(zero_niche(ptr_bits(ctx))))
+		}
 
 		// Raw pointers may be null; ints/floats use all bit patterns; flags cannot have niches.
 		hir::TypeKind::Ptr { .. }

@@ -156,7 +156,7 @@ impl SymbLow {
 						&& let Some(SymbolVal::Global(gv)) = uctx.symbols.get(&symb_id).copied()
 					{
 						gv.set_initializer(&match value {
-							Some(Value::Const(cons)) => ValueLow::low_const(ictx, &cons),
+							Some(Value::Const(cons)) => ValueLow::low_const(uctx, ictx, &cons),
 							Some(Value::GlobalRef(symb)) => ValueLow::low_global_ref(uctx, symb),
 							None => continue,
 							_ => unreachable!(),
@@ -232,8 +232,7 @@ impl SymbLow {
 		let bld = &ictx.builder;
 		let ctx = ictx.ctx;
 		let entry_bb = ctx.append_basic_block(fv, "entry");
-		let params: Vec<BasicMetadataValueEnum<'ctx>> =
-			fv.get_param_iter().map(Into::into).collect();
+		let params: Vec<BasicMetadataValueEnum<'ctx>> = fv.get_param_iter().map(Into::into).collect();
 
 		let emit_tail_call = |target: inkwell::values::FunctionValue<'ctx>| {
 			let call = bld.build_call(target, &params, "").unwrap();
@@ -292,7 +291,10 @@ impl SymbLow {
 			.build_indirect_call(
 				cpuid_fn_ty,
 				cpuid_asm,
-				&[i32_ty.const_int(1, false).into(), i32_ty.const_zero().into()],
+				&[
+					i32_ty.const_int(1, false).into(),
+					i32_ty.const_zero().into(),
+				],
 				"leaf1",
 			)
 			.unwrap()
@@ -336,7 +338,10 @@ impl SymbLow {
 			.build_indirect_call(
 				cpuid_fn_ty,
 				cpuid_asm,
-				&[i32_ty.const_int(7, false).into(), i32_ty.const_zero().into()],
+				&[
+					i32_ty.const_int(7, false).into(),
+					i32_ty.const_zero().into(),
+				],
 				"leaf7",
 			)
 			.unwrap()

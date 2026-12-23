@@ -12,7 +12,8 @@ use qwc_diagnostic::{
 	Applicability, Label, Message, Span, Status, Suggestion, Summary,
 	msg::{
 		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
-		REST_ONLY_ONCE_INSIDE_A_LIST, WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_SUPPORTED_YET,
+		REST_ONLY_ONCE_INSIDE_A_LIST, WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_A_VALUE_HERE,
+		X_IS_NOT_SUPPORTED_YET,
 	},
 	ret_err,
 };
@@ -156,7 +157,40 @@ impl ExprLow {
 		if matches!(ctx.cre.get(ret).kind, hir::ExprKind::GenericRaw { .. }) {
 			return Self::needs_args(ctx, sum, ret);
 		}
+		Self::check_fun_value(ctx, sum, ret)?;
 		Status::Success(ret)
+	}
+
+	/// Reports a function without an address used as a value: a built-in one, or any on a target
+	/// without function pointers.
+	fn check_fun_value(ctx: &Ctx, sum: &mut Summary, id: hir::ExprId) -> Status<()> {
+		let it = ctx.cre.get(id);
+		if !matches!(ctx.get(it.ety).kind, hir::TypeKind::Fun { .. }) {
+			return Status::Success(());
+		}
+		let built_in = match it.kind {
+			hir::ExprKind::GlobalRef(item) => {
+				matches!(
+					ctx.get(item).kind,
+					hir::ItemKind::Function { expr: None, .. }
+				) && !ctx.get(item).attr.is_bare_mangling()
+			}
+			_ => false,
+		};
+		if built_in
+			|| ctx
+				.dialect
+				.contains(qwc_target::DialectOption::DENY_FN_POINTERS)
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					X_IS_NOT_A_VALUE_HERE.args(&[it.pos.str(ctx.far)]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+		Status::Success(())
 	}
 
 	/// `id`, which may be a generic function whose arguments are not given.

@@ -104,12 +104,7 @@ impl TypeLow {
 			VScale(kind) => Self::low_vscale(ctx, sum, kind)?,
 
 			// Callable
-			Fun {
-				self_kind,
-				args,
-				ret,
-				..
-			} => Self::low_fun(ctx, sum, self_kind, args, ret, id.cid())?,
+			Fun { .. } => ctx.tin.ty_ptr(ctx.cre, sum, 0)?,
 
 			// Logic Error
 			AssociatedType { .. } | GenericType { .. } => {
@@ -469,16 +464,19 @@ impl TypeLow {
 		TypeLow::low(ctx, sum, hidden)
 	}
 
-	fn low_fun(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		self_kind: Option<hir::TypeId>,
-		args: hir::ThingRng,
-		ret: hir::TypeId,
-		cid: hir::CID,
-	) -> Status<mir::TypeId> {
+	/// The type of a function itself; a value of the type `id` is a pointer to one.
+	pub fn low_sign(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<mir::TypeId> {
+		let hir::TypeKind::Fun {
+			self_kind,
+			args,
+			ret,
+			..
+		} = ctx.get(id).kind
+		else {
+			unreachable!()
+		};
 		let kinds: Vec<hir::TypeId> = {
-			let krate = ctx.get_krate(cid);
+			let krate = ctx.get_krate(id.cid());
 			krate
 				.extra_get(args)
 				.map(|id| {

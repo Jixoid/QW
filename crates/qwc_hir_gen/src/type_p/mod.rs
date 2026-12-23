@@ -1060,7 +1060,8 @@ impl TypeMatch {
 		}
 
 		if let Some(assoc_types) = assoc_types {
-			if let hir::TypeKind::AssociatedType { idx, .. } = ty1_ty
+			if let hir::TypeKind::AssociatedType { idx, trait_ty } = ty1_ty
+				&& Bounds::is_own_assoc(ctx, trait_ty)
 				&& let Some(&expected) = assoc_types.get(&idx)
 			{
 				if expected == ty2 {
@@ -1069,7 +1070,8 @@ impl TypeMatch {
 					return Self::matches(ctx, sum, expected, ty2, pos, Some(assoc_types));
 				}
 			}
-			if let hir::TypeKind::AssociatedType { idx, .. } = ty2_ty
+			if let hir::TypeKind::AssociatedType { idx, trait_ty } = ty2_ty
+				&& Bounds::is_own_assoc(ctx, trait_ty)
 				&& let Some(&expected) = assoc_types.get(&idx)
 			{
 				if ty1 == expected {
@@ -1304,6 +1306,10 @@ impl TypeMatch {
 				Status::Success(())
 			}
 
+			(hir::TypeKind::Fun { .. }, hir::TypeKind::Fun { .. }) if Self::same_sign(ctx, ty1, ty2) => {
+				Status::Success(())
+			}
+
 			_ => ret_err!(
 				sum,
 				Message::error(
@@ -1312,6 +1318,37 @@ impl TypeMatch {
 				)
 			),
 		}
+	}
+
+	/// Whether a function of the type `is` can be called as one of the type `want`. A method is a
+	/// function whose first parameter is `self`.
+	fn same_sign(ctx: &Ctx, want: hir::TypeId, is: hir::TypeId) -> bool {
+		let (Some((params1, ret1)), Some((params2, ret2))) = (ctx.sign_of(want), ctx.sign_of(is))
+		else {
+			return false;
+		};
+		let lifetime = |ty: hir::TypeId| match ctx.get(ty).kind {
+			hir::TypeKind::Ref { lifetime, .. } => lifetime,
+			_ => hir::Lifetime::Elided,
+		};
+		let param = |(&want, &is): (&hir::TypeId, &hir::TypeId)| {
+			let any = !matches!(
+				lifetime(is),
+				hir::Lifetime::Static | hir::Lifetime::Region(_)
+			);
+			(any || lifetime(want) == lifetime(is)) && Bounds::same(ctx, want, is)
+		};
+		let ret = match (lifetime(ret1), lifetime(ret2)) {
+			(want, is) if want == is => true,
+			(hir::Lifetime::Elided, _) | (_, hir::Lifetime::Static) => true,
+			(hir::Lifetime::ParamSet(want), hir::Lifetime::ParamSet(is)) => is & !want == 0,
+			_ => false,
+		};
+
+		params1.len() == params2.len()
+			&& params1.iter().zip(&params2).all(param)
+			&& ret
+			&& Bounds::same(ctx, ret1, ret2)
 	}
 
 

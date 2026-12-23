@@ -827,6 +827,11 @@ impl Bounds {
 		found
 	}
 
+	/// Whether an associated type of `trait_ty` is the trait's own, not `T::Out` of a parameter.
+	pub fn is_own_assoc(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
+		!matches!(ctx.get(trait_ty).kind, hir::TypeKind::TraitFrom { .. })
+	}
+
 	/// Whether `ret` is `pat` with the associated types in `found`.
 	pub fn fits_ret(
 		ctx: &Ctx,
@@ -837,7 +842,7 @@ impl Bounds {
 		use hir::TypeKind as K;
 
 		match (ctx.get(pat).kind, ctx.get(ret).kind) {
-			(K::AssociatedType { idx, .. }, _) => {
+			(K::AssociatedType { idx, trait_ty }, _) if Self::is_own_assoc(ctx, trait_ty) => {
 				if let Some(&(_, known)) = found.iter().find(|&&(i, _)| i == idx) {
 					return Self::same(ctx, known, ret);
 				}
@@ -1168,6 +1173,49 @@ impl Bounds {
 		found
 	}
 
+	/// The instance of the trait `of` that `ty` implements, if there is only one but for the
+	/// receiver.
+	pub fn sole_trait(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		of: hir::TypeId,
+	) -> Option<hir::TypeId> {
+		let base_of = |ctx: &Ctx, of| ctx.type_path(of).map(|path| ctx.base_path(path));
+		let base = base_of(ctx, of);
+		let mut traits: Vec<hir::TypeId> = Self::of(ctx, ty)
+			.into_iter()
+			.map(|bound| bound.trait_ty)
+			.filter(|&of| base_of(ctx, of) == base)
+			.collect();
+		if traits.is_empty() {
+			for (pat, pat_trait, _) in Self::impls(ctx, base) {
+				traits.extend(GenericImpl::trait_for(ctx, sum, (pat, pat_trait), ty));
+			}
+		}
+
+		let first = *traits.first()?;
+		let params = |ctx: &Ctx, of| {
+			let spec = ctx.spec_of_type(of)?;
+			let from = Specialization::has_receiver(ctx, spec.generic) as usize;
+			Some(spec.args[from..].to_vec())
+		};
+		let same = |&other: &hir::TypeId| match (params(ctx, first), params(ctx, other)) {
+			(Some(a), Some(b)) => a.iter().zip(&b).all(|(&a, &b)| Self::same_arg(ctx, a, b)),
+			_ => true,
+		};
+		traits.iter().all(same).then_some(first)
+	}
+
+	/// What `ty` is called with, when all its impls of `Call` agree on it.
+	pub fn call_args(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Option<hir::TypeId> {
+		let call = ctx
+			.lang_trait(&mut Summary::new(), LangKey::TraitCall, Span::BUILTIN)
+			.ok()?;
+		let of = Self::sole_trait(ctx, sum, ty, call)?;
+		Some(hir::TypeId::from_any(*ctx.spec_of_type(of)?.args.get(1)?))
+	}
+
 	/// The associated type `idx` of `trait_ty` for `self_ty`, which stays open for a parameter.
 	pub fn project(
 		ctx: &mut Ctx,
@@ -1263,7 +1311,7 @@ impl Bounds {
 		let it = *ctx.get(ty);
 		let kind = match it.kind {
 			K::GenericSelfType => return self_ty,
-			K::AssociatedType { idx, .. } => {
+			K::AssociatedType { idx, trait_ty: of } if Self::is_own_assoc(ctx, of) => {
 				return Self::project(ctx, sum, self_ty, trait_ty, idx);
 			}
 

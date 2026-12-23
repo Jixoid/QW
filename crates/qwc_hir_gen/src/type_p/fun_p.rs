@@ -111,7 +111,7 @@ pub fn low_fun(
 			ret,
 			named,
 		},
-		layout: hir::Layout::DST,
+		layout: hir::Layout::STATIC,
 		attr: TypeAttr::empty(),
 	}
 	.push_ok(ctx.cre)
