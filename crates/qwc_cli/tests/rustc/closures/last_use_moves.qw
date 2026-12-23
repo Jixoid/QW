@@ -1,0 +1,20 @@
+//@ from: tests/ui/closures/closure-last-use-move.rs
+//@ run
+
+![C] fun exit(code: i32);
+use core::ops::*;
+struct Text { len: i32; }
+generic<T, F> reqs F: Call(&uniq self, Text) -> T { fun g(s: Text, f: F) -> T { var f = f; f(s) } }
+generic<T, F> reqs F: Call(&uniq self, Text) -> T {
+	fun apply(s: Text, f: F) -> T {
+		var f = f;
+		g(s, |v| {
+			let r = f(v);
+			r
+		})
+	}
+}
+![entry] pub fun main() {
+	if apply(Text { len: 4 }, |s| s.len) != 4 { exit(1); }
+	exit(0);
+}

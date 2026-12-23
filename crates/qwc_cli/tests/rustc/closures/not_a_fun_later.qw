@@ -1,0 +1,9 @@
+//@ from: tests/ui/closures/closure-reform-bad.rs
+
+fun call(f: fun(i32)) { f(1); }
+fun main() -> i32 {
+	let n = 2;
+	let f = |s: i32| { let _r = s + n; };
+	call(f); //~ E000c
+	0
+}

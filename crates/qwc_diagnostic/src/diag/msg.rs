@@ -35,6 +35,12 @@ pub struct Message {
 }
 
 impl Message {
+	/// Whether both say the same about the same places.
+	pub fn is_same_as(&self, other: &Self) -> bool {
+		let spans = |msg: &Self| msg.labels.iter().map(|l| l.span).collect::<Vec<_>>();
+		self.message.msg == other.message.msg && spans(self) == spans(other)
+	}
+
 	/// Whether both report the same code at the same place.
 	pub fn is_repeat_of(&self, other: &Self) -> bool {
 		self.message.code == other.message.code

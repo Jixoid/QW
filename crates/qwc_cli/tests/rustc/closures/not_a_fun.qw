@@ -1,0 +1,7 @@
+//@ from: tests/ui/closures/closure-no-fn-1.rs
+
+fun main() -> i32 {
+	var a = 0_u8;
+	let _f: fun(u8) -> u8 = |v: u8| { a += v; a }; //~ E00ac
+	0
+}

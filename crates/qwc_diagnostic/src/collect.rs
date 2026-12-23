@@ -254,14 +254,18 @@ pub trait CollectOrErrors: Iterator {
 		Self: Sized + Iterator<Item = Status<T>>,
 	{
 		let mut vec = vec![];
+		let mut failed = false;
 
 		for item in self {
 			match item {
 				Status::Success(val) => vec.push(val),
-				Status::Fail => return Status::Fail,
+				Status::Fail => failed = true,
 			}
 		}
 
+		if failed {
+			return Status::Fail;
+		}
 		Status::Success(vec)
 	}
 }

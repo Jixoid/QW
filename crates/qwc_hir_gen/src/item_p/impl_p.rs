@@ -257,11 +257,15 @@ pub fn low_impl(
 	// Phase 2: Lower method bodies
 	{
 		let ctx = ctx!(lscp, impl_path -> ctx);
+		let mut failed = false;
 		for (fit, expr, method_item, hir_kind, loc, fctx) in prep_methods {
 			ctx.cmap.self_ty.push(type_ty);
 			let res = ItemLow::finish_fun_field(ctx, sum, fit, expr, method_item, hir_kind, loc, fctx);
 			ctx.cmap.self_ty.pop();
-			res?;
+			failed |= res.is_fail();
+		}
+		if failed {
+			return Status::Fail;
 		}
 	}
 

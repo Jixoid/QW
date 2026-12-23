@@ -1,0 +1,10 @@
+//@ from: tests/ui/closures/closure-immut-capture-error.rs
+
+fun main() -> i32 {
+	let x = 1;
+	var f = move || {
+		x = 2; //~ E0009
+	};
+	f();
+	0
+}

@@ -1,0 +1,9 @@
+//@ from: tests/ui/closures/closure-move-use-after-move-diagnostic.rs
+
+struct NoCopy { v: i32; }
+fun main() -> i32 {
+	let x = NoCopy { v: 1 };
+	let _f = move || { let _y = x; };
+	let _z = x; //~ E0071
+	0
+}

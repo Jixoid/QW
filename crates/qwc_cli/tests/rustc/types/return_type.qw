@@ -1,5 +1,4 @@
 //@ from: tests/ui/return/return-type.rs
-//@ known-bug: the error points at the start of the function
 
 fun f() -> i32 {
 	true //~ E000c

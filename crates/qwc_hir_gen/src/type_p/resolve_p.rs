@@ -285,39 +285,33 @@ pub fn low_resolved_kind(
 			}
 
 			// Expr
-			resolve::ScopeKindAst::Expr(item) => {
-				let span = ctx.src.get(item).pos;
-
+			resolve::ScopeKindAst::Expr(..) => {
 				ret_err!(
 					sum,
 					Message::error(
 						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
-						Label::new_pos(span)
+						Label::new_pos(pos)
 					)
 				)
 			}
 
 			// Module
-			resolve::ScopeKindAst::Module(item) => {
-				let span = ctx.src.get(item).pos;
-
+			resolve::ScopeKindAst::Module(..) => {
 				ret_err!(
 					sum,
 					Message::error(
 						EXPECTED_BUT_FOUND.args(&["type", "module"]),
-						Label::new_pos(span)
+						Label::new_pos(pos)
 					)
 				)
 			}
 
-			resolve::ScopeKindAst::ExprParam(.., thing) => {
-				let span = ctx.src.get(thing).pos;
-
+			resolve::ScopeKindAst::ExprParam(..) => {
 				ret_err!(
 					sum,
 					Message::error(
 						EXPECTED_BUT_FOUND.args(&["type", "expr"]),
-						Label::new_pos(span)
+						Label::new_pos(pos)
 					)
 				)
 			}

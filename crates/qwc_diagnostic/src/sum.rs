@@ -36,7 +36,11 @@ impl Summary {
 		}
 	}
 
+	/// Adds `msg`, unless it is an error already reported.
 	pub fn add(&mut self, msg: Message) {
+		if matches!(msg.level, Level::Error) && self.msgs.iter().any(|m| m.is_same_as(&msg)) {
+			return;
+		}
 		match msg.level {
 			Level::Fatal => self.fatal += 1,
 			Level::Error => self.error += 1,

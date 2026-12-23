@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/borrowck-move-error-with-note.rs
+
+struct D { v: i32; }
+variant V { A(D), B }
+fun f(v: &V) -> i32 {
+	match v.^ {
+		V::A(d) => //~ E007b
+			1,
+		V::B => 2,
+	}
+}
+fun main() -> i32 { 0 }

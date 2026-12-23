@@ -220,7 +220,7 @@ impl MatchLow {
 			lets.push(Self::expr(
 				ctx,
 				hir::ExprKind::Let { local, init },
-				pos,
+				name.into(),
 				ctx.prims.ty_unit,
 			));
 		}

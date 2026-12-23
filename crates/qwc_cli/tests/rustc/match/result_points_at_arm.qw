@@ -1,0 +1,16 @@
+//@ from: tests/ui/match/match-type-err-first-arm.rs
+
+fun first(n: i32) -> i32 {
+	match n {
+		12 => 'b', //~ E000c
+		_ => 'c',
+	}
+}
+fun second(n: i32) -> i32 {
+	let x = match n {
+		12 => 'b',
+		_ => 42, //~ E0008
+	};
+	0
+}
+fun main() -> i32 { 0 }

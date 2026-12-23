@@ -28,8 +28,26 @@ impl Coerce {
 		pos: Span,
 	) -> Status<hir::ExprId> {
 		let expr = Self::toward_param(ctx, want, expr);
+		let pos = Self::value_pos(ctx, expr).unwrap_or(pos);
 		TypeMatch::matches(ctx, sum, want, ctx.cre.get(expr).ety, pos, None)?;
 		Success(expr)
+	}
+
+	/// Where the value of the block or branches `expr` is written.
+	fn value_pos(ctx: &Ctx, expr: hir::ExprId) -> Option<Span> {
+		let value = match ctx.cre.get(expr).kind {
+			hir::ExprKind::Block { expr, .. } => expr?,
+			hir::ExprKind::If {
+				then,
+				elsb: Some(elsb),
+				..
+			} => match ctx.cre.get(then).ety == ctx.prims.ty_never {
+				true => elsb,
+				false => then,
+			},
+			_ => return None,
+		};
+		Self::value_pos(ctx, value).or(Some(ctx.cre.get(value).pos))
 	}
 
 	/// `expr` turned into what the parameter type `want` takes, which is matched later.

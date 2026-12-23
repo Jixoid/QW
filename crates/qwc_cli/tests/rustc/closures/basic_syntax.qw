@@ -1,0 +1,14 @@
+//@ from: tests/ui/closures/basic-closure-syntax.rs
+//@ run
+
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<F> reqs F: Call(self, i32) -> i32 { fun f(i: i32, f: F) -> i32 { f(i) } }
+generic<G> reqs G: Call(self, ()) -> () { fun g(_g: G) {} }
+![entry] pub fun main() {
+	if f(10, |a| a) != 10 { exit(1); }
+	g(|| ());
+	if f(10, |a| { a }) != 10 { exit(2); }
+	g(|| {});
+	exit(0);
+}

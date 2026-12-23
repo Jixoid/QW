@@ -1,0 +1,9 @@
+//@ from: tests/ui/closures/closure-no-copy-mut-env.rs
+
+fun main() -> i32 {
+	var a = 5;
+	let hello = || { a += 1; };
+	let _b = hello;
+	let _c = hello; //~ E0071
+	0
+}

@@ -1,0 +1,12 @@
+//@ from: tests/ui/closures/closure-return-type-mismatch.rs
+
+let F: fun() -> bool = || -> bool { 1 }; //~ E000c
+fun main() -> i32 {
+	let _f = || -> bool {
+		if false {
+			ret 5; //~ E000c
+		}
+		true
+	};
+	0
+}
