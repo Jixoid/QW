@@ -260,7 +260,7 @@ impl ExprLow {
 			// Const
 			Unit => const_p::low_unit(ctx, it)?,
 			Bool(.., v) => const_p::low_bool(ctx, it, v)?,
-			Number(span) => const_p::low_number(ctx, sum, it, span)?,
+			Number(span) => const_p::low_number(ctx, sum, it, span, false)?,
 			Float(span) => const_p::low_float(ctx, sum, it, span)?,
 			String(_, sid) => const_p::low_string(ctx, it, sid)?,
 			Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,

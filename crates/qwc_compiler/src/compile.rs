@@ -524,9 +524,7 @@ pub fn build_link(
 	let rtl_dir = || get_rtl(&info.rtl, &info.triple.rtl_triple());
 
 	if windows {
-		let rtl = rtl_dir()?;
-		owned_args.push(format!("-L{rtl}/obj"));
-		owned_args.push("-lclang_rt.builtins".to_string());
+		owned_args.push(format!("-L{}/obj", rtl_dir()?));
 	} else if info.triple.is_android() {
 		owned_args.push("-z".to_string());
 		owned_args.push("max-page-size=16384".to_string());
@@ -585,6 +583,13 @@ pub fn build_link(
 
 	if let Some(str) = &src {
 		owned_args.push(str.clone());
+	}
+	// What the processor cannot do itself, such as 128-bit division.
+	if let Ok(rtl) = rtl_dir() {
+		let builtins = format!("{rtl}/obj/libclang_rt.builtins.a");
+		if Path::new(&builtins).is_file() {
+			owned_args.push(builtins);
+		}
 	}
 	if !extra.is_empty() {
 		owned_args.push("--gc-sections".to_string());

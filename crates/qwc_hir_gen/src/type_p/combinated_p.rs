@@ -9,23 +9,19 @@
 
 
 use qwc_ast as ast;
-use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err, send_err};
+use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err, send_err};
 use qwc_hir::{self as hir, PushOkApi, TypeAttr};
+use qwc_string_interner::Sid;
+use rustc_hash::FxHashMap;
 
-use crate::{Ctx, TypeLow, type_p::helper};
+use crate::{Ctx, TypeLow};
 
 
 // Combinated
-pub fn low_struct(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	id: ast::TypeId,
-	path: ast::DefPathId,
-	vars: ast::ThingRng,
-) -> Status<hir::TypeId> {
-	let vars_ast = vars;
+pub fn low_struct(ctx: &mut Ctx, sum: &mut Summary, vars: ast::ThingRng) -> Status<hir::ThingRng> {
 	let vars = {
 		let mut ctn = vec![];
+		let mut names: FxHashMap<Sid, Span> = FxHashMap::default();
 
 		for id in ctx.src.extra_get(vars) {
 			let ast::ThingKind::NamedType(name, kind) = ctx.src.get(id).kind else {
@@ -40,6 +36,15 @@ pub fn low_struct(
 			};
 
 			// Check
+			if let Some(first) = names.insert(name.sid(), name.into()) {
+				ret_err!(
+					sum,
+					Message::error(
+						DUPLICATE_IDENTIFIER,
+						Label::new(name, CONFLICTING_DEFINITION)
+					) + Label::new(first, FIRST_DEFINITION_HERE)
+				);
+			}
 			let id = TypeLow::low(ctx, sum, kind)?;
 			let lay = ctx.get(id).layout;
 
@@ -70,27 +75,10 @@ pub fn low_struct(
 		ctx.cre.extra(&ctn)
 	};
 
-	let path = helper::low_defpath(ctx, path);
-	let attr = helper::read_attrs(ctx, sum, ctx.src.get_attached(id))?;
-
-
-	// Post
-	let ty = hir::Type {
-		kind: hir::TypeKind::ItemStruct { fields: vars, path },
-		layout: hir::Layout::STATIC,
-		attr,
-	}
-	.push(ctx.cre);
-	crate::item_p::shader_p::ShaderIo::fields(ctx, sum, vars_ast, ty)?;
-	Status::Success(ty)
+	Status::Success(vars)
 }
 
-pub fn low_tuple(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	path: ast::DefPathId,
-	vars: ast::TypeRng,
-) -> Status<hir::TypeId> {
+pub fn low_tuple(ctx: &mut Ctx, sum: &mut Summary, vars: ast::TypeRng) -> Status<hir::TypeRng> {
 	let vars = {
 		let mut ctn = vec![];
 
@@ -125,16 +113,7 @@ pub fn low_tuple(
 		ctx.cre.extra(&ctn)
 	};
 
-	let path = helper::low_defpath(ctx, path);
-
-
-	// Post
-	hir::Type {
-		kind: hir::TypeKind::ItemTuple { fields: vars, path },
-		layout: hir::Layout::STATIC,
-		attr: TypeAttr::empty(),
-	}
-	.push_ok(ctx.cre)
+	Status::Success(vars)
 }
 
 

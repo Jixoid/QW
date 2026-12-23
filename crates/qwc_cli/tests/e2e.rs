@@ -9593,3 +9593,337 @@ impl S: core::marker::Copy {}
 		env.check_err(src, code);
 	}
 }
+
+
+#[test]
+fn e2e_values_of_globals() {
+	let env = QwTestEnv::new("values_of_globals");
+	for (code, src) in [
+		(
+			42,
+			r#"
+![C] fun exit(code: i32);
+let A: i32 = 40; let B: i32 = A + 2; let C = B;
+![entry] pub fun main() { exit(C); }
+"#,
+		),
+		(
+			42,
+			r#"
+![C] fun exit(code: i32);
+let C: i32 = B; let B: i32 = A + 2; let A: i32 = 40;
+![entry] pub fun main() { exit(C); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+let A: i32 = -4 + 3; let M: i8 = -128; let W: u8 = 250 + 10;
+![entry] pub fun main() { if A == -1 && M == -128 && W == 4 { exit(1); } exit(0); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+struct P { x: i32; y: i32; }
+impl P: core::marker::Copy {}
+let A: P = P { x: 4, y: 2 + 3 }; let B: P = A; let X: i32 = A.x;
+let T: [i32; 3] = [X, B.y, 1]; let E: i32 = T[1];
+![entry] pub fun main() { exit(X + E); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+let N: i32 = 3; let B: bool = N > 2 && N < 4; let F: f64 = 1.5 * 2.0; let G: i32 = F as i32; let H: i32 = if B { G + 2 } else { 0 };
+![entry] pub fun main() { exit(H); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+let N: usize = 4;
+![entry] pub fun main() { let a: [i32; N] = [1, 1, 1, 1]; var s = 0; var i: usize = 0; while i < N { s += a[i]; i += 1; } exit(s); }
+"#,
+		),
+		(
+			24,
+			r#"
+![C] fun exit(code: i32);
+let F: u32 = 1 << 4 | 8;
+![entry] pub fun main() { exit(F as i32); }
+"#,
+		),
+		(
+			253,
+			r#"
+![C] fun exit(code: i32);
+enum E: i8 { A = -4 + 1 }
+![entry] pub fun main() { exit((E::A as i32) & 255); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0028",
+			r#"
+![C] fun exit(code: i32);
+let A: i32 = B; let B: i32 = A;
+![entry] pub fun main() { exit(A); }
+"#,
+		),
+		(
+			"E0028",
+			r#"
+![C] fun exit(code: i32);
+let A: i32 = B + 1; let B: i32 = A * 2;
+![entry] pub fun main() { exit(A); }
+"#,
+		),
+		(
+			"E009f",
+			r#"
+![C] fun exit(code: i32);
+struct P { x: i32; }
+let A: P = P { x: 4 }; let B: P = A;
+![entry] pub fun main() { exit(B.x); }
+"#,
+		),
+		(
+			"E0029",
+			r#"
+![C] fun exit(code: i32);
+var A: i32 = 4; let B: i32 = A;
+![entry] pub fun main() { exit(B); }
+"#,
+		),
+		(
+			"E0029",
+			r#"
+![C] fun exit(code: i32);
+fun f() -> i32 { 4 } let B: i32 = f();
+![entry] pub fun main() { exit(B); }
+"#,
+		),
+		(
+			"E0028",
+			r#"
+![C] fun exit(code: i32);
+let B: i32 = 1 / 0;
+![entry] pub fun main() { exit(B); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_number_literals_and_tuple_fields() {
+	let env = QwTestEnv::new("number_literals_and_tuple_fields");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let g: f64 = 4.9e-10; let h = 1e3; let k = 2E+2_f64; if g > 5e-11 && g < 5e-9 && h == 1000.0 && k == 200.0 { exit(0); } exit(1); }
+"#,
+		),
+		(
+			45,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = 0x1e; let b = 0x1e-15; exit(a + b); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = 1_usize; let b = 0x5_usize; exit((a + b) as i32); }
+"#,
+		),
+		(
+			25,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var t = (1, (2, 3)); t.1.0 = 20; t.0 += 1; let r = t.&; exit(r.0 + t.1.0 + t.1.1); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+fun f(t: &uniq (i32, i32)) { t.1 = 7; }
+![entry] pub fun main() { var t = (1, 2); f(t.&uniq); exit(t.1); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = -128_i8; let b: i64 = -9223372036854775808; let c = -2147483648; if a < 0 && b < 0 && c == -2147483647 - 1 { exit(7); } exit(1); }
+"#,
+		),
+		(
+			128,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun f(x: T) -> i32 { let a: i8 = -128; -(a as i32) } }
+![entry] pub fun main() { exit(f::<i32>(1)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+struct D { v: i32; }
+fun take(d: D) {}
+![entry] pub fun main() { let t = (D { v: 1 }, 2); take(t.0); take(t.0); exit(0); }
+"#,
+		),
+		(
+			"E0004",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a: i8 = -129; exit(0); }
+"#,
+		),
+		(
+			"E0004",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a: i8 = 128; exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_types_that_refer_to_themselves() {
+	let env = QwTestEnv::new("types_that_refer_to_themselves");
+	for (code, src) in [
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+struct List { v: i32; next: ^List; }
+![entry] pub fun main() { let a = List { v: 1, next: unsafe { 0_u64 as ^List } }; let b = List { v: 5, next: unsafe { a.& as ^List } }; exit(b.v + unsafe { b.next.^.v }); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { struct List { v: T; next: ?&List<T>; } }
+fun sum(l: &List<i32>) -> i32 { match l.next { Some(n) => l.v + sum(n), None => l.v } }
+![entry] pub fun main() { let a = List::<i32> { v: 1, next: Option::<&List<i32>>::None }; let b = List::<i32> { v: 5, next: Option::<&List<i32>>::Some(a.&) }; exit(sum(b.&)); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct Node { v: T; next: ^Node; } impl Node<T> { fun f(&self) -> i32 { 3 } } }
+![entry] pub fun main() { let a = Node::<i32> { v: 1, next: unsafe { 0_u64 as ^Node<i32> } }; exit(a.f()); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct A { x: T; p: ^A<i32>; } }
+![entry] pub fun main() { let a = A::<i32> { x: 1, p: unsafe { 0_u64 as ^A<i32> } }; let b = A::<u8> { x: 3, p: unsafe { a.& as ^A<i32> } }; exit(b.x as i32 + unsafe { b.p.^.x }); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+struct A { b: ^B; n: i32; } struct B { a: ^A; m: i32; }
+![entry] pub fun main() { let z = unsafe { 0_u64 as ^A }; let b = B { a: z, m: 1 }; let a = A { b: unsafe { b.& as ^B }, n: 2 }; exit(a.n + unsafe { a.b.^.m }); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct A { b: ^B<T>; n: T; } struct B { a: ^A<T>; m: T; } }
+![entry] pub fun main() { let z = unsafe { 0_u64 as ^A<i32> }; let b = B::<i32> { a: z, m: 1 }; let a = A::<i32> { b: unsafe { b.& as ^B<i32> }, n: 2 }; exit(a.n + unsafe { a.b.^.m }); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+variant E { Num(i32), Add(&E, &E), Neg(&E) }
+fun ev(e: &E) -> i32 { match e.^ { Num(n) => n, Add(a, b) => ev(a) + ev(b), Neg(a) => -ev(a) } }
+![entry] pub fun main() { let a = E::Num(5); let b = E::Num(2); let c = E::Neg(b.&); let d = E::Add(a.&, c.&); exit(ev(d.&)); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+struct T { kids: &[T]; v: i32; }
+fun f(t: &T) -> i32 { t.v }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; next: ^D; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+![entry] pub fun main() { { let z = unsafe { 0_u64 as ^D }; let _b = D { v: 2, next: z }; let _a = D { v: 1, next: z }; } exit(N); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"cyclic",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct A { x: T; y: ^A<A<T>>; } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"cyclic",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct A { x: T; y: A<i32>; } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"cyclic",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { struct A { b: B<T>; } struct B { a: [A<T>; 2]; } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}

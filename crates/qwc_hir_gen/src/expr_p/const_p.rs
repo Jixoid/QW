@@ -16,7 +16,11 @@ use qwc_ast as ast;
 use qwc_string_interner::Sid;
 use rustc_apfloat::ieee;
 
-use crate::{Ctx, ExprLow, FunCtx, TypeLow, TypeMatch, type_p::int_p::IntWidth};
+use crate::{
+	Ctx, ExprLow, FunCtx, TypeLow, TypeMatch,
+	infer_lit::{parse_int, split_radix},
+	type_p::int_p::IntWidth,
+};
 
 
 // ZST
@@ -65,26 +69,19 @@ fn extract_suffix(s: &str) -> Option<(&str, &str)> {
 	}
 }
 
+/// An integer literal; `negated` if a `-` stands before it.
 pub fn low_number(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	it: &ast::Expr,
 	span: Span,
+	negated: bool,
 ) -> Status<hir::ExprId> {
 	let str = span.str(ctx.far);
 
 	enum FP {
 		Int(u16, bool),
-		I8,
-		I16,
-		I32,
-		I64,
-		I128,
-		U8,
-		U16,
-		U32,
-		U64,
-		U128,
+		Arch(bool),
 		F16,
 		F32,
 		F64,
@@ -94,24 +91,7 @@ pub fn low_number(
 	let Some((begin, suffix)) = extract_suffix(str) else {
 		// Unsuffixed integer literal -> Kademe A `{integer}` inference variable
 		let clean = str.replace('_', "");
-		let (radix, digits) = if let Some(d) = clean
-			.strip_prefix("0x")
-			.or_else(|| clean.strip_prefix("0X"))
-		{
-			(16, d)
-		} else if let Some(d) = clean
-			.strip_prefix("0b")
-			.or_else(|| clean.strip_prefix("0B"))
-		{
-			(2, d)
-		} else if let Some(d) = clean
-			.strip_prefix("0o")
-			.or_else(|| clean.strip_prefix("0O"))
-		{
-			(8, d)
-		} else {
-			(10, clean.as_str())
-		};
+		let (radix, digits) = split_radix(&clean);
 
 		let raw_val = match u128::from_str_radix(digits, radix) {
 			Ok(v) => v,
@@ -143,28 +123,31 @@ pub fn low_number(
 			ety,
 		});
 
-		ctx
-			.cmap
-			.lit_infer
-			.borrow_mut()
+		let mut lits = ctx.cmap.lit_infer.borrow_mut();
+		lits
 			.int_lits
 			.push(crate::infer_lit::PendingIntLit { expr_id, span });
+		if negated {
+			lits.negated.insert(expr_id);
+		}
 
 		return Status::Success(expr_id);
 	};
 
 	let fp = match suffix {
-		"u8" => FP::U8,
-		"u16" => FP::U16,
-		"u32" => FP::U32,
-		"u64" => FP::U64,
-		"u128" => FP::U128,
+		"u8" => FP::Int(8, false),
+		"u16" => FP::Int(16, false),
+		"u32" => FP::Int(32, false),
+		"u64" => FP::Int(64, false),
+		"u128" => FP::Int(128, false),
+		"usize" => FP::Arch(false),
 
-		"i8" => FP::I8,
-		"i16" => FP::I16,
-		"i32" => FP::I32,
-		"i64" => FP::I64,
-		"i128" => FP::I128,
+		"i8" => FP::Int(8, true),
+		"i16" => FP::Int(16, true),
+		"i32" => FP::Int(32, true),
+		"i64" => FP::Int(64, true),
+		"i128" => FP::Int(128, true),
+		"isize" => FP::Arch(true),
 
 		"f16" => FP::F16,
 		"f32" => FP::F32,
@@ -195,36 +178,6 @@ pub fn low_number(
 	let str = begin;
 
 	let clean = str.replace('_', "");
-	let (radix, digits) = if let Some(d) = clean
-		.strip_prefix("0x")
-		.or_else(|| clean.strip_prefix("0X"))
-	{
-		(16, d)
-	} else if let Some(d) = clean
-		.strip_prefix("0b")
-		.or_else(|| clean.strip_prefix("0B"))
-	{
-		(2, d)
-	} else if let Some(d) = clean
-		.strip_prefix("0o")
-		.or_else(|| clean.strip_prefix("0O"))
-	{
-		(8, d)
-	} else {
-		(10, clean.as_str())
-	};
-
-	macro_rules! parse_int {
-		($ty:ident, $cons:ident) => {
-			match $ty::from_str_radix(digits, radix) {
-				Ok(v) => Const::$cons(v),
-				Err(_) => ret_err!(
-					sum,
-					Message::error(CANNOT_CONVERT_TO_INT, Label::new_pos(span))
-				),
-			}
-		};
-	}
 
 	macro_rules! parse_float {
 		($ty:path, $cons:ident) => {
@@ -239,10 +192,13 @@ pub fn low_number(
 	}
 
 	let (ety, cons) = match fp {
-		FP::Int(bits, signed) => {
-			let ety = IntWidth::ty(ctx, sum, bits, signed, span)?;
-			let val = i128::from_str_radix(digits, radix).ok();
-			match val.and_then(|v| Const::int(bits, signed, v)) {
+		FP::Int(..) | FP::Arch(_) => {
+			let (ety, bits, signed) = match fp {
+				FP::Int(bits, signed) => (IntWidth::ty(ctx, sum, bits, signed, span)?, bits, signed),
+				FP::Arch(true) => (ctx.prims.ty_isize, 64, true),
+				_ => (ctx.prims.ty_usize, 64, false),
+			};
+			match parse_int(&clean, bits, signed, negated) {
 				Some(cons) => (ety, cons),
 				None => ret_err!(
 					sum,
@@ -250,17 +206,6 @@ pub fn low_number(
 				),
 			}
 		}
-		FP::U8 => (ctx.prims.ty_u8, parse_int!(u8, U8)),
-		FP::U16 => (ctx.prims.ty_u16, parse_int!(u16, U16)),
-		FP::U32 => (ctx.prims.ty_u32, parse_int!(u32, U32)),
-		FP::U64 => (ctx.prims.ty_u64, parse_int!(u64, U64)),
-		FP::U128 => (ctx.prims.ty_u128, parse_int!(u128, U128)),
-
-		FP::I8 => (ctx.prims.ty_i8, parse_int!(i8, I8)),
-		FP::I16 => (ctx.prims.ty_i16, parse_int!(i16, I16)),
-		FP::I32 => (ctx.prims.ty_i32, parse_int!(i32, I32)),
-		FP::I64 => (ctx.prims.ty_i64, parse_int!(i64, I64)),
-		FP::I128 => (ctx.prims.ty_i128, parse_int!(i128, I128)),
 
 		FP::F16 => (ctx.prims.ty_f16, parse_float!(ieee::Half, F16)),
 		FP::F32 => (ctx.prims.ty_f32, parse_float!(ieee::Single, F32)),

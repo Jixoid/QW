@@ -21,15 +21,15 @@ use crate::cgen::CtxI;
 pub struct Intrinsic;
 
 impl Intrinsic {
-	/// The intrinsic `name`, overloaded on `ty`.
+	/// The intrinsic `name`, overloaded on `tys`.
 	pub fn call<'ctx>(
 		ictx: &CtxI<'ctx, '_>,
 		name: &str,
-		ty: BasicTypeEnum<'ctx>,
+		tys: &[BasicTypeEnum<'ctx>],
 		args: &[BasicMetadataValueEnum<'ctx>],
 	) -> BasicValueEnum<'ctx> {
 		let fun = inkwell::intrinsics::Intrinsic::find(name)
-			.and_then(|intrinsic| intrinsic.get_declaration(ictx.mol, &[ty]))
+			.and_then(|intrinsic| intrinsic.get_declaration(ictx.mol, tys))
 			.unwrap_or_else(|| panic!("cannot declare LLVM intrinsic: {name}"));
 		let call = ictx.builder.build_call(fun, args, "").unwrap();
 		let ValueKind::Basic(res) = call.try_as_basic_value() else {
@@ -69,23 +69,20 @@ impl<'ctx> OverflowLow<'_, 'ctx, '_> {
 		let with_overflow = format!("llvm.{sign}{op_name}.with.overflow");
 
 		if flg == mir::IntArithmeticFlg::Checked {
-			return Intrinsic::call(self.ictx, &with_overflow, ty, &args);
+			return Intrinsic::call(self.ictx, &with_overflow, &[ty], &args);
 		}
 		if op != mir::IntArithmeticOp::Mul {
 			let name = format!("llvm.{sign}{op_name}.sat");
-			return Intrinsic::call(self.ictx, &name, ty, &args);
+			return Intrinsic::call(self.ictx, &name, &[ty], &args);
 		}
 
 		// LLVM has no saturating multiplication of integers
 		let bld = &self.ictx.builder;
-		let pair = Intrinsic::call(self.ictx, &with_overflow, ty, &args).into_struct_value();
+		let pair = Intrinsic::call(self.ictx, &with_overflow, &[ty], &args).into_struct_value();
 		let val = bld.build_extract_value(pair, 0, "").unwrap();
 		let overflowed = bld.build_extract_value(pair, 1, "").unwrap();
 		let (elem_int_ty, vec_lanes) = match ty {
-			BasicTypeEnum::VectorType(vt) => (
-				vt.get_element_type().into_int_type(),
-				Some(vt.get_size()),
-			),
+			BasicTypeEnum::VectorType(vt) => (vt.get_element_type().into_int_type(), Some(vt.get_size())),
 			_ => (ty.into_int_type(), None),
 		};
 		let splat_const = |c: inkwell::values::IntValue<'ctx>| -> BasicValueEnum<'ctx> {

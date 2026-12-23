@@ -83,6 +83,8 @@ impl Point {
 }
 ```
 
+A struct, tuple or `variant` may hold a reference or pointer to its own type (`struct List { v: i32; next: ^List; }`), but not a value of it, which would have no end.
+
 ### Interfaces (`iface`)
 Interfaces define polymorphic contracts for dynamic dispatch. An interface may mandate both method signatures and dynamic property offsets:
 
@@ -531,6 +533,8 @@ let raw_ptr: ^u8 = alloc(...) as ^u8; // Pointer type reinterpretation
 let circle = Circle { radius: 10.0 };
 let drawable: &Drawable = circle.& as &Drawable;
 ```
+
+A cast between numbers never fails. An integer keeps the low bits of its value; a negative one, also of an `enum`, is sign-extended to a wider type. A float becomes an integer by dropping its fraction; on the CPU a value past the end of the integer type gives that end, and NaN gives 0.
 
 Pointer and reference casts (all require `unsafe`):
 

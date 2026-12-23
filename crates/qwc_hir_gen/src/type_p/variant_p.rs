@@ -9,11 +9,11 @@
 
 
 use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
-use qwc_hir::{self as hir, LangKey, LangNs, PushOkApi};
+use qwc_hir::{self as hir, LangKey, LangNs};
 use qwc_ast as ast;
 use rustc_hash::FxHashMap;
 
-use crate::{Ctx, Specialization, TypeLow, item_p::lang_p::LangBind, type_p::helper};
+use crate::{Ctx, Specialization, TypeLow, item_p::lang_p::LangBind};
 
 
 /// The instances of the generic types bound to `type::Option`, `type::Result` and `type::Range`.
@@ -104,13 +104,7 @@ impl LangVariant {
 }
 
 
-pub fn low_variant(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	id: ast::TypeId,
-	path: ast::DefPathId,
-	rng: ast::ThingRng,
-) -> Status<hir::TypeId> {
+pub fn low_variant(ctx: &mut Ctx, sum: &mut Summary, rng: ast::ThingRng) -> Status<hir::ThingRng> {
 	let mut names: FxHashMap<_, Span> = FxHashMap::default();
 	let mut cases = vec![];
 
@@ -161,18 +155,7 @@ pub fn low_variant(
 		cases.push(case);
 	}
 
-	let cases = ctx.cre.extra(&cases);
-	let path = helper::low_defpath(ctx, path);
-	let attr = helper::read_attrs(ctx, sum, ctx.src.get_attached(id))?;
-
-
-	// Post
-	hir::Type {
-		kind: hir::TypeKind::ItemVariant { cases, path },
-		layout: hir::Layout::STATIC,
-		attr,
-	}
-	.push_ok(ctx.cre)
+	Status::Success(ctx.cre.extra(&cases))
 }
 
 

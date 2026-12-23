@@ -50,9 +50,7 @@ impl ItemLow {
 				Some(ns_p::low_module(ctx, sum, id, it, rng)?)
 			}
 
-			ast::ItemKind::Generic { ctn: rng, .. } => {
-				Some(ns_p::low_generic(ctx, sum, id, rng)?)
-			}
+			ast::ItemKind::Generic { ctn: rng, .. } => Some(ns_p::low_generic(ctx, sum, id, rng)?),
 
 			// Symbols
 			ast::ItemKind::Fun { kind, blok } => Some(Self::low_fun(ctx, sum, id, it, kind, blok)?),
@@ -290,33 +288,17 @@ impl ItemLow {
 			);
 		}
 
-		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
-		let expr = ExprLow::low(ctx, &fctx, sum, expr)?;
-
-		fn is_const_global_expr(cre: &hir::Krate, id: hir::ExprId) -> bool {
-			match cre.get(id).kind {
-				hir::ExprKind::Const(hir::Const::Array(_, rng))
-				| hir::ExprKind::Repeat { items: rng, .. } => {
-					cre.extra_get(rng).all(|e| is_const_global_expr(cre, e))
-				}
-				hir::ExprKind::Const(..) | hir::ExprKind::GlobalRef(..) => true,
-				hir::ExprKind::CombinatedInit { fields, .. } => {
-					cre.extra_get(fields).all(|e| is_const_global_expr(cre, e))
-				}
-				hir::ExprKind::IntNeg(v) | hir::ExprKind::FloatNeg(v) => is_const_global_expr(cre, v),
-				_ => false,
-			}
-		}
-
-		if !is_const_global_expr(ctx.cre, expr) {
+		if ctx.cmap.open_lets.contains(&id) {
 			ret_err!(
 				sum,
-				Message::error(
-					GLOBAL_VARIABLES_CAN_ONLY_BE_CONSTANT,
-					Label::new_pos(it.pos)
-				)
-			)
+				Message::error(FIXED_VALUE_CANNOT_BE_EVALUATED, Label::new_pos(it.pos))
+			);
 		}
+		ctx.cmap.open_lets.push(id);
+		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
+		let expr = ExprLow::low(ctx, &fctx, sum, expr);
+		ctx.cmap.open_lets.pop();
+		let expr = expr?;
 
 		let expr_ty = ctx.cre.get(expr).ety;
 
@@ -445,7 +427,10 @@ impl ItemLow {
 				}
 			}
 			sig_tys.push(ret);
-			if sig_tys.into_iter().any(|t| TypeLow::contains_vscale(ctx, t)) {
+			if sig_tys
+				.into_iter()
+				.any(|t| TypeLow::contains_vscale(ctx, t))
+			{
 				ret_err!(
 					sum,
 					Message::error(
@@ -739,7 +724,10 @@ fn read_attrs(
 			match () {
 				_ if key.sid() == ctx.sin.sid_lang() => {}
 				_ if key.sid() == ctx.sin.sid_derive() => {}
-				_ if matches!(ctx.sin.str(key.sid()), "layout" | "matrix" | "workgroup" | "linear") => {}
+				_ if matches!(
+					ctx.sin.str(key.sid()),
+					"layout" | "matrix" | "workgroup" | "linear"
+				) => {}
 
 				// C
 				_ if key.sid() == ctx.sin.sid_c() => {

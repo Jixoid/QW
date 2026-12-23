@@ -1,6 +1,5 @@
 //@ from: tests/ui/numbers-arithmetic/i128.rs
 //@ run
-//@ known-bug(linux): 128-bit division needs a runtime function that is not linked
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

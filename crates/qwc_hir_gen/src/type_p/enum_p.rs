@@ -133,7 +133,9 @@ pub fn low_enum(
 
 		let val = if let Some(expr_id) = expr_opt {
 			let hir_expr = ExprLow::low(ctx, &fctx, sum, expr_id)?;
-			Evaluator::new(ctx.cre).eval(sum, hir_expr)?.get_i128(sum)?
+			Evaluator::new(ctx.cre, ctx.ideps)
+				.eval(sum, hir_expr)?
+				.get_i128(sum)?
 		} else {
 			next_val
 		};
@@ -252,7 +254,9 @@ pub fn low_flags(
 
 		let val = if let Some(expr_id) = expr_opt {
 			let hir_expr = ExprLow::low(ctx, &fctx, sum, expr_id)?;
-			Evaluator::new(ctx.cre).eval(sum, hir_expr)?.get_u128(sum)?
+			Evaluator::new(ctx.cre, ctx.ideps)
+				.eval(sum, hir_expr)?
+				.get_u128(sum)?
 		} else {
 			let Some(v) = next_bit else {
 				ret_err!(

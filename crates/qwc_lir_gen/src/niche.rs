@@ -79,7 +79,7 @@ pub fn is_uninhabited(ctx: &Ctx, ty: hir::TypeId) -> bool {
 		}
 		hir::TypeKind::Array(elem, ext) => {
 			let mut tmp_sum = Summary::new();
-			let eval = Evaluator::new(ctx.get_krate(ext.cid()));
+			let eval = Evaluator::new(ctx.src, ctx.deps);
 			if let Success(c) = eval.eval(&mut tmp_sum, ext)
 				&& let Success(len) = c.get_u64(&mut tmp_sum)
 				&& len > 0
@@ -235,7 +235,7 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 		}
 
 		hir::TypeKind::Array(elem, ext) => {
-			let count = Evaluator::new(ctx.get_krate(ext.cid()))
+			let count = Evaluator::new(ctx.src, ctx.deps)
 				.eval(sum, ext)?
 				.get_u64(sum)?;
 			if count > 0 {

@@ -115,6 +115,13 @@ pub struct CacheMap {
 	/// a function return type, used to resolve and validate `@param` / `@(a, b)` lifetimes.
 	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId)>>,
 	pub(crate) lowering_types: FxHashSet<ast::TypeId>,
+	/// The structs, tuples and variants whose parts are being lowered.
+	pub(crate) open_types: FxHashMap<ast::TypeId, hir::TypeId>,
+	/// The instances of a template that was open when they were made; they get their parts once it
+	/// has its own.
+	pub(crate) open_insts: Vec<crate::OpenInst>,
+	/// How many instances are being made inside each other.
+	pub(crate) spec_depth: u32,
 
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
@@ -133,6 +140,8 @@ pub struct CacheMap {
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
 	/// Written type arguments, checked against the requirements once every impl is known.
 	pub(crate) req_checks: Vec<crate::ReqCheck>,
+	/// The globals whose value is being lowered.
+	pub(crate) open_lets: Vec<ast::ItemId>,
 	/// The types, traits and places of the trait impls written in this crate.
 	pub(crate) written_impls: Vec<(hir::TypeId, hir::TypeId, Span)>,
 	/// Trait methods an instance needs and no impl gives.
@@ -391,7 +400,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 		if let hir::ExprKind::GenericExpr { .. } = self.get(addr).kind {
 			return String::new();
 		}
-		let eval = Evaluator::new(self.get_krate(addr.cid()));
+		let eval = Evaluator::new(self.cre, self.ideps);
 		format!(":{} ", eval.eval(sum, addr).unwrap().get_u64(sum).unwrap())
 	}
 
@@ -716,6 +725,9 @@ impl<'ast, 'imod> HGen {
 			receivers: vec![],
 			fn_ret_params: vec![],
 			lowering_types: FxHashSet::default(),
+			open_types: FxHashMap::default(),
+			open_insts: vec![],
+			spec_depth: 0,
 			unsafe_level: 0,
 			relaxed_level: 0,
 			volatile_level: 0,
@@ -726,6 +738,7 @@ impl<'ast, 'imod> HGen {
 			space_exprs: FxHashMap::default(),
 			resource_param: false,
 			req_checks: vec![],
+			open_lets: vec![],
 			written_impls: vec![],
 			missing_methods: vec![],
 			trait_impls: FxHashMap::default(),
@@ -849,6 +862,9 @@ impl<'ast, 'imod> HGen {
 				&mut ctx.cmap.lit_infer.borrow_mut(),
 				&mut sum,
 			);
+		}
+		if sum.sumerr() == 0 {
+			crate::GlobalValue::compute_all(ctx, &mut sum);
 		}
 		crate::LangOp::check_literals(ctx, &mut sum);
 		crate::Bounds::check_reqs(ctx, &mut sum);

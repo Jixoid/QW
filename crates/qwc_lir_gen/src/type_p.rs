@@ -166,7 +166,7 @@ impl TypeLow {
 		addrspace: Option<hir::ExprId>,
 	) -> Status<mir::TypeId> {
 		let addr = addrspace
-			.map(|id| Evaluator::new(ctx.get_krate(id.cid())).eval(sum, id))
+			.map(|id| Evaluator::new(ctx.src, ctx.deps).eval(sum, id))
 			.transpose()?
 			.map(|cs| cs.get_u16(sum))
 			.transpose()?;
@@ -222,7 +222,7 @@ impl TypeLow {
 	) -> Status<mir::TypeId> {
 		let elem_ty = Self::low(ctx, sum, kind)?;
 
-		let count = Evaluator::new(ctx.get_krate(ext.cid()))
+		let count = Evaluator::new(ctx.src, ctx.deps)
 			.eval(sum, ext)?
 			.get_u64(sum)?;
 
@@ -242,7 +242,7 @@ impl TypeLow {
 		ext: hir::ExprId,
 	) -> Status<mir::TypeId> {
 		let elem_ty = Self::low(ctx, sum, kind)?;
-		let count = Evaluator::new(ctx.get_krate(ext.cid()))
+		let count = Evaluator::new(ctx.src, ctx.deps)
 			.eval(sum, ext)?
 			.get_u64(sum)? as u32;
 

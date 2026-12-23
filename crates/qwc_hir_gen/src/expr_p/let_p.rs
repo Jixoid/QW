@@ -130,7 +130,7 @@ impl LetPattern {
 				let hir::TypeKind::Array(elem, ext) = ctx.get(ty).kind else {
 					return self.mismatch(ctx, sum, "an array", ty);
 				};
-				let len = Evaluator::new(ctx.get_krate(ext.cid()))
+				let len = Evaluator::new(ctx.cre, ctx.ideps)
 					.eval(sum, ext)?
 					.get_u64(sum)?;
 				let subs: Vec<_> = ctx.src.extra_get(rng).collect();

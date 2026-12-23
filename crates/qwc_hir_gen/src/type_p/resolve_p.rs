@@ -172,6 +172,11 @@ pub fn low_resolved_kind(
 	let ty = match kind {
 		resolve::ScopeKind::Ast(ast_kind) => match ast_kind {
 			resolve::ScopeKindAst::Type(item) => {
+				if let ast::ItemKind::ItemTy(kind) = ctx.src.get(item).kind
+					&& let Some(&open) = ctx.cmap.open_types.get(&kind)
+				{
+					return Status::Success(open);
+				}
 				let item = ItemLow::low(ctx!(lscp -> ctx), sum, item)?.unwrap();
 				let hir::ItemKind::Using { kind } = ctx.get(item).kind else {
 					unreachable!()
@@ -269,7 +274,8 @@ pub fn low_resolved_kind(
 
 			resolve::ScopeKindAst::GenericType(generic, kind) => {
 				let generic_item = ItemLow::generic_header(ctx, sum, generic)?;
-				let kind = match ctx.cmap.cache_type.get(&kind) {
+				let known = ctx.cmap.cache_type.get(&kind);
+				let kind = match known.or_else(|| ctx.cmap.open_types.get(&kind)) {
 					Some(&cached) => cached,
 					None => {
 						let ast::ItemKind::Generic { ctn, .. } = ctx.src.get(generic).kind else {

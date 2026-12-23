@@ -168,6 +168,8 @@ impl Krate {
 // Ident save
 pub trait IdentSave {
 	fn ident(self, sum: &mut Summary, sin: &mut StrInterner, far: &Files) -> Status<Ident>;
+	/// The parts of a number between its dots, as the names of tuple fields.
+	fn number_idents(self, sin: &mut StrInterner, far: &Files) -> Vec<Ident>;
 	fn string_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid>;
 	fn raw_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid>;
 }
@@ -190,6 +192,18 @@ impl IdentSave for Word {
 		let sid = sin.sid(str);
 
 		Success(Ident::new(off, len, fid, sid))
+	}
+
+	fn number_idents(self, sin: &mut StrInterner, far: &Files) -> Vec<Ident> {
+		let (mut at, len, fid, _) = self.to();
+		let bytes = &far.get(fid).map()[(at as usize)..((at as usize) + (len.get() as usize))];
+		let mut idents = vec![];
+		for part in str::from_utf8(bytes).unwrap().split('.') {
+			let len = part.len() as u16;
+			idents.push(Ident::new(at, len.try_into().unwrap(), fid, sin.sid(part)));
+			at += len as u32 + 1;
+		}
+		idents
 	}
 
 	fn string_sid(self, sin: &mut StrInterner, far: &Files) -> Status<Sid> {

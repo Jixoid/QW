@@ -1,6 +1,5 @@
 //@ from: tests/ui/structs-enums/numeric-fields.rs
 //@ run
-//@ known-bug: the fields of a tuple cannot be named by number
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

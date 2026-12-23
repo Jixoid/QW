@@ -1,5 +1,4 @@
 //@ from: tests/ui/structs/struct-fields-decl-dupe.rs
-//@ known-bug: a field may be declared twice
 
 struct Foo {
 	a: i32;

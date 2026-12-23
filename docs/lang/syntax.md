@@ -23,9 +23,11 @@ Keyword        <- Pub / Priv / Prot / Crate / Super / Mut / Uniq
 IdentStart     <- [a-zA-Z_] / XID_Start
 IdentContinue  <- [a-zA-Z0-9_] / XID_Continue
 Identifier     <- !Keyword IdentStart IdentContinue* Spacing
-IntegerLiteral <- [0-9]+ ('.' [0-9]+)? Spacing
+IntegerLiteral <- [0-9]+ Spacing
 StringLiteral  <- '"' (!'"' ('\\' . / .))* '"' Spacing
 CharLiteral    <- '\'' (!'\'' ('\\' . / .))* '\'' Spacing
+FloatLiteral   <- [0-9]+ ('.' [0-9]+ Exponent? / Exponent) Spacing
+Exponent       <- [eE] [+-]? [0-9]+
 EOF            <- !.
 ```
 
@@ -165,6 +167,7 @@ VarDecl     <- ( Let / Var ) Identifier ( ':' Spacing Type )? ( '=' Spacing Expr
 ```
 - `let` introduces an immutable binding.
 - `var` introduces a mutable binding.
+- The value of a module-level binding is computed when compiling. It may use literals, operators, `as`, `if`, and other module-level `let`s, their fields and elements, in any order (`E0029` otherwise, `E0028` for a division by zero or a value that needs itself).
 - A module-level binding needs a value (`E0070`), except shader workgroup memory: `![workgroup] var tile: [u32; 64];` has a type and no value, and is shared by the invocations of a compute workgroup (`E006f` otherwise).
 
 ### Type Aliases (`using`)
@@ -373,6 +376,7 @@ UnaryExpr     <- ( "-" / "+" / "!" ) Spacing UnaryExpr    # Prefix Unary
 
 PostfixExpr   <- PrimaryExpr (
                    '.' Spacing Identifier                 # Member Access
+                 / '.' Spacing [0-9]+                     # Tuple field (`t.0`)
                  / "::" Spacing Identifier                # Scope Access
                  / "::" '<' Spacing TypeArgs? '>' Spacing # Specialization
                  / '(' Spacing CallArgs? ')' Spacing      # Function Call
@@ -390,6 +394,7 @@ StructInitBlock <- '{' Spacing ( FieldInit ( ',' Spacing FieldInit )* ','? )? '}
 FieldInit     <- Identifier ':' Spacing Expression
 
 PrimaryExpr   <- IntegerLiteral
+               / FloatLiteral
                / StringLiteral
                / CharLiteral
                / True / False / Undef / Unreachable

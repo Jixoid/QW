@@ -211,7 +211,7 @@ impl HiddenSpace {
 			return Success(SpaceKey::Hole(generic, idx));
 		}
 
-		let value = Evaluator::new(ctx.get_krate(id.cid()))
+		let value = Evaluator::new(ctx.cre, ctx.ideps)
 			.eval(sum, id)?
 			.get_u64(sum)?;
 		Success(SpaceKey::Const(value as u16))

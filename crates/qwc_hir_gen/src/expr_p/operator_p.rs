@@ -1865,6 +1865,9 @@ fn low_member_chain(
 			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => Some(
 				low_member_struct(ctx, sum, it, field_base, ident, fields, active_view)?,
 			),
+			hir::TypeKind::Tuple(items) | hir::TypeKind::ItemTuple { fields: items, .. } => {
+				Some(low_member_tuple(ctx, it, field_base, ident, items))
+			}
 
 			_ => None,
 		}
@@ -1895,6 +1898,29 @@ fn low_member_chain(
 	}
 
 	Success(current_id)
+}
+
+/// The field `t.0` of a tuple.
+fn low_member_tuple(
+	ctx: &mut Ctx,
+	it: &ast::Expr,
+	target: hir::ExprId,
+	ident: Ident,
+	items: hir::TypeRng,
+) -> Option<hir::ExprId> {
+	let name = ident.str(ctx.far);
+	let idx: u32 = name.parse().ok()?;
+	if name.len() > 1 && name.starts_with('0') {
+		return None;
+	}
+	let ety = ctx.extra_get(items).nth(idx as usize)?;
+	let field = hir::Expr {
+		kind: hir::ExprKind::Field { target, idx },
+		category: ctx.cre.get(target).category,
+		pos: it.pos,
+		ety,
+	};
+	Some(field.push(ctx.cre))
 }
 
 pub fn low_member_struct(

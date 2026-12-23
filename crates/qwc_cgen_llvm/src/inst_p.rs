@@ -363,7 +363,7 @@ impl InstLow {
 				match op {
 					mir::IntUnaryOp::SwapBytes => {
 						let ty = val.get_type().into();
-						let res = Intrinsic::call(ictx, "llvm.bswap", ty, &[val.into()]);
+						let res = Intrinsic::call(ictx, "llvm.bswap", &[ty], &[val.into()]);
 						fctx.ssa_map.insert(dest, res);
 					}
 					mir::IntUnaryOp::Not => {
@@ -623,9 +623,7 @@ impl InstLow {
 				ret_ty,
 				args,
 			} => {
-				if let Some(res) =
-					crate::simd_p::SimdLow::low(uctx, ictx, fctx, op, vec_ty, ret_ty, args)
-				{
+				if let Some(res) = crate::simd_p::SimdLow::low(uctx, ictx, fctx, op, vec_ty, ret_ty, args) {
 					fctx.ssa_map.insert(dest, res);
 				}
 			}
@@ -633,17 +631,14 @@ impl InstLow {
 			Expr::FloatToIntCast { kind, val, signed } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val).into_float_value();
 				let dest_ty = TypeLow::low_basic_cached(uctx, ictx, kind).into_int_type();
-				let casted = match signed {
-					true => ictx
-						.builder
-						.build_float_to_signed_int(val, dest_ty, "")
-						.unwrap(),
-					false => ictx
-						.builder
-						.build_float_to_unsigned_int(val, dest_ty, "")
-						.unwrap(),
+				// A value past the end of the type gives that end, and NaN gives 0.
+				let name = match signed {
+					true => "llvm.fptosi.sat",
+					false => "llvm.fptoui.sat",
 				};
-				fctx.ssa_map.insert(dest, casted.into());
+				let tys = [dest_ty.into(), val.get_type().into()];
+				let casted = Intrinsic::call(ictx, name, &tys, &[val.into()]);
+				fctx.ssa_map.insert(dest, casted);
 			}
 		}
 	}

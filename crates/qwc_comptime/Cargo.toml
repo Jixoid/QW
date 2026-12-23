@@ -7,3 +7,5 @@ license.workspace = true
 [dependencies]
 qwc_hir = { path = "../qwc_hir" }
 qwc_diagnostic = { path = "../qwc_diagnostic" }
+rustc_apfloat = "0.2.3"
+rustc-hash = "2.1.3"

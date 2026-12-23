@@ -63,26 +63,25 @@ pub fn post_member(
 		}
 		WK::Amp => {
 			lex.bump(sum)?;
-			let (ism, poly_mut, view) = if lex.peek(sum)?.kind() == WK::BraceL
-				&& !rest.contains(ExprRestriction::NO_FIELD_INIT)
-			{
-				(
-					false,
-					false,
-					Some(TypeParser::read_view_fields(ctx!(
-						cre, sin, far, lex, sum, side
-					))?),
-				)
-			} else if lex.peek(sum)?.kind() == WK::Question && lex.peek2(sum)?.kind() == WK::Uniq {
-				lex.bump(sum)?;
-				lex.bump(sum)?;
-				(false, true, None)
-			} else if lex.peek(sum)?.kind() == WK::Uniq {
-				lex.bump(sum)?;
-				(true, false, None)
-			} else {
-				(false, false, None)
-			};
+			let (ism, poly_mut, view) =
+				if lex.peek(sum)?.kind() == WK::BraceL && !rest.contains(ExprRestriction::NO_FIELD_INIT) {
+					(
+						false,
+						false,
+						Some(TypeParser::read_view_fields(ctx!(
+							cre, sin, far, lex, sum, side
+						))?),
+					)
+				} else if lex.peek(sum)?.kind() == WK::Question && lex.peek2(sum)?.kind() == WK::Uniq {
+					lex.bump(sum)?;
+					lex.bump(sum)?;
+					(false, true, None)
+				} else if lex.peek(sum)?.kind() == WK::Uniq {
+					lex.bump(sum)?;
+					(true, false, None)
+				} else {
+					(false, false, None)
+				};
 			return Expr {
 				pos: lex.pos_extend(start),
 				kind: ExprKind::Unary {
@@ -102,6 +101,22 @@ pub fn post_member(
 			return Expr {
 				pos: lex.pos_extend(start),
 				kind: ExprKind::Prop { target: lhs, name },
+			}
+			.push_ok(cre);
+		}
+		// `t.0`; the lexer gives the rest of `t.0.1` as one number
+		WK::Number | WK::NumberPoint => {
+			let mut chain = vec![lhs];
+			for name in lex.get(sum)?.number_idents(sin, far) {
+				let nick = Expr {
+					pos: name.into(),
+					kind: ExprKind::Nick(name),
+				};
+				chain.push(nick.push(cre));
+			}
+			return Expr {
+				pos: lex.pos_extend(start),
+				kind: ExprKind::Member(cre.extra(&chain)),
 			}
 			.push_ok(cre);
 		}

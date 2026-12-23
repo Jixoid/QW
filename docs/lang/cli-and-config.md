@@ -107,7 +107,7 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw
 qw compile --path mylib.qw --target x86_64-windows-gnu --link shared --rtl libs/rtl -o mylib.dll
 ```
 
-A Windows build also writes the import library `mylib.dll.a` next to the DLL. The DLL exports only the crate's `pub` functions and globals, under their mangled names; mark a function `![C]` to export it under its plain name. The Windows runtime in `libs/rtl/x86_64-windows-gnu/` provides the DLL entry point, the `kernel32`/`msvcrt` import libraries and the compiler-rt builtins; its `build.sh` regenerates them.
+A Windows build also writes the import library `mylib.dll.a` next to the DLL. The DLL exports only the crate's `pub` functions and globals, under their mangled names; mark a function `![C]` to export it under its plain name. The Windows runtime in `libs/rtl/x86_64-windows-gnu/` provides the DLL entry point, the `kernel32`/`msvcrt` import libraries and the compiler-rt builtins; its `build.sh` regenerates them. For Linux, `libs/rtl/build-builtins.sh` builds the compiler-rt builtins (128-bit division, `f128` arithmetic).
 
 ---
 

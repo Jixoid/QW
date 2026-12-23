@@ -576,7 +576,7 @@ impl Bounds {
 	}
 
 	/// The types a value of `ty` is made of.
-	fn parts(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
+	pub fn parts(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
 		use hir::TypeKind as K;
 
 		match ctx.get(ty).kind {

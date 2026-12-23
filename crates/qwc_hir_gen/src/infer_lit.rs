@@ -14,7 +14,7 @@ use qwc_arena::Files;
 use qwc_diagnostic::{Label, Message, Span, Summary, msg::*};
 use qwc_hir::{self as hir, Const, Deps, PrimTypes};
 use rustc_apfloat::ieee;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub struct PendingFloatLit {
 pub struct LitInferTable {
 	vars: Vec<LitVarEntry>,
 	pub int_lits: Vec<PendingIntLit>,
+	/// The ones of `int_lits` with a `-` before them.
+	pub negated: FxHashSet<hir::ExprId>,
 	pub float_lits: Vec<PendingFloatLit>,
 	/// Types of `[..]` literals that are arrays unless a vector is expected.
 	open_seqs: Vec<hir::TypeId>,
@@ -193,7 +195,8 @@ impl LitInferTable {
 }
 
 
-fn split_radix(clean: &str) -> (u32, &str) {
+/// The digits of a number without `_`, and their radix.
+pub fn split_radix(clean: &str) -> (u32, &str) {
 	if let Some(d) = clean
 		.strip_prefix("0x")
 		.or_else(|| clean.strip_prefix("0X"))
@@ -212,6 +215,20 @@ fn split_radix(clean: &str) -> (u32, &str) {
 	} else {
 		(10, clean)
 	}
+}
+
+/// The integer that `clean` spells, if a type of `bits` bits has it. After a `-` the smallest value
+/// of a signed type fits too, and is its own negative.
+pub fn parse_int(clean: &str, bits: u16, signed: bool, negated: bool) -> Option<Const> {
+	let (radix, digits) = split_radix(clean);
+	let val = u128::from_str_radix(digits, radix).ok()?;
+	if !signed {
+		return Const::uint(bits, val);
+	}
+	if negated && val == 1 << (bits - 1) {
+		return Const::int(bits, true, i128::MIN >> (128 - bits));
+	}
+	Const::int(bits, true, i128::try_from(val).ok()?)
 }
 
 fn get_type_kind(cre: &hir::Krate, ideps: &Deps, ty: hir::TypeId) -> hir::TypeKind {
@@ -245,20 +262,12 @@ pub fn zonk_krate(
 		let target_kind = get_type_kind(cre, ideps, target_ty);
 
 		let clean = lit.span.str(far).replace('_', "");
-		let (radix, digits) = split_radix(&clean);
-
 		let (bits, signed) = match target_kind {
 			hir::TypeKind::Int(bits, signed) => (bits, signed),
 			hir::TypeKind::ArchInt(signed) => (64, signed),
 			_ => (32, true),
 		};
-		let parsed = u128::from_str_radix(digits, radix).ok().and_then(|v| {
-			if signed {
-				Const::int(bits, true, i128::try_from(v).ok()?)
-			} else {
-				Const::uint(bits, v)
-			}
-		});
+		let parsed = parse_int(&clean, bits, signed, table.negated.contains(&lit.expr_id));
 
 		match parsed {
 			Some(c) => {

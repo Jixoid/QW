@@ -302,6 +302,20 @@ impl<'a> Lexer<'a> {
 		}
 	}
 
+	/// The length of an exponent such as `e10` or `E-3` at the start of `bytes`.
+	fn exponent_len(bytes: &[u8]) -> Option<usize> {
+		let sign = match bytes {
+			[b'e' | b'E', b'+' | b'-', ..] => 1,
+			[b'e' | b'E', ..] => 0,
+			_ => return None,
+		};
+		let count = bytes[1 + sign..]
+			.iter()
+			.take_while(|b| b.is_ascii_digit())
+			.count();
+		(count > 0).then_some(1 + sign + count)
+	}
+
 	#[inline(always)]
 	fn continue_len(bytes: &[u8], off: usize) -> usize {
 		let b = bytes[off];
@@ -554,14 +568,22 @@ impl<'a> Lexer<'a> {
 
 					off += 1;
 					let mut has_dot = false;
+					let mut has_exp = false;
+					// Whether only digits came so far; `0x1e` and the `e` of a suffix are no exponent.
+					let mut digits = true;
 
 					while off < size {
 						let b = bytes[off];
 						let n = Self::continue_len(bytes, off);
 
-						if n > 0 {
+						if digits && let Some(len) = Self::exponent_len(&bytes[off..]) {
+							off += len;
+							has_exp = true;
+							digits = false;
+						} else if n > 0 {
+							digits &= b.is_ascii_digit();
 							off += n;
-						} else if b == b'.' && !has_dot {
+						} else if b == b'.' && !has_dot && !has_exp {
 							if off + 1 < size && bytes[off + 1].is_ascii_digit() {
 								has_dot = true;
 								off += 1;
@@ -577,7 +599,11 @@ impl<'a> Lexer<'a> {
 						Some(self.make(
 							start,
 							off - start,
-							if has_dot { WK::NumberPoint } else { WK::Number },
+							if has_dot || has_exp {
+								WK::NumberPoint
+							} else {
+								WK::Number
+							},
 						)),
 						off,
 					);

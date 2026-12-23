@@ -1,6 +1,5 @@
 //@ from: tests/ui/regions/regions-creating-enums2.rs
 //@ check
-//@ known-bug: a type cannot hold a reference to itself
 
 variant Ast { Num(usize), Add(&Ast, &Ast) }
 fun size(a: &Ast) -> usize {

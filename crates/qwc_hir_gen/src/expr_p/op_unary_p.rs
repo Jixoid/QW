@@ -45,9 +45,23 @@ pub fn low_unary(
 			view,
 		} => low_unary_ref(ctx, fctx, sum, it, id, ism, poly_mut, view),
 
-		Not => low_unary_op(ctx, fctx, sum, (LangKey::TraitNot, ctx.sin.sid_not()), it, id),
+		Not => low_unary_op(
+			ctx,
+			fctx,
+			sum,
+			(LangKey::TraitNot, ctx.sin.sid_not()),
+			it,
+			id,
+		),
 
-		Neg => low_unary_op(ctx, fctx, sum, (LangKey::TraitNeg, ctx.sin.sid_neg()), it, id),
+		Neg => low_unary_op(
+			ctx,
+			fctx,
+			sum,
+			(LangKey::TraitNeg, ctx.sin.sid_neg()),
+			it,
+			id,
+		),
 		Poz => ExprLow::low(ctx, fctx, sum, id),
 
 		Unwrap => super::try_p::TryLow::unwrap(ctx, fctx, sum, it, id),
@@ -182,7 +196,8 @@ fn low_unary_ref(
 
 	let need_mut_prelim = ism
 		|| view.is_some_and(|vrng| {
-			ctx.src
+			ctx
+				.src
 				.extra_get(vrng)
 				.any(|tid| matches!(ctx.src.get(tid).kind, ast::ThingKind::ViewField(_, true)))
 		});
@@ -280,7 +295,13 @@ fn low_unary_op(
 	it: &ast::Expr,
 	id: ast::ExprId,
 ) -> Status<hir::ExprId> {
-	let val = ExprLow::low(ctx, fctx, sum, id)?;
+	let operand = ctx.src.get(id);
+	let val = match operand.kind {
+		ast::ExprKind::Number(span) if key == LangKey::TraitNeg => {
+			super::const_p::low_number(ctx, sum, operand, span, true)?
+		}
+		_ => ExprLow::low(ctx, fctx, sum, id)?,
+	};
 	err_bypass!(ctx, it.pos, val);
 
 	let op_trt = ctx.lang_trait(sum, key, it.pos)?;
@@ -290,18 +311,18 @@ fn low_unary_op(
 
 	let (op_fun, op_ret) = Infer::lookup_op(ctx, sum, op_trt, val, None, sid, OpUse::Value, it.pos)
 		.map_err(|| {
-			send_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"trait",
-						&ctx.type_name(sum, op_trt),
-						&ctx.type_name(sum, ctx.cre.get(val).ety),
-					]),
-					Label::new_pos(it.pos)
-				)
+		send_err!(
+			sum,
+			Message::error(
+				X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+					"trait",
+					&ctx.type_name(sum, op_trt),
+					&ctx.type_name(sum, ctx.cre.get(val).ety),
+				]),
+				Label::new_pos(it.pos)
 			)
-		})?;
+		)
+	})?;
 	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
 		return Success(expr);
 	}

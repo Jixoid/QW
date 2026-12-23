@@ -34,12 +34,23 @@ macro_rules! convert {
 }
 
 
+/// An instance made while its template had no parts yet.
+pub struct OpenInst {
+	template: hir::TypeId,
+	generic: hir::ItemId,
+	args: Vec<hir::AnyId>,
+	inst: hir::TypeId,
+}
+
 pub struct Specialization<'a> {
 	generic: hir::ItemId,
 	args: &'a [hir::AnyId],
 }
 
 impl<'a> Specialization<'a> {
+	/// How deep instances may be made inside each other.
+	const MAX_DEPTH: u32 = 64;
+
 	pub fn params(ctx: &Ctx, generic: hir::ItemId) -> Vec<hir::Thing> {
 		let hir::ItemKind::GenericNS { args, .. } = ctx.get(generic).kind else {
 			unreachable!()
@@ -517,9 +528,9 @@ impl<'a> Specialization<'a> {
 		path: hir::DefPathId,
 	) -> hir::TypeId {
 		let it = *ctx.get(template);
-
+		let spec_path = self.spec_path(ctx, sum, path, hir::SpecOrigin::Type(template));
 		let inst = hir::Type {
-			kind: hir::TypeKind::Error,
+			kind: it.kind.with_path(spec_path).unwrap(),
 			layout: it.layout,
 			attr: it.attr,
 		}
@@ -528,6 +539,64 @@ impl<'a> Specialization<'a> {
 			.cmap
 			.cache_generic_type
 			.insert((template, self.args.to_vec()), inst);
+
+		if ctx.cmap.open_types.values().any(|&open| open == template) {
+			ctx.cmap.open_insts.push(OpenInst {
+				template,
+				generic: self.generic,
+				args: self.args.to_vec(),
+				inst,
+			});
+		} else {
+			self.fill_nominal(ctx, sum, template, inst);
+		}
+		inst
+	}
+
+	/// Gives the instances made of `template` while it was open their parts.
+	pub fn fill_open(ctx: &mut Ctx, sum: &mut Summary, template: hir::TypeId) {
+		while let Some(at) = ctx
+			.cmap
+			.open_insts
+			.iter()
+			.position(|open| open.template == template)
+		{
+			let open = ctx.cmap.open_insts.swap_remove(at);
+			let spec = Specialization {
+				generic: open.generic,
+				args: &open.args,
+			};
+			spec.fill_nominal(ctx, sum, template, open.inst);
+		}
+	}
+
+	fn fill_nominal(
+		&self,
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		template: hir::TypeId,
+		inst: hir::TypeId,
+	) {
+		let it = *ctx.get(template);
+		let Some(path) = ctx.get(inst).kind.path() else {
+			unreachable!()
+		};
+		if it.kind == hir::TypeKind::Error {
+			ctx.cre.get_mut(inst).kind = it.kind;
+			return;
+		}
+		// `struct A { next: ^A<A<T>>; }` has no end.
+		if ctx.cmap.spec_depth >= Self::MAX_DEPTH {
+			ctx.cre.get_mut(inst).kind = hir::TypeKind::Error;
+			let msg = INVALID_VALUE.args(&["cyclic type definition"]);
+			let pos = ctx.get_krate(template.cid()).pos(template.to_any());
+			sum.add(match pos {
+				Some(pos) => Message::error(msg, Label::new_pos(pos)),
+				None => Message::error_nopos(msg),
+			});
+			return;
+		}
+		ctx.cmap.spec_depth += 1;
 
 		let things = |this: &Self, ctx: &mut Ctx, sum: &mut Summary, rng: hir::ThingRng| {
 			let ids = ctx.extra_get(rng).collect_vec();
@@ -588,10 +657,8 @@ impl<'a> Specialization<'a> {
 			_ => unreachable!("not a nominal type: {it:#?}"),
 		};
 
-		let spec_path = self.spec_path(ctx, sum, path, hir::SpecOrigin::Type(template));
-		ctx.cre.get_mut(inst).kind = kind.with_path(spec_path).unwrap();
-
-		inst
+		ctx.cre.get_mut(inst).kind = kind.with_path(path).unwrap();
+		ctx.cmap.spec_depth -= 1;
 	}
 
 	fn spec_path(
@@ -993,15 +1060,14 @@ impl<'a> Specialization<'a> {
 		if let hir::ExprKind::Const(_) = it.kind {
 			match ctx.get(it.ety).kind {
 				hir::TypeKind::InferInt(_) => {
-					ctx
-						.cmap
-						.lit_infer
-						.borrow_mut()
-						.int_lits
-						.push(PendingIntLit {
-							expr_id: new_id,
-							span: it.pos,
-						})
+					let mut lits = ctx.cmap.lit_infer.borrow_mut();
+					lits.int_lits.push(PendingIntLit {
+						expr_id: new_id,
+						span: it.pos,
+					});
+					if lits.negated.contains(&id) {
+						lits.negated.insert(new_id);
+					}
 				}
 				hir::TypeKind::InferFloat(_) => {
 					ctx
@@ -1266,7 +1332,7 @@ pub(crate) fn const_count(ctx: &Ctx, id: hir::ExprId) -> Option<u64> {
 
 pub(crate) fn const_arg(ctx: &Ctx, id: hir::ExprId) -> Option<hir::Const> {
 	let mut scratch = Summary::new();
-	match Evaluator::new(ctx.get_krate(id.cid())).eval(&mut scratch, id) {
+	match Evaluator::new(ctx.cre, ctx.ideps).eval(&mut scratch, id) {
 		Status::Success(c) => Some(c),
 		Status::Fail => None,
 	}

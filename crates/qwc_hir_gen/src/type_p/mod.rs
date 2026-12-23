@@ -29,6 +29,7 @@ mod enum_p;
 mod fun_p;
 mod helper;
 pub(crate) mod int_p;
+mod nominal_p;
 pub(crate) mod resolve_p;
 mod spec_p;
 mod trait_p;
@@ -77,6 +78,11 @@ impl TypeLow {
 		id: ast::TypeId,
 	) -> Status<hir::TypeId> {
 		if let Some(&id) = ctx.cmap.cache_type.get(&id) {
+			return Status::Success(id);
+		}
+
+		// A type may refer to itself while its parts are being lowered.
+		if let Some(&id) = ctx.cmap.open_types.get(&id) {
 			return Status::Success(id);
 		}
 
@@ -133,8 +139,7 @@ impl TypeLow {
 			Slice(kind) => Self::low_slice(ctx, sum, kind)?,
 
 			// Combinated
-			Struct { vars, path } => combinated_p::low_struct(ctx, sum, id, path, vars)?,
-			Tuple { vars, path } => combinated_p::low_tuple(ctx, sum, path, vars)?,
+			Struct { path, .. } | Tuple { path, .. } => nominal_p::NominalLow::low(ctx, sum, id, path)?,
 
 			TupleAnon(rng) => combinated_p::low_tuple_anon(ctx, sum, rng)?,
 
@@ -149,7 +154,7 @@ impl TypeLow {
 			Flags { repr, fields, path } => enum_p::low_flags(ctx, sum, path, repr, fields)?,
 
 			// Variant
-			Variant { fields, path } => variant_p::low_variant(ctx, sum, id, path, fields)?,
+			Variant { path, .. } => nominal_p::NominalLow::low(ctx, sum, id, path)?,
 			Option(kind) => variant_p::low_option(ctx, sum, kind)?,
 			Result { sub, err } => variant_p::low_result(ctx, sum, sub, err)?,
 
@@ -224,22 +229,17 @@ impl TypeLow {
 			})
 			.collect();
 		for (mname, fn_ty) in method_list {
-			let hir::TypeKind::Fun {
-				self_kind, ret, ..
-			} = ctx.get(fn_ty).kind
-			else {
+			let hir::TypeKind::Fun { self_kind, ret, .. } = ctx.get(fn_ty).kind else {
 				continue;
 			};
-			let has_ref_self = self_kind.is_some_and(|st| {
-				matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. })
-			});
+			let has_ref_self =
+				self_kind.is_some_and(|st| matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. }));
 			let returns_self = matches!(ctx.get(ret).kind, hir::TypeKind::GenericSelfType);
 			if !has_ref_self || returns_self {
 				ret_err!(
 					sum,
 					Message::error(
-						TRAIT_NOT_DYN_COMPATIBLE
-							.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(mname)]),
+						TRAIT_NOT_DYN_COMPATIBLE.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(mname)]),
 						Label::new_pos(pos)
 					)
 				);
@@ -404,7 +404,8 @@ impl TypeLow {
 		}
 
 		Success(
-			ctx.tin
+			ctx
+				.tin
 				.ty_ref_full(ctx.cre, kind, eff_ism, poly_mut, addr, hir_lt, view_mask),
 		)
 	}
@@ -429,8 +430,7 @@ impl TypeLow {
 						)
 					);
 				};
-				let Some((idx, &(_, pty))) =
-					params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
+				let Some((idx, &(_, pty))) = params.iter().enumerate().find(|(_, (p, _))| *p == id.sid())
 				else {
 					ret_err!(
 						sum,
@@ -455,7 +455,10 @@ impl TypeLow {
 				let Some(params) = ctx.cmap.fn_ret_params.last() else {
 					ret_err!(
 						sum,
-						Message::error(UNKNOWN_LIFETIME_PARAM.args(&["(...)"]), Label::new_pos(span))
+						Message::error(
+							UNKNOWN_LIFETIME_PARAM.args(&["(...)"]),
+							Label::new_pos(span)
+						)
 					);
 				};
 				let mut mask = 0u64;
@@ -1083,7 +1086,8 @@ impl TypeMatch {
 				!t2_ism
 			} else {
 				t2_ism && !t2_poly
-			} => {
+			} =>
+			{
 				if HiddenSpace::same(ctx, sum, as1, as2)? {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
@@ -1210,11 +1214,14 @@ impl TypeMatch {
 		if let (Some(l1), Some(l2)) = (crate::Count::of(ctx, l1), crate::Count::of(ctx, l2)) {
 			return Status::Success(l1 == l2);
 		}
-		if [l1, l2].iter().any(|&len| crate::GenericImpl::generic_in_expr(ctx, len).is_some()) {
+		if [l1, l2]
+			.iter()
+			.any(|&len| crate::GenericImpl::generic_in_expr(ctx, len).is_some())
+		{
 			return Status::Success(false);
 		}
 		let mut len = |id: hir::ExprId| {
-			Evaluator::new(ctx.get_krate(id.cid()))
+			Evaluator::new(ctx.cre, ctx.ideps)
 				.eval(sum, id)?
 				.get_u64(sum)
 		};
