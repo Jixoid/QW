@@ -15,6 +15,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir as hir;
 use qwc_lir::{self as mir, Layout, PushOkApi};
+use qwc_target::DialectOption;
 
 use crate::{Ctx, Layouter, TypeLow};
 
@@ -147,6 +148,22 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 		return Success(None);
 	}
 
+	// A shader cannot read part of a value as another type, so only a whole integer has room.
+	let in_shader = ctx
+		.dialect
+		.contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
+	if in_shader
+		&& !matches!(
+			ctx.get(ty).kind,
+			hir::TypeKind::Bool
+				| hir::TypeKind::Char
+				| hir::TypeKind::Ref { .. }
+				| hir::TypeKind::ItemEnum { .. }
+				| hir::TypeKind::ItemVariant { .. }
+		) {
+		return Success(None);
+	}
+
 	match ctx.get(ty).kind {
 		hir::TypeKind::Bool => Success(Some(Niche {
 			offset: 0,
@@ -247,7 +264,13 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 
 		hir::TypeKind::ItemVariant { .. } => match variant_payloads(ctx, ty)[..] {
 			[only] => niche_of(ctx, sum, only),
-			[sub, err] => two_case_niche(ctx, sum, sub, err),
+			[sub, err] => {
+				let lir = TypeLow::low(ctx, sum, ty)?;
+				if in_shader && matches!(ctx.cre.get(lir).kind, mir::TypeKind::Struct(..)) {
+					return Success(None);
+				}
+				two_case_niche(ctx, sum, sub, err)
+			}
 			_ => Success(None),
 		},
 

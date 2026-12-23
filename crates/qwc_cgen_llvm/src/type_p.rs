@@ -55,7 +55,7 @@ impl TypeLow {
 			} => ictx.ctx.ptr_type(AddressSpace::from(addrspace)).into(),
 
 			TypeKind::Array(elem, count) => {
-				let elem_ty = any_type_to_basic(Self::low(ictx, ictx.cre.get(elem)));
+				let elem_ty = Self::low_part(ictx, elem);
 				elem_ty.array_type(u32::try_from(count).unwrap()).into()
 			}
 
@@ -86,8 +86,7 @@ impl TypeLow {
 			TypeKind::Struct(rng, _) => {
 				let mut types: Vec<BasicTypeEnum> = Vec::new();
 				for id in ictx.cre.extra_get(rng) {
-					let param_ty = any_type_to_basic(Self::low(ictx, ictx.cre.get(id)));
-					types.push(param_ty);
+					types.push(Self::low_part(ictx, id));
 				}
 
 				ictx.ctx.struct_type(&types, false).into()
@@ -108,6 +107,16 @@ impl TypeLow {
 
 				fn_ty.into()
 			}
+		}
+	}
+
+	/// `id` inside a struct or array. A `bool` there is a whole byte, since the byte may hold a
+	/// niche that has to survive when the outer value is copied.
+	pub fn low_part<'ctx>(ictx: &CtxI<'ctx, '_>, id: TypeId) -> BasicTypeEnum<'ctx> {
+		let it = ictx.cre.get(id);
+		match it.kind {
+			TypeKind::Bool => ictx.ctx.i8_type().into(),
+			_ => any_type_to_basic(Self::low(ictx, it)),
 		}
 	}
 

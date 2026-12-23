@@ -51,6 +51,14 @@ impl ValueLow {
 		}
 	}
 
+	/// `cons` inside a struct or array, see `TypeLow::low_part`.
+	fn low_const_part<'ctx>(ictx: &CtxI<'ctx, '_>, cons: &Const) -> BasicValueEnum<'ctx> {
+		match *cons {
+			Const::Bool(b) => ictx.ctx.i8_type().const_int(b as u64, false).into(),
+			_ => Self::low_const(ictx, cons),
+		}
+	}
+
 	pub fn low_const<'ctx>(ictx: &CtxI<'ctx, '_>, cons: &Const) -> BasicValueEnum<'ctx> {
 		match *cons {
 			Const::Unit => ictx.ctx.const_struct(&[], false).into(),
@@ -134,7 +142,7 @@ impl ValueLow {
 			}
 
 			Const::Array { kind, rng } => {
-				let elem_ty = any_type_to_basic(TypeLow::low(ictx, ictx.cre.get(kind)));
+				let elem_ty = TypeLow::low_part(ictx, kind);
 
 				let rng = ictx
 					.cre
@@ -144,7 +152,7 @@ impl ValueLow {
 							unreachable!()
 						};
 
-						ValueLow::low_const(ictx, cons)
+						ValueLow::low_const_part(ictx, cons)
 					})
 					.collect_vec();
 
@@ -159,6 +167,7 @@ impl ValueLow {
 			}
 
 			Const::Struct { kind, rng } => {
+				let is_struct = matches!(ictx.cre.get(kind).kind, qwc_lir::TypeKind::Struct(..));
 				let vals = ictx
 					.cre
 					.extra_get(rng)
@@ -167,7 +176,10 @@ impl ValueLow {
 							unreachable!()
 						};
 
-						ValueLow::low_const(ictx, cons)
+						match is_struct {
+							true => ValueLow::low_const_part(ictx, cons),
+							false => ValueLow::low_const(ictx, cons),
+						}
 					})
 					.collect_vec();
 

@@ -109,7 +109,13 @@ impl SimdLow {
 				let i32_ty = ictx.ctx.i32_type();
 				let mut v = vec_llvm.get_poison();
 				for i in 0..lanes {
-					let elem = bld.build_extract_value(arr, i, "").unwrap();
+					let mut elem = bld.build_extract_value(arr, i, "").unwrap();
+					if let (BasicValueEnum::IntValue(byte), BasicTypeEnum::IntType(lane)) =
+						(elem, vec_llvm.get_element_type())
+						&& byte.get_type() != lane
+					{
+						elem = bld.build_int_truncate(byte, lane, "").unwrap().into();
+					}
 					v = bld
 						.build_insert_element(v, elem, i32_ty.const_int(i as u64, false), "")
 						.unwrap();
@@ -123,9 +129,15 @@ impl SimdLow {
 				let i32_ty = ictx.ctx.i32_type();
 				let mut arr = arr_ty.get_undef();
 				for i in 0..lanes {
-					let elem = bld
+					let mut elem = bld
 						.build_extract_element(v, i32_ty.const_int(i as u64, false), "")
 						.unwrap();
+					if let (BasicValueEnum::IntValue(lane), BasicTypeEnum::IntType(byte)) =
+						(elem, arr_ty.get_element_type())
+						&& lane.get_type() != byte
+					{
+						elem = bld.build_int_z_extend(lane, byte, "").unwrap().into();
+					}
 					arr = bld
 						.build_insert_value(arr, elem, i, "")
 						.unwrap()
@@ -137,7 +149,11 @@ impl SimdLow {
 			S::Load => {
 				let ptr = args[0].into_pointer_value();
 				let val = bld.build_load(vec_basic, ptr, "").unwrap();
-				val.as_instruction_value().unwrap().set_alignment(1).unwrap();
+				val
+					.as_instruction_value()
+					.unwrap()
+					.set_alignment(1)
+					.unwrap();
 				Some(val)
 			}
 
@@ -239,11 +255,19 @@ impl SimdLow {
 				Some(bld.build_select(mask, t, f, "").unwrap())
 			}
 
-			S::Any => Self::call_intrinsic(ictx, "llvm.vector.reduce.or", &[vec_basic], &[args[0].into()]),
+			S::Any => Self::call_intrinsic(
+				ictx,
+				"llvm.vector.reduce.or",
+				&[vec_basic],
+				&[args[0].into()],
+			),
 
-			S::All => {
-				Self::call_intrinsic(ictx, "llvm.vector.reduce.and", &[vec_basic], &[args[0].into()])
-			}
+			S::All => Self::call_intrinsic(
+				ictx,
+				"llvm.vector.reduce.and",
+				&[vec_basic],
+				&[args[0].into()],
+			),
 
 			S::ToBitmask => {
 				let mask = args[0];
@@ -251,7 +275,10 @@ impl SimdLow {
 					.ctx
 					.custom_width_int_type(std::num::NonZeroU32::new(lanes).unwrap())
 					.unwrap();
-				let raw = bld.build_bit_cast(mask, bits_ty, "").unwrap().into_int_value();
+				let raw = bld
+					.build_bit_cast(mask, bits_ty, "")
+					.unwrap()
+					.into_int_value();
 				let u64_ty = ictx.ctx.i64_type();
 				let ext = if lanes < 64 {
 					bld.build_int_z_extend(raw, u64_ty, "").unwrap()
@@ -302,7 +329,9 @@ impl SimdLow {
 
 			S::Min => Self::emit_minmax(ictx, vec_basic, is_float, is_signed, true, args[0], args[1]),
 
-			S::Max => Self::emit_minmax(ictx, vec_basic, is_float, is_signed, false, args[0], args[1]),
+			S::Max => Self::emit_minmax(
+				ictx, vec_basic, is_float, is_signed, false, args[0], args[1],
+			),
 
 			S::ReduceSum => {
 				if is_float {

@@ -556,3 +556,30 @@ pub fun main(
 		vec![sum, max, sum, n as u32]
 	);
 }
+
+#[test]
+fn run_nested_variants() {
+	let Some(mut gpu) = gpu("run_nested_variants") else {
+		return;
+	};
+	let spirv = compile(
+		"nested_variants",
+		r#"
+use core::gpu::*;
+use core::option::*;
+variant T { A(bool, u32), B }
+fun pick(n: u32) -> ??u32 { if n == 0 { Option::<?u32>::None } else { if n == 1 { Option::<?u32>::Some(Option::<u32>::None) } else { Option::<?u32>::Some(Option::<u32>::Some(n)) } } }
+fun t(n: u32) -> T { if n == 0 { T::B } else { T::A(n == 1, n) } }
+![compute(1)]
+pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding = 0] out: &uniq [u32]) {
+	let a = match pick(gid.x) { Some(Some(n)) => n, Some(None) => 100, None => 200 };
+	let b = match t(gid.x) { A(true, n) => n, A(false, n) => n + 10, B => 300 };
+	out[gid.x as usize] = a + b;
+}
+"#,
+	);
+
+	let out = gpu.buffer(16);
+	gpu.dispatch(&spirv, c"main", &[], &[out], [4, 1, 1]);
+	assert_eq!(gpu.buffers[out].read::<u32>(0, 4), vec![500, 101, 14, 16]);
+}

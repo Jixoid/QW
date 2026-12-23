@@ -10,7 +10,7 @@
 
 use inkwell::{
 	types::BasicTypeEnum,
-	values::{BasicMetadataValueEnum, BasicValueEnum, ValueKind},
+	values::{BasicMetadataValueEnum, BasicValueEnum, StructValue, ValueKind},
 };
 use qwc_lir as mir;
 
@@ -46,6 +46,24 @@ pub struct OverflowLow<'a, 'ctx, 'b> {
 }
 
 impl<'ctx> OverflowLow<'_, 'ctx, '_> {
+	/// The flag of `pair` as the byte a `bool` is inside a struct.
+	fn pair_in_memory(&self, pair: StructValue<'ctx>) -> BasicValueEnum<'ctx> {
+		let bld = &self.ictx.builder;
+		let val = bld.build_extract_value(pair, 0, "").unwrap();
+		let BasicValueEnum::IntValue(flag) = bld.build_extract_value(pair, 1, "").unwrap() else {
+			return pair.into();
+		};
+		let i8_ty = self.ictx.ctx.i8_type();
+		let flag = bld.build_int_z_extend(flag, i8_ty, "").unwrap();
+		let ty = self
+			.ictx
+			.ctx
+			.struct_type(&[val.get_type(), i8_ty.into()], false);
+		let out = bld.build_insert_value(ty.get_poison(), val, 0, "").unwrap();
+		let out = bld.build_insert_value(out, flag, 1, "").unwrap();
+		out.into_struct_value().into()
+	}
+
 	/// `Checked` gives a struct of the wrapped result and whether it overflowed.
 	pub fn low(
 		&self,
@@ -69,7 +87,8 @@ impl<'ctx> OverflowLow<'_, 'ctx, '_> {
 		let with_overflow = format!("llvm.{sign}{op_name}.with.overflow");
 
 		if flg == mir::IntArithmeticFlg::Checked {
-			return Intrinsic::call(self.ictx, &with_overflow, &[ty], &args);
+			let pair = Intrinsic::call(self.ictx, &with_overflow, &[ty], &args).into_struct_value();
+			return self.pair_in_memory(pair);
 		}
 		if op != mir::IntArithmeticOp::Mul {
 			let name = format!("llvm.{sign}{op_name}.sat");
