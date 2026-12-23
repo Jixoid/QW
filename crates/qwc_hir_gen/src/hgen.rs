@@ -108,6 +108,8 @@ pub struct CacheMap {
 
 	pub(crate) self_ty: Vec<hir::TypeId>,
 	pub(crate) current_trait: Vec<hir::TypeId>,
+	/// The `self` parameter of the block of each trait in `current_trait`.
+	pub(crate) receivers: Vec<Option<hir::TypeId>>,
 	/// Stack of `(param_name, param_ty)` (including `"self"` at index 0 for methods) while lowering
 	/// a function return type, used to resolve and validate `@param` / `@(a, b)` lifetimes.
 	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId)>>,
@@ -128,6 +130,18 @@ pub struct CacheMap {
 	/// reference in it without a space takes the resource's.
 	pub(crate) resource_param: bool,
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
+	/// Written type arguments, checked against the requirements once every impl is known.
+	pub(crate) req_checks: Vec<crate::ReqCheck>,
+	/// Trait methods an instance needs and no impl gives.
+	pub(crate) missing_methods: Vec<(hir::TypeId, hir::TypeId, Span)>,
+	/// The impls of each trait, by its path without arguments.
+	pub(crate) trait_impls:
+		FxHashMap<Option<hir::DefPathId>, Vec<(hir::TypeId, hir::TypeId, crate::bounds::ImplRef)>>,
+	pub(crate) materialized: FxHashSet<(hir::TypeId, hir::TypeId)>,
+	/// Requirements being proved, against one that depends on itself.
+	pub(crate) proving: Vec<(hir::TypeId, hir::TypeId)>,
+	/// The parameters of a generic of this crate, as the arguments of its own block.
+	pub(crate) own_args: FxHashMap<hir::ItemId, Vec<hir::AnyId>>,
 	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
 	pub(crate) derived_impls: Vec<hir::ItemId>,
 	/// The generic and the template of the generic types bound to `type::` keys.
@@ -352,6 +366,15 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			})
 			.collect::<Vec<_>>();
 
+		if crate::Specialization::has_receiver(self, spec.generic) {
+			let recv = match self.get(hir::TypeId::from_any(spec.args[0])).kind {
+				hir::TypeKind::Ref { ism: false, .. } => "&self",
+				hir::TypeKind::Ref { ism: true, .. } => "&uniq self",
+				_ if args.len() == 1 => return base,
+				_ => return format!("{base}<{}>", args[1..].join(", ")),
+			};
+			return format!("{base}({})", [&[recv.to_string()], &args[1..]].concat().join(", "));
+		}
 		format!("{base}<{}>", args.join(", "))
 	}
 
@@ -395,7 +418,15 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 			hir::TypeKind::GenericRaw { kind, .. } => self.type_name(sum, kind),
 			hir::TypeKind::GenericSelfType => "Self".to_string(),
 			hir::TypeKind::AssociatedType { trait_ty, idx } => {
-				format!("{}::<{}>", self.type_name(sum, trait_ty), idx)
+				let (owner, of) = match self.get(trait_ty).kind {
+					hir::TypeKind::TraitFrom { hidden, trait_ty } => (hidden, trait_ty),
+					_ => (trait_ty, trait_ty),
+				};
+				// The trait has no names yet while its own methods are lowered.
+				let name = crate::Bounds::assoc_names(self, of)
+					.get(idx as usize)
+					.map_or(idx.to_string(), |&name| self.sin.str(name).to_string());
+				format!("{}::{}", self.type_name(sum, owner), name)
 			}
 			hir::TypeKind::Error => "{error}".to_string(),
 
@@ -677,6 +708,7 @@ impl<'ast, 'imod> HGen {
 			cache_generic_expr: FxHashMap::default(),
 			self_ty: vec![],
 			current_trait: vec![],
+			receivers: vec![],
 			fn_ret_params: vec![],
 			lowering_types: FxHashSet::default(),
 			unsafe_level: 0,
@@ -688,6 +720,12 @@ impl<'ast, 'imod> HGen {
 			hidden_space: None,
 			space_exprs: FxHashMap::default(),
 			resource_param: false,
+			req_checks: vec![],
+			missing_methods: vec![],
+			trait_impls: FxHashMap::default(),
+			materialized: FxHashSet::default(),
+			proving: vec![],
+			own_args: FxHashMap::default(),
 			op_checks: vec![],
 			derived_impls: vec![],
 			lang_generic: FxHashMap::default(),
@@ -778,26 +816,36 @@ impl<'ast, 'imod> HGen {
 			&mut sum,
 		);
 
-		crate::LangOp::check_literals(
-			&mut Ctx {
-				cre: &mut cre,
-				tin: &mut tin,
-				cmap: &mut cmap,
-				src,
-				sin,
+		let ctx = &mut Ctx {
+			cre: &mut cre,
+			tin: &mut tin,
+			cmap: &mut cmap,
+			src,
+			sin,
+			far,
+			scp,
+			lscp,
+			imods,
+			ideps,
+			prims: &prims,
+			type_impls: &type_impls,
+			loc: &mut loc,
+			path: root_path,
+			dialect,
+		};
+		if sum.sumerr() == 0 {
+			crate::Bounds::materialize_marked(ctx, &mut sum);
+			crate::infer_lit::zonk_krate(
+				ctx.cre,
+				ctx.ideps,
 				far,
-				scp,
-				lscp,
-				imods,
-				ideps,
-				prims: &prims,
-				type_impls: &type_impls,
-				loc: &mut loc,
-				path: root_path,
-				dialect,
-			},
-			&mut sum,
-		);
+				&prims,
+				&mut ctx.cmap.lit_infer.borrow_mut(),
+				&mut sum,
+			);
+		}
+		crate::LangOp::check_literals(ctx, &mut sum);
+		crate::Bounds::check_reqs(ctx, &mut sum);
 
 		crate::dialect_p::DialectCheck {
 			cre: &cre,
@@ -924,6 +972,15 @@ impl<'ast, 'imod> HGen {
 				Success(v) => v,
 				Fail => continue,
 			};
+			if let hir::TypeKind::Ref { .. } = ctx.get(type_ty).kind {
+				let it = ctx.src.get(item);
+				let name = ctx.type_name(sum, type_ty);
+				sum.add(Message::error(
+					IMPL_FOR_A_REFERENCE_X.args(&[&name]),
+					Label::new_pos(it.pos),
+				));
+				continue;
+			}
 
 			let trait_span = trait_ty.map(|id| ctx.src.get(id).pos);
 			let trait_ty = match trait_ty.map(|id| TypeLow::low(ctx, sum, id)).transpose() {

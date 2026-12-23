@@ -9,11 +9,11 @@
 
 
 use qwc_ast::{
-	DefPath, DefPathId, IdentSave, Item, ItemId, ItemKind, PushOkApi, Rng, Thing, ThingId, ThingKind,
+	DefPath, DefPathId, Ident, IdentSave, Item, ItemId, ItemKind, PushOkApi, Rng, Thing, ThingId, ThingKind,
 	Visibility,
 };
 use qwc_diagnostic::{
-	ret_err, Label, Message,
+	ret_err, Label, Message, Span,
 	Status::{self, Success},
 	msg::*,
 };
@@ -271,6 +271,16 @@ impl ItemParser {
 				let (hty, had_semi) = loop {
 					let name = match lex.get_k(sum)? {
 						(WK::Word, c) => c.ident(sum, sin, far)?,
+						// `generic<self, ...>`: the receiver of the traits of the block.
+						(WK::SelfS, c) if args.is_empty() && names.is_empty() => {
+							let (off, len, fid) = Span::from(c).to();
+							let name = Ident::new(off, len, fid, sin.sid("self"));
+							let next = lex.peek_k(sum)?;
+							if !matches!(next.0, WK::Comma | WK::Gt) {
+								next.1.panic_kind2(sum, WK::Comma, WK::Gt)?;
+							}
+							name
+						}
 						(_, c) => ret_err!(sum, Message::error(EXPECTED_IDENTIFIER, Label::new_pos(c))),
 					};
 

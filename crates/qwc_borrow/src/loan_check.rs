@@ -804,7 +804,11 @@ fn transfer_loans_stmt(
 						place: src_place, ..
 					} => {
 						let src = src_place.local.0 as usize;
+						// Borrowed through a reference: what that one borrows stays borrowed.
 						if src < n_locals && has_deref(src_place) {
+							if !place_derefs_raw_ptr(hir_cre, deps, body, src_place) {
+								next.union_with(&cur_loans[src]);
+							}
 							next_params |= cur_params[src];
 						}
 					}
@@ -1096,7 +1100,9 @@ fn collect_rvalue_loans(
 		for lid in lstart..lend {
 			out.insert(lid);
 		}
-		if let Rvalue::Reborrow { place, .. } = rv {
+		if let Rvalue::Reborrow { place, .. } | Rvalue::Ref { place, .. } = rv
+			&& (matches!(rv, Rvalue::Reborrow { .. }) || has_deref(place))
+		{
 			let src = place.local.0 as usize;
 			if src < n_locals {
 				out.union_with(&cur_loans[src]);

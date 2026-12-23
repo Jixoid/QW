@@ -1826,3 +1826,32 @@ pub fun cs_main() {
 	assert!(disasm.contains("OpCompositeConstruct"), "{disasm}");
 	assert!(disasm.contains("OpConstantComposite"), "{disasm}");
 }
+
+#[test]
+fn spirv_generic_requirements() {
+	let env = ShaderTestEnv::new("generic_requirements");
+	let disasm = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+use core::ops::*;
+use core::marker::Copy;
+
+pub trait Scale { fun scale(&self, by: f32) -> f32; }
+struct S { k: f32; }
+impl S: Scale { fun scale(&self, by: f32) -> f32 { self.k * by } }
+
+generic<T> reqs T: Scale { pub fun apply(x: &T, by: f32) -> f32 { x.scale(by) } }
+generic<T> reqs T: Copy + Add(self, T) -> T { pub fun twice(x: T) -> T { x + x } }
+
+![compute]
+pub fun cs_main() {
+	let s = S { k: 2.0 };
+	var x: f32 = 1.0;
+	x = apply::<S>(s.&, x) + twice::<f32>(x);
+	let v = twice::<vec2<f32>>(vec2::<f32> { x: x, y: x });
+	x = v.x;
+}
+"#,
+	);
+	assert!(disasm.contains("OpFAdd"), "{disasm}");
+}

@@ -9,13 +9,14 @@
 
 
 use qwc_diagnostic::Span;
+use qwc_serial_macro::{Decode, Encode};
 use qwc_string_interner::Sid;
 
 use crate::TypeId;
 
 
 /// A local of a function body; its index is the id `LocalRef` and `Let` carry.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Encode, Decode)]
 pub struct LocalVar {
 	pub name: Sid,
 	pub ty: TypeId,

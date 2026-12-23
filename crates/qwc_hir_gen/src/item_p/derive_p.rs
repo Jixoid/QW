@@ -92,7 +92,10 @@ impl Derive {
 
 		let trait_ty = match ctx.get(trait_ty).kind {
 			hir::TypeKind::GenericRaw { generic, kind } => {
-				let args = vec![self_ty.to_any(); Specialization::params(ctx, generic).len()];
+				let mut args = vec![self_ty.to_any(); Specialization::params(ctx, generic).len()];
+				if Specialization::has_receiver(ctx, generic) {
+					args[0] = ctx.prims.ty_generic_self_type.to_any();
+				}
 				Specialization::spec_type(ctx, sum, generic, &args, kind)
 			}
 			_ => trait_ty,
@@ -157,6 +160,7 @@ impl Derive {
 					type_ty,
 					trait_ty,
 					methods,
+					..
 				} if type_ty == like => Some((trait_ty, methods)),
 				_ => None,
 			})
@@ -239,12 +243,20 @@ impl Derive {
 		}
 
 		let methods = ctx.cre.extra(&ids);
+		let types: Vec<_> = trait_ty
+			.map(|ty| crate::Bounds::assoc_names(ctx, ty))
+			.unwrap_or_default()
+			.into_iter()
+			.map(|name| hir::Thing::NamedType(name, self_ty).push(ctx.cre))
+			.collect();
+		let types = ctx.cre.extra(&types);
 		let impl_item = hir::Item {
 			name: None,
 			kind: hir::ItemKind::Impl {
 				type_ty: self_ty,
 				trait_ty,
 				methods,
+				types,
 			},
 			path: impl_path,
 			vis: hir::ItemVis::Public(hir::SymVis::Internal),

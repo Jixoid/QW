@@ -36,12 +36,15 @@ generic<T = f32> {
 	![lang = "type::mat4"]
 	pub struct mat4 { pub c0: vec4; pub c1: vec4; pub c2: vec4; pub c3: vec4; }
 
-	impl vec2<T>: Copy {}
-	impl vec3<T>: Copy {}
-	impl vec4<T>: Copy {}
 	impl mat2<T>: Copy {}
 	impl mat3<T>: Copy {}
 	impl mat4<T>: Copy {}
+}
+
+generic<T> reqs T: Copy {
+	impl vec2<T>: Copy {}
+	impl vec3<T>: Copy {}
+	impl vec4<T>: Copy {}
 }
 
 pub using dvec2 = vec2<f64>;
@@ -170,11 +173,20 @@ generic<T> {
 
 	// The column `idx`; SPIR-V functions cannot return references.
 	![cfg(not(arch = "gpu"))]
-	impl mat2<T>: Index<usize> {
-		type Output = vec2<T>;
-		fun index(&?uniq self, idx: usize) -> &?uniq vec2<T> {
-			if idx == 0 { ret self.^.c0.&?uniq; }
-			self.^.c1.&?uniq
+	impl mat2<T>: Index(&self, usize) {
+		type Output = &vec2<T>;
+		fun index(&self, idx: usize) -> &vec2<T> {
+			if idx == 0 { ret self.^.c0.&; }
+			self.^.c1.&
+		}
+	}
+
+	![cfg(not(arch = "gpu"))]
+	impl mat2<T>: Index(&uniq self, usize) {
+		type Output = &uniq vec2<T>;
+		fun index(&uniq self, idx: usize) -> &uniq vec2<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			self.^.c1.&uniq
 		}
 	}
 
@@ -295,12 +307,22 @@ generic<T> {
 
 	// The column `idx`; SPIR-V functions cannot return references.
 	![cfg(not(arch = "gpu"))]
-	impl mat3<T>: Index<usize> {
-		type Output = vec3<T>;
-		fun index(&?uniq self, idx: usize) -> &?uniq vec3<T> {
-			if idx == 0 { ret self.^.c0.&?uniq; }
-			if idx == 1 { ret self.^.c1.&?uniq; }
-			self.^.c2.&?uniq
+	impl mat3<T>: Index(&self, usize) {
+		type Output = &vec3<T>;
+		fun index(&self, idx: usize) -> &vec3<T> {
+			if idx == 0 { ret self.^.c0.&; }
+			if idx == 1 { ret self.^.c1.&; }
+			self.^.c2.&
+		}
+	}
+
+	![cfg(not(arch = "gpu"))]
+	impl mat3<T>: Index(&uniq self, usize) {
+		type Output = &uniq vec3<T>;
+		fun index(&uniq self, idx: usize) -> &uniq vec3<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			if idx == 1 { ret self.^.c1.&uniq; }
+			self.^.c2.&uniq
 		}
 	}
 
@@ -309,7 +331,9 @@ generic<T> {
 
 		![lang = "fn::mat::transpose"] pub fun transpose(self) -> mat3<T>;
 	}
+}
 
+generic<T> reqs T: Copy {
 	// The upper-left `2x2` of `m`.
 	impl mat2<T>: From<mat3<T>> {
 		fun from(m: mat3<T>) -> mat2<T> {
@@ -425,13 +449,24 @@ generic<T> {
 
 	// The column `idx`; SPIR-V functions cannot return references.
 	![cfg(not(arch = "gpu"))]
-	impl mat4<T>: Index<usize> {
-		type Output = vec4<T>;
-		fun index(&?uniq self, idx: usize) -> &?uniq vec4<T> {
-			if idx == 0 { ret self.^.c0.&?uniq; }
-			if idx == 1 { ret self.^.c1.&?uniq; }
-			if idx == 2 { ret self.^.c2.&?uniq; }
-			self.^.c3.&?uniq
+	impl mat4<T>: Index(&self, usize) {
+		type Output = &vec4<T>;
+		fun index(&self, idx: usize) -> &vec4<T> {
+			if idx == 0 { ret self.^.c0.&; }
+			if idx == 1 { ret self.^.c1.&; }
+			if idx == 2 { ret self.^.c2.&; }
+			self.^.c3.&
+		}
+	}
+
+	![cfg(not(arch = "gpu"))]
+	impl mat4<T>: Index(&uniq self, usize) {
+		type Output = &uniq vec4<T>;
+		fun index(&uniq self, idx: usize) -> &uniq vec4<T> {
+			if idx == 0 { ret self.^.c0.&uniq; }
+			if idx == 1 { ret self.^.c1.&uniq; }
+			if idx == 2 { ret self.^.c2.&uniq; }
+			self.^.c3.&uniq
 		}
 	}
 
@@ -440,7 +475,9 @@ generic<T> {
 
 		![lang = "fn::mat::transpose"] pub fun transpose(self) -> mat4<T>;
 	}
+}
 
+generic<T> reqs T: Copy {
 	// The upper-left `3x3` of `m`.
 	impl mat3<T>: From<mat4<T>> {
 		fun from(m: mat4<T>) -> mat3<T> {
@@ -715,17 +752,29 @@ generic<T> {
 	}
 
 	![cfg(arch = "gpu")]
-	impl BufPtr<T>: Deref {
-		type Output = T;
-		fun deref(&?uniq self) -> &:5 ?uniq T { unsafe { self.^.raw.^.&?uniq } }
+	impl BufPtr<T>: Deref(&self) {
+		type Output = &:5 T;
+		fun deref(&self) -> &:5 T { unsafe { self.^.raw.^.& } }
+	}
+
+	![cfg(arch = "gpu")]
+	impl BufPtr<T>: Deref(&uniq self) {
+		type Output = &:5 uniq T;
+		fun deref(&uniq self) -> &:5 uniq T { unsafe { self.^.raw.^.&uniq } }
 	}
 }
 
 generic<T> {
 	![cfg(arch = "gpu")]
-	impl BufPtr<[T]>: Index<usize> {
-		type Output = T;
-		fun index(&?uniq self, idx: usize) -> &:5 ?uniq T { unsafe { self.^.raw.^[idx].&?uniq } }
+	impl BufPtr<[T]>: Index(&self, usize) {
+		type Output = &:5 T;
+		fun index(&self, idx: usize) -> &:5 T { unsafe { self.^.raw.^[idx].& } }
+	}
+
+	![cfg(arch = "gpu")]
+	impl BufPtr<[T]>: Index(&uniq self, usize) {
+		type Output = &:5 uniq T;
+		fun index(&uniq self, idx: usize) -> &:5 uniq T { unsafe { self.^.raw.^[idx].&uniq } }
 	}
 }
 
@@ -734,14 +783,22 @@ generic<T> {
 ![cfg(arch = "gpu")]
 ![lang = "type::Texture2D"] pub struct Texture2D {}
 ![cfg(arch = "gpu")]
+impl Texture2D: Copy {}
+![cfg(arch = "gpu")]
 ![lang = "type::TextureCube"] pub struct TextureCube {}
 ![cfg(arch = "gpu")]
+impl TextureCube: Copy {}
+![cfg(arch = "gpu")]
 ![lang = "type::Sampler"] pub struct Sampler {}
+![cfg(arch = "gpu")]
+impl Sampler: Copy {}
 
 // A storage image with texels in the format `F`
 generic<F> {
 	![cfg(arch = "gpu")]
 	![lang = "type::RWTexture2D"] pub struct RWTexture2D {}
+	![cfg(arch = "gpu")]
+	impl RWTexture2D<F>: Copy {}
 }
 
 

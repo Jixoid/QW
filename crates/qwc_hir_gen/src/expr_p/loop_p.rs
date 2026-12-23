@@ -21,10 +21,10 @@ use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 use super::{
 	helper,
 	let_p::LetPattern,
-	match_p::{MatchLow, Place, Step},
+	match_p::{MatchLow, Place, Root, Step},
 	variant_p::VariantLow,
 };
-use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, TypeMatch};
+use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, OpUse, TypeMatch};
 
 
 // Loop
@@ -232,7 +232,7 @@ pub fn low_for(
 	let trait_ty = ctx.lang_trait(sum, LangKey::TraitIterator, pos)?;
 	let sid = ctx.sin.sid_next();
 	let (next_fun, next_ret) =
-		Infer::lookup_method_with_trait_unary(ctx, sum, trait_ty, place, sid, pos).map_err(|| {
+		Infer::lookup_op(ctx, sum, trait_ty, place, None, sid, OpUse::Value, pos).map_err(|| {
 			send_err!(
 				sum,
 				Message::error(
@@ -293,7 +293,7 @@ pub fn low_for(
 	ctx.loc.push_scope(pos);
 	let body = (|| {
 		let root = Place {
-			local: next_local,
+			root: Root::Local(next_local),
 			steps: vec![],
 		};
 		let item = MatchLow::place(ctx, &root.with(Step::Payload(some)), pos);
@@ -330,7 +330,7 @@ pub fn low_for(
 	let next = MatchLow::place(
 		ctx,
 		&Place {
-			local: next_local,
+			root: Root::Local(next_local),
 			steps: vec![],
 		},
 		pos,

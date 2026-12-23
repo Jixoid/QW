@@ -31,9 +31,17 @@ impl BorrowChecker {
 		sin: &StrInterner,
 		sum: &mut Summary,
 	) {
+		// What is wrong with a template is wrong with each instance.
+		let mut instances = Summary::new();
 		for body in &mut mir_cre.bodies {
+			let path = hir_cre.get(body.item).path;
+			let sum = match hir_cre.get(path) {
+				hir::DefPath::Spec { .. } => &mut instances,
+				_ => &mut *sum,
+			};
 			move_check::check_and_elaborate_body(hir_cre, deps, body, ty_info, sin, sum);
 			loan_check::check_borrows(hir_cre, deps, body, ty_info, sin, sum);
 		}
+		sum.add_unseen(instances);
 	}
 }

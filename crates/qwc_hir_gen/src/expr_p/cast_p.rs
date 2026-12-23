@@ -196,32 +196,7 @@ fn cast_to_iface_ref(
 	})?;
 
 
-	// Search local impls, then dependency crate impls
-	let found_local = ctx
-		.type_impls
-		.get(&expr_unwrap)
-		.and_then(|tyfuns| tyfuns.traits.get(&target_unwrap))
-		.is_some();
-
-	let found_dep = if found_local {
-		true
-	} else {
-		ctx.imods.iter().any(|&cid| {
-			let dep_krate = ctx.ideps.get(cid);
-			dep_krate.impl_items().into_iter().any(|impl_id| {
-				matches!(
-					ctx.get(impl_id).kind,
-					hir::ItemKind::Impl {
-						type_ty,
-						trait_ty: Some(t),
-						..
-					} if type_ty == expr_unwrap && t == target_unwrap
-				)
-			})
-		})
-	};
-
-	if !found_dep {
+	if !crate::Bounds::implements(ctx, sum, expr_unwrap, target_unwrap) {
 		ret_err!(
 			sum,
 			Message::error(
@@ -233,6 +208,11 @@ fn cast_to_iface_ref(
 				Label::new_pos(it.pos),
 			)
 		);
+	}
+
+
+	if crate::GenericImpl::generic_in(ctx, expr_unwrap).is_none() {
+		crate::Bounds::materialize(ctx, sum, expr_unwrap, target_unwrap);
 	}
 
 

@@ -14,7 +14,9 @@ use qwc_hir::{self as hir, LangKey, PushOkApi};
 use qwc_diagnostic::{Applicability, Label, Message, Status, Suggestion, Summary, msg::*, ret_err};
 use qwc_resolve::{self as resolve, Resolver};
 
-use crate::{Ctx, FunCtx, ItemLow, Specialization, TypeLow};
+use crate::{
+	Ctx, FunCtx, ItemLow, Specialization, TypeLow, expr_p::operator_p::instantiate_poly_mut,
+};
 
 
 pub fn low_specialize(
@@ -126,9 +128,30 @@ pub fn low_sam(
 		unreachable!()
 	};
 
-	// Validate optional receiver against the SAM method's `self_kind`.
-	if receiver != ast::SamReceiver::None {
-		let ok = matches!(
+	let open = generic_opt.filter(|&generic| Specialization::has_receiver(ctx, generic));
+
+	// The receiver repeats the one of the method, or chooses it when the trait leaves it open.
+	if receiver == ast::SamReceiver::None {
+		if let Some(self_kind) = self_kind {
+			let want = match ctx.get(self_kind).kind {
+				hir::TypeKind::Ref { poly_mut: true, .. } => "&?uniq self",
+				hir::TypeKind::Ref { ism: true, .. } => "&uniq self",
+				hir::TypeKind::Ref { .. } => "&self",
+				_ => "self",
+			};
+			ret_err!(
+				sum,
+				Message::error(
+					SAM_RECEIVER_IS_MISSING.args(&[want, &ctx.type_name(sum, base_ty)]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
+	} else {
+		let ok = if open.is_some() {
+			receiver != ast::SamReceiver::RefPoly
+		} else {
+			matches!(
 			(receiver, self_kind.map(|st| ctx.get(st).kind)),
 			(ast::SamReceiver::ByValue, Some(hir::TypeKind::GenericSelfType))
 				| (ast::SamReceiver::Ref, Some(hir::TypeKind::Ref { ism: false, .. }))
@@ -141,7 +164,8 @@ pub fn low_sam(
 					ast::SamReceiver::RefPoly,
 					Some(hir::TypeKind::Ref { poly_mut: true, .. }),
 				)
-		);
+			)
+		};
 		if !ok {
 			let rstr = match receiver {
 				ast::SamReceiver::None => "",
@@ -174,6 +198,14 @@ pub fn low_sam(
 		None => ctx.prims.ty_unit,
 	};
 
+	// What a `&?uniq` method returns follows the receiver.
+	let method_ret_ty = instantiate_poly_mut(
+		ctx,
+		method_ret_ty,
+		receiver == ast::SamReceiver::RefUniq,
+		receiver == ast::SamReceiver::RefPoly,
+	);
+
 	let method_param_tys: Vec<hir::TypeId> = {
 		let krate = ctx.get_krate(method_fn_ty.cid());
 		krate
@@ -203,7 +235,12 @@ pub fn low_sam(
 		for (&mty, &sty) in method_param_tys.iter().zip(&supplied_args) {
 			crate::TypeMatch::matches(ctx, sum, mty, sty, it.pos, None)?;
 		}
-		crate::TypeMatch::matches(ctx, sum, method_ret_ty, supplied_ret, it.pos, None)?;
+		if !matches!(
+			ctx.get(method_ret_ty).kind,
+			hir::TypeKind::AssociatedType { .. }
+		) {
+			crate::TypeMatch::matches(ctx, sum, method_ret_ty, supplied_ret, it.pos, None)?;
+		}
 		return Status::Success(trait_ty);
 	};
 
@@ -240,6 +277,14 @@ pub fn low_sam(
 		}
 	}
 
+	if open.is_some() {
+		let this = ctx.prims.ty_generic_self_type;
+		bindings[0] = Some(match receiver {
+			ast::SamReceiver::Ref => ctx.tin.ty_ref(ctx.cre, this, false, None),
+			ast::SamReceiver::RefUniq => ctx.tin.ty_ref(ctx.cre, this, true, None),
+			_ => this,
+		});
+	}
 	for (&mty, &sty) in method_param_tys.iter().zip(&supplied_args) {
 		bind_pattern(ctx, generic, mty, sty, &mut bindings);
 	}

@@ -13,6 +13,7 @@ use qwc_serial_macro::Encode;
 
 use qwc_arena::Arena;
 use qwc_string_interner::Sid;
+use rustc_hash::FxHashMap;
 
 use crate::{
 	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimTypes, Rng, Thing, ThingId,
@@ -95,6 +96,15 @@ pub trait LazyLoader: Send + Sync {
 	fn load_dpath(&self, idx: usize) -> DefPath;
 }
 
+/// The impls, language items, shader interfaces and template locals of a loaded crate.
+#[cfg(feature = "unit-internal")]
+pub type UnitTables = (
+	Vec<ItemId>,
+	Vec<(crate::LangKey, ItemId)>,
+	Vec<crate::ShaderMeta>,
+	Vec<(ItemId, crate::LocalTable)>,
+);
+
 pub struct LazyKrateData {
 	pub loader: std::sync::Arc<dyn LazyLoader>,
 	pub types: Box<[std::sync::OnceLock<Type>]>,
@@ -107,6 +117,7 @@ pub struct LazyKrateData {
 	pub impl_items: Vec<ItemId>,
 	pub lang_items: Vec<(crate::LangKey, ItemId)>,
 	pub shader_meta: Vec<crate::ShaderMeta>,
+	pub template_locals: FxHashMap<ItemId, crate::LocalTable>,
 }
 
 #[derive(Clone)]
@@ -120,6 +131,7 @@ pub struct EagerData {
 	lang_items: Vec<(crate::LangKey, ItemId)>,
 	shader_meta: Vec<crate::ShaderMeta>,
 	local_tables: Vec<(ItemId, crate::LocalTable)>,
+	local_index: FxHashMap<ItemId, usize>,
 	positions: rustc_hash::FxHashMap<AnyId, qwc_diagnostic::Span>,
 	reexports: Vec<(ItemId, Sid, crate::ReExport)>,
 }
@@ -157,6 +169,7 @@ impl Krate {
 				lang_items: Vec::new(),
 				shader_meta: Vec::new(),
 				local_tables: Vec::new(),
+				local_index: Default::default(),
 				positions: Default::default(),
 				reexports: Vec::new(),
 			})),
@@ -170,14 +183,10 @@ impl Krate {
 		loader: std::sync::Arc<dyn LazyLoader>,
 		counts: (usize, usize, usize, usize, usize),
 		extra_data: (Vec<HirId<SpecAny>>, Vec<NodeKind>),
-		tables: (
-			Vec<ItemId>,
-			Vec<(crate::LangKey, ItemId)>,
-			Vec<crate::ShaderMeta>,
-		),
+		tables: UnitTables,
 	) -> Self {
 		let (t_cnt, e_cnt, i_cnt, th_cnt, d_cnt) = counts;
-		let (impl_items, lang_items, shader_meta) = tables;
+		let (impl_items, lang_items, shader_meta, template_locals) = tables;
 		Self {
 			root,
 			cid,
@@ -193,6 +202,7 @@ impl Krate {
 				impl_items,
 				lang_items,
 				shader_meta,
+				template_locals: template_locals.into_iter().collect(),
 			})),
 		}
 	}
@@ -314,18 +324,44 @@ impl Krate {
 		}
 	}
 
-	/// Records the locals of a function lowered in this crate; a loaded crate holds none.
+	/// Records the locals of a function lowered in this crate; a loaded crate holds only those of
+	/// its templates.
 	pub fn set_locals(&mut self, item: ItemId, table: crate::LocalTable) {
 		if let KrateData::Eager(eager) = &mut self.data {
+			eager
+				.local_index
+				.entry(item)
+				.or_insert(eager.local_tables.len());
 			eager.local_tables.push((item, table));
 		}
 	}
 
 	pub fn locals(&self, item: ItemId) -> Option<&crate::LocalTable> {
-		self
-			.local_tables()
-			.find(|(id, _)| *id == item)
-			.map(|(_, t)| t)
+		match &self.data {
+			KrateData::Eager(eager) => {
+				let &idx = eager.local_index.get(&item)?;
+				Some(&eager.local_tables[idx].1)
+			}
+			KrateData::Lazy(lazy) => lazy.template_locals.get(&item),
+		}
+	}
+
+	/// The locals of the functions written in generic blocks, which dependents copy.
+	pub fn template_locals(&self) -> Vec<(ItemId, &crate::LocalTable)> {
+		let mut out = vec![];
+		let mut add = |id: ItemId| out.extend(self.locals(id).map(|table| (id, table)));
+		for id in self.ids::<crate::Item>() {
+			let crate::ItemKind::GenericNS { rng, .. } = self.get(id).kind else {
+				continue;
+			};
+			for id in self.extra_get(rng) {
+				match self.get(id).kind {
+					crate::ItemKind::Impl { methods, .. } => self.extra_get(methods).for_each(&mut add),
+					_ => add(id),
+				}
+			}
+		}
+		out
 	}
 
 	pub fn local_tables(&self) -> impl Iterator<Item = (ItemId, &crate::LocalTable)> {

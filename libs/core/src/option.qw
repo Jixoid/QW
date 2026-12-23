@@ -7,6 +7,9 @@
 // Copyright Kadir Aydın
 
 
+use super::marker::*;
+
+
 // `?T`: a value of `T`, or none.
 generic<T> {
 	![lang = "type::Option"]
@@ -14,6 +17,10 @@ generic<T> {
 		![lang = "case::none"] None,
 		![lang = "case::some"] Some(T),
 	}
+}
+
+generic<T> reqs T: Copy {
+	impl Option<T>: Copy {}
 }
 
 generic<T> {
@@ -39,6 +46,13 @@ generic<T, E> {
 		![lang = "case::ok"] Ok(T),
 		![lang = "case::err"] Err(E),
 	}
+}
+
+generic<T, E> reqs
+	T: Copy,
+	E: Copy,
+{
+	impl Result<T, E>: Copy {}
 }
 
 generic<T, E> {

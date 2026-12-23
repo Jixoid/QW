@@ -60,6 +60,15 @@ impl Summary {
 		self.msgs.extend(msgs);
 	}
 
+	/// Adds the messages of `other`, without repeats of one already reported at the same place.
+	pub fn add_unseen(&mut self, other: Self) {
+		for msg in other {
+			if !self.msgs.iter().any(|m| m.is_repeat_of(&msg)) {
+				self.add(msg);
+			}
+		}
+	}
+
 	pub fn is_empty(&self) -> bool {
 		(self.fatal + self.error + self.warn + self.hint) == 0
 	}

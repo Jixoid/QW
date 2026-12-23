@@ -63,7 +63,7 @@ impl String {
   }
 
   pub fun as_bytes(&self) -> &[u8] {
-    unsafe { &[u8]::from_raw(self.^.ptr as ^u8, self.^.len) }
+    unsafe { core::slice::from_raw::<u8>(self.^.ptr as ^u8, self.^.len) }
   }
 
   pub fun clear(&uniq self) {

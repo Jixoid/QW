@@ -19,10 +19,79 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_string_interner::Sid;
 
 use qwc_ast as ast;
-use crate::{Ctx, GenericImpl, ItemLow, TypeMatch};
+use crate::{Bounds, Ctx, GenericImpl, ItemLow, TypeMatch};
 
 
 pub struct Infer;
+
+/// What an operator does with its left operand.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum OpUse {
+	/// Its value: `a + b`.
+	Value,
+	/// A place in it that is read: `a[i]`.
+	Read,
+	/// A place in it that is written or borrowed `&uniq`: `a[i] = x`.
+	Write,
+}
+
+impl OpUse {
+	pub fn place(want_mut: bool) -> Self {
+		if want_mut { Self::Write } else { Self::Read }
+	}
+
+	/// The order in which the receivers are tried.
+	fn rank(self, recv: Receiver) -> Option<u8> {
+		match (self, recv) {
+			(Self::Value, Receiver::Value) => Some(0),
+			(Self::Value, Receiver::Shared) => Some(1),
+			(Self::Value, Receiver::Uniq) => Some(2),
+			(Self::Read, Receiver::Shared) => Some(0),
+			(Self::Read, Receiver::Uniq) => Some(1),
+			(Self::Read, Receiver::Value) => Some(2),
+			(Self::Write, Receiver::Uniq) => Some(0),
+			(Self::Write, _) => None,
+		}
+	}
+}
+
+/// How a method takes `self`.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Receiver {
+	Value,
+	Shared,
+	Uniq,
+}
+
+impl Receiver {
+	fn of_fun(ctx: &Ctx, fn_ty: hir::TypeId) -> Option<Self> {
+		let hir::TypeKind::Fun {
+			self_kind: Some(this),
+			..
+		} = ctx.get(fn_ty).kind
+		else {
+			return None;
+		};
+		Some(match ctx.get(this).kind {
+			hir::TypeKind::Ref { ism: true, .. } => Self::Uniq,
+			hir::TypeKind::Ref { .. } => Self::Shared,
+			_ => Self::Value,
+		})
+	}
+
+	/// How well `this.method()` fits: as it is, then borrowed, then borrowed `&uniq`.
+	fn rank_for(self, ctx: &Ctx, this: hir::TypeId) -> Option<u8> {
+		match (ctx.get(this).kind, self) {
+			(hir::TypeKind::Ref { ism: true, .. }, Self::Uniq) => Some(0),
+			(hir::TypeKind::Ref { ism: true, .. }, Self::Shared) => Some(1),
+			(hir::TypeKind::Ref { ism: false, .. }, Self::Shared) => Some(0),
+			(hir::TypeKind::Ref { .. }, _) => None,
+			(_, Self::Value) => Some(0),
+			(_, Self::Shared) => Some(1),
+			(_, Self::Uniq) => Some(2),
+		}
+	}
+}
 
 impl Infer {
 	pub fn resolve_method(
@@ -44,7 +113,11 @@ impl Infer {
 		let Some(method_name) = method_name else {
 			return Status::Success(callee);
 		};
-		let Some(type_methods) = ctx.type_impls.get(&this_ty) else {
+		let target_ty = match ctx.get(this_ty).kind {
+			hir::TypeKind::Ref { kind, .. } => kind,
+			_ => this_ty,
+		};
+		let Some(type_methods) = ctx.type_impls.get(&target_ty) else {
 			return Status::Success(callee);
 		};
 		let Some(cand_impl_items) = type_methods.methods.get(&method_name) else {
@@ -60,7 +133,10 @@ impl Infer {
 
 		for &impl_ast_id in cand_impl_items {
 			if let Success(Some(impl_hir_id)) = ItemLow::low(ctx, sum, impl_ast_id) {
-				let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(impl_hir_id).kind else {
+				let hir::ItemKind::Impl {
+					methods, trait_ty, ..
+				} = ctx.cre.get(impl_hir_id).kind
+				else {
 					continue;
 				};
 				let Some(cand_method) = ctx
@@ -77,7 +153,6 @@ impl Infer {
 					continue;
 				};
 				let hir::TypeKind::Fun {
-					self_kind: cand_self,
 					args: cand_params,
 					..
 				} = ctx.get(cand_fn_ty).kind
@@ -85,11 +160,10 @@ impl Infer {
 					continue;
 				};
 
-				if let Some(cand_self_ty) = cand_self
-					&& TypeMatch::matches(ctx, sum, cand_self_ty, this_ty, ctx.get(this).pos, None).is_fail()
-				{
+				let Some(rank) = Receiver::of_fun(ctx, cand_fn_ty).and_then(|r| r.rank_for(ctx, this_ty))
+				else {
 					continue;
-				}
+				};
 
 				if cand_params.count() as usize != user_args.len() {
 					continue;
@@ -103,7 +177,7 @@ impl Infer {
 					let user_ty = ctx.cre.get(user_arg).ety;
 					if TypeMatch::matches(
 						ctx,
-						sum,
+						&mut Summary::new(),
 						cand_param_ty,
 						user_ty,
 						ctx.get(user_arg).pos,
@@ -117,13 +191,17 @@ impl Infer {
 				}
 
 				if all_match {
-					matched.push((cand_method, cand_fn_ty));
+					matched.push(((trait_ty.is_some(), rank), cand_method, cand_fn_ty));
 				}
 			}
 		}
 
+		// The methods of the type itself go before those of its traits.
+		if let Some(best) = matched.iter().map(|m| m.0).min() {
+			matched.retain(|m| m.0 == best);
+		}
 		if matched.len() == 1 {
-			let (matched_method, matched_fn_ty) = matched[0];
+			let (_, matched_method, matched_fn_ty) = matched[0];
 			Status::Success(
 				hir::Expr {
 					kind: hir::ExprKind::GlobalRef(matched_method),
@@ -365,19 +443,35 @@ impl Infer {
 			.push_ok(ctx.cre);
 		}
 
-		if let Some(&method) = GenericImpl::find(ctx, sum, recv, sid, None)?.first() {
-			let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
-				unreachable!()
-			};
-			let pos = ctx.cre.get(current_id).pos;
-			let callee = hir::Expr {
-				kind: hir::ExprKind::GlobalRef(method),
+		let pos = ctx.cre.get(current_id).pos;
+		let mut methods = Bounds::param_methods(ctx, sum, recv, sid, None, pos);
+		methods.retain(|&callee| Self::takes_self(ctx, callee));
+		Self::best_for(ctx, this_ty, &mut methods);
+		if methods.len() > 1 {
+			ret_err!(
+				sum,
+				Message::error(AMBIGUOUS_METHOD_CALL, Label::new_pos(pos))
+			);
+		}
+		if let Some(&callee) = methods.first() {
+			return hir::Expr {
+				kind: hir::ExprKind::BoundSelfMethod {
+					callee,
+					this: current_id,
+				},
 				category: ExprCategory::RValue,
-				ety: kind,
+				ety: ctx.prims.ty_unit,
 				pos,
 			}
-			.push(ctx.cre);
+			.push_ok(ctx.cre);
+		}
 
+		let mut methods: Vec<_> = GenericImpl::find(ctx, sum, recv, sid, None)?
+			.into_iter()
+			.map(|method| Self::method_ref(ctx, method, pos))
+			.collect();
+		Self::best_for(ctx, this_ty, &mut methods);
+		if let Some(&callee) = methods.first() {
 			return hir::Expr {
 				kind: hir::ExprKind::BoundSelfMethod {
 					callee,
@@ -482,6 +576,16 @@ impl Infer {
 		Status::Fail
 	}
 
+	fn takes_self(ctx: &Ctx, callee: hir::ExprId) -> bool {
+		matches!(
+			ctx.get(ctx.cre.get(callee).ety).kind,
+			hir::TypeKind::Fun {
+				self_kind: Some(_),
+				..
+			}
+		)
+	}
+
 	/// `V::Case`: the value of a case without payload, or the constructor of one with a payload.
 	fn variant_case(ctx: &mut Ctx, ty: hir::TypeId, sid: Sid, pos: Span) -> Option<hir::ExprId> {
 		let (case, payload) = {
@@ -566,6 +670,17 @@ impl Infer {
 			.push_ok(ctx.cre);
 		}
 
+		let methods = Bounds::param_methods(ctx, sum, target_ty, sid, None, pos);
+		if methods.len() > 1 {
+			ret_err!(
+				sum,
+				Message::error(AMBIGUOUS_METHOD_CALL, Label::new_pos(pos))
+			);
+		}
+		if let Some(&callee) = methods.first() {
+			return Success(callee);
+		}
+
 		let methods = if let Some(m) = ctx.type_impls.get(&target_ty) {
 			Some(m)
 		} else if let hir::TypeKind::GenericRaw {
@@ -632,6 +747,12 @@ impl Infer {
 					else {
 						continue;
 					};
+					let hir::ItemKind::Impl { type_ty: pat, .. } = ctx.cre.get(impl_id).kind else {
+						unreachable!()
+					};
+					if !GenericImpl::applies(ctx, sum, pat, target_ty) {
+						continue;
+					}
 					let method = GenericImpl::instance(ctx, sum, impl_id, sid, target_ty).unwrap_or(method);
 					let hir::ItemKind::Function { kind, .. } = ctx.cre.get(method).kind else {
 						unreachable!()
@@ -707,153 +828,181 @@ impl Infer {
 		)
 	}
 
-	pub fn lookup_method_with_trait(
+	/// The method `sid` of the operator trait `target_trait` for `this`, and what it returns. Of
+	/// impls that differ in the receiver, `want` chooses; a reference also has the ones its target
+	/// has for such a reference.
+	#[allow(clippy::too_many_arguments)]
+	pub fn lookup_op(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		target_trait: hir::TypeId,
-		current_id: hir::ExprId,
-		rhs_id: hir::ExprId,
+		this: hir::ExprId,
+		rhs: Option<hir::ExprId>,
 		sid: Sid,
-		pos: impl Into<Span>,
+		want: OpUse,
+		pos: Span,
 	) -> Status<(hir::ExprId, hir::TypeId)> {
-		let this_ty = ctx.resolve_infer(ctx.cre.get(current_id).ety);
-		let rhs_ty = ctx.resolve_infer(ctx.cre.get(rhs_id).ety);
-		let pos_span = pos.into();
+		let this_ty = ctx.resolve_infer(ctx.cre.get(this).ety);
+		let rhs_ty = rhs.map(|rhs| ctx.resolve_infer(ctx.cre.get(rhs).ety));
 
+		let rank = |recv| want.rank(recv);
+		if let Some(found) = Self::op_method(ctx, sum, target_trait, this_ty, rhs_ty, sid, &rank, pos)? {
+			return Success(found);
+		}
+		let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(this_ty).kind else {
+			return Fail;
+		};
+		let rank = |recv| match recv {
+			Receiver::Shared => Some(0),
+			Receiver::Uniq if ism => Some(1),
+			_ => None,
+		};
+		match Self::op_method(ctx, sum, target_trait, kind, rhs_ty, sid, &rank, pos)? {
+			Some(found) => Success(found),
+			None => Fail,
+		}
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn op_method(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		target_trait: hir::TypeId,
+		this_ty: hir::TypeId,
+		rhs_ty: Option<hir::TypeId>,
+		sid: Sid,
+		rank: &dyn Fn(Receiver) -> Option<u8>,
+		pos: Span,
+	) -> Status<Option<(hir::ExprId, hir::TypeId)>> {
 		let target_path = ctx.type_path(target_trait);
+		let mut best: Option<(u8, hir::ExprId, hir::TypeId)> = None;
 
-		if let Some(methods) = ctx.type_impls.get(&this_ty)
-			&& let Some(items) = methods.methods.get(&sid)
-		{
-			for &item in items {
-				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item) {
-					let hir::ItemKind::Impl {
-						methods, trait_ty, ..
-					} = ctx.cre.get(impl_id).kind
-					else {
-						continue;
-					};
+		// Keeps the best so far; true when nothing can be better.
+		let mut offer = |ctx: &Ctx, callee: hir::ExprId| {
+			let fn_ty = ctx.cre.get(callee).ety;
+			let Some(ret) = Self::op_ret(ctx, fn_ty, rhs_ty, pos) else {
+				return false;
+			};
+			let Some(rank) = Receiver::of_fun(ctx, fn_ty).and_then(rank) else {
+				return false;
+			};
+			if best.is_none_or(|(prev, ..)| rank < prev) {
+				best = Some((rank, callee, ret));
+			}
+			rank == 0
+		};
 
-					let Some(trait_ty) = trait_ty else {
-						continue;
-					};
-
-					let Some(impl_path) = ctx.type_path(trait_ty) else {
-						continue;
-					};
-					let impl_path = ctx.base_path(impl_path);
-
-					if Some(impl_path) != target_path {
-						continue;
-					}
-
-					let Some(method) = ctx
-						.cre
-						.extra_get(methods)
-						.find(|&m| ctx.cre.get(m).name.unwrap() == sid)
-					else {
-						continue;
-					};
-					let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) else {
-						continue;
-					};
-
-					return Success((
-						hir::Expr {
-							kind: hir::ExprKind::GlobalRef(method),
-							category: ExprCategory::RValue,
-							ety: fn_ty,
-							pos: pos_span,
-						}
-						.push(ctx.cre),
-						ret,
-					));
+		'found: {
+			for callee in Bounds::param_methods(ctx, sum, this_ty, sid, target_path, pos) {
+				if offer(ctx, callee) {
+					break 'found;
 				}
 			}
-		}
 
-		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
-			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
-			.collect::<Vec<_>>();
-		for impls in impl_lists {
-			for impl_id in impls {
-				let hir::ItemKind::Impl {
-					type_ty,
-					trait_ty,
-					methods,
-				} = ctx.get(impl_id).kind
-				else {
+			let local = ctx
+				.type_impls
+				.get(&this_ty)
+				.and_then(|methods| methods.methods.get(&sid))
+				.cloned();
+			for item in local.into_iter().flatten() {
+				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item)
+					&& let Some(callee) = Self::method_of(ctx, impl_id, target_path, sid, pos)
+					&& offer(ctx, callee)
+				{
+					break 'found;
+				}
+			}
+
+			let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
+				.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
+				.collect::<Vec<_>>();
+			for impl_id in impl_lists.into_iter().flatten() {
+				let hir::ItemKind::Impl { type_ty, .. } = ctx.get(impl_id).kind else {
 					continue;
 				};
 				if type_ty != this_ty && !TypeMatch::same_instance(ctx, type_ty, this_ty) {
 					continue;
 				}
-				let Some(trait_ty) = trait_ty else {
-					continue;
-				};
-
-				let Some(impl_path) = ctx.type_path(trait_ty) else {
-					continue;
-				};
-				let impl_path = ctx.base_path(impl_path);
-
-				if Some(impl_path) != target_path {
-					continue;
+				if let Some(callee) = Self::method_of(ctx, impl_id, target_path, sid, pos)
+					&& offer(ctx, callee)
+				{
+					break 'found;
 				}
+			}
 
-				let Some(method) = ctx
-					.extra_get(methods)
-					.find(|&m| ctx.get(m).name == Some(sid))
-				else {
-					continue;
-				};
-				let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) else {
-					continue;
-				};
-
-				return Success((
-					hir::Expr {
-						kind: hir::ExprKind::GlobalRef(method),
-						category: ExprCategory::RValue,
-						ety: fn_ty,
-						pos: pos_span,
-					}
-					.push(ctx.cre),
-					ret,
-				));
+			for method in GenericImpl::find(ctx, sum, this_ty, sid, target_path)? {
+				let callee = Self::method_ref(ctx, method, pos);
+				if offer(ctx, callee) {
+					break 'found;
+				}
 			}
 		}
 
-		for method in GenericImpl::find(ctx, sum, this_ty, sid, target_path)? {
-			if let Some((fn_ty, ret)) = Self::binary_ret(ctx, method, rhs_ty, pos_span) {
-				return Success((
-					hir::Expr {
-						kind: hir::ExprKind::GlobalRef(method),
-						category: ExprCategory::RValue,
-						ety: fn_ty,
-						pos: pos_span,
-					}
-					.push(ctx.cre),
-					ret,
-				));
-			}
-		}
-
-		Fail
+		Success(best.map(|(_, callee, ret)| (callee, ret)))
 	}
 
-	/// The type and return type of `method` if it takes one argument that `rhs_ty` fits.
-	fn binary_ret(
+	/// The method `sid` of `impl_id` if it is an impl of the trait `of_trait`.
+	fn method_of(
 		ctx: &mut Ctx,
-		method: hir::ItemId,
-		rhs_ty: hir::TypeId,
+		impl_id: hir::ItemId,
+		of_trait: Option<hir::DefPathId>,
+		sid: Sid,
 		pos: Span,
-	) -> Option<(hir::TypeId, hir::TypeId)> {
-		let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
+	) -> Option<hir::ExprId> {
+		let hir::ItemKind::Impl {
+			trait_ty: Some(trait_ty),
+			methods,
+			..
+		} = ctx.get(impl_id).kind
+		else {
 			return None;
 		};
+		if Some(ctx.base_path(ctx.type_path(trait_ty)?)) != of_trait {
+			return None;
+		}
+		let method = ctx
+			.extra_get(methods)
+			.find(|&m| ctx.get(m).name == Some(sid))?;
+		Some(Self::method_ref(ctx, method, pos))
+	}
+
+	fn method_ref(ctx: &mut Ctx, method: hir::ItemId, pos: Span) -> hir::ExprId {
+		let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
+			unreachable!()
+		};
+		hir::Expr {
+			kind: hir::ExprKind::GlobalRef(method),
+			category: ExprCategory::RValue,
+			ety: kind,
+			pos,
+		}
+		.push(ctx.cre)
+	}
+
+	/// Of the methods `callees`, those whose receiver fits `this` best.
+	fn best_for(ctx: &Ctx, this: hir::TypeId, callees: &mut Vec<hir::ExprId>) {
+		let rank = |callee: hir::ExprId| {
+			let recv = Receiver::of_fun(ctx, ctx.cre.get(callee).ety)?;
+			recv.rank_for(ctx, this)
+		};
+		let Some(best) = callees.iter().filter_map(|&c| rank(c)).min() else {
+			return;
+		};
+		callees.retain(|&c| rank(c) == Some(best));
+	}
+
+	/// What a function of type `fn_ty` returns, if it takes the operand `rhs_ty` besides `self`.
+	fn op_ret(
+		ctx: &Ctx,
+		fn_ty: hir::TypeId,
+		rhs_ty: Option<hir::TypeId>,
+		pos: Span,
+	) -> Option<hir::TypeId> {
 		let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
 			return None;
+		};
+		let Some(rhs_ty) = rhs_ty else {
+			return (args.count() == 0).then_some(ret);
 		};
 		if args.count() != 1 {
 			return None;
@@ -872,158 +1021,6 @@ impl Infer {
 			|| TypeMatch::matches(ctx, &mut Summary::new(), param_ty, rhs_ty, pos, None).is_success()
 			|| TypeMatch::matches(ctx, &mut Summary::new(), param_unref, rhs_unref, pos, None)
 				.is_success();
-		matched.then_some((fn_ty, ret))
-	}
-
-	pub fn lookup_method_with_trait_unary(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		target_trait: hir::TypeId,
-		current_id: hir::ExprId,
-		sid: Sid,
-		pos: impl Into<Span>,
-	) -> Status<(hir::ExprId, hir::TypeId)> {
-		let this_ty = ctx.resolve_infer(ctx.cre.get(current_id).ety);
-		let pos_span = pos.into();
-
-		let target_path = ctx.type_path(target_trait);
-
-		if let Some(methods) = ctx.type_impls.get(&this_ty)
-			&& let Some(items) = methods.methods.get(&sid)
-		{
-			for &item in items {
-				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item) {
-					let hir::ItemKind::Impl {
-						methods, trait_ty, ..
-					} = ctx.cre.get(impl_id).kind
-					else {
-						continue;
-					};
-
-					let Some(trait_ty) = trait_ty else {
-						continue;
-					};
-
-					let Some(impl_path) = ctx.type_path(trait_ty) else {
-						continue;
-					};
-					let impl_path = ctx.base_path(impl_path);
-
-					if Some(impl_path) != target_path {
-						continue;
-					}
-
-					let Some(method) = ctx
-						.cre
-						.extra_get(methods)
-						.find(|&m| ctx.cre.get(m).name.unwrap() == sid)
-					else {
-						continue;
-					};
-					let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.cre.get(method).kind else {
-						continue;
-					};
-					let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
-						continue;
-					};
-
-					if args.count() != 0 {
-						continue;
-					}
-
-					return Success((
-						hir::Expr {
-							kind: hir::ExprKind::GlobalRef(method),
-							category: ExprCategory::RValue,
-							ety: fn_ty,
-							pos: pos_span,
-						}
-						.push(ctx.cre),
-						ret,
-					));
-				}
-			}
-		}
-
-		let impl_lists = std::iter::once(ctx.cmap.derived_impls.clone())
-			.chain(ctx.imods.iter().map(|&cid| ctx.ideps.get(cid).impl_items()))
-			.collect::<Vec<_>>();
-		for impls in impl_lists {
-			for impl_id in impls {
-				let hir::ItemKind::Impl {
-					type_ty,
-					trait_ty,
-					methods,
-				} = ctx.get(impl_id).kind
-				else {
-					continue;
-				};
-				if type_ty != this_ty && !TypeMatch::same_instance(ctx, type_ty, this_ty) {
-					continue;
-				}
-				let Some(trait_ty) = trait_ty else {
-					continue;
-				};
-
-				let Some(impl_path) = ctx.type_path(trait_ty) else {
-					continue;
-				};
-				let impl_path = ctx.base_path(impl_path);
-
-				if Some(impl_path) != target_path {
-					continue;
-				}
-
-				let Some(method) = ctx
-					.extra_get(methods)
-					.find(|&m| ctx.get(m).name == Some(sid))
-				else {
-					continue;
-				};
-				let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
-					continue;
-				};
-				let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind else {
-					continue;
-				};
-
-				if args.count() != 0 {
-					continue;
-				}
-
-				return Success((
-					hir::Expr {
-						kind: hir::ExprKind::GlobalRef(method),
-						category: ExprCategory::RValue,
-						ety: fn_ty,
-						pos: pos_span,
-					}
-					.push(ctx.cre),
-					ret,
-				));
-			}
-		}
-
-		for method in GenericImpl::find(ctx, sum, this_ty, sid, target_path)? {
-			let hir::ItemKind::Function { kind: fn_ty, .. } = ctx.get(method).kind else {
-				continue;
-			};
-			if let hir::TypeKind::Fun { args, ret, .. } = ctx.get(fn_ty).kind
-				&& args.count() == 0
-			{
-				return Success((
-					hir::Expr {
-						kind: hir::ExprKind::GlobalRef(method),
-						category: ExprCategory::RValue,
-						ety: fn_ty,
-						pos: pos_span,
-					}
-					.push(ctx.cre),
-					ret,
-				));
-			}
-		}
-
-		Fail
+		matched.then_some(ret)
 	}
 }

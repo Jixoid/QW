@@ -23,8 +23,7 @@ pub struct TypeInfo {
 	drop_paths: FxHashSet<DefPathId>,
 	drop_fn_items: FxHashSet<ItemId>,
 	drop_fn_by_type: FxHashMap<DefPathId, ItemId>,
-	/// Structural `Copy` lang types (`Option`, `Result`, `Range`, `vecN`, `matN`).
-	structural_copy_paths: FxHashSet<DefPathId>,
+	copy_trait: Option<DefPathId>,
 	copy_cache: FxHashMap<TypeId, bool>,
 	linear_cache: FxHashMap<TypeId, bool>,
 }
@@ -37,28 +36,7 @@ impl TypeInfo {
 		let copy_trait_path = find_lang_trait_path(cre, deps, LangKey::TraitCopy);
 		let drop_trait_path = find_lang_trait_path(cre, deps, LangKey::TraitDrop);
 
-		// Structural Copy lang types (vec2..4, mat2..4, Option, Result, Range).
-		for key in [
-			LangKey::TypeVec2,
-			LangKey::TypeVec3,
-			LangKey::TypeVec4,
-			LangKey::TypeMat2,
-			LangKey::TypeMat3,
-			LangKey::TypeMat4,
-			LangKey::TypeOption,
-			LangKey::TypeResult,
-			LangKey::TypeRange,
-			LangKey::TypeOrdering,
-			LangKey::TypeSimdMask,
-			LangKey::TypeTexture2D,
-			LangKey::TypeTextureCube,
-			LangKey::TypeSampler,
-			LangKey::TypeRWTexture2D,
-		] {
-			for p in find_lang_type_paths(cre, deps, key) {
-				info.structural_copy_paths.insert(p);
-			}
-		}
+		info.copy_trait = copy_trait_path;
 
 		// Collect impls from dependencies first (no errors reported for deps).
 		for dep in deps.iter() {
@@ -78,12 +56,18 @@ impl TypeInfo {
 		drop_trait_path: Option<DefPathId>,
 		mut sum: Option<&mut Summary>,
 	) {
+		let own = sum.is_some();
 		for imp_id in cre.impl_items() {
 			let imp = cre.get(imp_id);
+			// The impl an instance comes from is already checked.
+			let mut sum = sum
+				.as_deref_mut()
+				.filter(|_| !matches!(cre.get(imp.path), hir::DefPath::Spec { .. }));
 			let hir::ItemKind::Impl {
 				type_ty,
 				trait_ty: Some(trait_ty),
 				methods,
+				..
 			} = imp.kind
 			else {
 				continue;
@@ -127,10 +111,15 @@ impl TypeInfo {
 				self.drop_paths.insert(ty_path);
 				for mid in cre.extra_get(methods) {
 					self.drop_fn_items.insert(mid);
-					self.drop_fn_by_type.entry(ty_path).or_insert(mid);
+					// An instance of a dependency is private to it; this crate has its own.
+					if own {
+						self.drop_fn_by_type.insert(ty_path, mid);
+					} else {
+						self.drop_fn_by_type.entry(ty_path).or_insert(mid);
+					}
 				}
 				if self.copy_paths.contains(&ty_path)
-					&& let Some(s) = sum.as_deref_mut()
+					&& let Some(s) = sum
 				{
 					s.add(Message::error(
 						COPY_AND_DROP_CONFLICT,
@@ -155,6 +144,47 @@ impl TypeInfo {
 		}
 		let mut visiting = FxHashSet::default();
 		self.is_copy_inner(cre, deps, ty, &mut visiting)
+	}
+
+	/// Whether the block of the parameter `ty` requires it to be `Copy`.
+	fn requires_copy(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
+		let param = krate_of(cre, deps, ty.cid()).get(ty).kind;
+		let TypeKind::GenericType { generic, .. } = param else {
+			return false;
+		};
+		let owner = krate_of(cre, deps, generic.cid());
+		let hir::ItemKind::GenericNS { reqs, .. } = owner.get(generic).kind else {
+			return false;
+		};
+
+		let mut traits: Vec<TypeId> = owner
+			.extra_get(reqs)
+			.filter_map(|id| match *owner.get(id) {
+				hir::Thing::Require { ty, trait_ty, .. }
+					if krate_of(cre, deps, ty.cid()).get(ty).kind == param =>
+				{
+					Some(trait_ty)
+				}
+				_ => None,
+			})
+			.collect();
+		let mut next = 0;
+		while let Some(&id) = traits.get(next) {
+			let owner = krate_of(cre, deps, id.cid());
+			let trait_ty = owner.get(id);
+			if trait_ty.path().is_some() && trait_ty.path() == self.copy_trait {
+				return true;
+			}
+			if let TypeKind::ItemTrait { reqs, .. } = trait_ty.kind {
+				for id in owner.extra_get(reqs) {
+					if !traits.contains(&id) {
+						traits.push(id);
+					}
+				}
+			}
+			next += 1;
+		}
+		false
 	}
 
 	fn is_copy_inner(
@@ -192,6 +222,8 @@ impl TypeInfo {
 			| TypeKind::VScale(..)
 			| TypeKind::Meta(..) => true,
 
+			TypeKind::GenericType { .. } => self.requires_copy(cre, deps, ty),
+
 			// Shared references `&T` are Copy; `&uniq T` are NOT Copy.
 			TypeKind::Ref { ism, .. } => !ism,
 
@@ -200,7 +232,6 @@ impl TypeInfo {
 			| TypeKind::ItemTrait { .. }
 			| TypeKind::DynTrait(..)
 			| TypeKind::TraitFrom { .. }
-			| TypeKind::GenericType { .. }
 			| TypeKind::GenericRaw { .. }
 			| TypeKind::GenericSelfType
 			| TypeKind::AssociatedType { .. } => false,
@@ -220,44 +251,8 @@ impl TypeInfo {
 				self.is_copy_inner(cre, deps, fty, visiting)
 			}),
 
-			TypeKind::ItemStruct { fields, path } => {
-				if self.has_path_or_origin(cre, deps, &self.drop_paths, path) {
-					return false;
-				}
-				if self.has_path_or_origin(cre, deps, &self.copy_paths, path) {
-					return true;
-				}
-				if self.has_path_or_origin(cre, deps, &self.structural_copy_paths, path) {
-					return owner.extra_get(fields).all(|fid| {
-						let hir::Thing::NamedType(_, fty) =
-							*krate_of(cre, deps, fid.cid()).get(fid)
-						else {
-							return true;
-						};
-						self.is_copy_inner(cre, deps, fty, visiting)
-					});
-				}
-				false
-			}
-
-			TypeKind::ItemVariant { cases, path } => {
-				if self.has_path_or_origin(cre, deps, &self.drop_paths, path) {
-					return false;
-				}
-				if self.has_path_or_origin(cre, deps, &self.copy_paths, path) {
-					return true;
-				}
-				if self.has_path_or_origin(cre, deps, &self.structural_copy_paths, path) {
-					return owner.extra_get(cases).all(|cid| {
-						let (hir::Thing::Case(_, cty, _) | hir::Thing::NamedType(_, cty)) =
-							*krate_of(cre, deps, cid.cid()).get(cid)
-						else {
-							return true;
-						};
-						self.is_copy_inner(cre, deps, cty, visiting)
-					});
-				}
-				false
+			TypeKind::ItemStruct { path, .. } | TypeKind::ItemVariant { path, .. } => {
+				self.copy_paths.contains(&path) && !self.drop_paths.contains(&path)
 			}
 		}
 	}
@@ -325,7 +320,7 @@ impl TypeInfo {
 	pub fn has_direct_drop(&self, cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 		let owner = krate_of(cre, deps, ty.cid());
 		if let Some(p) = owner.get(ty).path() {
-			return self.has_path_or_origin(cre, deps, &self.drop_paths, p);
+			return self.drop_paths.contains(&p);
 		}
 		false
 	}
@@ -354,6 +349,9 @@ impl TypeInfo {
 			return true;
 		}
 		match t.kind {
+			TypeKind::GenericType { .. } | TypeKind::AssociatedType { .. } => {
+				!self.is_copy(cre, deps, ty)
+			}
 			TypeKind::Array(elem, _) | TypeKind::Range(elem) => {
 				self.needs_drop_inner(cre, deps, elem, visiting)
 			}
@@ -426,25 +424,6 @@ impl TypeInfo {
 			_ => false,
 		}
 	}
-
-	fn has_path_or_origin(
-		&self,
-		cre: &hir::Krate,
-		deps: &hir::Deps,
-		set: &FxHashSet<DefPathId>,
-		path: DefPathId,
-	) -> bool {
-		if set.contains(&path) {
-			return true;
-		}
-		let owner = krate_of(cre, deps, path.cid());
-		if let hir::DefPath::Spec { origin, .. } = *owner.get(path)
-			&& let Some(orig_path) = origin_path(cre, deps, origin)
-		{
-			return set.contains(&orig_path);
-		}
-		false
-	}
 }
 
 
@@ -498,22 +477,62 @@ fn find_lang_trait_path(cre: &hir::Krate, deps: &hir::Deps, key: LangKey) -> Opt
 	}
 }
 
-fn find_lang_type_paths(cre: &hir::Krate, deps: &hir::Deps, key: LangKey) -> Vec<DefPathId> {
-	let mut out = Vec::new();
-	let mut collect = |k: &hir::Krate| {
-		if let Some(id) = k.lang_item(key) {
-			let item = k.get(id);
-			out.push(item.path);
-			if let hir::ItemKind::Using { kind } = item.kind
-				&& let Some(p) = unwrap_type_path(cre, deps, kind)
-			{
-				out.push(p);
-			}
-		}
+/// Whether an argument in `path` still names a parameter of a generic block.
+pub fn mentions_param(cre: &hir::Krate, deps: &hir::Deps, path: DefPathId) -> bool {
+	let owner = krate_of(cre, deps, path.cid());
+	let hir::DefPath::Spec { base, args, .. } = *owner.get(path) else {
+		return false;
 	};
-	collect(cre);
-	for dep in deps.iter() {
-		collect(dep);
+	mentions_param(cre, deps, base)
+		|| krate_of(cre, deps, args.cid())
+			.extra_any_get(args)
+			.any(|arg| match arg.kind() {
+				hir::id::NodeKind::Type => param_in(cre, deps, TypeId::from_any(arg)),
+				hir::id::NodeKind::Expr => {
+					let id = hir::ExprId::from_any(arg);
+					param_in_expr(cre, deps, id)
+				}
+				_ => false,
+			})
+}
+
+fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
+	let owner = krate_of(cre, deps, ty.cid());
+	let node = owner.get(ty);
+	match node.kind {
+		TypeKind::GenericType { .. }
+		| TypeKind::GenericSelfType
+		| TypeKind::AssociatedType { .. } => true,
+		TypeKind::Ref { kind, .. }
+		| TypeKind::Ptr { kind, .. }
+		| TypeKind::Slice(kind)
+		| TypeKind::Range(kind)
+		| TypeKind::VScale(kind)
+		| TypeKind::DynTrait(kind) => param_in(cre, deps, kind),
+		TypeKind::Array(kind, len) | TypeKind::Vector(kind, len) => {
+			param_in(cre, deps, kind) || param_in_expr(cre, deps, len)
+		}
+		TypeKind::Tuple(items) => owner.extra_get(items).any(|ty| param_in(cre, deps, ty)),
+		TypeKind::Fun { args, ret, .. } => {
+			param_in(cre, deps, ret)
+				|| owner.extra_get(args).any(|id| match *owner.get(id) {
+					hir::Thing::NamedType(_, ty) => param_in(cre, deps, ty),
+					_ => false,
+				})
+		}
+		_ => node.path().is_some_and(|path| mentions_param(cre, deps, path)),
 	}
-	out
+}
+
+fn param_in_expr(cre: &hir::Krate, deps: &hir::Deps, id: hir::ExprId) -> bool {
+	let owner = krate_of(cre, deps, id.cid());
+	let node = owner.get(id);
+	if matches!(node.kind, hir::ExprKind::GenericExpr { .. }) {
+		return true;
+	}
+	let mut found = false;
+	node
+		.kind
+		.for_each_child(owner, |id| found |= param_in_expr(cre, deps, id));
+	found
 }

@@ -1,0 +1,961 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use itertools::Itertools;
+use qwc_ast as ast;
+use qwc_diagnostic::{
+	Label, Message, Span,
+	Status::{self, Success},
+	Summary,
+	msg::*,
+	ret_err,
+};
+use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi, TypeAttr};
+use qwc_string_interner::Sid;
+use rustc_hash::FxHashSet;
+
+use crate::{Count, Ctx, GenericImpl, ItemLow, SpecInfo, Specialization, TypeLow, TypeMatch};
+
+
+/// Type arguments written at `pos`.
+pub struct ReqCheck {
+	pub generic: hir::ItemId,
+	pub args: Vec<hir::AnyId>,
+	pub pos: Span,
+}
+
+#[derive(Copy, Clone)]
+pub enum ImplRef {
+	/// An impl of this crate, which may not be lowered yet.
+	Ast(ast::ItemId),
+	Hir(hir::ItemId),
+}
+
+/// An impl and the arguments of its generic block that make it fit.
+struct ImplMatch {
+	item: ImplRef,
+	generic: Option<hir::ItemId>,
+	args: Vec<hir::AnyId>,
+}
+
+/// A trait a type parameter is required to implement.
+struct Bound {
+	trait_ty: hir::TypeId,
+	types: Option<hir::ThingRng>,
+}
+
+/// Why type arguments do not meet the requirements of their generic.
+enum Unmet {
+	Trait {
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	},
+	Assoc {
+		want: hir::TypeId,
+		found: Option<hir::TypeId>,
+	},
+}
+
+
+/// Which types implement which traits, and what a type parameter can do.
+pub struct Bounds;
+
+impl Bounds {
+	// Requirements
+
+	/// Records the parameters of `generic` as arguments.
+	pub fn note_params(ctx: &mut Ctx, generic: hir::ItemId) {
+		let params = Specialization::params(ctx, generic);
+		let args = params
+			.into_iter()
+			.enumerate()
+			.map(|(idx, param)| match param {
+				hir::Thing::NamedType(_, ety) if ety != ctx.prims.ty_type => hir::Expr {
+					kind: hir::ExprKind::GenericExpr {
+						generic,
+						idx: idx as u32,
+					},
+					category: ExprCategory::RValue,
+					pos: Span::BUILTIN,
+					ety,
+				}
+				.push(ctx.cre)
+				.to_any(),
+				_ => ctx
+					.tin
+					.ty_generic_type(ctx.cre, generic, idx as u32)
+					.to_any(),
+			})
+			.collect();
+		ctx.cmap.own_args.insert(generic, args);
+	}
+
+	/// The requirements written after `reqs`, in the scope of the block.
+	pub fn low_reqs(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		reqs: ast::ThingRng,
+	) -> Status<hir::ThingRng> {
+		let params = Specialization::params(ctx, generic);
+		let mut out = vec![];
+
+		for id in ctx.src.extra_get(reqs) {
+			let ast::ThingKind::NamedTypeList(name, traits) = ctx.src.get(id).kind else {
+				unreachable!()
+			};
+			let idx = params.iter().position(|param| match *param {
+				hir::Thing::Name(sid) | hir::Thing::DefaultType(sid, _) => sid == name.sid(),
+				hir::Thing::NamedType(sid, ty) => sid == name.sid() && ty == ctx.prims.ty_type,
+				_ => false,
+			});
+			let Some(idx) = idx else {
+				ret_err!(
+					sum,
+					Message::error(
+						CANNOT_FIND_X_IN_SCOPE.args(&[name.str(ctx.far)]),
+						Label::new_pos(name)
+					)
+				);
+			};
+			let ty = ctx.tin.ty_generic_type(ctx.cre, generic, idx as u32);
+
+			for id in ctx.src.extra_get(traits) {
+				let pos = ctx.src.get(id).pos;
+				let trait_ty = TypeLow::low(ctx, sum, id)?;
+				let hir::TypeKind::ItemTrait { .. } = ctx.get(trait_ty).kind else {
+					ret_err!(
+						sum,
+						Message::error(
+							EXPECTED_BUT_FOUND.args(&["trait", &ctx.type_name(sum, trait_ty)]),
+							Label::new_pos(pos)
+						)
+					);
+				};
+
+				// `T: Add(self, T) -> T` fixes the associated type `add` returns.
+				let mut types = vec![];
+				if let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(id).kind
+					&& let Some(idx) = Self::returned_assoc(ctx, trait_ty)
+				{
+					let name = Self::assoc_names(ctx, trait_ty)[idx as usize];
+					let ret = TypeLow::low(ctx, sum, ret)?;
+					types.push(hir::Thing::NamedType(name, ret).push(ctx.cre));
+				}
+				let types = ctx.cre.extra(&types);
+
+				let req = hir::Thing::Require {
+					ty,
+					trait_ty,
+					types,
+				}
+				.push(ctx.cre);
+				out.push(req);
+			}
+		}
+
+		Success(ctx.cre.extra(&out))
+	}
+
+	/// Reports the written type arguments that do not meet the requirements of their generic.
+	pub fn check_reqs(ctx: &mut Ctx, sum: &mut Summary) {
+		let mut reported = false;
+		while let Some(check) = ctx.cmap.req_checks.pop() {
+			let Some(unmet) = Self::unmet(ctx, sum, check.generic, &check.args) else {
+				continue;
+			};
+			reported = true;
+			let msg = match unmet {
+				Unmet::Trait { ty, trait_ty } => X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+					"trait",
+					&ctx.type_name(sum, trait_ty),
+					&ctx.type_name(sum, ty),
+				]),
+				Unmet::Assoc { want, found } => {
+					let found = found.map_or("_".to_string(), |ty| ctx.type_name(sum, ty));
+					MISMATCHED_TYPES.args(&[&ctx.type_name(sum, want), &found])
+				}
+			};
+			sum.add(Message::error(msg, Label::new_pos(check.pos)));
+		}
+
+		// A method no impl gives follows from an unmet requirement, which says it better.
+		for (self_ty, trait_ty, pos) in std::mem::take(&mut ctx.cmap.missing_methods) {
+			if reported {
+				break;
+			}
+			let msg = X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+				"trait",
+				&ctx.type_name(sum, trait_ty),
+				&ctx.type_name(sum, self_ty),
+			]);
+			sum.add(Message::error(msg, Label::new_pos(pos)));
+		}
+	}
+
+	pub fn satisfied(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+	) -> bool {
+		Self::unmet(ctx, sum, generic, args).is_none()
+	}
+
+	fn unmet(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+	) -> Option<Unmet> {
+		if Specialization::is_identity(ctx, generic, args) {
+			return None;
+		}
+		let hir::ItemKind::GenericNS { reqs, .. } = ctx.get(generic).kind else {
+			return None;
+		};
+		for req in ctx.extra_get(reqs).collect_vec() {
+			let hir::Thing::Require {
+				ty,
+				trait_ty,
+				types,
+			} = *ctx.get(req)
+			else {
+				unreachable!()
+			};
+			let ty = Specialization::spec_type(ctx, sum, generic, args, ty);
+			let trait_ty = Specialization::spec_type(ctx, sum, generic, args, trait_ty);
+			if !Self::implements(ctx, sum, ty, trait_ty) {
+				return Some(Unmet::Trait { ty, trait_ty });
+			}
+
+			for id in ctx.extra_get(types).collect_vec() {
+				let hir::Thing::NamedType(name, want) = *ctx.get(id) else {
+					unreachable!()
+				};
+				let want = Specialization::spec_type(ctx, sum, generic, args, want);
+				let idx = Self::assoc_names(ctx, trait_ty)
+					.iter()
+					.position(|&n| n == name)
+					.unwrap();
+				let found = Self::assoc(ctx, sum, ty, trait_ty, idx as u32);
+				if found.is_none_or(|found| !Self::same(ctx, want, found)) {
+					return Some(Unmet::Assoc { want, found });
+				}
+			}
+		}
+		None
+	}
+
+
+	// Impls
+
+	/// Whether `ty` implements `trait_ty`: by an impl, generic or not, whose block's
+	/// requirements hold, or as a requirement on the parameter `ty` is.
+	pub fn implements(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> bool {
+		let ty = ctx.resolve_infer(ty);
+		if [ty, trait_ty]
+			.iter()
+			.any(|&ty| ctx.get(ty).kind == hir::TypeKind::Error)
+		{
+			return true;
+		}
+
+		if ctx
+			.cmap
+			.proving
+			.iter()
+			.any(|&(t, r)| Self::same(ctx, t, ty) && Self::same(ctx, r, trait_ty))
+		{
+			return false;
+		}
+		ctx.cmap.proving.push((ty, trait_ty));
+		let found = Self::of(ctx, ty)
+			.iter()
+			.any(|bound| Self::same(ctx, bound.trait_ty, trait_ty))
+			|| Self::is_copy_trait(ctx, trait_ty) && Self::copies_itself(ctx, sum, ty, trait_ty)
+			|| Self::find_impl(ctx, sum, ty, trait_ty).is_some()
+			|| Self::through_ref(ctx, sum, ty, trait_ty)
+				.is_some_and(|(ty, trait_ty)| Self::implements(ctx, sum, ty, trait_ty));
+		ctx.cmap.proving.pop();
+		found
+	}
+
+	/// `&T: Add(self, R)` asks for what `T: Add(&self, R)` gives: the same method.
+	fn through_ref(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> Option<(hir::TypeId, hir::TypeId)> {
+		let hir::TypeKind::Ref {
+			kind,
+			ism,
+			poly_mut: false,
+			..
+		} = ctx.get(ty).kind
+		else {
+			return None;
+		};
+		let SpecInfo {
+			generic,
+			origin: hir::SpecOrigin::Type(template),
+			mut args,
+		} = ctx.spec_of_type(trait_ty)?
+		else {
+			return None;
+		};
+		let by_value = |ctx: &Ctx| {
+			ctx.get(hir::TypeId::from_any(args[0])).kind == hir::TypeKind::GenericSelfType
+		};
+		if !Specialization::has_receiver(ctx, generic) || !by_value(ctx) {
+			return None;
+		}
+		let this = ctx.prims.ty_generic_self_type;
+		args[0] = ctx.tin.ty_ref(ctx.cre, this, ism, None).to_any();
+		let trait_ty = Specialization::spec_type(ctx, sum, generic, &args, template);
+		Some((kind, trait_ty))
+	}
+
+	fn is_copy_trait(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
+		ctx
+			.lang_trait(&mut Summary::new(), LangKey::TraitCopy, Span::BUILTIN)
+			.ok()
+			== Some(trait_ty)
+	}
+
+	/// The types that are `Copy` without an impl, as `TypeInfo::is_copy` has them.
+	fn copies_itself(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		copy: hir::TypeId,
+	) -> bool {
+		use hir::TypeKind as K;
+
+		if ctx.get(ty).attr.contains(TypeAttr::Linear) {
+			return false;
+		}
+		match ctx.get(ty).kind {
+			K::Unit
+			| K::Never
+			| K::Int(..)
+			| K::ArchInt(..)
+			| K::Float(..)
+			| K::InferInt(..)
+			| K::InferFloat(..)
+			| K::Bool
+			| K::Char
+			| K::Ptr { .. }
+			| K::Fun { .. }
+			| K::ItemEnum { .. }
+			| K::ItemFlag { .. }
+			| K::Vector(..)
+			| K::VScale(..)
+			| K::Meta(..)
+			| K::Ref { ism: false, .. } => true,
+
+			K::Array(elem, _) | K::Range(elem) => Self::implements(ctx, sum, elem, copy),
+			K::Struct(..) => Self::parts(ctx, ty)
+				.into_iter()
+				.all(|part| Self::implements(ctx, sum, part, copy)),
+			K::Tuple(elems) | K::ItemTuple { fields: elems, .. } => ctx
+				.extra_get(elems)
+				.collect_vec()
+				.into_iter()
+				.all(|elem| Self::implements(ctx, sum, elem, copy)),
+			_ => false,
+		}
+	}
+
+	/// Every written impl of the trait `base`; an instance of one is not an impl of its own.
+	fn impls(ctx: &mut Ctx, base: Option<hir::DefPathId>) -> Vec<(hir::TypeId, hir::TypeId, ImplRef)> {
+		let of_base = |ctx: &Ctx, of| ctx.type_path(of).map(|path| ctx.base_path(path)) == base;
+		let lowered = |ctx: &Ctx, item: hir::ItemId| match *ctx.get(item) {
+			hir::Item {
+				kind:
+					hir::ItemKind::Impl {
+						type_ty,
+						trait_ty: Some(of),
+						..
+					},
+				path,
+				..
+			} if ctx.spec_of_path(path).is_none() && of_base(ctx, of) => {
+				Some((type_ty, of, ImplRef::Hir(item)))
+			}
+			_ => None,
+		};
+
+		let mut impls = match ctx.cmap.trait_impls.get(&base) {
+			Some(impls) => impls.clone(),
+			None => {
+				let impls: Vec<_> = ctx
+					.type_impls
+					.iter()
+					.flat_map(|(&pat, methods)| {
+						methods
+							.traits
+							.iter()
+							.map(move |(&of, &item)| (pat, of, ImplRef::Ast(item)))
+					})
+					.filter(|&(_, of, _)| of_base(ctx, of))
+					.chain(
+						ctx
+							.imods
+							.iter()
+							.flat_map(|&cid| ctx.ideps.get(cid).impl_items())
+							.filter_map(|item| lowered(ctx, item)),
+					)
+					.collect();
+				ctx.cmap.trait_impls.insert(base, impls.clone());
+				impls
+			}
+		};
+		impls.extend(ctx.cmap.derived_impls.iter().filter_map(|&item| lowered(ctx, item)));
+		impls
+	}
+
+	fn find_impl(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> Option<ImplMatch> {
+		let base = ctx.type_path(trait_ty).map(|path| ctx.base_path(path));
+
+		for (pat, of, item) in Self::impls(ctx, base) {
+			let Some((generic, args)) = GenericImpl::bind_impl(ctx, (pat, of), (ty, trait_ty)) else {
+				continue;
+			};
+			if generic.is_none_or(|generic| Self::satisfied(ctx, sum, generic, &args)) {
+				return Some(ImplMatch {
+					item,
+					generic,
+					args,
+				});
+			}
+		}
+		let (ty, trait_ty) = Self::through_ref(ctx, sum, ty, trait_ty)?;
+		Self::find_impl(ctx, sum, ty, trait_ty)
+	}
+
+	/// Pushes the impl that makes `ty` implement `trait_ty` as one of exactly these two types,
+	/// which is how the later stages look impls up.
+	pub fn materialize(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> bool {
+		if !ctx.cmap.materialized.insert((ty, trait_ty)) {
+			return false;
+		}
+		let written = ctx
+			.type_impls
+			.get(&ty)
+			.is_some_and(|methods| methods.traits.contains_key(&trait_ty));
+		if written {
+			return false;
+		}
+		let Some(found) = Self::find_impl(ctx, sum, ty, trait_ty) else {
+			return false;
+		};
+		let Some(item) = Self::lowered(ctx, sum, &found) else {
+			return false;
+		};
+		let exact = |ctx: &Ctx, item: hir::ItemId| {
+			matches!(ctx.get(item).kind, hir::ItemKind::Impl { type_ty, trait_ty: Some(of), .. }
+				if type_ty == ty && of == trait_ty)
+		};
+		let item = match found.generic {
+			Some(generic) => Specialization::spec_item(ctx, sum, generic, &found.args, item),
+			None => item,
+		};
+		if !exact(ctx, item) {
+			let mut copy = *ctx.get(item);
+			if let hir::ItemKind::Impl {
+				type_ty,
+				trait_ty: of,
+				..
+			} = &mut copy.kind
+			{
+				*type_ty = ty;
+				*of = Some(trait_ty);
+			}
+			copy.push(ctx.cre);
+		}
+		true
+	}
+
+	/// Pushes the `Copy` and `Drop` impls of every generic instance this crate uses.
+	pub fn materialize_marked(ctx: &mut Ctx, sum: &mut Summary) {
+		let traits: Vec<_> = [LangKey::TraitCopy, LangKey::TraitDrop]
+			.into_iter()
+			.filter_map(|key| ctx.lang_trait(&mut Summary::new(), key, Span::BUILTIN).ok())
+			.collect();
+		let mut seen = FxHashSet::default();
+		let (mut types, mut exprs) = (0, 0);
+
+		// An impl may bring new types, and those new impls.
+		loop {
+			let mut work: Vec<hir::TypeId> = (types..ctx.cre.len::<hir::Type>())
+				.map(|idx| ctx.cre.id_at(idx))
+				.collect();
+			types += work.len();
+			let count = ctx.cre.len::<hir::Expr>();
+			work.extend((exprs..count).map(|idx| ctx.cre.get(ctx.cre.id_at::<hir::Expr>(idx)).ety));
+			exprs = count;
+			if work.is_empty() {
+				return;
+			}
+
+			while let Some(ty) = work.pop() {
+				if !seen.insert(ty) {
+					continue;
+				}
+				work.extend(Self::parts(ctx, ty));
+				if ctx.spec_of_type(ty).is_some() {
+					for &trait_ty in &traits {
+						Self::materialize(ctx, sum, ty, trait_ty);
+					}
+				}
+			}
+		}
+	}
+
+	/// The types a value of `ty` is made of.
+	fn parts(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
+		use hir::TypeKind as K;
+
+		match ctx.get(ty).kind {
+			K::Ref { kind, .. }
+			| K::Ptr { kind, .. }
+			| K::Slice(kind)
+			| K::Array(kind, _)
+			| K::Range(kind) => vec![kind],
+			K::Tuple(items) | K::ItemTuple { fields: items, .. } => ctx.extra_get(items).collect(),
+			K::Struct(fields) | K::ItemStruct { fields, .. } | K::ItemVariant { cases: fields, .. } => ctx
+				.extra_get(fields)
+				.filter_map(|id| match *ctx.get(id) {
+					hir::Thing::NamedType(_, ty) | hir::Thing::Case(_, ty, _) => Some(ty),
+					_ => None,
+				})
+				.collect(),
+			_ => vec![],
+		}
+	}
+
+	fn lowered(ctx: &mut Ctx, sum: &mut Summary, found: &ImplMatch) -> Option<hir::ItemId> {
+		match found.item {
+			ImplRef::Ast(id) => ItemLow::low(ctx, sum, id).ok().flatten(),
+			ImplRef::Hir(id) => Some(id),
+		}
+	}
+
+	/// The method `idx` of `trait_ty` that `ty` has by an impl; `None` while `ty` is a parameter.
+	pub fn method(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+		idx: u32,
+	) -> Option<hir::ItemId> {
+		if Self::is_param(ctx, ty) {
+			return None;
+		}
+		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+			return None;
+		};
+		let hir::Thing::NamedType(name, _) = *ctx.get(ctx.extra_get(methods).nth(idx as usize)?)
+		else {
+			return None;
+		};
+
+		let found = Self::find_impl(ctx, sum, ty, trait_ty)?;
+		let item = Self::lowered(ctx, sum, &found)?;
+		let hir::ItemKind::Impl { methods, .. } = ctx.get(item).kind else {
+			return None;
+		};
+		let method = ctx
+			.extra_get(methods)
+			.find(|&m| ctx.get(m).name == Some(name))?;
+		Some(match found.generic {
+			Some(generic) => Specialization::spec_item(ctx, sum, generic, &found.args, method),
+			None => method,
+		})
+	}
+
+	/// What the associated type `idx` of `trait_ty` is for `ty`; `None` if only an impl can tell.
+	pub fn assoc(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+		idx: u32,
+	) -> Option<hir::TypeId> {
+		let name = *Self::assoc_names(ctx, trait_ty).get(idx as usize)?;
+		let named = |ctx: &Ctx, types: hir::ThingRng| {
+			ctx.extra_get(types).find_map(|id| match *ctx.get(id) {
+				hir::Thing::NamedType(n, ty) if n == name => Some(ty),
+				_ => None,
+			})
+		};
+
+		if Self::is_param(ctx, ty) {
+			return Self::of(ctx, ty)
+				.into_iter()
+				.filter(|bound| Self::same(ctx, bound.trait_ty, trait_ty))
+				.find_map(|bound| named(ctx, bound.types?));
+		}
+
+		let Some(found) = Self::find_impl(ctx, sum, ty, trait_ty) else {
+			let (ty, trait_ty) = Self::through_ref(ctx, sum, ty, trait_ty)?;
+			return Self::assoc(ctx, sum, ty, trait_ty, idx);
+		};
+		let item = Self::lowered(ctx, sum, &found)?;
+		let hir::ItemKind::Impl { types, .. } = ctx.get(item).kind else {
+			return None;
+		};
+		let assoc = named(ctx, types)?;
+		Some(match found.generic {
+			Some(generic) => Specialization::spec_type(ctx, sum, generic, &found.args, assoc),
+			None => assoc,
+		})
+	}
+
+	/// Which associated type of `trait_ty` its first method returns, if it is one.
+	pub fn returned_assoc(ctx: &Ctx, trait_ty: hir::TypeId) -> Option<u32> {
+		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+			return None;
+		};
+		let hir::Thing::NamedType(_, fun) = *ctx.get(ctx.extra_get(methods).next()?) else {
+			return None;
+		};
+		let hir::TypeKind::Fun { ret, .. } = ctx.get(fun).kind else {
+			return None;
+		};
+		match ctx.get(ret).kind {
+			hir::TypeKind::AssociatedType { idx, .. } => Some(idx),
+			_ => None,
+		}
+	}
+
+	pub fn assoc_names(ctx: &Ctx, trait_ty: hir::TypeId) -> Vec<Sid> {
+		let hir::TypeKind::ItemTrait { types, .. } = ctx.get(trait_ty).kind else {
+			return vec![];
+		};
+		ctx
+			.extra_get(types)
+			.filter_map(|id| match *ctx.get(id) {
+				hir::Thing::Name(name) | hir::Thing::NamedType(name, _) => Some(name),
+				_ => None,
+			})
+			.collect()
+	}
+
+	/// Whether both name one type, wherever they were written.
+	pub fn same(ctx: &Ctx, a: hir::TypeId, b: hir::TypeId) -> bool {
+		if a == b {
+			return true;
+		}
+		if let (Some((origin1, args1)), Some((origin2, args2))) =
+			(Self::instance_of(ctx, a), Self::instance_of(ctx, b))
+		{
+			return origin1 == origin2
+				&& args1.len() == args2.len()
+				&& args1.iter().zip(&args2).all(|(&a, &b)| Self::same_arg(ctx, a, b));
+		}
+
+		// What converts is not the same: `&uniq T` to `&T`, or `!` to anything.
+		let (a_kind, b_kind) = (ctx.get(a).kind, ctx.get(b).kind);
+		if let (hir::TypeKind::Ref { ism: a, .. }, hir::TypeKind::Ref { ism: b, .. }) =
+			(a_kind, b_kind)
+			&& a != b
+		{
+			return false;
+		}
+		let literal = [a_kind, b_kind].iter().any(|kind| {
+			matches!(
+				kind,
+				hir::TypeKind::InferInt(_) | hir::TypeKind::InferFloat(_)
+			)
+		});
+		if !literal && std::mem::discriminant(&a_kind) != std::mem::discriminant(&b_kind) {
+			return false;
+		}
+		if let (Some(a), Some(b)) = (a_kind.path(), b_kind.path()) {
+			return a == b;
+		}
+		if a_kind == hir::TypeKind::GenericSelfType {
+			return true;
+		}
+		if let (hir::TypeKind::Ref { kind: a, .. }, hir::TypeKind::Ref { kind: b, .. }) =
+			(a_kind, b_kind)
+			&& ctx.get(a).kind == hir::TypeKind::GenericSelfType
+		{
+			return ctx.get(b).kind == hir::TypeKind::GenericSelfType;
+		}
+		TypeMatch::matches(ctx, &mut Summary::new(), a, b, Span::BUILTIN, None).is_success()
+	}
+
+	pub fn same_arg(ctx: &Ctx, a: hir::AnyId, b: hir::AnyId) -> bool {
+		use hir::id::NodeKind as N;
+
+		if a == b {
+			return true;
+		}
+		match (a.kind(), b.kind()) {
+			(N::Type, N::Type) => {
+				Self::same(ctx, hir::TypeId::from_any(a), hir::TypeId::from_any(b))
+			}
+			(N::Expr, N::Expr) => {
+				let (a, b) = (hir::ExprId::from_any(a), hir::ExprId::from_any(b));
+				ctx.get(a).kind == ctx.get(b).kind
+					|| Count::of(ctx, a).is_some_and(|n| Some(n) == Count::of(ctx, b))
+			}
+			_ => false,
+		}
+	}
+
+	/// The template of a generic type and its arguments. The template itself, which its own block
+	/// names, has the block's parameters.
+	pub fn instance_of(ctx: &Ctx, ty: hir::TypeId) -> Option<(hir::SpecOrigin, Vec<hir::AnyId>)> {
+		if let Some(SpecInfo { origin, args, .. }) = ctx.spec_of_type(ty) {
+			return Some((origin, args));
+		}
+		let generic = ctx.cmap.generic_types.get(&ty)?;
+		let args = ctx.cmap.own_args.get(generic)?;
+		Some((hir::SpecOrigin::Type(ty), args.clone()))
+	}
+
+
+	// Parameters
+
+	/// A type parameter, or an associated type of one.
+	pub fn is_param(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		matches!(
+			ctx.get(ty).kind,
+			hir::TypeKind::GenericType { .. } | hir::TypeKind::AssociatedType { .. }
+		)
+	}
+
+	/// The traits `ty` is required to implement, with the traits those require.
+	fn of(ctx: &Ctx, ty: hir::TypeId) -> Vec<Bound> {
+		let mut bounds: Vec<Bound> = vec![];
+		let hir::TypeKind::GenericType { generic, .. } = ctx.get(ty).kind else {
+			return bounds;
+		};
+		let hir::ItemKind::GenericNS { reqs, .. } = ctx.get(generic).kind else {
+			return bounds;
+		};
+
+		for id in ctx.extra_get(reqs) {
+			if let hir::Thing::Require {
+				ty: of,
+				trait_ty,
+				types,
+			} = *ctx.get(id)
+				&& ctx.get(of).kind == ctx.get(ty).kind
+			{
+				bounds.push(Bound {
+					trait_ty,
+					types: Some(types),
+				});
+			}
+		}
+
+		let mut next = 0;
+		while next < bounds.len() {
+			if let hir::TypeKind::ItemTrait { reqs, .. } = ctx.get(bounds[next].trait_ty).kind {
+				for trait_ty in ctx.extra_get(reqs) {
+					if !bounds.iter().any(|b| Self::same(ctx, b.trait_ty, trait_ty)) {
+						bounds.push(Bound {
+							trait_ty,
+							types: None,
+						});
+					}
+				}
+			}
+			next += 1;
+		}
+		bounds
+	}
+
+	/// The methods `sid` the parameter `ty` has by its requirements; with `of_trait`, only those
+	/// of that trait.
+	pub fn param_methods(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		sid: Sid,
+		of_trait: Option<hir::DefPathId>,
+		pos: Span,
+	) -> Vec<hir::ExprId> {
+		let mut found = vec![];
+		for Bound { trait_ty, .. } in Self::of(ctx, ty) {
+			let path = ctx.type_path(trait_ty).map(|path| ctx.base_path(path));
+			if of_trait.is_some() && path != of_trait {
+				continue;
+			}
+			let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+				continue;
+			};
+			let method = ctx
+				.extra_get(methods)
+				.enumerate()
+				.find_map(|(idx, id)| match *ctx.get(id) {
+					hir::Thing::NamedType(name, fun) if name == sid => Some((idx as u32, fun)),
+					_ => None,
+				});
+			let Some((idx, fun)) = method else {
+				continue;
+			};
+
+			let ety = Self::for_self(ctx, sum, fun, ty, trait_ty);
+			found.push(
+				hir::Expr {
+					kind: hir::ExprKind::TraitMethod {
+						self_ty: ty,
+						trait_ty,
+						idx,
+					},
+					category: ExprCategory::RValue,
+					pos,
+					ety,
+				}
+				.push(ctx.cre),
+			);
+		}
+		found
+	}
+
+	/// `ty` of the declaration of `trait_ty`, with `Self` and its associated types those of
+	/// `self_ty`.
+	fn for_self(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		self_ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> hir::TypeId {
+		use hir::TypeKind as K;
+
+		let it = *ctx.get(ty);
+		let kind = match it.kind {
+			K::GenericSelfType => return self_ty,
+			K::AssociatedType { idx, .. } => {
+				if let Some(ty) = Self::assoc(ctx, sum, self_ty, trait_ty, idx) {
+					return ty;
+				}
+				let owner = ctx.tin.ty_trait_from(ctx.cre, self_ty, trait_ty);
+				return hir::Type {
+					kind: K::AssociatedType {
+						trait_ty: owner,
+						idx,
+					},
+					layout: hir::Layout::STATIC,
+					attr: TypeAttr::empty(),
+				}
+				.push(ctx.cre);
+			}
+
+			K::Ref {
+				kind,
+				ism,
+				poly_mut,
+				addrspace,
+				lifetime,
+				view,
+			} => {
+				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				return ctx
+					.tin
+					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addrspace, lifetime, view);
+			}
+			K::Ptr {
+				kind,
+				ism,
+				addrspace,
+			} => {
+				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				return ctx.tin.ty_ptr(ctx.cre, kind, ism, addrspace);
+			}
+			K::Slice(kind) => {
+				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				return ctx.tin.ty_slice(ctx.cre, kind);
+			}
+			K::Array(kind, len) => K::Array(Self::for_self(ctx, sum, kind, self_ty, trait_ty), len),
+			K::Vector(kind, len) => K::Vector(Self::for_self(ctx, sum, kind, self_ty, trait_ty), len),
+			K::Tuple(items) => {
+				let items = ctx.extra_get(items).collect_vec();
+				let items = items
+					.into_iter()
+					.map(|ty| Self::for_self(ctx, sum, ty, self_ty, trait_ty))
+					.collect_vec();
+				K::Tuple(ctx.cre.extra(&items))
+			}
+			K::Fun {
+				self_kind,
+				args,
+				ret,
+				named,
+			} => {
+				let params = ctx.extra_get(args).map(|id| *ctx.get(id)).collect_vec();
+				let params = params
+					.into_iter()
+					.map(|param| {
+						let hir::Thing::NamedType(name, ty) = param else {
+							unreachable!()
+						};
+						let ty = Self::for_self(ctx, sum, ty, self_ty, trait_ty);
+						hir::Thing::NamedType(name, ty).push(ctx.cre)
+					})
+					.collect_vec();
+				K::Fun {
+					self_kind: self_kind.map(|ty| Self::for_self(ctx, sum, ty, self_ty, trait_ty)),
+					args: ctx.cre.extra(&params),
+					ret: Self::for_self(ctx, sum, ret, self_ty, trait_ty),
+					named,
+				}
+			}
+
+			_ => {
+				let Some(SpecInfo {
+					generic,
+					origin: hir::SpecOrigin::Type(template),
+					args,
+				}) = ctx.spec_of_type(ty)
+				else {
+					return ty;
+				};
+				let new = args
+					.iter()
+					.map(|&arg| match arg.kind() {
+						hir::id::NodeKind::Type => {
+							Self::for_self(ctx, sum, hir::TypeId::from_any(arg), self_ty, trait_ty).to_any()
+						}
+						_ => arg,
+					})
+					.collect_vec();
+				if new == args {
+					return ty;
+				}
+				return Specialization::spec_type(ctx, sum, generic, &new, template);
+			}
+		};
+		hir::Type { kind, ..it }.push(ctx.cre)
+	}
+}

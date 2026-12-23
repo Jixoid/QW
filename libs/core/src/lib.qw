@@ -24,6 +24,8 @@ pub mod num;
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub mod ptr;
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod slice;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub mod sync;
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub mod simd;

@@ -13,13 +13,13 @@ use qwc_diagnostic::{
 	CollectOrErrors, Label, Message,
 	Status::{self, Success},
 	Summary,
-	msg::GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS,
-	send_err,
+	msg::{GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS, RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS},
+	ret_err, send_err,
 };
 use qwc_ast as ast;
 use qwc_hir::{self as hir, PushOkApi};
 
-use crate::{Ctx, ItemLow, ctx, item_p::read_attrs, TypeLow};
+use crate::{Ctx, ItemLow, Specialization, ctx, item_p::read_attrs, TypeLow};
 
 
 pub fn low_krate(
@@ -104,7 +104,10 @@ pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Stat
 	}
 
 	let it = ctx.src.get(id);
-	let ast::ItemKind::Generic { params: args, .. } = it.kind else {
+	let ast::ItemKind::Generic {
+		params: args, reqs, ..
+	} = it.kind
+	else {
 		unreachable!()
 	};
 	let lscp = ctx.scp.get(&id.to_any()).unwrap();
@@ -116,6 +119,7 @@ pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Stat
 		kind: hir::ItemKind::GenericNS {
 			rng: hir::Rng::empty(ctx.cre.cid()),
 			args: hir::Rng::empty(ctx.cre.cid()),
+			reqs: hir::Rng::empty(ctx.cre.cid()),
 		},
 		path: ctx.path,
 		vis,
@@ -156,6 +160,11 @@ pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Stat
 					None
 				}
 
+				ast::ThingKind::Name(name) if name.sid() == ctx.sin.sid_self() => {
+					let recv = hir::Thing::DefaultType(name.sid(), ctx.prims.ty_generic_self_type);
+					Some(recv.push(ctx.cre))
+				}
+
 				ast::ThingKind::Name(name) => Some(hir::Thing::Name(name.sid()).push(ctx.cre)),
 
 				ast::ThingKind::NamedType(name, kind) => TypeLow::low(ctx, sum, kind)
@@ -172,6 +181,12 @@ pub fn generic_header(ctx: &mut Ctx, sum: &mut Summary, id: ast::ItemId) -> Stat
 	} else {
 		unreachable!()
 	}
+	crate::Bounds::note_params(ctx, dummy_me);
+
+	let lowered = crate::Bounds::low_reqs(ctx!(lscp -> ctx), sum, dummy_me, reqs)?;
+	if let hir::ItemKind::GenericNS { reqs, .. } = &mut ctx.cre.get_mut(dummy_me).kind {
+		*reqs = lowered;
+	}
 
 	Success(dummy_me)
 }
@@ -181,35 +196,28 @@ pub fn low_generic(
 	sum: &mut Summary,
 	id: ast::ItemId,
 	rng: ast::ItemRng,
-	reqs: ast::ThingRng,
 ) -> Status<hir::ItemId> {
 	let lscp = ctx.scp.get(&id.to_any()).unwrap();
 	let dummy_me = generic_header(ctx, sum, id)?;
 	ctx.cmap.cache_item.insert(id, Some(dummy_me));
-	let hir::ItemKind::GenericNS { args, .. } = ctx.cre.get(dummy_me).kind else {
+	let hir::ItemKind::GenericNS { args, reqs, .. } = ctx.cre.get(dummy_me).kind else {
 		unreachable!()
 	};
 	let (vis, attr) = (ctx.cre.get(dummy_me).vis, ctx.cre.get(dummy_me).attr);
 
-	// Reqs
-	let _reqs = ctx
-		.src
-		.extra_get(reqs)
-		.map(|id| {
-			let ast::ThingKind::NamedTypeList(_name, traits) = ctx.src.get(id).kind else {
-				unreachable!()
-			};
-
-			let _traits = ctx
-				.src
-				.extra_get(traits)
-				.map(|id| TypeLow::low(ctx, sum, id))
-				.collect_or_errors()?;
-
-			Success(())
-		})
-		.collect_or_errors()?;
-
+	if Specialization::has_receiver(ctx, dummy_me) {
+		for item in ctx.src.extra_get(rng) {
+			let it = ctx.src.get(item);
+			let is_trait = matches!(it.kind, ast::ItemKind::ItemTy(kind)
+				if matches!(ctx.src.get(kind).kind, ast::TypeKind::Trait { .. }));
+			if !is_trait {
+				ret_err!(
+					sum,
+					Message::error(RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS, Label::new_pos(it.pos))
+				);
+			}
+		}
+	}
 
 	// Rng
 	let derived = ctx.cmap.derived_impls.len();
@@ -226,7 +234,7 @@ pub fn low_generic(
 	// Push
 	*ctx.cre.get_mut(dummy_me) = hir::Item {
 		name: None,
-		kind: hir::ItemKind::GenericNS { rng, args },
+		kind: hir::ItemKind::GenericNS { rng, args, reqs },
 		path: ctx.path,
 		vis,
 		attr,

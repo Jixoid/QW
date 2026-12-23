@@ -42,6 +42,7 @@ pub enum ItemKind {
 	GenericNS {
 		rng: ItemRng,
 		args: ThingRng,
+		reqs: ThingRng,
 	},
 
 	Using {
@@ -67,6 +68,8 @@ pub enum ItemKind {
 		type_ty: TypeId,
 		trait_ty: Option<TypeId>,
 		methods: ItemRng,
+		/// The associated types, in the order of the trait.
+		types: ThingRng,
 	},
 }
 

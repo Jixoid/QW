@@ -22,7 +22,7 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 
 struct UnitLoader {
@@ -165,6 +165,13 @@ impl Unit {
 		// ExportMap section
 		let export_offset = enc.written() as u64;
 		exp.encode(&mut enc)?;
+		let (local_items, local_vars): (Vec<_>, Vec<_>) = hir
+			.template_locals()
+			.into_iter()
+			.map(|(id, table)| (id, table.vars.clone()))
+			.unzip();
+		local_items.encode(&mut enc)?;
+		local_vars.encode(&mut enc)?;
 
 		// ImplTable section
 		let impl_offset = enc.written() as u64;
@@ -372,6 +379,24 @@ impl Unit {
 		});
 
 
+		// Decode ExportMap
+		let mut slice = &raw[export_offset..];
+		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids).with_cid_remap(cid_remap);
+		let exp =
+			ExportMap::decode(&mut exp_dec).map_err(|e| format!("export map decode error: {e}"))?;
+		let local_items = Vec::<hir::ItemId>::decode(&mut exp_dec)?;
+		let local_vars = Vec::<Vec<hir::LocalVar>>::decode(&mut exp_dec)?;
+		if local_items.len() != local_vars.len() {
+			return Err(String::from("corrupt qwu: local table length mismatch"));
+		}
+		let template_locals = std::iter::zip(local_items, local_vars)
+			.map(|(id, vars)| {
+				let blocks = vec![];
+				(id, hir::LocalTable { vars, blocks })
+			})
+			.collect();
+
+
 		let krate = hir::Krate::new_lazy(
 			cid,
 			root,
@@ -384,15 +409,8 @@ impl Unit {
 				dpaths_count,
 			),
 			(extra_ids, extra_kinds),
-			(impl_items, lang_items, shader_meta),
+			(impl_items, lang_items, shader_meta, template_locals),
 		);
-
-		// Decode ExportMap
-		let mut slice = &raw[export_offset..];
-		let mut exp_dec = DecodeCtx::new_with_map(&mut slice, &local_sids).with_cid_remap(cid_remap);
-		let exp =
-			ExportMap::decode(&mut exp_dec).map_err(|e| format!("export map decode error: {e}"))?;
-
 
 		Ok((krate, exp))
 	}

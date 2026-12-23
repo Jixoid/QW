@@ -1128,7 +1128,7 @@ pub fun main() {
 	let m1 = Meter::from(10_i32);
 	let m2 = Meter::from(25_u8);
 	let s = "abc";
-	let slice = unsafe { &[u8]::from_raw(s.ptr(), s.len()) };
+	let slice = unsafe { core::slice::from_raw::<u8>(s.ptr(), s.len()) };
 	let b0 = unsafe { slice.ptr().^ };
 	if slice.len() == s.len() && b0 == 97_u8 {
 		exit(m1.val + m2.val);
@@ -1146,7 +1146,7 @@ pub fun main() {
 pub fun main() {
 	let s = "hi";
 	let p = unsafe { s.ptr() };
-	let b = &[u8]::from_raw(p, s.len());
+	let b = core::slice::from_raw::<u8>(p, s.len());
 }
 "#,
 		"unsafe",
@@ -1603,10 +1603,17 @@ struct Holder {
 	inner: Point;
 }
 
-impl Holder: core::ops::Deref {
-	type Output = Point;
-	pub fun deref(&?uniq self) -> &?uniq Point {
-		self.^.inner.&?uniq
+impl Holder: core::ops::Deref(&self) {
+	type Output = &Point;
+	pub fun deref(&self) -> &Point {
+		self.^.inner.&
+	}
+}
+
+impl Holder: core::ops::Deref(&uniq self) {
+	type Output = &uniq Point;
+	pub fun deref(&uniq self) -> &uniq Point {
+		self.^.inner.&uniq
 	}
 }
 
@@ -1634,10 +1641,17 @@ struct Holder {
 	inner: i32;
 }
 
-impl Holder: core::ops::Deref {
-	type Output = i32;
-	pub fun deref(&?uniq self) -> &?uniq i32 {
-		self.^.inner.&?uniq
+impl Holder: core::ops::Deref(&self) {
+	type Output = &i32;
+	pub fun deref(&self) -> &i32 {
+		self.^.inner.&
+	}
+}
+
+impl Holder: core::ops::Deref(&uniq self) {
+	type Output = &uniq i32;
+	pub fun deref(&uniq self) -> &uniq i32 {
+		self.^.inner.&uniq
 	}
 }
 
@@ -1663,13 +1677,23 @@ struct Pair {
 	b: i32;
 }
 
-impl Pair: core::ops::Index<usize> {
-	type Output = i32;
-	pub fun index(&?uniq self, idx: usize) -> &?uniq i32 {
+impl Pair: core::ops::Index(&self, usize) {
+	type Output = &i32;
+	pub fun index(&self, idx: usize) -> &i32 {
 		if idx == 0 {
-			ret self.^.a.&?uniq;
+			ret self.^.a.&;
 		}
-		self.^.b.&?uniq
+		self.^.b.&
+	}
+}
+
+impl Pair: core::ops::Index(&uniq self, usize) {
+	type Output = &uniq i32;
+	pub fun index(&uniq self, idx: usize) -> &uniq i32 {
+		if idx == 0 {
+			ret self.^.a.&uniq;
+		}
+		self.^.b.&uniq
 	}
 }
 
@@ -1677,8 +1701,8 @@ struct Grid2x2 {
 	data: [i32; 4];
 }
 
-impl Grid2x2: core::ops::Index<(usize, usize)> {
-	type Output = i32;
+impl Grid2x2: core::ops::Index(&self, (usize, usize)) {
+	type Output = &i32;
 	pub fun index(&self, idx: (usize, usize)) -> &i32 {
 		let base = unsafe { ((idx.& as ^(usize, usize)) as usize) as ^usize };
 		let r = unsafe { base.^ };
@@ -2025,7 +2049,7 @@ generic<T> {
 	}
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	pub fun first(p: &Pair<T>) -> T { ret p.a; }
 	pub fun swap(p: &uniq Pair<T>) {
 		let t: T = p.a;
@@ -2129,7 +2153,7 @@ generic<T> {
 	pub fun id(x: T) -> T { ret x; }
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	pub fun first(p: &Pair<T>) -> T { ret id::<T>(p.a); }
 	pub fun size2() -> usize { ret core::size_of::<T>() * 2 + 1; }
 	pub fun depth(n: i32) -> i32 { if n <= 0 { ret 0; } ret depth(n - 1) + 1; }
@@ -2825,7 +2849,7 @@ fn e2e_generic_impl_methods() {
 ![C]
 fun exit(code: i32);
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	pub struct Box {
 		pub v: T;
 	}
@@ -2836,13 +2860,13 @@ generic<T> {
 	}
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	impl Box<T> {
 		pub fun size(&self) -> usize { ret core::size_of::<T>(); }
 	}
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	impl [T] {
 		pub fun count(&self) -> usize { ret self.len(); }
 		pub fun first(&self) -> T { ret self[0]; }
@@ -2928,7 +2952,7 @@ fn e2e_generic_impl_cross_crate() {
 	let lib_src = env.write_src(
 		"lib/lib.qw",
 		r#"
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	pub struct Cell {
 		pub v: T;
 	}
@@ -2939,7 +2963,7 @@ generic<T> {
 	}
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	impl [T] {
 		pub fun head(&self) -> T { ret self[0]; }
 	}
@@ -3127,7 +3151,7 @@ pub fun main() {
 	let a = Box::<i32>::new(40);
 	let b = Box::<i64>::wrap(2);
 	let s = "xyz";
-	let bytes = unsafe { &[u8]::from_raw(s.ptr(), s.len()) };
+	let bytes = unsafe { core::slice::from_raw::<u8>(s.ptr(), s.len()) };
 	if a.v + (b.v as i32) == 42
 		&& Box::<i16>::size() == 2
 		&& Box::<i64>::size() == 8
@@ -3251,7 +3275,7 @@ impl Rect: Sized2 {
 	prop size: i32 => { self.w + self.h }
 }
 
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	struct Boxed {
 		v: T;
 	}
@@ -3555,9 +3579,14 @@ impl Counter {
 
 struct Bank { pub slots: [Counter; 2]; }
 
-impl Bank: Index<usize> {
-	type Output = Counter;
-	fun index(&?uniq self, i: usize) -> &?uniq Counter { self.slots[i].&?uniq }
+impl Bank: Index(&self, usize) {
+	type Output = &Counter;
+	fun index(&self, i: usize) -> &Counter { self.slots[i].& }
+}
+
+impl Bank: Index(&uniq self, usize) {
+	type Output = &uniq Counter;
+	fun index(&uniq self, i: usize) -> &uniq Counter { self.slots[i].&uniq }
 }
 
 ![entry]
@@ -5676,16 +5705,16 @@ pub fun main() {
 	let a: [i32; 13] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 	let b: [i32; 13] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 	let d = dot_i32(
-		unsafe { &[i32]::from_raw(a[0].& as ^i32, 13) },
-		unsafe { &[i32]::from_raw(b[0].& as ^i32, 13) },
+		unsafe { core::slice::from_raw::<i32>(a[0].& as ^i32, 13) },
+		unsafe { core::slice::from_raw::<i32>(b[0].& as ^i32, 13) },
 	); // 1+2+...+13 = 91
 	if d != 91 { exit(1); }
 
 	let sf: [f32; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
 	var df: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0];
 	scale_f32(
-		unsafe { &uniq [f32]::from_raw(df[0].&uniq as ^mut f32, 5) },
-		unsafe { &[f32]::from_raw(sf[0].& as ^f32, 5) },
+		unsafe { core::slice::from_raw_uniq::<f32>(df[0].&uniq as ^mut f32, 5) },
+		unsafe { core::slice::from_raw::<f32>(sf[0].& as ^f32, 5) },
 		2.0,
 	);
 	let fsum = (df[0] + df[1] + df[2] + df[3] + df[4]) as i32; // 30
@@ -5694,8 +5723,8 @@ pub fun main() {
 	let s4: [i32; 4] = [3, 4, 5, 6];
 	var d4: [i32; 4] = [0, 0, 0, 0];
 	let ssum = safe_fixed_slice_ops(
-		unsafe { &[i32]::from_raw(s4[0].& as ^i32, 4) },
-		unsafe { &uniq [i32]::from_raw(d4[0].&uniq as ^mut i32, 4) },
+		unsafe { core::slice::from_raw::<i32>(s4[0].& as ^i32, 4) },
+		unsafe { core::slice::from_raw_uniq::<i32>(d4[0].&uniq as ^mut i32, 4) },
 	); // [3, 4, 10, 10] -> sum = 27
 	if ssum != 27 || d4[0] != 3 || d4[1] != 4 || d4[2] != 5 || d4[3] != 6 { exit(3); }
 
@@ -5801,7 +5830,7 @@ pub fun sum_slice(a: &[i32]) -> i32 {
 pub fun main() {
 	let data: [i32; 19] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 	// 1+2+...+19 = 190
-	let total = sum_slice(unsafe { &[i32]::from_raw(data[0].& as ^i32, 19) });
+	let total = sum_slice(unsafe { core::slice::from_raw::<i32>(data[0].& as ^i32, 19) });
 	if total == 190 {
 		exit(42);
 	}
@@ -5891,7 +5920,7 @@ fn e2e_generic_value_params() {
 			"k_struct_arr",
 			r#"
 ![C] fun exit(code: i32);
-generic<T; N: usize> {
+generic<T; N: usize> reqs T: core::marker::Copy {
 	pub struct Arr { pub d: [T; N]; }
 	impl Arr<T, {N},> { pub fun len(&self) -> usize { ret N; } pub fun at(&self, i: usize) -> T { ret self.d[i]; } }
 }
@@ -6174,7 +6203,7 @@ generic<T> { pub fun sz() -> usize { core::size_of::<T>() } }
 			"prop_gen",
 			r#"
 ![C] fun exit(code: i32);
-generic<T> { pub struct B { v: T; } impl B<T> { pub prop val: T { get(&self) { self.v } set(&uniq self, x: T) { self.v = x; } } } }
+generic<T> reqs T: core::marker::Copy { pub struct B { v: T; } impl B<T> { pub prop val: T { get(&self) { self.v } set(&uniq self, x: T) { self.v = x; } } } }
 ![entry] pub fun main() { var b = B::<i32> { v: 1 }; b.:val = 42; exit(b.:val); }
 "#,
 		),
@@ -6418,7 +6447,7 @@ impl Rep<i32>: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if sel
 ![C] fun exit(code: i32);
 use core::iter::*; use core::option::*;
 generic<T> { pub struct Rep { pub v: T; pub n: i32; } }
-generic<T> { impl Rep<T>: Iterator { type Item = T; fun next(&uniq self) -> ?T { if self.n == 0 { ret Option::<T>::None; } self.n = self.n - 1; ret Option::<T>::Some(self.v); } } }
+generic<T> reqs T: core::marker::Copy { impl Rep<T>: Iterator { type Item = T; fun next(&uniq self) -> ?T { if self.n == 0 { ret Option::<T>::None; } self.n = self.n - 1; ret Option::<T>::Some(self.v); } } }
 ![entry] pub fun main() { var s = 0; let r = Rep::<i32> { v: 14, n: 3 }; for x in r { s = s + x; } exit(s); }
 "#,
 		),
@@ -6582,7 +6611,6 @@ generic<T> { pub fun f(a: T, b: T) -> T { let y = a; y = b; y } }
 
 /// A generic body follows the ownership rules of any other.
 #[test]
-#[ignore = "known bug: instances never reach MIR, so the borrow checker skips them"]
 fn e2e_generic_body_borrow_check() {
 	let env = QwTestEnv::new("generic_body_borrow_check");
 	for (src, expected) in [
@@ -6643,7 +6671,6 @@ struct N { x: i32; }
 /// Locals and parameters of a generic body are dropped.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: instances never reach MIR, so their bodies run no drops"]
 fn e2e_generic_body_drops() {
 	let env = QwTestEnv::new("generic_body_drops");
 	env.run_all(&[
@@ -6689,7 +6716,6 @@ generic<T> { pub struct B { pub v: T; } impl B<T> { pub fun f(&self) { let _d = 
 /// A generic `Drop` impl runs for every instance.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: `Drop` impls in a generic block are never called"]
 fn e2e_generic_drop_impl() {
 	let env = QwTestEnv::new("generic_drop_impl");
 	env.run_all(&[
@@ -6720,7 +6746,6 @@ generic<T> { impl B<T>: Drop { fun drop(self) { C = C + 42; } } }
 /// A generic can be used before the block that declares it.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: E0006 for the parameters of a later block, or an internal compiler error"]
 fn e2e_generic_forward_references() {
 	let env = QwTestEnv::new("generic_forward_references");
 	env.run_all(&[
@@ -6736,7 +6761,7 @@ generic<T> { pub fun g(x: T) -> T { ret x; } }
 			"fwd_concrete",
 			r#"
 ![C] fun exit(code: i32);
-generic<T> { pub fun f(x: T) -> T { ret g::<i32>(1); x } }
+generic<T> { pub fun f(x: T) -> T { let _y = g::<i32>(1); x } }
 generic<T> { pub fun g(x: T) -> T { ret x; } }
 ![entry] pub fun main() { exit(42); }
 "#,
@@ -6765,7 +6790,6 @@ generic<T> { pub struct B { pub v: T; } }
 /// A generic trait impl also makes `&dyn`.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: E0016, only non-generic impls are considered"]
 fn e2e_generic_dyn_from_generic_impl() {
 	let env = QwTestEnv::new("generic_dyn_from_generic_impl");
 	env.run_all(&[
@@ -6785,7 +6809,6 @@ fun f(g: &dyn Size) -> i32 { g.sz() }
 /// A repeated parameter accepts equal arrays and tuples.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: arguments are compared by id, not as types"]
 fn e2e_generic_impl_repeated_structural() {
 	let env = QwTestEnv::new("generic_impl_repeated_structural");
 	env.run_all(&[
@@ -6813,7 +6836,6 @@ generic<T> { impl P<T, T> { pub fun k(&self) -> i32 { ret 42; } } }
 /// An impl pattern over value parameters.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: E0012, or invalid LLVM IR where `N` is returned from an `[T; N]` impl"]
 fn e2e_generic_impl_value_patterns() {
 	let env = QwTestEnv::new("generic_impl_value_patterns");
 	env.run_all(&[
@@ -6839,7 +6861,6 @@ generic<T; N: usize> { impl [T; N] { pub fun cnt(&self) -> usize { ret N; } } }
 
 /// Requirements are checked.
 #[test]
-#[ignore = "known bug: `reqs` is parsed and dropped"]
 fn e2e_generic_reqs_enforced() {
 	let env = QwTestEnv::new("generic_reqs_enforced");
 	for (src, expected) in [
@@ -6878,7 +6899,6 @@ generic<T> reqs T: Foo { pub fun g(x: &T) {} }
 /// A requirement can name the parameters of its block.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: E0006, requirements are lowered outside the scope of the block"]
 fn e2e_generic_reqs_name_params() {
 	let env = QwTestEnv::new("generic_reqs_name_params");
 	env.run_all(&[(
@@ -6896,7 +6916,6 @@ generic<T, U> reqs T: Conv<U> { pub fun h(x: &T, y: U) -> U { y } }
 /// A generic body can call the methods its requirements promise.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "documented limitation: requirements do not add methods yet"]
 fn e2e_generic_reqs_in_body() {
 	let env = QwTestEnv::new("generic_reqs_in_body");
 	env.run_all(&[(
@@ -6976,8 +6995,8 @@ fn e2e_generic_own_block_arguments() {
 			"own_args",
 			r#"
 ![C] fun exit(code: i32);
-generic<T> { pub struct Box { pub v: T; } impl Box<T> { pub fun get(&self) -> T { ret self.v; } pub fun nest(self) -> Box<Box<T>> { ret Box::<Box<T>> { v: self }; } } }
-![entry] pub fun main() { let b = Box::<i32> { v: 42 }; exit(b.nest().v.get()); }
+generic<T> { pub struct Box { pub v: T; } impl Box<T> { pub fun get(&self) -> &T { ret self.v.&; } pub fun nest(self) -> Box<Box<T>> { ret Box::<Box<T>> { v: self }; } } }
+![entry] pub fun main() { let b = Box::<i32> { v: 42 }; exit(b.nest().v.get().^); }
 "#,
 		),
 		(
@@ -7028,7 +7047,6 @@ generic<T; N: usize> { impl A<T, {N},> { pub fun sz(&self) -> usize { ret core::
 /// `f::<40>()` and `S<3>` close after a literal.
 #[test]
 #[cfg(target_os = "linux")]
-#[ignore = "known bug: the `>` is read as a comparison, so a trailing comma is needed"]
 fn e2e_generic_value_args_without_comma() {
 	let env = QwTestEnv::new("generic_value_args_without_comma");
 	env.run_all(&[
@@ -7052,7 +7070,7 @@ generic<N: i32> { pub fun get() -> i32 { ret N; } }
 			"const_struct_arr",
 			r#"
 ![C] fun exit(code: i32);
-generic<T; N: usize> {
+generic<T; N: usize> reqs T: core::marker::Copy {
 	pub struct Arr { pub d: [T; N]; }
 	impl Arr<T, {N},> { pub fun len(&self) -> usize { ret N; } pub fun at(&self, i: usize) -> T { ret self.d[i]; } }
 }
@@ -7084,7 +7102,7 @@ fn e2e_generic_kinds_cross_crate() {
 		r#"
 use core::iter::*;
 use core::option::*;
-generic<T; N: usize> {
+generic<T; N: usize> reqs T: core::marker::Copy {
 	pub struct Arr { pub d: [T; N]; }
 	impl Arr<T, {N},> {
 		pub fun len(&self) -> usize { ret N; }
@@ -7097,7 +7115,7 @@ generic<L, R> {
 }
 generic<T> { pub trait Get { fun get(&self) -> T; } }
 generic<T> { pub struct Rep { pub v: T; pub n: i32; } }
-generic<T> {
+generic<T> reqs T: core::marker::Copy {
 	impl Rep<T>: Iterator {
 		type Item = T;
 		fun next(&uniq self) -> ?T {
@@ -7231,7 +7249,7 @@ var A: [i32 * 4] = [10, 11, 12, 9]; var B: [f32 * 2] = [1.5; 2]; let C: [i64 * 2
 			"generic_t",
 			r#"
 ![C] fun exit(code: i32);
-generic<T> { pub fun f(x: T, y: T) -> [T * 4] { let v: [T * 4] = [x, y; 2]; v } }
+generic<T> reqs T: core::marker::Copy { pub fun f(x: T, y: T) -> [T * 4] { let v: [T * 4] = [x, y; 2]; v } }
 ![entry] pub fun main() { exit(f::<i32>(20, 1).reduce_sum() + f::<i8>(0, 0).reduce_sum() as i32); }
 "#,
 		),
@@ -7552,7 +7570,7 @@ generic<N: usize> { pub fun f(x: i32) -> [i32; N] { [x; N] } }
 			"gen_tn",
 			r#"
 ![C] fun exit(code: i32);
-generic<T; N: usize> { pub fun f(x: T) -> [T; N] { let a: [T; N] = [x; N]; a } }
+generic<T; N: usize> reqs T: core::marker::Copy { pub fun f(x: T) -> [T; N] { let a: [T; N] = [x; N]; a } }
 ![entry] pub fun main() { exit(f::<i32, 2,>(21)[1] * 2 + f::<i64, 5,>(0)[4] as i32); }
 "#,
 		),
@@ -7560,7 +7578,7 @@ generic<T; N: usize> { pub fun f(x: T) -> [T; N] { let a: [T; N] = [x; N]; a } }
 			"gen_vec",
 			r#"
 ![C] fun exit(code: i32);
-generic<T; N: usize> { pub fun f(x: T) -> [T * N] { let a: [T * N] = [x; N]; a } }
+generic<T; N: usize> reqs T: core::marker::Copy { pub fun f(x: T) -> [T * N] { let a: [T * N] = [x; N]; a } }
 ![entry] pub fun main() { exit(f::<i32, 2,>(21).reduce_sum()); }
 "#,
 		),
@@ -7594,7 +7612,7 @@ generic<N: usize> { pub fun f() -> i32 { let a = [7; N]; a[5] } }
 			"gen_struct",
 			r#"
 ![C] fun exit(code: i32);
-generic<T; N: usize> { struct A { v: [T; N]; } impl A<T, N> { pub fun fill(x: T) -> A<T, N> { A::<T, N> { v: [x; N] } } } }
+generic<T; N: usize> reqs T: core::marker::Copy { struct A { v: [T; N]; } impl A<T, N> { pub fun fill(x: T) -> A<T, N> { A::<T, N> { v: [x; N] } } } }
 ![entry] pub fun main() { let a = A::<i32, 3,>::fill(14); exit(a.v[0] + a.v[1] + a.v[2]); }
 "#,
 		),
@@ -7742,5 +7760,1557 @@ fun f(a: [i32; -1]) {}
 		),
 	] {
 		env.check_err(src, expected);
+	}
+}
+
+/// The impl of a super-trait may be in any block, or be concrete.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_super_trait_in_other_block() {
+	let env = QwTestEnv::new("generic_super_trait_in_other_block");
+	env.run_all(&[
+		(
+			"eq_same",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } impl Vec2<T>: Eq<Vec2<T>> {} }
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+		(
+			"eq_eq_apart",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } }
+generic<T> { impl Vec2<T>: Eq<Vec2<T>> {} }
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+		(
+			"eq_three",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } }
+generic<T> { impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } }
+generic<T> { impl Vec2<T>: Eq<Vec2<T>> {} }
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+		(
+			"eq_eq_first",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } }
+generic<T> { impl Vec2<T>: Eq<Vec2<T>> {} }
+generic<T> { impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } }
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+		(
+			"eq_same_impl_block",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } }
+generic<T> { impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } impl Vec2<T>: Eq<Vec2<T>> {} }
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+		(
+			"eq_concrete_eq",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } impl Vec2<T>: PartialEq<Vec2<T>> { fun eq(&self, o: &Vec2<T>) -> bool { true } fun ne(&self, o: &Vec2<T>) -> bool { false } } }
+impl Vec2<i32>: Eq<Vec2<i32>> {}
+![entry] pub fun main() { exit(42); }
+"#,
+		),
+	]);
+}
+
+/// A body uses the methods, operators and super-traits its requirements promise.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_reqs_bodies() {
+	let env = QwTestEnv::new("generic_reqs_bodies");
+	env.run_all(&[
+		(
+			"byval",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub fun g(x: T) -> i32 { x.f() } }
+![entry] pub fun main() { exit(g::<S>(S { x: 42 })); }
+"#,
+		),
+		(
+			"add",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::Add;
+generic<T> reqs T: Add(self, T) -> T { pub fun g(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() { exit(g::<i32>(40, 2)  + g::<i64>(0, 0) as i32 + g::<f32>(0.5, -0.5) as i32); }
+"#,
+		),
+		(
+			"add_assoc",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::Add;
+generic<T> reqs T: Add<T> { pub fun g(a: T, b: T) { let c = a + b; } }
+![entry] pub fun main() { g::<i32>(40, 2); exit(42); }
+"#,
+		),
+		(
+			"user_add",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::Add;
+struct A { x: i32; } impl A: Add<A> { type Output = A; fun add(self, o: A) -> A { A { x: self.x + o.x } } }
+generic<T> reqs T: Add(self, T) -> T { pub fun g(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() { exit(g::<A>(A { x: 40 }, A { x: 2 }).x); }
+"#,
+		),
+		(
+			"eq",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::PartialEq;
+generic<T> reqs T: PartialEq<T> { pub fun g(a: &T, b: &T) -> bool { a.^ == b.^ } }
+![entry] pub fun main() { let a = 1; let b = 1; if g::<i32>(a.&, b.&) { exit(42); } exit(1); }
+"#,
+		),
+		(
+			"super",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::*;
+generic<T> reqs T: PartialOrd<T> { pub fun mx(a: T, b: T) -> bool { a < b && a != b && !(a == b) } }
+![entry] pub fun main() { if mx::<i32>(1, 2) && !mx::<f64>(2.0, 1.0) { exit(42); } exit(1); }
+"#,
+		),
+		(
+			"conv",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { pub trait Conv { fun conv(&self) -> T; } }
+struct S { x: i32; } impl S: Conv<i32> { fun conv(&self) -> i32 { self.x } }
+generic<T, U> reqs T: Conv<U> { pub fun h(x: &T, y: U) -> U { x.conv() } }
+![entry] pub fun main() { let a = S { x: 42 }; exit(h::<S, i32>(a.&, 1)); }
+"#,
+		),
+		(
+			"multi",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+pub trait Tw { fun w(&uniq self, n: i32); } impl S: Tw { fun w(&uniq self, n: i32) { self.x += n; } }
+generic<T, U> reqs T: Tr + Tw, U: Tr { pub fun h(x: &uniq T, y: &U) -> i32 { x.w(y.f()); x.f() } }
+![entry] pub fun main() { var a = S { x: 40 }; let b = S { x: 2 }; exit(h::<S, S>(a.&uniq, b.&)); }
+"#,
+		),
+		(
+			"static",
+			r#"
+![C] fun exit(code: i32);
+pub trait Def { fun def() -> Self; }
+impl i32: Def { fun def() -> i32 { 42 } }
+generic<T> reqs T: Def { pub fun h() -> T { T::def() } }
+![entry] pub fun main() { exit(h::<i32>()); }
+"#,
+		),
+		(
+			"call_generic",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+generic<U> reqs U: Tr { pub fun h(x: &U) -> i32 { g::<U>(x) } }
+![entry] pub fun main() { let a = S { x: 42 }; exit(h::<S>(a.&)); }
+"#,
+		),
+		(
+			"struct_req",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub struct B { v: T; } impl B<T> { pub fun g(&self) -> i32 { self.v.f() } } }
+![entry] pub fun main() { let b = B::<S> { v: S { x: 42 } }; exit(b.g()); }
+"#,
+		),
+		(
+			"copy",
+			r#"
+![C] fun exit(code: i32);
+use core::marker::Copy;
+struct C { x: i32; } impl C: Copy {}
+generic<T> reqs T: Copy { pub fun d(x: T) -> T { let a = x; x } }
+![entry] pub fun main() { let t = d::<(i32, [u8; 2])>((1, [1, 1])); let r = 1; d::<&i32>(r.&); exit(d::<i32>(41) + d::<C>(C { x: 1 }).x); }
+"#,
+		),
+	]);
+}
+
+/// An impl applies where the requirements of its block hold.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_reqs_on_impls() {
+	let env = QwTestEnv::new("generic_reqs_on_impls");
+	env.run_all(&[
+		(
+			"cond_impl",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> { pub struct B { v: T; } }
+generic<T> reqs T: Tr { impl B<T>: Tr { fun f(&self) -> i32 { self.v.f() } } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+![entry] pub fun main() { let b = B::<B<S>> { v: B::<S> { v: S { x: 42 } } }; exit(g::<B<B<S>>>(b.&)); }
+"#,
+		),
+		(
+			"two_cond",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+pub trait Ts { fun q(&self) -> i32; } impl i32: Ts { fun q(&self) -> i32 { self.^ } }
+generic<T> { pub struct B { v: T; } }
+generic<T> reqs T: Tr { impl B<T> { fun get(&self) -> i32 { self.v.f() } } }
+generic<T> reqs T: Ts { impl B<T> { fun get(&self) -> i32 { self.v.q() } } }
+![entry] pub fun main() { let b = B::<i32> { v: 2 }; let c = B::<S> { v: S { x: 40 } }; exit(b.get() + c.get()); }
+"#,
+		),
+		(
+			"blanket",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+pub trait Dbl { fun d(&self) -> i32; }
+generic<T> reqs T: Tr { impl T: Dbl { fun d(&self) -> i32 { self.f() * 2 } } }
+![entry] pub fun main() { let a = S { x: 21 }; exit(a.d()); }
+"#,
+		),
+		(
+			"eq_generic",
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::PartialEq;
+generic<T> { pub struct V { x: T; y: T; } }
+generic<T> reqs T: PartialEq<T> { impl V<T>: PartialEq<V<T>> { fun eq(&self, o: &V<T>) -> bool { self.x == o.x && self.y == o.y } fun ne(&self, o: &V<T>) -> bool { !(self.^ == o.^) } } }
+![entry] pub fun main() { let a = V::<i32> { x: 1, y: 2 }; let b = V::<i32> { x: 1, y: 2 }; if a == b && !(a != b) { exit(42); } exit(1); }
+"#,
+		),
+		(
+			"dyn_gen",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> { pub struct B { v: T; } }
+generic<T> reqs T: Tr { impl B<T>: Tr { fun f(&self) -> i32 { self.v.f() } } }
+fun g(x: &dyn Tr) -> i32 { x.f() }
+![entry] pub fun main() { let b = B::<S> { v: S { x: 42 } }; exit(g(b.& as &dyn Tr)); }
+"#,
+		),
+		(
+			"fwd_reqs",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let s = S { x: 42 }; exit(g::<S>(s.&)); }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { h::<T>(x) } }
+generic<U> reqs U: Tr { pub fun h(x: &U) -> i32 { x.f() } }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+pub trait Tr { fun f(&self) -> i32; }
+"#,
+		),
+	]);
+}
+
+/// What a body, an impl or a caller cannot rely on.
+#[test]
+fn e2e_generic_reqs_errors() {
+	let env = QwTestEnv::new("generic_reqs_errors");
+	for (src, expected) in [
+		(
+			r#"
+![C] fun exit(code: i32);
+use core::cmp::{PartialEq, Eq};
+generic<T> { pub struct Vec2 { x: T; y: T; } impl Vec2<T>: Eq<Vec2<T>> {} }
+![entry] pub fun main() { exit(42); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+![entry] pub fun main() { let a = 1; exit(g::<i32>(a.&)); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> { pub fun g(x: &T) -> i32 { x.f() } }
+![entry] pub fun main() { let a = S { x: 42 }; exit(g::<S>(a.&)); }
+"#,
+			"E0012",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+use core::ops::Add;
+generic<T> reqs T: Add<T> { pub fun g(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() { exit(g::<i32>(40, 2)); }
+"#,
+			"E000c",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+use core::ops::Add;
+struct A { x: i32; } impl A: Add<A> { type Output = i32; fun add(self, o: A) -> i32 { 1 } }
+generic<T> reqs T: Add(self, T) -> T { pub fun g(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() { g::<A>(A { x: 1 }, A { x: 1 }); exit(1); }
+"#,
+			"E000c",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+generic<U> { pub fun h(x: &U) -> i32 { g::<U>(x) } }
+![entry] pub fun main() { let a = S { x: 42 }; exit(h::<S>(a.&)); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub struct B { v: T; } }
+fun q(b: &B<i32>) {}
+![entry] pub fun main() { exit(1); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> { pub struct B { v: T; } }
+generic<T> reqs T: Tr { impl B<T>: Tr { fun f(&self) -> i32 { self.v.f() } } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+![entry] pub fun main() { let b = B::<i32> { v: 1 }; exit(g::<B<i32>>(b.&)); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> { pub struct B { v: T; } }
+generic<T> reqs T: Tr { impl B<T>: Tr { fun f(&self) -> i32 { self.v.f() } } }
+![entry] pub fun main() { let b = B::<i32> { v: 1 }; exit(b.f()); }
+"#,
+			"E0012",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait A {} pub trait B {}
+generic<T> reqs T: A { impl T: B {} }
+generic<T> reqs T: B { impl T: A {} }
+generic<T> reqs T: A { pub fun g(x: T) {} }
+![entry] pub fun main() { g::<i32>(1); exit(1); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+use core::marker::Copy;
+struct C { x: i32; }
+generic<T> reqs T: Copy { pub fun d(x: T) -> T { let a = x; x } }
+![entry] pub fun main() { exit(d::<C>(C { x: 1 }).x); }
+"#,
+			"E0016",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+pub trait A { fun f(&self); } pub trait B { fun f(&self); }
+generic<T> reqs T: A + B { pub fun g(x: &T) { x.f(); } }
+![entry] pub fun main() { exit(1); }
+"#,
+			"E0021",
+		),
+	] {
+		env.check_err(src, expected);
+	}
+}
+
+/// Counts are compared as sums and products of value parameters.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_value_arithmetic() {
+	let env = QwTestEnv::new("generic_value_arithmetic");
+	env.run_all(&[
+		(
+			"n2",
+			r#"
+![C] fun exit(code: i32);
+generic<T; N: usize> reqs T: core::marker::Copy { pub fun f(a: T, b: T) -> [T; N * 2] { let r: [T; N + N] = [a, b; N]; r } }
+![entry] pub fun main() { let r = f::<i32, 3>(20, 1); exit(r[0] + r[4] + r[1] + r[5]); }
+"#,
+		),
+		(
+			"nested_gt",
+			r#"
+![C] fun exit(code: i32);
+generic<T; N: usize> { pub struct A { pub d: [T; N]; } }
+generic<T> { pub struct W { pub v: T; } }
+fun g(w: W<A<i32, 2>>) -> i32 { w.v.d[1] }
+![entry] pub fun main() { let w = W::<A<i32, 2>> { v: A::<i32, 2> { d: [1, 42] } }; exit(g(w)); }
+"#,
+		),
+		(
+			"gt_expr",
+			r#"
+![C] fun exit(code: i32);
+generic<B: i32> { pub fun k() -> i32 { B } }
+![entry] pub fun main() { let a = 5; if a > 3 && k::<3>() > 2 { exit(k::<{ 40 + 2 }>()); } exit(1); }
+"#,
+		),
+		(
+			"arith_arg",
+			r#"
+![C] fun exit(code: i32);
+generic<B: i32> { pub fun k() -> i32 { B } }
+![entry] pub fun main() { exit(k::<40 + 2>()); }
+"#,
+		),
+		(
+			"impl_n_only",
+			r#"
+![C] fun exit(code: i32);
+generic<N: usize> { impl [i32; N] { pub fun cnt(&self) -> usize { N } } }
+![entry] pub fun main() { let a = [0; 42]; exit(a.cnt() as i32); }
+"#,
+		),
+	]);
+}
+
+/// Counts and patterns that differ.
+#[test]
+fn e2e_generic_value_mismatch() {
+	let env = QwTestEnv::new("generic_value_mismatch");
+	for (src, expected) in [
+		(
+			r#"
+![C] fun exit(code: i32);
+generic<T; N: usize> reqs T: core::marker::Copy { pub fun f(a: T, b: T) -> [T; N] { [a, b; N] } }
+![entry] pub fun main() { let r = f::<i32, 3>(20, 1); exit(r[0]); }
+"#,
+			"E000c",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+generic<A: usize, B: usize> { pub struct M { pub x: i32; } }
+generic<N: usize> { impl M<N, N> { pub fun sq(&self) -> i32 { self.x } } }
+![entry] pub fun main() { let m = M::<2, 3> { x: 42 }; exit(m.sq()); }
+"#,
+			"E0012",
+		),
+	] {
+		env.check_err(src, expected);
+	}
+}
+
+/// `match` on a place moves only what a pattern binds.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_match_looks_in_place() {
+	let env = QwTestEnv::new("match_looks_in_place");
+	env.run_all(&[
+		(
+			"ref_match",
+			r#"
+![C] fun exit(code: i32);
+variant V { A(i32), B }
+fun f(v: &V) -> i32 { match v.^ { A(x) => x, B => 0 } }
+![entry] pub fun main() { let v = V::A(42); exit(f(v.&)); }
+"#,
+		),
+		(
+			"kept",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+variant V { A(D), B }
+![entry] pub fun main() { { let v = V::A(D { x: 21 }); match v { A(_) => { C = C + 21; }, B => {} } if C != 21 { exit(1); } match v { A(_) => {}, B => { exit(2); } } } exit(C); }
+"#,
+		),
+		(
+			"moved",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+variant V { A(D), B }
+fun eat(d: D) {}
+![entry] pub fun main() { { let v = V::A(D { x: 42 }); match v { A(d) => { eat(d); }, B => {} } } exit(C); }
+"#,
+		),
+		(
+			"option",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+fun f(o: &?D) -> bool { o.is_some() }
+![entry] pub fun main() { { let o: ?D = Option::<D>::Some(D { x: 42 }); if !f(o.&) { exit(1); } if C != 0 { exit(2); } } exit(C); }
+"#,
+		),
+	]);
+}
+
+/// Every value that reaches a generic body is dropped once.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_drops_once() {
+	let env = QwTestEnv::new("generic_drops_once");
+	env.run_all(&[
+		(
+			"returned",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+generic<T> { pub fun id(x: T) -> T { x } }
+![entry] pub fun main() { { let _d = id::<D>(id::<D>(D { x: 42 })); if C != 0 { exit(1); } } exit(C); }
+"#,
+		),
+		(
+			"conditional",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+generic<T> { pub fun f(x: T, keep: bool) { if keep { let _y = x; } } }
+![entry] pub fun main() { f::<D>(D { x: 21 }, true); f::<D>(D { x: 21 }, false); exit(C); }
+"#,
+		),
+		(
+			"unwrap_or",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+![entry] pub fun main() { { let o: ?D = Option::<D>::Some(D { x: 20 }); let _d = o.unwrap_or(D { x: 22 }); if C != 22 { exit(1); } } exit(C); }
+"#,
+		),
+		(
+			"field",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+generic<T> { pub struct B { pub v: T; } }
+![entry] pub fun main() { { let _b = B::<B<D>> { v: B::<D> { v: D { x: 42 } } }; } exit(C); }
+"#,
+		),
+		(
+			"reqs_drop",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+pub trait Tr {} impl i32: Tr {}
+generic<T> { pub struct B { pub v: T; } }
+generic<T> reqs T: Tr { impl B<T>: Drop { fun drop(self) { C = C + 42; } } }
+![entry] pub fun main() { { let _a = B::<i32> { v: 1 }; let _b = B::<i64> { v: 1 }; } exit(C); }
+"#,
+		),
+	]);
+}
+
+/// Operators, iterators, properties and recursion through requirements.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_reqs_operators() {
+	let env = QwTestEnv::new("generic_reqs_operators");
+	env.run_all(&[
+		(
+			"iter",
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*;
+generic<I> reqs I: Iterator { pub fun count(it: I) -> i32 { var n = 0; for _ in it { n += 1; } n } }
+![entry] pub fun main() { exit(count::<Range<i32>>(0..42)); }
+"#,
+		),
+		(
+			"neg",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> reqs T: Neg(self) -> T { pub fun n(a: T) -> T { -a } }
+![entry] pub fun main() { exit(n::<i32>(-42)); }
+"#,
+		),
+		(
+			"addassign",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> reqs T: AddAssign<T> { pub fun n(a: &uniq T, b: T) { a.^ += b; } }
+![entry] pub fun main() { var x = 40; n::<i32>(x.&uniq, 2); exit(x); }
+"#,
+		),
+		(
+			"assoc_named",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> reqs T: Add<T> { pub fun pick(a: T, b: T) -> i32 { let c = a + b; let d = c; 42 } }
+![entry] pub fun main() { exit(pick::<i32>(1, 2)); }
+"#,
+		),
+		(
+			"mixed_ops",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+use core::marker::Copy;
+generic<T> reqs T: Copy + Add(self, T) -> T + Mul(self, T) -> T { pub struct V { pub x: T; pub y: T; } impl V<T> { pub fun dot(&self, o: &V<T>) -> T { self.x * o.x + self.y * o.y } } }
+![entry] pub fun main() { let a = V::<f64> { x: 4.0, y: 5.0 }; let b = V::<f64> { x: 3.0, y: 6.0 }; exit(a.dot(b.&) as i32); }
+"#,
+		),
+		(
+			"sam",
+			r#"
+![C] fun exit(code: i32);
+pub trait Mapper { fun map(&self, x: i32) -> i32; }
+struct A { k: i32; } impl A: Mapper { fun map(&self, x: i32) -> i32 { x + self.k } }
+generic<F> reqs F: Mapper(&, i32) -> i32 { pub fun ap(f: &F) -> i32 { f.map(40) } }
+![entry] pub fun main() { let a = A { k: 2 }; exit(ap::<A>(a.&)); }
+"#,
+		),
+		(
+			"prop_req",
+			r#"
+![C] fun exit(code: i32);
+pub trait P { prop v: i32 { get(&self); } }
+struct S { x: i32; } impl S: P { prop v: i32 { get(&self) { self.x } } }
+generic<T> reqs T: P { pub fun g(x: &T) -> i32 { x.:v } }
+![entry] pub fun main() { let s = S { x: 42 }; exit(g::<S>(s.&)); }
+"#,
+		),
+		(
+			"recursion",
+			r#"
+![C] fun exit(code: i32);
+pub trait Tr { fun f(&self) -> i32; }
+struct S { x: i32; } impl S: Tr { fun f(&self) -> i32 { self.x } }
+generic<T> reqs T: Tr { pub fun g(x: &T, n: i32) -> i32 { if n == 0 { x.f() } else { g(x, n - 1) } } }
+![entry] pub fun main() { let s = S { x: 42 }; exit(g::<S>(s.&, 5)); }
+"#,
+		),
+	]);
+}
+
+/// A field or a payload that was moved out is not dropped again, the rest is.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_partial_moves_drop_once() {
+	let env = QwTestEnv::new("partial_moves_drop_once");
+	env.run_all(&[
+		(
+			"partial_drop",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+struct P { a: D; b: D; }
+fun eat(d: D) {}
+![entry] pub fun main() { { let p = P { a: D { x: 40 }, b: D { x: 2 } }; eat(p.a); } exit(C); }
+"#,
+		),
+		(
+			"partial_drop_cond",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+struct P { a: D; b: D; }
+fun eat(d: D) {}
+fun f(c: bool) { let p = P { a: D { x: 20 }, b: D { x: 1 } }; if c { eat(p.a); } }
+![entry] pub fun main() { f(true); f(false); exit(C); }
+"#,
+		),
+		(
+			"local_match",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+variant V { A(D), B }
+fun mk() -> V { V::A(D { x: 42 }) }
+fun eat(d: D) {}
+![entry] pub fun main() { match mk() { A(d) => { eat(d); }, B => {} } exit(C); }
+"#,
+		),
+		(
+			"whole_or_field",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+struct P { a: D; b: D; }
+fun eat(d: D) {}
+fun eatp(d: P) {}
+fun f(n: i32) { let p = P { a: D { x: 10 }, b: D { x: 4 } }; if n == 0 { eat(p.a); } else { if n == 1 { eatp(p); } } }
+![entry] pub fun main() { f(0); f(1); f(2); exit(C); }
+"#,
+		),
+		(
+			"param_loop",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+var C: i32 = 0;
+struct D { x: i32; }
+impl D: Drop { fun drop(self) { C = C + self.x; } }
+fun eat(d: D) {}
+struct P { a: D; b: D; }
+fun f(p: P, c: bool) { if c { eat(p.b); } }
+![entry] pub fun main() { var i = 0; while i < 2 { let q = P { a: D { x: 5 }, b: D { x: 6 } }; if i == 1 { eat(q.a); } i += 1; } f(P { a: D { x: 5 }, b: D { x: 5 } }, true); f(P { a: D { x: 5 }, b: D { x: 5 } }, false); exit(C); }
+"#,
+		),
+	]);
+}
+
+/// A `Copy` impl with requirements holds only where they do.
+#[test]
+fn e2e_generic_conditional_copy() {
+	let env = QwTestEnv::new("generic_conditional_copy");
+	for (src, expected) in [
+		(
+			r#"
+![C] fun exit(code: i32);
+struct N { x: i32; }
+generic<T> { pub struct B { pub v: T; } }
+generic<T> reqs T: core::marker::Copy { impl B<T>: core::marker::Copy {} }
+fun e(b: B<N>) {}
+![entry] pub fun main() { let b = B::<N> { v: N { x: 1 } }; e(b); e(b); exit(1); }
+"#,
+			"E0071",
+		),
+		(
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct N { x: i32; }
+fun e(b: ?N) {}
+![entry] pub fun main() { let b = Option::<N>::Some(N { x: 1 }); e(b); e(b); exit(1); }
+"#,
+			"E0071",
+		),
+	] {
+		env.check_err(src, expected);
+	}
+}
+
+/// Requirements, generic `Drop` impls and `&dyn` from a generic impl work across crates.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_generic_reqs_cross_crate() {
+	let env = QwTestEnv::new("generic_reqs_cross_crate");
+	let lib = r#"
+use core::ops::*;
+pub var C: i32 = 0;
+pub trait Tr { fun f(&self) -> i32; }
+generic<T> { pub struct B { pub v: T; } impl B<T>: Drop { fun drop(self) { C = C + 1; } } }
+generic<T> reqs T: Tr { impl B<T>: Tr { fun f(&self) -> i32 { let r = self.v.f(); r } } }
+generic<T> reqs T: Tr { pub fun g(x: &T) -> i32 { x.f() } }
+generic<T> reqs T: Add(self, T) -> T { pub fun sum(a: T, b: T) -> T { let s = a + b; s } }
+pub fun make() -> B<i32> { B::<i32> { v: 5 } }
+"#;
+	let app = |body: &str| {
+		format!(
+			"![C] fun exit(code: i32);\nuse lib::*;\nstruct S {{ x: i32; }}\nimpl S: Tr {{ fun f(&self) -> i32 {{ self.x }} }}\nfun d(x: &dyn Tr) -> i32 {{ x.f() }}\n![entry] pub fun main() {{ {body} }}\n"
+		)
+	};
+	for body in [
+		"let b = B::<S> { v: S { x: 42 } }; exit(g::<B<S>>(b.&));",
+		"let b = B::<S> { v: S { x: 42 } }; exit(d(b.& as &dyn Tr));",
+		"exit(sum::<i32>(40, 2));",
+		"{ let _a = make(); let _b = B::<S> { v: S { x: 1 } }; } exit(lib::C + 40);",
+	] {
+		assert_eq!(env.run_with_lib(lib, &app(body)), 42, "{body}");
+	}
+}
+
+/// What is wrong with a generic body is reported once, however many instances it has.
+#[test]
+fn e2e_generic_errors_not_repeated() {
+	let env = QwTestEnv::new("generic_errors_not_repeated");
+	let out = env.check(
+		r#"
+struct N { x: i32; }
+generic<T> { pub fun dup(x: T) -> T { let _a = x; x } }
+pub fun f() { dup::<N>(N { x: 1 }); dup::<i32>(1); dup::<i64>(1); }
+"#,
+	);
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert_eq!(stderr.matches("E0071").count(), 2, "{stderr}");
+	assert!(stderr.contains("due to 1 error"), "{stderr}");
+}
+
+/// A `![linear]` value cannot end in a generic body.
+#[test]
+fn e2e_generic_linear_argument() {
+	let env = QwTestEnv::new("generic_linear_argument");
+	env.check_ok(
+		r#"
+![linear] struct L { x: i32; }
+impl L { pub fun close(self) {} }
+generic<T> { pub fun id(x: T) -> T { x } }
+pub fun f() { id::<L>(L { x: 1 }).close(); }
+"#,
+	);
+	env.check_err(
+		r#"
+![linear] struct L { x: i32; }
+generic<T> { pub fun eat(x: T) {} }
+pub fun f() { eat::<L>(L { x: 1 }); }
+"#,
+		"E007",
+	);
+}
+
+/// The receiver of `Trait(&self, T)` repeats the one the trait declares.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_sam_receiver_repeats_the_method() {
+	let env = QwTestEnv::new("sam_receiver_repeats_the_method");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+pub trait M { fun m(&?uniq self, x: i32) -> i32; }
+struct A { k: i32; } impl A: M { fun m(&?uniq self, x: i32) -> i32 { x + self.k } }
+generic<F> reqs F: M(&, i32) -> i32 { pub fun ap(f: &F) -> i32 { f.m(40) } }
+![entry] pub fun main() { let a = A { k: 2 }; exit(ap::<A>(a.&)); }
+"#,
+	);
+	assert_eq!(code, 42);
+	for (code, src) in [
+		(
+			"E0088",
+			r#"
+![C] fun exit(code: i32);
+pub trait M { fun m(&self, x: i32) -> i32; }
+struct A { k: i32; } impl A: M { fun m(&self, x: i32) -> i32 { x + self.k } }
+generic<F> reqs F: M(self, i32) -> i32 { pub fun ap(f: &F) -> i32 { f.m(40) } }
+![entry] pub fun main() { let a = A { k: 2 }; exit(ap::<A>(a.&)); }
+"#,
+		),
+		(
+			"E0099",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> reqs T: Add(T) -> T { fun g(a: T) {} }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// Each impl of a trait in a `generic<self>` block chooses how it takes `self`.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_open_receiver_operators() {
+	let env = QwTestEnv::new("open_receiver_operators");
+	for (name, code, src) in [
+		(
+			"add_self",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+![entry] pub fun main() { exit((V { a: 40, b: 1 } + V { a: 2, b: 2 }).a); }
+"#,
+		),
+		(
+			"add_old",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add<V> { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+![entry] pub fun main() { exit((V { a: 40, b: 1 } + V { a: 2, b: 2 }).a); }
+"#,
+		),
+		(
+			"add_ref_auto",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+![entry] pub fun main() { let v = V { a: 0, b: 1 }; let r = v + V { a: 41, b: 0 }; exit(r + v.b); }
+"#,
+		),
+		(
+			"add_both_value",
+			43,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+![entry] pub fun main() { let v = V { a: 40, b: 1 }; let r = v + V { a: 3, b: 0 }; exit(r.a); }
+"#,
+		),
+		(
+			"add_both_ref",
+			103,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+![entry] pub fun main() { let v = V { a: 1, b: 0 }; let r = v.& + V { a: 2, b: 0 }; exit(r + v.a); }
+"#,
+		),
+		(
+			"neg_ref",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Neg(&self) { type Output = i32; fun neg(&self) -> i32 { self.a + 2 } }
+![entry] pub fun main() { let v = V { a: 40, b: 1 }; let r = -v; exit(r); }
+"#,
+		),
+		(
+			"neg_plain",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Neg { type Output = i32; fun neg(self) -> i32 { self.a + 2 } }
+![entry] pub fun main() { exit(-V { a: 40, b: 1 }); }
+"#,
+		),
+		(
+			"user_trait",
+			42,
+			r#"
+![C] fun exit(code: i32);
+generic<self, A> { trait Call { type Out; fun call(self, a: A) -> Out; } }
+struct K { k: i32; }
+impl K: Call(&self, i32) { type Out = i32; fun call(&self, a: i32) -> i32 { self.k + a } }
+impl K: Call(&uniq self, i32) { type Out = (); fun call(&uniq self, a: i32) { self.k = a; } }
+generic<F> reqs F: Call(&self, i32) -> i32 { fun ap(f: &F, x: i32) -> i32 { f.call(x) } }
+![entry] pub fun main() { var k = K { k: 0 }; k.&uniq.call(2); exit(ap::<K>(k.&, 40)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{name}");
+	}
+	for (code, src) in [
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+![entry] pub fun main() { let v = V { a: 40, b: 1 }; let r = v + V { a: 2, b: 2 }; exit(r.a + v.a); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(&self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) -> i32 { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// `a[i]` reads through `&self` and writes through `&uniq self`.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_open_receiver_index() {
+	let env = QwTestEnv::new("open_receiver_index");
+	for (name, code, src) in [
+		(
+			"index_rw",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+![entry] pub fun main() { var v = V { a: 1, b: 2 }; v[0] = 30; v[1] += 8; let r = v[1].&uniq; r.^ += 2; exit(v[0] + v[1]); }
+"#,
+		),
+		(
+			"index_ro",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+![entry] pub fun main() { let v = V { a: 40, b: 2 }; exit(v[0] + v[1]); }
+"#,
+		),
+		(
+			"index_two_reads",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+![entry] pub fun main() { var v = V { a: 40, b: 2 }; let p = v[0].&; let q = v[1].&; exit(p.^ + q.^); }
+"#,
+		),
+		(
+			"index_through_ref",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+fun f(v: &uniq V) { v[0] = 40; v[1] = v[0] - 38; }
+fun g(v: &V) -> i32 { v[0] + v[1] }
+![entry] pub fun main() { var v = V { a: 0, b: 0 }; f(v.&uniq); exit(g(v.&)); }
+"#,
+		),
+		(
+			"index_method",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+![entry] pub fun main() { var v = V { a: 40, b: 0 }; v.&uniq.index(1).^ = 2; exit(v.index(0).^ + v.&.index(1).^); }
+"#,
+		),
+		(
+			"generic_index",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> { struct B { v: [T; 2]; }
+ impl B<T>: Index(&self, usize) { type Output = &T; fun index(&self, i: usize) -> &T { self.v[i].& } }
+ impl B<T>: Index(&uniq self, usize) { type Output = &uniq T; fun index(&uniq self, i: usize) -> &uniq T { self.v[i].&uniq } } }
+![entry] pub fun main() { var b = B::<i32> { v: [40, 0] }; b[1] = 2; exit(b[0] + b[1]); }
+"#,
+		),
+		(
+			"slice_index_trait",
+			3,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> { impl [T]: Neg(&self) { type Output = usize; fun neg(&self) -> usize { self.len() } } }
+![entry] pub fun main() { let a: [i32; 3] = [1,2,3]; let s = unsafe { core::slice::from_raw::<i32>(a[0].& as ^i32, 3) }; exit((-s) as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{name}");
+	}
+	for (code, src) in [
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+![entry] pub fun main() { var v = V { a: 40, b: 2 }; v[0] = 3; exit(v[0]); }
+"#,
+		),
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+![entry] pub fun main() { let v = V { a: 40, b: 2 }; exit(v[0]); }
+"#,
+		),
+		(
+			"E0075",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+![entry] pub fun main() { var v = V { a: 40, b: 2 }; let p = v[0].&; v[1] = 3; exit(p.^); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// `x.^` takes `self` only when no impl borrows it.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_open_receiver_deref() {
+	let env = QwTestEnv::new("open_receiver_deref");
+	for (name, code, src) in [
+		(
+			"deref_rw",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Deref(&self) { type Output = &i32; fun deref(&self) -> &i32 { self.a.& } }
+impl V: Deref(&uniq self) { type Output = &uniq i32; fun deref(&uniq self) -> &uniq i32 { self.a.&uniq } }
+![entry] pub fun main() { var v = V { a: 1, b: 0 }; v.^ = 41; exit(v.^ + 1); }
+"#,
+		),
+		(
+			"deref_three",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Deref(&self) { type Output = &i32; fun deref(&self) -> &i32 { self.a.& } }
+impl V: Deref(&uniq self) { type Output = &uniq i32; fun deref(&uniq self) -> &uniq i32 { self.a.&uniq } }
+impl V: Deref(self) { type Output = i32; fun deref(self) -> i32 { self.a } }
+![entry] pub fun main() { var v = V { a: 1, b: 0 }; v.^ = 21; let x = v.^; exit(x + v.^); }
+"#,
+		),
+		(
+			"deref_self_only",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Deref(self) { type Output = i32; fun deref(self) -> i32 { self.a } }
+![entry] pub fun main() { let v = V { a: 42, b: 0 }; exit(v.^); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{name}");
+	}
+	for (code, src) in [
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Deref(self) { type Output = i32; fun deref(self) -> i32 { self.a } }
+![entry] pub fun main() { let v = V { a: 42, b: 0 }; let x = v.^; exit(x + v.a); }
+"#,
+		),
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Deref(&self) { type Output = &i32; fun deref(&self) -> &i32 { self.a.& } }
+impl V: Deref(&uniq self) { type Output = &uniq i32; fun deref(&uniq self) -> &uniq i32 { self.a.&uniq } }
+![entry] pub fun main() { let v = V { a: 1, b: 0 }; v.^ = 41; exit(v.^); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// `reqs` asks for the impl of one receiver.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_open_receiver_reqs() {
+	let env = QwTestEnv::new("open_receiver_reqs");
+	for (name, code, src) in [
+		(
+			"reqs_ref",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+generic<T> reqs T: Add(&self, T) -> i32 { fun g(a: &T, b: T) -> i32 { a + b } }
+![entry] pub fun main() { let v = V { a: 0, b: 1 }; exit(g::<V>(v.&, V { a: 42, b: 0 })); }
+"#,
+		),
+		(
+			"reqs_ref_val",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+generic<T> reqs T: Add(&self, T) -> i32 { fun g(a: T, b: T) -> i32 { a + b } }
+![entry] pub fun main() { exit(g::<V>(V { a: 0, b: 1 }, V { a: 42, b: 0 })); }
+"#,
+		),
+		(
+			"reqs_through_ref",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+generic<T, R> reqs T: Add(self, R) -> i32 { fun g(a: T, b: R) -> i32 { a + b } }
+![entry] pub fun main() { let v = V { a: 0, b: 1 }; exit(g::<&V, V>(v.&, V { a: 42, b: 0 })); }
+"#,
+		),
+		(
+			"reqs_both",
+			142,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+generic<T> reqs T: Add(self, T) -> T + Add(&self, T) -> i32 { fun g(a: T, b: T, c: T, d: T) -> i32 { let x = a.& + b; x } }
+![entry] pub fun main() { exit(g::<V>(V { a: 1, b: 1 }, V { a: 42, b: 0 }, V { a: 40, b: 1 }, V { a: 2, b: 2 })); }
+"#,
+		),
+		(
+			"reqs_index",
+			42,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+generic<T> reqs T: Index(&self, usize) -> &i32 { fun g(v: &T) -> i32 { v[0] + v[1] } }
+generic<T> reqs T: Index(&uniq self, usize) -> &uniq i32 { fun s(v: &uniq T) { v[1] = 2; } }
+![entry] pub fun main() { var v = V { a: 40, b: 0 }; s::<V>(v.&uniq); exit(g::<V>(v.&)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{name}");
+	}
+	for (code, src) in [
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(self, V) { type Output = Self; fun add(self, o: V) -> Output { V { a: self.a + o.a, b: self.b + o.b } } }
+generic<T> reqs T: Add(&self, T) -> T { fun g(a: &T, b: T) -> T { a + b } }
+![entry] pub fun main() { exit(g::<V>(V { a: 40, b: 1 }.&, V { a: 2, b: 2 }).a); }
+"#,
+		),
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Add(&self, V) { type Output = i32; fun add(&self, o: V) -> Output { self.a * 100 + o.a } }
+generic<T> reqs T: Add(self, T) -> T { fun g(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() { exit(g::<V>(V { a: 40, b: 1 }, V { a: 2, b: 2 }).a); }
+"#,
+		),
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&self, usize) { type Output = &i32; fun index(&self, i: usize) -> &i32 { if i == 0 { ret self.a.&; } self.b.& } }
+impl V: Index(&uniq self, usize) { type Output = &uniq i32; fun index(&uniq self, i: usize) -> &uniq i32 { if i == 0 { ret self.a.&uniq; } self.b.&uniq } }
+generic<T> reqs T: Index(&self, usize) -> &i32 { fun g(v: &uniq T) { v[0] = 1; } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// What an impl and a `generic<self>` block cannot be.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_open_receiver_rules() {
+	let env = QwTestEnv::new("open_receiver_rules");
+	for (code, src) in [
+		(
+			"E0095",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl &V { fun f() {} }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0095",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl &V: Neg(self) { type Output = i32; fun neg(self) -> i32 { 1 } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0095",
+			r#"
+![C] fun exit(code: i32);
+generic<T> { impl &[T] { fun f(self) {} } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E009a",
+			r#"
+![C] fun exit(code: i32);
+trait L { fun n(self) -> i32; }
+generic<T> { impl [T]: L { fun n(self) -> i32 { 1 } } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0088",
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct V { a: i32; b: i32; }
+impl V: Index(&?uniq self, usize) { type Output = &i32; fun index(&?uniq self, i: usize) -> &?uniq i32 { if i == 0 { ret self.a.&?uniq; } self.b.&?uniq } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0096",
+			r#"
+![C] fun exit(code: i32);
+generic<self> { trait Q { fun q(&self); } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0097",
+			r#"
+![C] fun exit(code: i32);
+generic<self> { trait Q { fun q(self); fun r(self); } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+		(
+			"E0098",
+			r#"
+![C] fun exit(code: i32);
+generic<self> { struct Q { a: i32; } }
+![entry] pub fun main() { exit(1); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// A method of `&uniq dyn Trait` that returns `&uniq` or `&?uniq`.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_dyn_uniq_methods_return_places() {
+	let env = QwTestEnv::new("dyn_uniq_methods_return_places");
+	for (name, code, src) in [
+		(
+			"dyn",
+			42,
+			r#"
+![C] fun exit(code: i32);
+![C] fun ex2(c: i32);
+trait S { fun at(&?uniq self) -> &?uniq i32; }
+struct V { p: i32; } impl V: S { fun at(&?uniq self) -> &?uniq i32 { self.p.&?uniq } }
+fun w(x: &uniq dyn S) { x.at().^ = 42; }
+![entry] pub fun main() { var v = V { p: 1 }; w(v.&uniq as &uniq dyn S); exit(v.p); }
+"#,
+		),
+		(
+			"dyn_uw",
+			42,
+			r#"
+![C] fun exit(code: i32);
+trait S { fun at(&uniq self) -> &uniq i32; }
+struct V { p: i32; } impl V: S { fun at(&uniq self) -> &uniq i32 { self.p.&uniq } }
+fun w(x: &uniq dyn S) { x.at().^ = 42; }
+![entry] pub fun main() { var v = V { p: 1 }; w(v.&uniq as &uniq dyn S); exit(v.p); }
+"#,
+		),
+		(
+			"dyn_shared_of_uniq",
+			42,
+			r#"
+![C] fun exit(code: i32);
+trait S { fun at(&self) -> &i32; }
+struct V { p: i32; } impl V: S { fun at(&self) -> &i32 { self.p.& } }
+fun w(x: &uniq dyn S) -> i32 { x.at().^ + x.at().^ }
+![entry] pub fun main() { var v = V { p: 21 }; exit(w(v.&uniq as &uniq dyn S)); }
+"#,
+		),
+		(
+			"poly_seq",
+			42,
+			r#"
+![C] fun exit(code: i32);
+struct V { p: i32; } impl V { fun at(&?uniq self) -> &?uniq i32 { self.p.&?uniq } }
+fun w(x: &uniq V) { x.at().^ = 1; x.at().^ = 42; }
+![entry] pub fun main() { var v = V { p: 1 }; w(v.&uniq); exit(v.p); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{name}");
+	}
+	env.check_err(
+		r#"
+![C] fun exit(code: i32);
+struct V { p: i32; } impl V { fun at(&?uniq self) -> &?uniq i32 { self.p.&?uniq } }
+fun w(x: &uniq V) { let a = x.at(); let b = x.at(); a.^ = 1; b.^ = 2; }
+![entry] pub fun main() { var v = V { p: 1 }; w(v.&uniq); exit(v.p); }
+"#,
+		"E0075",
+	);
+}
+
+/// `f().^.&` keeps what `f` borrowed.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_borrow_through_returned_reference() {
+	let env = QwTestEnv::new("borrow_through_returned_reference");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+generic<A> { trait Call { type Out; fun call(self, a: A) -> Out; } }
+struct K { k: i32; }
+impl K: Call<i32> { type Out = i32; fun call(self, a: i32) -> i32 { self.k + a } }
+![entry] pub fun main() { exit(K { k: 40 }.call(2)); }
+"#,
+	);
+	assert_eq!(code, 42);
+	for (code, src) in [
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+struct V { a: i32; b: i32; }
+impl V { fun at(&self) -> &i32 { self.a.& } fun st(&uniq self) -> &uniq i32 { self.a.&uniq } }
+![entry] pub fun main() { var v = V { a: 40, b: 2 }; let p = v.at().^.&; v.a = 3; exit(p.^); }
+"#,
+		),
+		(
+			"E0075",
+			r#"
+![C] fun exit(code: i32);
+struct V { a: i32; b: i32; }
+impl V { fun at(&self) -> &i32 { self.a.& } fun st(&uniq self) -> &uniq i32 { self.a.&uniq } }
+![entry] pub fun main() { var v = V { a: 40, b: 2 }; let p = v.at().^.&; v.st().^ = 3; exit(p.^); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
 	}
 }

@@ -462,6 +462,13 @@ pub enum ExprKind {
 		args: ExprRng,
 	},
 
+	/// The method `idx` of `trait_ty` for a `self_ty` that depends on a type parameter; an
+	/// instance names the method of the impl instead.
+	TraitMethod {
+		self_ty: TypeId,
+		trait_ty: TypeId,
+		idx: u32,
+	},
 	BoundSelfMethod {
 		callee: ExprId,
 		this: ExprId,
@@ -693,6 +700,7 @@ impl ExprKind {
 			| VariantCtor { .. }
 			| GlobalRef(..)
 			| LocalRef(..)
+			| TraitMethod { .. }
 			| TypeOf { .. }
 			| SizeOf(..)
 			| AlignOf(..)

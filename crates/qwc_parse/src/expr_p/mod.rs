@@ -35,6 +35,8 @@ bitflags! {
 		const NO_FIELD_INIT = 1;
 		/// A `[` after the expression starts what follows, as in `&:1 [T]`.
 		const NO_INDEX = 2;
+		/// A `>` closes the list the expression is in, as in `f::<40>()`.
+		const NO_GT = 4;
 	}
 }
 
@@ -172,6 +174,9 @@ impl ExprParser {
 			let start = ctx.cre.get(lhs).pos;
 
 			let op_tok = ctx.lex.peek(ctx.sum)?;
+			if rest.contains(ExprRestriction::NO_GT) && matches!(op_tok.kind(), WK::Gt | WK::Gt2) {
+				break;
+			}
 
 			let (_, r_bp) = match helper::get_infix_bp(op_tok.kind()) {
 				Some((l, r)) if l >= min_bp => {

@@ -211,7 +211,7 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
 - An unwritten space in the return type takes the space of `&self`, or else of the only reference among the inputs; with none or several, it must be written (E002d).
 - The space must be written (E002d) in struct fields, globals, function types, entry points and `![C]` functions. Trait method signatures leave it open; each impl's method is instantiated for the spaces it is called with.
 - SPIR-V's logical addressing does not let a function return a reference. A reference into space 5 (`PhysicalStorageBuffer`) is an address, so a function may return it.
-- **`Deref` and `DerefMut`.** On a type that is not a reference or raw pointer, `x.^` calls `core::ops::Deref::deref(&self) -> &Output` where it is read. Where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&uniq`), it calls `DerefMut::deref_mut(&uniq self) -> &uniq Output`, which needs a mutable place. Either way `x.^` names a place.
+- **`Deref`.** On a type that is not a reference or raw pointer, `x.^` goes through `core::ops::Deref`. Where it is read it takes the impl of `Deref(&self)`; where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&uniq`) it takes that of `Deref(&uniq self)`, which needs a mutable place. `x[i]` does the same through `Index`. See "Receivers" in §6 for how a type gives them.
 
 ### Raw Pointers (`^T`, `^mut T`)
 - **`^T`**: Constant raw pointer.
@@ -327,9 +327,9 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
     - `subgroup_size()`, `subgroup_invocation_id()` and `subgroup_elect()`;
     - `x.subgroup_add/min/max/broadcast_first/shuffle(id)` on `u32`, `i32` and `f32`;
     - `b.subgroup_all/any()` on `bool`.
-- **Methods on places reached through traits.** When a method takes `&uniq self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through `IndexMut` or `DerefMut`.
+- **Methods on places reached through traits.** When a method takes `&uniq self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through the `&uniq self` impl.
 - **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
-- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`/`DerefMut`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
+- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
 
 ---
 
@@ -359,11 +359,11 @@ Functions are made generic the same way; each distinct set of type arguments pro
 
 ```qw
 generic<T> {
-  pub fun first(p: &Pair<T>) -> T { ret p.a; }
+  pub fun first(p: &Pair<T>) -> &T { ret p.a.&; }
   pub fun elem_size(p: &Pair<T>) -> usize { ret core::size_of::<T>(); }
 }
 
-let a: i64 = first::<i64>(p.&);
+let a: i64 = first::<i64>(p.&).^;
 let s: usize = core::size_of::<Pair<i64>>();
 ```
 
@@ -385,10 +385,10 @@ let v: Vec2 = Vec2 { x: 1.0, y: 2.0 };   // Vec2<f32>
 let t = Two::<i16> { a: 1, b: 2 };       // Two<i16, i16>
 ```
 
-- **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: a generic with the parameters as arguments (`impl Box<T>`, `impl Arr<T, N>`), or a type built from them (`impl [T]`, `impl &T`). The arguments are always written, also for a type of the same block: `impl Box` is rejected with `E0033`. A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)` or `&[u8]::from_raw(p, n)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
+- **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: a generic with the parameters as arguments (`impl Box<T>`, `impl Arr<T, N>`), or a type built from them (`impl [T]`). The arguments are always written, also for a type of the same block: `impl Box` is rejected with `E0033`. A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
 
 ```qw
-generic<T> {
+generic<T> reqs T: Copy {
   impl [T] {
     pub fun first(&self) -> T { ret self[0]; }
   }
@@ -397,7 +397,73 @@ generic<T> {
 let b: u8 = "abc".as_bytes().first();   // the instance for `[u8]`
 ```
 
-- **Limitation:** requirement bounds on type parameters are not enforced yet, so a generic body cannot call trait methods or operators on values of type `T`. Bodies may move `T` values, store them in generic structs, take references to them, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
+### Requirements (`reqs`)
+
+`reqs` names the traits the arguments of a block must implement. Without a requirement a body may only move a `T`, store it, take references to it, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
+
+```qw
+use core::ops::Add;
+
+pub trait Area { fun area(&self) -> i32; }
+
+generic<T> reqs T: Area {
+  pub fun twice(shape: &T) -> i32 { shape.area() * 2 }
+}
+
+generic<T> reqs T: Add(self, T) -> T {
+  pub fun sum(a: T, b: T) -> T { a + b }
+}
+```
+
+- **Several:** `reqs T: A + B, U: A`. A requirement may use the block's parameters (`reqs T: Conv<U>`). An unknown parameter is `E0006`, and what is required must be a trait.
+- **In the body:** the methods, static functions (`T::make()`) and operators of the required traits and of their super-traits. A method two required traits have is ambiguous (`E0021`).
+- **Associated types:** `T: Add<T>` says nothing of what `a + b` is, which is then `T::Output`, a type of its own. `T: Add(self, T) -> T` also requires `Output` to be `T`.
+- **Signature form:** `Trait(receiver, Args) -> Ret` names a trait with one method by the signature of that method. It gives the trait's type arguments and the associated type the method returns; without `-> Ret` that type stays open. The receiver is always written when the method has one (`E0099`). It repeats the one the trait declares (`E0088` if it differs; a `&?uniq self` method is named with `&`, `&uniq` or `&?uniq`), or chooses it when the trait leaves it open, as below.
+- **At the use:** arguments that do not meet a requirement are rejected where they are written (`E0016`), also inside another generic, whose own `reqs` must promise the same.
+- **On an `impl`:** the impl exists only for the arguments that meet its block's requirements: with `generic<T> reqs T: Copy { impl Box<T>: Copy {} }`, `Box<i32>` is `Copy` and `Box<File>` is not. `?T`, `<T ! E>` and `Range<T>` are `Copy` this way.
+- **Copying:** a `T` is moved unless `reqs T: Copy`. Returning a field of `&self` by value or using a parameter twice needs it (`E007b`, `E0071`).
+
+### Receivers (`generic<self>`)
+
+A trait whose block has `self` as its first parameter leaves the receiver to each impl. `core::ops` declares `Add` to `Shr`, `Neg`, `Not`, `Deref` and `Index` this way:
+
+```qw
+generic<self, Rhs> {
+  pub trait Add {
+    type Output;
+    fun add(self, rhs: Rhs) -> Output;
+  }
+}
+
+impl Big: Add(self, Big) {          // `a + b` uses `a` up
+  type Output = Self;
+  fun add(self, o: Big) -> Output { ... }
+}
+
+impl Big: Add(&self, Big) {         // `a.& + b` borrows it
+  type Output = Self;
+  fun add(&self, o: Big) -> Output { ... }
+}
+
+impl Grid: Index(&self, usize) {
+  type Output = &i32;
+  fun index(&self, i: usize) -> &i32 { self.cells[i].& }
+}
+
+impl Grid: Index(&uniq self, usize) {
+  type Output = &uniq i32;
+  fun index(&uniq self, i: usize) -> &uniq i32 { self.cells[i].&uniq }
+}
+```
+
+- **Separate impls:** each receiver has its own body and associated types. `Self` is always the type itself, never the reference. `Output` is the whole of what the method returns, so `Index(&self, usize)` gives `&T`. `impl T: Add<U>` and `T: Add<U>` mean `Add(self, U)`.
+- **Which one an operator takes:** `a + b` takes `self`, then `&self`, then `&uniq self`. A place that is read (`a[i]`, `a.^`) takes `&self`, then `&uniq self`, then `self`; one that is written takes only `&uniq self`. If `Output` is a reference, `a[i]` and `a.^` name the place it refers to.
+- **References:** `&T: Add(self, U)` holds when `T: Add(&self, U)` does, as they are the same method. So an impl is never for a reference (`E0095`): `impl [T]` with `&self`, not `impl &[T]`. `[T]`, `str` and `dyn Trait` have no size and cannot be taken as `self` (`E009a`).
+- **The trait:** such a block holds only traits (`E0098`), each with exactly one method (`E0097`), whose receiver is written `self` (`E0096`). An impl cannot choose `&?uniq self` (`E0088`); that stays for methods of the type itself.
+
+A generic body follows the ownership rules of any other: it is checked as written, once, and its values are dropped. A `Drop` impl in a `generic` block runs for every instance. What depends on the argument, as a `![linear]` value that is never consumed, is reported for the instance.
+
+**Counts** of arrays and vectors compare as sums and products of value parameters: `[T; N * 2]`, `[T; N + N]` and the type of `[a, b; N]` are one type.
 
 ---
 

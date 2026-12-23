@@ -10,7 +10,7 @@
 use crate::types::*;
 
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Add"]
 	pub trait Add {
 		type Output;
@@ -18,7 +18,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Sub"]
 	pub trait Sub {
 		type Output;
@@ -26,7 +26,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Mul"]
 	pub trait Mul {
 		type Output;
@@ -34,7 +34,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Div"]
 	pub trait Div {
 		type Output;
@@ -42,7 +42,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Rem"]
 	pub trait Rem {
 		type Output;
@@ -50,7 +50,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::AddSat"]
 	pub trait AddSat {
 		type Output;
@@ -58,7 +58,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::SubSat"]
 	pub trait SubSat {
 		type Output;
@@ -66,7 +66,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::MulSat"]
 	pub trait MulSat {
 		type Output;
@@ -75,7 +75,7 @@ generic<Rhs> {
 }
 
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::BitAnd"]
 	pub trait BitAnd {
 		type Output;
@@ -83,7 +83,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::BitOr"]
 	pub trait BitOr {
 		type Output;
@@ -91,7 +91,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::BitXor"]
 	pub trait BitXor {
 		type Output;
@@ -99,7 +99,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Shl"]
 	pub trait Shl {
 		type Output;
@@ -107,7 +107,7 @@ generic<Rhs> {
 	}
 }
 
-generic<Rhs> {
+generic<self, Rhs> {
 	![lang = "trait::Shr"]
 	pub trait Shr {
 		type Output;
@@ -196,32 +196,38 @@ generic<Rhs> {
 }
 
 
-![lang = "trait::Neg"]
-pub trait Neg {
-	type Output;
-	fun neg(self) -> Output;
+generic<self> {
+	![lang = "trait::Neg"]
+	pub trait Neg {
+		type Output;
+		fun neg(self) -> Output;
+	}
 }
 
-![lang = "trait::Not"]
-pub trait Not {
-	type Output;
-	fun not(self) -> Output;
+generic<self> {
+	![lang = "trait::Not"]
+	pub trait Not {
+		type Output;
+		fun not(self) -> Output;
+	}
 }
+
+generic<self> {
+	![cfg(not(arch = "circt"))]
+	![lang = "trait::Deref"]
+	pub trait Deref {
+		type Output;
+		fun deref(self) -> Output;
+	}
+}
+
 
 ![cfg(not(arch = "circt"))]
-![lang = "trait::Deref"]
-pub trait Deref {
-	type Output;
-	fun deref(&?uniq self) -> &?uniq Output;
-}
-
-
-![cfg(not(arch = "circt"))]
-generic<Idx> {
+generic<self, Idx> {
 	![lang = "trait::Index"]
 	pub trait Index {
 		type Output;
-		fun index(&?uniq self, idx: Idx) -> &?uniq Output;
+		fun index(self, idx: Idx) -> Output;
 	}
 }
 

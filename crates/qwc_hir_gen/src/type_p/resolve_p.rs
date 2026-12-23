@@ -272,7 +272,16 @@ pub fn low_resolved_kind(
 				let kind = match ctx.cmap.cache_type.get(&kind) {
 					Some(&cached) => cached,
 					None => {
-						let lscp = ctx.scp.get(&generic.to_any()).unwrap();
+						let ast::ItemKind::Generic { ctn, .. } = ctx.src.get(generic).kind else {
+							unreachable!()
+						};
+						// A trait has a scope of its own, for its associated types.
+						let item = ctx.src.extra_get(ctn).find(
+							|&item| matches!(ctx.src.get(item).kind, ast::ItemKind::ItemTy(ty) if ty == kind),
+						);
+						let lscp = item
+							.and_then(|item| ctx.scp.get(&item.to_any()))
+							.unwrap_or_else(|| ctx.scp.get(&generic.to_any()).unwrap());
 						TypeLow::low(ctx!(lscp -> ctx), sum, kind)?
 					}
 				};

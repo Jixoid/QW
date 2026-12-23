@@ -242,7 +242,7 @@ ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing ImplMember* '}' Spa
 ImplMember    <- Attributes? Visibility? ( StructFunc / PropDecl )
 ```
 
-An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box<T>`, `impl [T]`, `impl &[T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
+An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box<T>`, `impl [T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
 
 ### Properties (`prop`)
 ```peg
@@ -270,12 +270,14 @@ Each accessor is a method named `get:name` or `set:name`; no identifier can take
 
 ### Generics
 ```peg
-GenericDecl   <- Generic '<' Spacing GenericGroup ( ',' Spacing GenericGroup )* '>' Spacing GenericReqs? ( '{' Spacing Route* '}' Spacing / Route )
+GenericDecl   <- Generic '<' Spacing ( "self" Spacing ( ',' Spacing / &'>' ) )? ( GenericGroup ( ',' Spacing GenericGroup )* )? '>' Spacing GenericReqs? ( '{' Spacing Route* '}' Spacing / Route )
 GenericGroup  <- GenericName ( ',' Spacing GenericName )* ( ':' Spacing Type )?
 GenericName   <- Identifier ( '=' Spacing Type )?
-GenericReqs   <- Requires ReqItem ( ';' Spacing ReqItem )* ';'? Spacing
-ReqItem       <- Identifier ':' Spacing Type ( '|' Spacing Type )*
+GenericReqs   <- Requires ReqItem ( ',' Spacing ReqItem )*
+ReqItem       <- Identifier ':' Spacing Type ( '+' Spacing Type )*
 ```
+
+In a list of type arguments a `>` closes the list, so `f::<40>()` and `S<3>` need nothing after the value; a comparison there goes in braces, `f::<{ a > b }>()`.
 
 ### Modules & Imports
 ```peg
@@ -425,7 +427,7 @@ MatchExpr     <- Match Expression '{' Spacing MatchArm* '}' Spacing
 MatchArm      <- Pattern "=>" Spacing Expression ( ',' Spacing / & '}' )
 ```
 
-`match` tries its arms in order and its value is the value of the first arm whose pattern fits. The arms must cover every value of the matched type (`E0058`); `_` or a name covers all. An `if` without `else` whose block has a value of type `T`, and a loop that is left both with and without a value, have the type `?T`.
+`match` tries its arms in order and its value is the value of the first arm whose pattern fits. The arms must cover every value of the matched type (`E0058`); `_` or a name covers all. Matching on a place (`match self.^`) looks at the value where it is: only a pattern that binds a value that is not `Copy` moves it. An `if` without `else` whose block has a value of type `T`, and a loop that is left both with and without a value, have the type `?T`.
 
 ```peg
 WhileExpr     <- While Expression CodeBlock ( Else CodeBlock )?

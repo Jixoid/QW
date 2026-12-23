@@ -341,7 +341,10 @@ pub fn low_resolved(
 				let generic_item = ItemLow::generic_header(ctx, sum, generic)?;
 				let kind = match ctx.cmap.cache_type.get(&kind) {
 					Some(&cached) => cached,
-					None => TypeLow::low(ctx, sum, kind)?,
+					None => {
+						let lscp = ctx.scp.get(&generic.to_any()).unwrap();
+						TypeLow::low(ctx!(lscp -> ctx), sum, kind)?
+					}
 				};
 				ctx.cmap.generic_types.insert(kind, generic_item);
 				let kind = hir::Type {
@@ -365,6 +368,7 @@ pub fn low_resolved(
 			}
 
 			resolve::ScopeKindAst::GenericExpr(generic, expr) => {
+				let lscp = ctx.scp.get(&generic.to_any()).unwrap();
 				let generic = ItemLow::generic_header(ctx, sum, generic)?;
 				let id = ItemLow::low(ctx!(lscp -> ctx), sum, expr)?.unwrap();
 				ctx.cmap.generic_items.insert(id, generic);

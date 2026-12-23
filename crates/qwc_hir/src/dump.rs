@@ -164,7 +164,7 @@ impl DumpHandler for Item {
 				}
 			}
 
-			ItemKind::GenericNS { rng, args } => {
+			ItemKind::GenericNS { rng, args, .. } => {
 				write!(f, "{}", kw("generic"))?;
 				if let Some(name_sid) = self.name {
 					write!(f, "{} ", name(ctx.sin.str(name_sid)))?;
@@ -255,6 +255,7 @@ impl DumpHandler for Item {
 				type_ty,
 				trait_ty,
 				methods,
+				..
 			} => {
 				write!(f, "{} ", kw("impl"))?;
 				ctx.get(type_ty).dump(ctx, f, indent)?;
@@ -324,7 +325,12 @@ impl DumpHandler for Type {
 			GenericSelfType => write!(f, "{}", ty("Self"))?,
 
 			AssociatedType { trait_ty, idx } => {
-				let trait_ty = ctx.get(trait_ty);
+				let mut trait_ty = ctx.get(trait_ty);
+				if let TypeKind::TraitFrom { hidden, trait_ty: of } = trait_ty.kind {
+					hidden.dump(ctx, f, indent)?;
+					write!(f, "{}", punct("::"))?;
+					trait_ty = ctx.get(of);
+				}
 				trait_ty.dump(ctx, f, indent)?;
 
 				let sub = match trait_ty.kind {
@@ -727,6 +733,16 @@ impl DumpHandler for Expr {
 				write!(f, "{}", punct(")"))?;
 			}
 
+			ExprKind::TraitMethod {
+				self_ty,
+				trait_ty,
+				idx,
+			} => {
+				self_ty.dump(ctx, f, indent)?;
+				write!(f, "{}", punct("::"))?;
+				trait_ty.dump(ctx, f, indent)?;
+				write!(f, "{}{idx}", punct("::"))?;
+			}
 			ExprKind::BoundSelfMethod { callee, this } => {
 				callee.dump(ctx, f, indent)?;
 				write!(f, "{}{}{} ", punct("("), tmpval("@self"), punct(":"))?;
@@ -1244,6 +1260,11 @@ impl DumpHandler for Thing {
 				cons.dump(ctx, f, indent)?;
 			}
 
+			Thing::Require { ty, trait_ty, .. } => {
+				ty.dump(ctx, f, indent)?;
+				write!(f, "{} ", punct(":"))?;
+				trait_ty.dump(ctx, f, indent)?;
+			}
 			Thing::Case(name_sid, payload, _) => {
 				write!(f, "{}{}", ident(ctx.sin.str(name_sid)), punct("("))?;
 				payload.dump(ctx, f, indent)?;

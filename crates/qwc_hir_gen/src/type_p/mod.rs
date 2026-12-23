@@ -638,6 +638,10 @@ impl TypeLow {
 		let pos = ctx.src.get(id).pos;
 		let fctx = FunCtx::new_const(pos);
 		let count = ExprLow::low(ctx, &fctx, sum, id)?;
+		let ety = ctx.get(count).ety;
+		if let hir::TypeKind::InferInt(_) = ctx.get(ety).kind {
+			TypeMatch::matches(ctx, sum, ctx.prims.ty_usize, ety, pos, None)?;
+		}
 
 		let mut stack = vec![count];
 		while let Some(id) = stack.pop() {
@@ -929,6 +933,10 @@ impl TypeMatch {
 
 		let self_ty = ctx.cmap.self_ty.last().copied();
 
+		if ty1_ty == hir::TypeKind::GenericSelfType && ty2_ty == ty1_ty {
+			return Status::Success(());
+		}
+
 		if let Some(self_ty) = self_ty
 			&& ty1_ty == hir::TypeKind::GenericSelfType
 		{
@@ -1011,6 +1019,39 @@ impl TypeMatch {
 					Ok(()) => Status::Success(()),
 					Err(existing) => Self::matches(ctx, sum, ty1, existing, pos, assoc_types),
 				}
+			}
+
+			(hir::TypeKind::GenericType { .. }, hir::TypeKind::GenericType { .. })
+				if ty1_ty == ty2_ty =>
+			{
+				Status::Success(())
+			}
+
+			// An associated type of a parameter.
+			(
+				hir::TypeKind::AssociatedType {
+					trait_ty: t1,
+					idx: i1,
+				},
+				hir::TypeKind::AssociatedType {
+					trait_ty: t2,
+					idx: i2,
+				},
+			) if i1 == i2
+				&& let (
+					hir::TypeKind::TraitFrom {
+						hidden: h1,
+						trait_ty: t1,
+					},
+					hir::TypeKind::TraitFrom {
+						hidden: h2,
+						trait_ty: t2,
+					},
+				) = (ctx.get(t1).kind, ctx.get(t2).kind)
+				&& crate::Bounds::same(ctx, h1, h2)
+				&& crate::Bounds::same(ctx, t1, t2) =>
+			{
+				Status::Success(())
 			}
 
 			(hir::TypeKind::DynTrait(t1), hir::TypeKind::DynTrait(t2)) => {
@@ -1166,29 +1207,18 @@ impl TypeMatch {
 
 
 	fn same_len(ctx: &Ctx, sum: &mut Summary, l1: hir::ExprId, l2: hir::ExprId) -> Status<bool> {
-		use hir::ExprKind::GenericExpr;
-
-		Status::Success(match (ctx.get(l1).kind, ctx.get(l2).kind) {
-			(
-				GenericExpr {
-					generic: g1,
-					idx: i1,
-				},
-				GenericExpr {
-					generic: g2,
-					idx: i2,
-				},
-			) => g1 == g2 && i1 == i2,
-			(GenericExpr { .. }, _) | (_, GenericExpr { .. }) => false,
-			_ => {
-				let mut len = |id: hir::ExprId| {
-					Evaluator::new(ctx.get_krate(id.cid()))
-						.eval(sum, id)?
-						.get_u64(sum)
-				};
-				len(l1)? == len(l2)?
-			}
-		})
+		if let (Some(l1), Some(l2)) = (crate::Count::of(ctx, l1), crate::Count::of(ctx, l2)) {
+			return Status::Success(l1 == l2);
+		}
+		if [l1, l2].iter().any(|&len| crate::GenericImpl::generic_in_expr(ctx, len).is_some()) {
+			return Status::Success(false);
+		}
+		let mut len = |id: hir::ExprId| {
+			Evaluator::new(ctx.get_krate(id.cid()))
+				.eval(sum, id)?
+				.get_u64(sum)
+		};
+		Status::Success(len(l1)? == len(l2)?)
 	}
 
 	pub fn match_fun(

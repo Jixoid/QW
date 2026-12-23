@@ -7,6 +7,8 @@
 // Copyright Kadir Aydın
 
 
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+use crate::slice;
 use crate::types::*;
 use crate::ops::*;
 use crate::cmp::*;
@@ -844,18 +846,6 @@ mod by_ref {
 		}
 	}
 
-	// A reference without a reference to take its address space from needs one on SPIR-V.
-	![cfg(not(arch = "gpu"))]
-	generic<T> {
-		impl &[T] {
-			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^T, len: usize) -> &[T];
-		}
-
-		impl &uniq [T] {
-			![lang = "fn::slice::from_raw"] pub fun from_raw(ptr: ^mut T, len: usize) -> &uniq [T];
-		}
-	}
-
 	impl str {
 		![lang = "fn::str::len"] pub fun len(&self) -> usize;
 		![lang = "fn::str::ptr"] pub fun ptr(&self) -> ^u8;
@@ -875,16 +865,16 @@ mod by_ref {
 		impl [T] {
 			pub fun slice_from(&self, start: usize) -> &[T] {
 				if start >= self.len() {
-					ret unsafe { &[T]::from_raw(self.ptr(), 0) };
+					ret unsafe { slice::from_raw::<T>(self.ptr(), 0) };
 				}
-				unsafe { &[T]::from_raw(self[start].& as ^T, self.len() - start) }
+				unsafe { slice::from_raw::<T>(self[start].& as ^T, self.len() - start) }
 			}
 
 			pub fun slice_from_mut(&uniq self, start: usize) -> &uniq [T] {
 				if start >= self.len() {
-					ret unsafe { &uniq [T]::from_raw(self.mut_ptr(), 0) };
+					ret unsafe { slice::from_raw_uniq::<T>(self.mut_ptr(), 0) };
 				}
-				unsafe { &uniq [T]::from_raw(self[start].&uniq as ^mut T, self.len() - start) }
+				unsafe { slice::from_raw_uniq::<T>(self[start].&uniq as ^mut T, self.len() - start) }
 			}
 		}
 	}

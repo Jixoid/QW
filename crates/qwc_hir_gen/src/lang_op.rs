@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, LangNs, PushOkApi, Span};
 use qwc_string_interner::Sid;
 
-use crate::{AtomicLow, Ctx, Derive, Infer, TypeMatch, VariantLow};
+use crate::{AtomicLow, Ctx, Derive, Infer, OpUse, TypeMatch, VariantLow};
 
 
 /// An operator on literal operands whose trait is checked once inference fixes their type.
@@ -1344,14 +1344,9 @@ impl LangOp {
 				continue;
 			};
 
-			let found = match check.args.get(1) {
-				Some(&rhs) => {
-					Infer::lookup_method_with_trait(ctx, sum, trait_ty, lhs, rhs, check.method, check.pos)
-				}
-				None => {
-					Infer::lookup_method_with_trait_unary(ctx, sum, trait_ty, lhs, check.method, check.pos)
-				}
-			};
+			let rhs = check.args.get(1).copied();
+			let (sid, pos) = (check.method, check.pos);
+			let found = Infer::lookup_op(ctx, sum, trait_ty, lhs, rhs, sid, OpUse::Value, pos);
 
 			if found.is_fail() {
 				send_err!(

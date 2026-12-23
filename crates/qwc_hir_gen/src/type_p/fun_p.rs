@@ -65,7 +65,19 @@ pub fn low_fun(
 		);
 	}
 
-	let self_kind = self_kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
+	let self_kind = match (self_kind, ctx.cmap.receivers.last()) {
+		(Some(id), Some(&Some(recv))) => {
+			if !matches!(ctx.src.get(id).kind, ast::TypeKind::SelfT) {
+				let pos = ctx.src.get(id).pos;
+				ret_err!(
+					sum,
+					Message::error(OPEN_RECEIVER_IS_WRITTEN_SELF, Label::new_pos(pos))
+				);
+			}
+			Some(recv)
+		}
+		(self_kind, _) => self_kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?,
+	};
 
 	// Push `(param_name, param_ty)` so return-type `@param` / `@(a, b)` lifetimes resolve and
 	// verify that each named parameter actually carries a reference.

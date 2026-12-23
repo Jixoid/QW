@@ -71,6 +71,7 @@ The QW compiler is designed around four foundational principles:
 - **HIR Lowering (`qwc_hir_gen`):** Converts the AST into the typed `hir::Krate`, including monomorphization (`specialize.rs`) and compile-time constant evaluation (`qwc_comptime`).
 - **Type Checking:** Validates function signatures, enforces type compatibility on expressions (including union-find + zonking for literal inference), resolves method calls, and checks trait compliance for `impl` blocks.
 - **Type Casting (`as`):** Validates scalar conversions and interface upcasting.
+- **Trait queries (`bounds.rs`):** `Bounds::implements` answers whether a type implements a trait, from the impls of the crate, its `derive`s and its dependencies, generic ones included, and from the `reqs` of a type parameter. Super-trait checks, `&dyn` casts, `reqs` and `Copy` all ask it. In a generic body a method of a requirement is an `ExprKind::TraitMethod`; specialization replaces it with the method of the impl. Later stages look impls up by exact type, so `Bounds::materialize` pushes an `Impl` item for each generic instance that has a `Drop` or `Copy` impl or is cast to `&dyn`.
 - **Export Resolution (`qwc_resolve::ExportMap`):** Determines the visibility of all top-level items (Internal, Export, Import).
 - **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`.
 

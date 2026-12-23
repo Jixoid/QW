@@ -127,6 +127,7 @@ impl SymbLow {
 				type_ty,
 				trait_ty,
 				methods,
+				..
 			} => {
 				Self::low_impl(ctx, sum, it, type_ty, trait_ty, methods)?;
 				None
@@ -676,37 +677,20 @@ impl SymbLow {
 			return Success(symb_id);
 		}
 
-		fn find_impl_in_ns(
-			src: &hir::Krate,
-			rng: hir::ItemRng,
-			struct_ty: hir::TypeId,
-			iface_ty: hir::TypeId,
-		) -> Option<(hir::ItemId, hir::ItemRng)> {
-			for id in src.extra_get(rng) {
-				let it = src.get(id);
-				match it.kind {
-					hir::ItemKind::Impl {
-						type_ty: s,
-						trait_ty: Some(i),
-						methods,
-					} if s == struct_ty && i == iface_ty => return Some((id, methods)),
-					hir::ItemKind::NameSpace { rng: sub_rng } => {
-						if let Some(found) = find_impl_in_ns(src, sub_rng, struct_ty, iface_ty) {
-							return Some(found);
-						}
-					}
-					_ => {}
-				}
-			}
-			None
-		}
-
-		let root = ctx.src.root().unwrap();
-		let hir::ItemKind::RootNS { rng } = ctx.src.get(root).kind else {
-			unreachable!()
-		};
-
-		if let Some((id, methods)) = find_impl_in_ns(ctx.src, rng, struct_ty, iface_ty) {
+		let found = ctx
+			.src
+			.impl_items()
+			.into_iter()
+			.find_map(|id| match ctx.src.get(id).kind {
+				hir::ItemKind::Impl {
+					type_ty: s,
+					trait_ty: Some(i),
+					methods,
+					..
+				} if s == struct_ty && i == iface_ty => Some((id, methods)),
+				_ => None,
+			});
+		if let Some((id, methods)) = found {
 			let it = ctx.src.get(id);
 			Self::low_impl(ctx, sum, it, struct_ty, Some(iface_ty), methods)?;
 			return Success(
@@ -733,6 +717,7 @@ impl SymbLow {
 					type_ty: s,
 					trait_ty: Some(i),
 					methods,
+					..
 				} = dep_krate.get(impl_id).kind
 					&& s == struct_ty
 					&& i == iface_ty

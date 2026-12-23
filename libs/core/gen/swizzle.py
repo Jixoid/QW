@@ -30,7 +30,7 @@ use super::*;
 
 for n in (2, 3, 4):
 	out.append('')
-	out.append('generic<T> {')
+	out.append('generic<T> reqs T: Copy {')
 	out.append(f'\timpl vec{n}<T> {{')
 	for names in NAMES:
 		if names != FIELDS:

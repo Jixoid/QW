@@ -202,6 +202,18 @@ pub fn explain(code: String) {
 		println!("Parenthesized SAM syntax requires a trait with exactly one abstract method.");
 	} else if SAM_RECEIVER_MISMATCH.code().unwrap() == code {
 		println!("The receiver written in parenthesized SAM syntax (`&`, `&uniq`, `&?uniq`, `self`) is not compatible with the trait method's `self` parameter.");
+	} else if IMPL_FOR_A_REFERENCE_X.code().unwrap() == code {
+		println!("`impl &T` is not allowed. Write `impl T` and take `&self` or `&uniq self`; for a trait whose receiver is open, `impl T: Add(&self, T)`. A slice works the same way: `impl [T]`.");
+	} else if OPEN_RECEIVER_IS_WRITTEN_SELF.code().unwrap() == code {
+		println!("In `generic<self, Rhs> {{ trait Add {{ fun add(self, rhs: Rhs); }} }}`, `self` stands for the receiver each impl chooses: `Add(self, T)`, `Add(&self, T)` or `Add(&uniq self, T)`.");
+	} else if OPEN_RECEIVER_NEEDS_ONE_METHOD.code().unwrap() == code {
+		println!("An impl chooses the receiver by the signature of the one method of the trait, so a trait in a `generic<self>` block has exactly one.");
+	} else if RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS.code().unwrap() == code {
+		println!("The `self` parameter of a `generic<self>` block is the receiver of a trait method. Move other items out of the block.");
+	} else if SAM_RECEIVER_IS_MISSING.code().unwrap() == code {
+		println!("`Trait(receiver, Args)` repeats the receiver of the method. Leave it out only when the method has no `self`.");
+	} else if UNSIZED_X_CANNOT_BE_SELF.code().unwrap() == code {
+		println!("`[T]`, `str` and `dyn Trait` only exist behind a reference, so their methods take `&self` or `&uniq self`.");
 	} else if POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE.code().unwrap() == code {
 		println!("Taking a `&?uniq` reference requires a mutable place (`var` / `&uniq`) or a place derived from a `&?uniq` reference.");
 	} else if INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128.code().unwrap() == code {

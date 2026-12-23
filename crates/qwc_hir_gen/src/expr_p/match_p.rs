@@ -36,10 +36,18 @@ impl Pat {
 	}
 }
 
-/// A place inside a value kept in a hidden local: payloads, tuple fields and array elements.
+#[derive(Copy, Clone)]
+pub enum Root {
+	/// A value kept in a hidden local.
+	Local(u32),
+	/// A place that evaluates to itself every time, looked at where it is.
+	Expr(hir::ExprId),
+}
+
+/// A place inside another: payloads, tuple fields and array elements.
 #[derive(Clone)]
 pub struct Place {
-	pub local: u32,
+	pub root: Root,
 	pub steps: Vec<Step>,
 }
 
@@ -65,9 +73,11 @@ impl MatchLow {
 	) -> Status<hir::ExprId> {
 		let scrut = ExprLow::low(ctx, fctx, sum, cond)?;
 		let scrut_ty = ctx.resolve_infer(ctx.cre.get(scrut).ety);
-		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), scrut_ty, it.pos);
+		// Looking at a place does not move out of it; only a binding does.
+		let hidden = (!Self::is_path(ctx, scrut))
+			.then(|| ctx.loc.insert_hidden(ctx.sin.sid_core(), scrut_ty, it.pos));
 		let root = Place {
-			local,
+			root: hidden.map_or(Root::Expr(scrut), Root::Local),
 			steps: vec![],
 		};
 
@@ -129,6 +139,15 @@ impl MatchLow {
 			});
 		}
 
+		let Some(local) = hidden else {
+			let stmt = ctx.cre.extra::<hir::Expr>(&[]);
+			return Success(Self::expr(
+				ctx,
+				hir::ExprKind::Block { stmt, expr: chain },
+				it.pos,
+				ety,
+			));
+		};
 		let init = hir::Expr {
 			kind: hir::ExprKind::Let { local, init: scrut },
 			category: ExprCategory::RValue,
@@ -145,6 +164,19 @@ impl MatchLow {
 			ety,
 		}
 		.push_ok(ctx.cre)
+	}
+
+	fn is_path(ctx: &Ctx, id: hir::ExprId) -> bool {
+		match ctx.cre.get(id).kind {
+			hir::ExprKind::LocalRef(_) => true,
+			hir::ExprKind::GlobalRef(item) => {
+				matches!(ctx.get(item).kind, hir::ItemKind::Variable { .. })
+			}
+			hir::ExprKind::Field { target, .. } | hir::ExprKind::Deref(target, false) => {
+				Self::is_path(ctx, target)
+			}
+			_ => false,
+		}
 	}
 
 	/// The test of one arm and its body with the bindings in front.
@@ -407,14 +439,16 @@ impl MatchLow {
 	}
 
 	pub fn place(ctx: &mut Ctx, place: &Place, pos: Span) -> hir::ExprId {
-		let local_ty = ctx.loc.get_local(place.local).ty;
-		let mut cur = hir::Expr {
-			kind: hir::ExprKind::LocalRef(place.local),
-			category: ExprCategory::lvalue(false),
-			pos,
-			ety: local_ty,
-		}
-		.push(ctx.cre);
+		let mut cur = match place.root {
+			Root::Local(local) => hir::Expr {
+				kind: hir::ExprKind::LocalRef(local),
+				category: ExprCategory::lvalue(false),
+				pos,
+				ety: ctx.loc.get_local(local).ty,
+			}
+			.push(ctx.cre),
+			Root::Expr(expr) => expr,
+		};
 
 		for &step in &place.steps {
 			let cur_ty = ctx.cre.get(cur).ety;
@@ -477,7 +511,7 @@ impl Place {
 		let mut steps = self.steps.clone();
 		steps.push(step);
 		Self {
-			local: self.local,
+			root: self.root,
 			steps,
 		}
 	}

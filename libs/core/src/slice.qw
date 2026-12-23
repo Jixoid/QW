@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// A reference without a reference to take its address space from needs one on SPIR-V.
+generic<T> {
+	/// The `len` elements from `ptr` on.
+	![lang = "fn::slice::from_raw"]
+	pub fun from_raw(ptr: ^T, len: usize) -> &[T];
+
+	/// The `len` elements from `ptr` on, borrowed `&uniq`.
+	![lang = "fn::slice::from_raw"]
+	pub fun from_raw_uniq(ptr: ^mut T, len: usize) -> &uniq [T];
+}

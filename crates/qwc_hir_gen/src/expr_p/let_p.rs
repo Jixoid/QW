@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
-use super::match_p::{MatchLow, Place, Step};
+use super::match_p::{MatchLow, Place, Root, Step};
 use crate::Ctx;
 
 
@@ -54,7 +54,7 @@ impl LetPattern {
 			lets: vec![hidden],
 		};
 		let root = Place {
-			local,
+			root: Root::Local(local),
 			steps: vec![],
 		};
 		this.bind(ctx, sum, patt, &root, ty)?;

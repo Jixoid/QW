@@ -15,7 +15,8 @@ use qwc_diagnostic::{
 use qwc_hir as hir;
 use qwc_lir::{self as lir, PushOkApi, Value};
 use qwc_mir as hmir;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeMap;
 
 use crate::{
 	AtomicLow, Ctx, ExprLow, SymbLow,
@@ -75,27 +76,9 @@ pub fn low_mir_body(
 		}
 	}
 
-	// 3. Allocate runtime `bool` drop flags for any local with a conditional `Drop`.
+	// 3. Allocate runtime `bool` drop flags for what is moved on some paths only.
 	let bool_ty = ctx.tin.ty_bool();
-	let mut drop_flags: FxHashMap<u32, Value> = FxHashMap::default();
-	for bb in &body.blocks {
-		for stmt in &bb.stmts {
-			if let hmir::StatementKind::Drop {
-				place,
-				conditional: true,
-			} = &stmt.kind
-				&& place.is_local()
-			{
-				let lidx = place.local.0;
-				drop_flags.entry(lidx).or_insert_with(|| {
-					let slot = fbld.build_alloca(bool_ty);
-					let init = lidx < body.param_count;
-					fbld.build_store(slot, bool_ty, Value::Const(lir::Const::Bool(init)));
-					slot
-				});
-			}
-		}
-	}
+	let flags = DropFlags::new(&mut fbld, body, bool_ty);
 
 	// 4. Lower every MIR basic block in order.
 	for (bi, bb) in body.blocks.iter().enumerate() {
@@ -127,50 +110,32 @@ pub fn low_mir_body(
 				| hmir::StatementKind::Nop => {}
 
 				hmir::StatementKind::Drop { place, conditional } => {
-					if let Some(&flag_slot) = place
+					let whole = place
 						.is_local()
-						.then(|| drop_flags.get(&place.local.0))
-						.flatten()
-					{
-						if *conditional {
-							let flag = fbld.build_load(flag_slot, bool_ty);
-							let drop_bb = fbld.create_block();
-							let cont_bb = fbld.create_block();
-							fbld.terminate(RawTerminator::Branch {
-								cond: flag,
-								then_bb: drop_bb,
-								else_bb: cont_bb,
-							});
-							fbld.switch_to(drop_bb);
-							fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
-							let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
-							emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
-							if !fbld.is_current_terminated() {
-								fbld.terminate(RawTerminator::Jump(cont_bb));
-							}
-							fbld.switch_to(cont_bb);
-						} else {
-							fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
-							let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
-							emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
-						}
-					} else {
-						let (ptr, hty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, place)?;
-						emit_drop_place(ctx, sum, &mut fbld, ptr, hty)?;
+						.then(|| flags.whole.get(&place.local.0))
+						.flatten();
+					let cont_bb = match whole {
+						Some(&flag) if *conditional => Some(flags.enter(&mut fbld, flag)),
+						_ => None,
+					};
+					if let Some(&flag) = whole {
+						flags.set(&mut fbld, flag, false);
+					}
+					emit_drop_local(ctx, sum, &mut fbld, &local_hir_tys, &flags, place)?;
+					if let Some(cont_bb) = cont_bb {
+						DropFlags::leave(&mut fbld, cont_bb);
 					}
 				}
 
 				hmir::StatementKind::Assign { place, rvalue } => {
 					let val = eval_rvalue(ctx, sum, &mut fbld, &local_hir_tys, rvalue)?;
-					clear_moved_rvalue_flags(&mut fbld, &drop_flags, bool_ty, rvalue);
+					flags.clear_rvalue(&mut fbld, rvalue);
 
 					if let Some(v) = val {
 						store_place(ctx, sum, &mut fbld, &local_hir_tys, &local_lir_tys, place, v)?;
 					}
-					if place.is_local()
-						&& let Some(&flag_slot) = drop_flags.get(&place.local.0)
-					{
-						fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(true)));
+					if place.is_local() {
+						flags.init(&mut fbld, place.local.0);
 					}
 				}
 			}
@@ -191,7 +156,7 @@ pub fn low_mir_body(
 			} => {
 				let cond = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, discr)?
 					.unwrap_or(Value::Const(lir::Const::Bool(false)));
-				clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, discr);
+				flags.clear(&mut fbld, discr);
 				fbld.terminate(RawTerminator::Branch {
 					cond,
 					then_bb: bb_handles[then_bb.0 as usize],
@@ -219,7 +184,7 @@ pub fn low_mir_body(
 								eval_operand(ctx, sum, &mut fbld, &local_hir_tys, a)?
 									.unwrap_or(Value::Const(lir::Const::Unit)),
 							);
-							clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, a);
+							flags.clear(&mut fbld, a);
 						}
 						let this_ty = operand_hir_ty(ctx, &local_hir_tys, &args[0]);
 						let res = emit_iface_call(
@@ -230,12 +195,12 @@ pub fn low_mir_body(
 					}
 					_ => {
 						let callee_val = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, callee)?.unwrap();
-						clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, callee);
+						flags.clear(&mut fbld, callee);
 						let mut call_args = Vec::with_capacity(args.len());
 						for a in args {
 							let v = eval_operand(ctx, sum, &mut fbld, &local_hir_tys, a)?
 								.unwrap_or(Value::Const(lir::Const::Unit));
-							clear_moved_operand_flag(&mut fbld, &drop_flags, bool_ty, a);
+							flags.clear(&mut fbld, a);
 							call_args.push(v.push(ctx.cre));
 						}
 						let args_rng = ctx.cre.extra(&call_args);
@@ -251,10 +216,8 @@ pub fn low_mir_body(
 
 				if let (Some(d), Some(v)) = (dest, ret_val) {
 					store_place(ctx, sum, &mut fbld, &local_hir_tys, &local_lir_tys, d, v)?;
-					if d.is_local()
-						&& let Some(&flag_slot) = drop_flags.get(&d.local.0)
-					{
-						fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(true)));
+					if d.is_local() {
+						flags.init(&mut fbld, d.local.0);
 					}
 				}
 
@@ -295,41 +258,190 @@ fn is_zst_hir(ctx: &Ctx, ty: hir::TypeId) -> bool {
 	matches!(ctx.get(ty).kind, hir::TypeKind::Unit | hir::TypeKind::Never)
 }
 
-fn clear_moved_operand_flag(
-	fbld: &mut FunBuilder,
-	drop_flags: &FxHashMap<u32, Value>,
+/// Runtime flags that tell whether a local, or a field moved out of it, still holds its value.
+struct DropFlags {
 	bool_ty: lir::TypeId,
-	op: &hmir::Operand,
-) {
-	if let hmir::Operand::Move(p) = op
-		&& p.is_local()
-		&& let Some(&flag_slot) = drop_flags.get(&p.local.0)
-	{
-		fbld.build_store(flag_slot, bool_ty, Value::Const(lir::Const::Bool(false)));
+	whole: FxHashMap<u32, Value>,
+	fields: BTreeMap<(u32, u32), Value>,
+}
+
+impl DropFlags {
+	fn new(fbld: &mut FunBuilder, body: &hmir::Body, bool_ty: lir::TypeId) -> Self {
+		let mut this = Self {
+			bool_ty,
+			whole: FxHashMap::default(),
+			fields: BTreeMap::new(),
+		};
+
+		let mut dropped = FxHashSet::default();
+		for stmt in body.blocks.iter().flat_map(|bb| &bb.stmts) {
+			if let hmir::StatementKind::Drop { place, conditional } = &stmt.kind
+				&& place.is_local()
+			{
+				let local = place.local.0;
+				dropped.insert(local);
+				if *conditional && !this.whole.contains_key(&local) {
+					let flag = this.alloc(fbld, local < body.param_count);
+					this.whole.insert(local, flag);
+				}
+			}
+		}
+
+		let mut moved = vec![];
+		for bb in &body.blocks {
+			for stmt in &bb.stmts {
+				if let hmir::StatementKind::Assign { rvalue, .. } = &stmt.kind {
+					moved.extend(Self::operands(rvalue));
+				}
+			}
+			match &bb.term.kind {
+				hmir::TerminatorKind::Switch { discr, .. } => moved.push(discr),
+				hmir::TerminatorKind::Call { args, .. } => moved.extend(args),
+				_ => {}
+			}
+		}
+		for op in moved {
+			if let Some((local, Some(field))) = Self::moved_part(op)
+				&& dropped.contains(&local)
+				&& !this.fields.contains_key(&(local, field))
+			{
+				let flag = this.alloc(fbld, local < body.param_count);
+				this.fields.insert((local, field), flag);
+			}
+		}
+		this
+	}
+
+	fn alloc(&self, fbld: &mut FunBuilder, init: bool) -> Value {
+		let flag = fbld.build_alloca(self.bool_ty);
+		self.set(fbld, flag, init);
+		flag
+	}
+
+	fn set(&self, fbld: &mut FunBuilder, flag: Value, val: bool) {
+		fbld.build_store(flag, self.bool_ty, Value::Const(lir::Const::Bool(val)));
+	}
+
+	/// The local `op` moves out of, and the field if the rest of the local stays.
+	fn moved_part(op: &hmir::Operand) -> Option<(u32, Option<u32>)> {
+		let hmir::Operand::Move(place) = op else {
+			return None;
+		};
+		if place.proj.contains(&hmir::Projection::Deref) {
+			return None;
+		}
+		let field = match place.proj.first() {
+			Some(&hmir::Projection::Field(field)) => Some(field),
+			_ => None,
+		};
+		Some((place.local.0, field))
+	}
+
+	fn operands(rvalue: &hmir::Rvalue) -> Vec<&hmir::Operand> {
+		match rvalue {
+			hmir::Rvalue::Use(op) | hmir::Rvalue::Unary { op, .. } | hmir::Rvalue::Cast { op, .. } => {
+				vec![op]
+			}
+			hmir::Rvalue::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+			hmir::Rvalue::Aggregate { operands, .. } | hmir::Rvalue::Op { ops: operands, .. } => {
+				operands.iter().collect()
+			}
+			hmir::Rvalue::Ref { .. } | hmir::Rvalue::Reborrow { .. } => vec![],
+		}
+	}
+
+	/// `local` got a value.
+	fn init(&self, fbld: &mut FunBuilder, local: u32) {
+		let fields = self.fields.range((local, 0)..=(local, u32::MAX));
+		for flag in self.whole.get(&local).into_iter().chain(fields.map(|(_, flag)| flag)) {
+			self.set(fbld, *flag, true);
+		}
+	}
+
+	/// `op` was moved, if it is a move.
+	fn clear(&self, fbld: &mut FunBuilder, op: &hmir::Operand) {
+		let flag = match Self::moved_part(op) {
+			Some((local, None)) => self.whole.get(&local),
+			Some((local, Some(field))) => self.fields.get(&(local, field)),
+			None => None,
+		};
+		if let Some(&flag) = flag {
+			self.set(fbld, flag, false);
+		}
+	}
+
+	fn clear_rvalue(&self, fbld: &mut FunBuilder, rvalue: &hmir::Rvalue) {
+		for op in Self::operands(rvalue) {
+			self.clear(fbld, op);
+		}
+	}
+
+	/// Starts the code that runs only if `flag` is set; `leave` ends it.
+	fn enter(&self, fbld: &mut FunBuilder, flag: Value) -> BlockHandle {
+		let cond = fbld.build_load(flag, self.bool_ty);
+		let drop_bb = fbld.create_block();
+		let cont_bb = fbld.create_block();
+		fbld.terminate(RawTerminator::Branch {
+			cond,
+			then_bb: drop_bb,
+			else_bb: cont_bb,
+		});
+		fbld.switch_to(drop_bb);
+		cont_bb
+	}
+
+	fn leave(fbld: &mut FunBuilder, cont_bb: BlockHandle) {
+		if !fbld.is_current_terminated() {
+			fbld.terminate(RawTerminator::Jump(cont_bb));
+		}
+		fbld.switch_to(cont_bb);
 	}
 }
 
-fn clear_moved_rvalue_flags(
+/// Drops `place`; a local that fields were moved out of is dropped field by field.
+fn emit_drop_local(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
 	fbld: &mut FunBuilder,
-	drop_flags: &FxHashMap<u32, Value>,
-	bool_ty: lir::TypeId,
-	rv: &hmir::Rvalue,
-) {
-	match rv {
-		hmir::Rvalue::Use(op) | hmir::Rvalue::Unary { op, .. } | hmir::Rvalue::Cast { op, .. } => {
-			clear_moved_operand_flag(fbld, drop_flags, bool_ty, op);
-		}
-		hmir::Rvalue::Binary { lhs, rhs, .. } => {
-			clear_moved_operand_flag(fbld, drop_flags, bool_ty, lhs);
-			clear_moved_operand_flag(fbld, drop_flags, bool_ty, rhs);
-		}
-		hmir::Rvalue::Aggregate { operands, .. } | hmir::Rvalue::Op { ops: operands, .. } => {
-			for op in operands {
-				clear_moved_operand_flag(fbld, drop_flags, bool_ty, op);
-			}
-		}
-		hmir::Rvalue::Ref { .. } | hmir::Rvalue::Reborrow { .. } => {}
+	local_hir_tys: &[hir::TypeId],
+	flags: &DropFlags,
+	place: &hmir::Place,
+) -> Status<()> {
+	let local = place.local.0;
+	let partial = place.is_local()
+		&& flags
+			.fields
+			.range((local, 0)..=(local, u32::MAX))
+			.next()
+			.is_some();
+	if !partial {
+		let (ptr, hty) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
+		return emit_drop_place(ctx, sum, fbld, ptr, hty);
 	}
+
+	let ty = local_hir_tys[local as usize];
+	let count = match ctx.get(ty).kind {
+		hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => fields.count(),
+		hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. } => elems.count(),
+		_ => 0,
+	};
+	for field in 0..count {
+		let mut part = place.clone();
+		part.proj.push(hmir::Projection::Field(field));
+		if !type_needs_drop(ctx, place_hir_ty(ctx, local_hir_tys, &part)) {
+			continue;
+		}
+		let cont_bb = flags
+			.fields
+			.get(&(local, field))
+			.map(|&flag| flags.enter(fbld, flag));
+		let (ptr, hty) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, &part)?;
+		emit_drop_place(ctx, sum, fbld, ptr, hty)?;
+		if let Some(cont_bb) = cont_bb {
+			DropFlags::leave(fbld, cont_bb);
+		}
+	}
+	Success(())
 }
 
 /// Emits runtime `Drop::drop(self)` calls for `hir_ty` stored at `place_ptr`.
@@ -347,17 +459,7 @@ fn emit_drop_place(
 
 	// 1. Direct `impl T: Drop` -> call `Drop::drop(val)`.
 	if let Some(path) = ty_node.path() {
-		let drop_item = mir_krate.drop_fns.get(&path).copied().or_else(|| {
-			if let hir::DefPath::Spec { origin, .. } = *ctx.get(path) {
-				let orig_path = match origin {
-					hir::SpecOrigin::Item(id) => Some(ctx.get(id).path),
-					hir::SpecOrigin::Type(id) => ctx.get(id).path(),
-				};
-				orig_path.and_then(|p| mir_krate.drop_fns.get(&p).copied())
-			} else {
-				None
-			}
-		});
+		let drop_item = mir_krate.drop_fns.get(&path).copied();
 		if let Some(drop_fn_id) = drop_item {
 			let lir_ty = TypeLow::low(ctx, sum, hir_ty)?;
 			let val = if is_zst_hir(ctx, hir_ty) {
@@ -544,20 +646,11 @@ fn type_needs_drop_inner(
 		return false;
 	};
 	let ty_node = *ctx.get(hir_ty);
-	if let Some(path) = ty_node.path() {
-		let has_drop = mir_krate.drop_fns.contains_key(&path)
-			|| if let hir::DefPath::Spec { origin, .. } = *ctx.get(path) {
-				let orig_path = match origin {
-					hir::SpecOrigin::Item(id) => Some(ctx.get(id).path),
-					hir::SpecOrigin::Type(id) => ctx.get(id).path(),
-				};
-				orig_path.is_some_and(|p| mir_krate.drop_fns.contains_key(&p))
-			} else {
-				false
-			};
-		if has_drop {
-			return true;
-		}
+	if ty_node
+		.path()
+		.is_some_and(|path| mir_krate.drop_fns.contains_key(&path))
+	{
+		return true;
 	}
 	match ty_node.kind {
 		hir::TypeKind::Array(elem, _) | hir::TypeKind::Range(elem) => {

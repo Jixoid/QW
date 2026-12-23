@@ -120,48 +120,56 @@ impl TypeParser {
 		.push_ok(cre)
 	}
 
+	/// The arguments of `Name<...>` after the `<`, with the closing `>`. A `>` inside a value
+	/// needs braces.
+	pub fn read_spec_args(ctx: &mut Ctx) -> Status<AnyRng> {
+		ctx!(ctx => cre, sin, far, lex, sum, side);
+		lex.split_token(sum)?;
+		if lex.peek(sum)?.kind() == WK::Gt {
+			lex.bump(sum)?;
+			return Success(AnyRng::empty());
+		}
+
+		let mut args = vec![];
+
+		loop {
+			let arg = match lex.peek_k(sum)? {
+				(WK::String | WK::Number | WK::BraceL, _) => {
+					let ctx = ctx!(cre, sin, far, lex, sum, side);
+					ExprParser::rest_read_expr(ctx, ExprRestriction::NO_GT)?.to_any()
+				}
+
+				_ => TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?.to_any(),
+			};
+
+			args.push(arg);
+
+			lex.split_token(sum)?;
+
+			match lex.get_k(sum)? {
+				(WK::Comma, _) => {
+					lex.split_token(sum)?;
+					if lex.peek(sum)?.kind() == WK::Gt {
+						lex.bump(sum)?;
+						break;
+					}
+				}
+
+				(WK::Gt, _) => break,
+
+				(_, c) => c.panic_kind2(sum, WK::Comma, WK::Gt)?,
+			}
+		}
+
+		Success(cre.extra_any(&args))
+	}
+
 	fn post_specialize(ctx: &mut Ctx, lhs: TypeId) -> Status<TypeId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let _ = lex.get(sum)?;
 		let start = cre.get(lhs).pos;
 
-		lex.split_token(sum)?;
-		let args = if lex.peek(sum)?.kind() == WK::Gt {
-			lex.bump(sum)?;
-			AnyRng::empty()
-		} else {
-			let mut args = vec![];
-
-			loop {
-				let arg = match lex.peek_k(sum)? {
-					(WK::String | WK::Number | WK::BraceL, _) => {
-						ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?.to_any()
-					}
-
-					_ => TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?.to_any(),
-				};
-
-				args.push(arg);
-
-				lex.split_token(sum)?;
-
-				match lex.get_k(sum)? {
-					(WK::Comma, _) => {
-						lex.split_token(sum)?;
-						if lex.peek(sum)?.kind() == WK::Gt {
-							lex.bump(sum)?;
-							break;
-						}
-					}
-
-					(WK::Gt, _) => break,
-
-					(_, c) => c.panic_kind2(sum, WK::Comma, WK::Gt)?,
-				}
-			}
-
-			cre.extra_any(&args)
-		};
+		let args = Self::read_spec_args(ctx!(cre, sin, far, lex, sum, side))?;
 
 
 		// Post

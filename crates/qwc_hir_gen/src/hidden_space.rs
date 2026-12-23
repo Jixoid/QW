@@ -62,6 +62,7 @@ impl HiddenSpace {
 			kind: hir::ItemKind::GenericNS {
 				rng: hir::Rng::empty(ctx.cre.cid()),
 				args: hir::Rng::empty(ctx.cre.cid()),
+				reqs: hir::Rng::empty(ctx.cre.cid()),
 			},
 			path: ctx.path,
 			vis: hir::ItemVis::Private,
@@ -94,7 +95,11 @@ impl HiddenSpace {
 
 		let rng = ctx.cre.extra(&[item]);
 		let args = ctx.cre.extra(&sig.params);
-		ctx.cre.get_mut(sig.generic).kind = hir::ItemKind::GenericNS { rng, args };
+		ctx.cre.get_mut(sig.generic).kind = hir::ItemKind::GenericNS {
+			rng,
+			args,
+			reqs: hir::Rng::empty(ctx.cre.cid()),
+		};
 		ctx.cre.get_mut(item).attr |= hir::ItemAttr::Template;
 	}
 

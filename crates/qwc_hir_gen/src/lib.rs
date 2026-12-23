@@ -9,6 +9,7 @@
 
 
 mod atomic;
+mod bounds;
 mod dialect_p;
 mod expr_p;
 mod generic_impl;
@@ -22,17 +23,18 @@ mod specialize;
 mod ty_interner;
 mod type_p;
 
-use specialize::Specialization;
+use specialize::{Count, Specialization};
 use hidden_space::HiddenSpace;
 use generic_impl::GenericImpl;
 use lang_op::LangOp;
 use atomic::AtomicLow;
+use bounds::{Bounds, ReqCheck};
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{LangVariant, TypeLow, TypeMatch},
 	expr_p::{ExprLow, VariantLow},
 	item_p::{Derive, ItemLow},
-	infer_p::Infer,
+	infer_p::{Infer, OpUse},
 };
 
 pub use hgen::HGen;

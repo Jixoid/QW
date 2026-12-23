@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use crate::{TypeLow, Ctx, type_p::helper};
+use crate::{Ctx, ItemLow, Specialization, TypeLow, type_p::helper};
 use qwc_ast as ast;
 use qwc_diagnostic::{
 	CollectOrErrors, Label, Message,
@@ -74,6 +74,31 @@ pub fn low_trait(
 	.push(ctx.cre);
 
 
+	let block = ctx.lscp.parent.filter(|p| p.kind() == ast::id::NodeKind::Item);
+	let receiver = match block.map(ast::ItemId::from_any) {
+		Some(block) if matches!(ctx.src.get(block).kind, ast::ItemKind::Generic { .. }) => {
+			let generic = ItemLow::generic_header(ctx, sum, block)?;
+			Specialization::has_receiver(ctx, generic)
+				.then(|| ctx.tin.ty_generic_type(ctx.cre, generic, 0))
+		}
+		_ => None,
+	};
+	if receiver.is_some() {
+		let methods = ctx
+			.src
+			.extra_get(fields)
+			.filter(|&id| matches!(ctx.src.get(id).kind, ast::FieldKind::Fun { .. }))
+			.count();
+		if methods != 1 {
+			let pos = ctx.src.get(block.map(ast::ItemId::from_any).unwrap()).pos;
+			ret_err!(
+				sum,
+				Message::error(OPEN_RECEIVER_NEEDS_ONE_METHOD, Label::new_pos(pos))
+			);
+		}
+	}
+
+	ctx.cmap.receivers.push(receiver);
 	ctx.cmap.current_trait.push(dummy_me);
 	ctx.cmap.self_ty.push(
 		hir::Type {
@@ -141,6 +166,7 @@ pub fn low_trait(
 
 	ctx.cmap.self_ty.pop();
 	ctx.cmap.current_trait.pop();
+	ctx.cmap.receivers.pop();
 
 
 	let (methods, types) = fields?;

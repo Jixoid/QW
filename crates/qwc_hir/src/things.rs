@@ -24,4 +24,10 @@ pub enum Thing {
 	NamedConst(Sid, Const),
 	/// A case of a variant: its name, its payload and the `case::` key it is bound to.
 	Case(Sid, TypeId, Option<LangKey>),
+	/// `reqs ty: trait_ty`; `types` are the associated types the requirement fixes, by name.
+	Require {
+		ty: TypeId,
+		trait_ty: TypeId,
+		types: crate::ThingRng,
+	},
 }

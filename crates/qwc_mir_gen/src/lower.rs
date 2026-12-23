@@ -41,13 +41,17 @@ pub fn lower_item(
 				lower_item(cre, deps, ty_info, sin, out, sub, in_generic);
 			}
 		}
-		ItemKind::GenericNS { .. } => {
-			// Generic templates are not lowered; their specialized instances are.
+		// A template is lowered to be checked; code comes from its instances.
+		ItemKind::GenericNS { rng, .. } => {
+			for sub in cre.extra_get(rng) {
+				lower_item(cre, deps, ty_info, sin, out, sub, in_generic);
+			}
 		}
 		ItemKind::Impl {
 			type_ty,
 			trait_ty,
 			methods,
+			..
 		} => {
 			if !in_generic {
 				let linear_impl_self = if trait_ty.is_none()
@@ -85,6 +89,58 @@ pub fn lower_item(
 		}
 		ItemKind::Using { .. } | ItemKind::Variable { .. } | ItemKind::Function { expr: None, .. } => {}
 	}
+}
+
+/// Lowers the instances of generic items whose arguments are all known.
+pub fn lower_instances(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	sin: &StrInterner,
+	out: &mut qwc_mir::Krate,
+) {
+	let mut linear_methods = rustc_hash::FxHashMap::default();
+	for krate in deps.iter().chain([cre]) {
+		for id in krate.impl_items() {
+			if let ItemKind::Impl {
+				type_ty,
+				trait_ty: None,
+				methods,
+				..
+			} = krate.get(id).kind
+				&& krate_of(cre, deps, type_ty.cid())
+					.get(type_ty)
+					.attr
+					.contains(hir::TypeAttr::Linear)
+			{
+				linear_methods.extend(krate.extra_get(methods).map(|m| (m, type_ty)));
+			}
+		}
+	}
+
+	for id in cre.ids::<hir::Item>() {
+		let path = cre.get(id).path;
+		if matches!(cre.get(id).kind, ItemKind::Function { .. })
+			&& matches!(cre.get(path), hir::DefPath::Spec { .. })
+			&& !crate::ty_info::mentions_param(cre, deps, path)
+		{
+			let linear_self = linear_methods.get(&origin_item(cre, id)).copied();
+			lower_item_with_impl(cre, deps, ty_info, sin, out, id, false, linear_self);
+		}
+	}
+}
+
+/// The function written in the source that `id` is an instance of.
+fn origin_item(cre: &hir::Krate, mut id: ItemId) -> ItemId {
+	while id.cid() == cre.cid()
+		&& let hir::DefPath::Spec {
+			origin: hir::SpecOrigin::Item(origin),
+			..
+		} = *cre.get(cre.get(id).path)
+	{
+		id = origin;
+	}
+	id
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -209,7 +265,7 @@ fn lower_fn(
 		}
 	}
 
-	let is_drop_fn = ty_info.is_drop_fn(item_id);
+	let is_drop_fn = ty_info.is_drop_fn(origin_item(cre, item_id));
 	let mut bld = MirBuilder::new(
 		item_id,
 		name,
@@ -446,6 +502,7 @@ fn lower_call_arg(
 	if let Some(exp) = expected_ty
 		&& let TypeKind::Ref {
 			ism: exp_ism,
+			poly_mut: exp_poly,
 			view: exp_view,
 			..
 		} = ty_kind(cre, deps, exp)
@@ -454,7 +511,7 @@ fn lower_call_arg(
 		} = ty_kind(cre, deps, e.ety)
 	{
 		// Coercing `&uniq T` -> `&T` (shared) or narrowing `&uniq T`/`&T`/`&{...} T` -> `&{...} T`:
-		let needs_shared_reborrow = !exp_ism && !exp_view.is_partial() && have_ism;
+		let needs_shared_reborrow = !exp_ism && !exp_poly && !exp_view.is_partial() && have_ism;
 		let needs_partial_reborrow = exp_view.is_partial();
 		if (needs_shared_reborrow || needs_partial_reborrow)
 			&& let Some(place) = lower_place(cre, deps, ty_info, bld, id)
@@ -562,6 +619,7 @@ fn lower_expr(
 		| ExprKind::Const(hir::Const::F64(..))
 		| ExprKind::Const(hir::Const::F128(..))
 		| ExprKind::GlobalRef(..)
+		| ExprKind::TraitMethod { .. }
 		| ExprKind::TypeOf { .. }
 		| ExprKind::SizeOf(..)
 		| ExprKind::AlignOf(..)

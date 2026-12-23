@@ -35,6 +35,12 @@ pub struct Message {
 }
 
 impl Message {
+	/// Whether both report the same code at the same place.
+	pub fn is_repeat_of(&self, other: &Self) -> bool {
+		self.message.code == other.message.code
+			&& self.labels.first().map(|l| l.span) == other.labels.first().map(|l| l.span)
+	}
+
 	pub fn fatal(msg: impl Into<CodedString>) -> Self {
 		let bt = Backtrace::new();
 		let str = format!("\n{}", ICE::bt(bt));

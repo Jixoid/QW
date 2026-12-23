@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{AnyRng, Expr, ExprId, ExprKind, IdentSave, PushOkApi, Thing, ThingKind};
+use qwc_ast::{Expr, ExprId, ExprKind, IdentSave, PushOkApi, Thing, ThingKind};
 use qwc_diagnostic::{
 	ret_err, Label, Message,
 	Status::{self, Success},
@@ -194,43 +194,7 @@ pub fn post_specialize(
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	lex.get(sum)?;
 
-	lex.split_token(sum)?;
-	let args = if lex.peek(sum)?.kind() == WK::Gt {
-		lex.bump(sum)?;
-		AnyRng::empty()
-	} else {
-		let mut args = vec![];
-
-		loop {
-			let arg = match lex.peek_k(sum)? {
-				(WK::String | WK::Number | WK::BraceL, _) => {
-					ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?.to_any()
-				}
-
-				_ => TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?.to_any(),
-			};
-
-			args.push(arg);
-
-			lex.split_token(sum)?;
-
-			match lex.get_k(sum)? {
-				(WK::Comma, _) => {
-					lex.split_token(sum)?;
-					if lex.peek(sum)?.kind() == WK::Gt {
-						lex.bump(sum)?;
-						break;
-					}
-				}
-
-				(WK::Gt, _) => break,
-
-				(_, c) => c.panic_kind2(sum, WK::Comma, WK::Gt)?,
-			}
-		}
-
-		cre.extra_any(&args)
-	};
+	let args = TypeParser::read_spec_args(ctx!(cre, sin, far, lex, sum, side))?;
 
 
 	// Post

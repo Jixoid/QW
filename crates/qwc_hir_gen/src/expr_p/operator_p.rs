@@ -23,7 +23,7 @@ use rustc_hash::FxHashMap;
 
 use super::helper;
 use super::named_p::NamedArgs;
-use crate::{Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer};
+use crate::{Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer, OpUse};
 
 
 // Binary
@@ -223,7 +223,7 @@ fn low_trait_op(
 	}
 	fix_literal_lhs(ctx, sum, op_trt, sid, lhs, rhs, pos)?;
 
-	let (op_fun, op_ret) = Infer::lookup_method_with_trait(ctx, sum, op_trt, lhs, rhs, sid, pos)
+	let (op_fun, op_ret) = Infer::lookup_op(ctx, sum, op_trt, lhs, Some(rhs), sid, OpUse::Value, pos)
 		.map_err(|| {
 			send_err!(
 				sum,
@@ -247,10 +247,7 @@ fn low_trait_op(
 	}
 
 	let op_fun_ty = ctx.cre.get(op_fun).ety;
-	let hir::TypeKind::Fun {
-		self_kind, args, ..
-	} = ctx.get(op_fun_ty).kind
-	else {
+	let hir::TypeKind::Fun { args, .. } = ctx.get(op_fun_ty).kind else {
 		unreachable!()
 	};
 	let param_ty = ctx.extra_get(args).next().map(|id| {
@@ -260,7 +257,7 @@ fn low_trait_op(
 		ty
 	});
 
-	let lhs_arg = by_param(ctx, self_kind, lhs, pos);
+	let lhs_arg = op_self(ctx, sum, op_fun, lhs, pos)?;
 	let rhs_arg = by_param(ctx, param_ty, rhs, pos);
 
 	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[lhs_arg, rhs_arg], pos)?;
@@ -314,13 +311,107 @@ fn fix_literal_lhs(
 			..*ctx.cre.get(lhs)
 		}
 		.push(ctx.cre);
-		let found =
-			Infer::lookup_method_with_trait(ctx, &mut Summary::new(), op_trt, probe, rhs, sid, pos);
+		let scratch = &mut Summary::new();
+		let found = Infer::lookup_op(ctx, scratch, op_trt, probe, Some(rhs), sid, OpUse::Value, pos);
 		if found.is_success() {
 			return TypeMatch::matches(ctx, sum, ty, lhs_ety, pos, None);
 		}
 	}
 	Success(())
+}
+
+/// `this` as the operator method `op_fun` takes it: by value, or borrowed.
+pub fn op_self(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	op_fun: hir::ExprId,
+	this: hir::ExprId,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let hir::TypeKind::Fun {
+		self_kind: Some(recv),
+		..
+	} = ctx.get(ctx.cre.get(op_fun).ety).kind
+	else {
+		return Success(this);
+	};
+	let hir::TypeKind::Ref { kind: of, ism, .. } = ctx.get(recv).kind else {
+		return Success(this);
+	};
+
+	let mut this = this;
+	let mut this_ty = ctx.resolve_infer(ctx.cre.get(this).ety);
+	let of_ref = matches!(ctx.get(of).kind, hir::TypeKind::Ref { .. });
+
+	// Through a reference: the reference itself, or its target borrowed again.
+	if let hir::ExprKind::Deref(inner, _) = ctx.cre.get(this).kind
+		&& let inner_ty = ctx.resolve_infer(ctx.cre.get(inner).ety)
+		&& matches!(ctx.get(inner_ty).kind, hir::TypeKind::Ref { ism: have, .. } if have == ism)
+	{
+		return Success(inner);
+	}
+	if !of_ref
+		&& let hir::TypeKind::Ref {
+			kind, ism: have, ..
+		} = ctx.get(this_ty).kind
+	{
+		if have == ism {
+			return Success(this);
+		}
+		this = hir::Expr {
+			kind: hir::ExprKind::Deref(this, ctx.cmap.volatile_level > 0),
+			category: ExprCategory::lvalue(have),
+			pos: ctx.cre.get(this).pos,
+			ety: kind,
+		}
+		.push(ctx.cre);
+		this_ty = kind;
+	}
+
+	if ism {
+		if let Some(place) = super::ImmPlace::to_mut(ctx, sum, this)? {
+			this = place;
+		}
+		let msg = match ctx.cre.get(this).category {
+			ExprCategory::LValueMut => None,
+			ExprCategory::LValueImm => Some(CANNOT_ASSIGN_IMMUTABLE),
+			ExprCategory::RValue => Some(CANNOT_ASSIGN_RVALUE),
+		};
+		if let Some(msg) = msg {
+			ret_err!(sum, Message::error(msg, Label::new_pos(pos)));
+		}
+	}
+
+	let ety = HiddenSpace::ref_ty(ctx, this, this_ty, ism);
+	hir::Expr {
+		kind: hir::ExprKind::Ref(this, ism),
+		category: ExprCategory::RValue,
+		pos: ctx.cre.get(this).pos,
+		ety,
+	}
+	.push_ok(ctx.cre)
+}
+
+/// `&` of what the reference `this` refers to.
+fn reborrow_shared(ctx: &mut Ctx, this: hir::ExprId) -> hir::ExprId {
+	let it = *ctx.cre.get(this);
+	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(it.ety).kind else {
+		return this;
+	};
+	let place = hir::Expr {
+		kind: hir::ExprKind::Deref(this, false),
+		category: ExprCategory::lvalue(ism),
+		pos: it.pos,
+		ety: kind,
+	}
+	.push(ctx.cre);
+	hir::Expr {
+		kind: hir::ExprKind::Ref(place, false),
+		category: ExprCategory::RValue,
+		pos: it.pos,
+		ety: ctx.tin.ty_ref(ctx.cre, kind, false, None),
+	}
+	.push(ctx.cre)
 }
 
 /// `arg`, referenced if the parameter takes a reference.
@@ -823,90 +914,109 @@ pub fn index_place(
 		.push(ctx.cre)
 	};
 
-	let (lookup_target, self_arg) = match ctx.get(target_ety).kind {
+	let this = match ctx.get(target_ety).kind {
 		hir::TypeKind::Ref {
 			kind: inner, ism, ..
-		} => {
-			if want_mut && !ism {
-				ret_err!(
-					sum,
-					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
-				);
-			}
-			let deref_target = hir::Expr {
-				kind: hir::ExprKind::Deref(target, ctx.cmap.volatile_level > 0),
-				category: if ism {
-					ExprCategory::LValueMut
-				} else {
-					ExprCategory::LValueImm
-				},
-				pos: ctx.cre.get(target).pos,
-				ety: inner,
-			}
-			.push(ctx.cre);
-			(deref_target, target)
+		} => hir::Expr {
+			kind: hir::ExprKind::Deref(target, ctx.cmap.volatile_level > 0),
+			category: ExprCategory::lvalue(ism),
+			pos: ctx.cre.get(target).pos,
+			ety: inner,
 		}
-		_ => {
-			if want_mut {
-				match target_cat {
-					ExprCategory::LValueMut => {}
-					ExprCategory::LValueImm => {
-						ret_err!(
-							sum,
-							Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
-						);
-					}
-					ExprCategory::RValue => {
-						ret_err!(
-							sum,
-							Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(pos))
-						);
-					}
-				}
-			}
-			let self_ref_ty = HiddenSpace::ref_ty(ctx, target, target_ety, want_mut);
-			let self_ref = hir::Expr {
-				kind: hir::ExprKind::Ref(target, want_mut),
-				category: ExprCategory::RValue,
-				pos: ctx.cre.get(target).pos,
-				ety: self_ref_ty,
-			}
-			.push(ctx.cre);
-			(target, self_ref)
-		}
+		.push(ctx.cre),
+		_ => target,
 	};
+	if want_mut {
+		check_mut(ctx, sum, this, pos)?;
+	}
 
 	let op_trt = ctx.lang_trait(sum, LangKey::TraitIndex, pos)?;
 	let op_sid = ctx.sin.sid_index();
 
 	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait(ctx, sum, op_trt, lookup_target, idx_expr, op_sid, pos)
-			.map_err(|| {
-				send_err!(
-					sum,
-					Message::error(
-						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-							"trait",
-							&format!(
-								"{}<{}>",
-								ctx.type_name(sum, op_trt),
-								ctx.type_name(sum, ctx.cre.get(idx_expr).ety)
-							),
-							&ctx.type_name(sum, ctx.cre.get(lookup_target).ety),
-						]),
-						Label::new_pos(pos)
-					)
-				)
-			})?;
+		lookup_place_op(ctx, sum, op_trt, this, Some(idx_expr), op_sid, want_mut, pos)?;
+	let self_arg = op_self(ctx, sum, op_fun, this, pos)?;
+	let imm = super::ImmPlace::Index {
+		target: source,
+		args: arg_ids.to_vec(),
+		pos,
+	};
+	place_call(ctx, sum, (op_fun, op_ret), &[self_arg, idx_expr], imm, want_mut, pos)
+}
 
-	let (op_fun, op_ret) =
-		HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_arg, idx_expr], pos)?;
-	let op_ret = instantiate_poly_mut(ctx, op_ret, want_mut, false);
-	let call_args = ctx.cre.extra(&[self_arg, idx_expr]);
-	let call_expr = hir::Expr {
+/// Reports a place that cannot be written.
+pub fn check_mut(ctx: &Ctx, sum: &mut Summary, place: hir::ExprId, pos: Span) -> Status<()> {
+	match ctx.cre.get(place).category {
+		ExprCategory::LValueMut => Success(()),
+		ExprCategory::LValueImm => ret_err!(
+			sum,
+			Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
+		),
+		ExprCategory::RValue => ret_err!(
+			sum,
+			Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(pos))
+		),
+	}
+}
+
+/// The method of `Index` or `Deref` for a place in `this`.
+#[allow(clippy::too_many_arguments)]
+pub fn lookup_place_op(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	op_trt: hir::TypeId,
+	this: hir::ExprId,
+	arg: Option<hir::ExprId>,
+	sid: Sid,
+	want_mut: bool,
+	pos: Span,
+) -> Status<(hir::ExprId, hir::TypeId)> {
+	if let Success(found) = Infer::lookup_op(ctx, sum, op_trt, this, arg, sid, OpUse::place(want_mut), pos)
+	{
+		return Success(found);
+	}
+	if want_mut
+		&& Infer::lookup_op(ctx, &mut Summary::new(), op_trt, this, arg, sid, OpUse::Read, pos).is_success()
+	{
+		ret_err!(
+			sum,
+			Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
+		);
+	}
+
+	let mut name = ctx.type_name(sum, op_trt);
+	if let Some(arg) = arg {
+		name = format!("{name}<{}>", ctx.type_name(sum, ctx.cre.get(arg).ety));
+	}
+	ret_err!(
+		sum,
+		Message::error(
+			X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+				"trait",
+				&name,
+				&ctx.type_name(sum, ctx.cre.get(this).ety),
+			]),
+			Label::new_pos(pos)
+		)
+	)
+}
+
+/// The call of a method of `Index` or `Deref`: the place it refers to when it returns a
+/// reference, else the value.
+pub fn place_call(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	(op_fun, op_ret): (hir::ExprId, hir::TypeId),
+	args: &[hir::ExprId],
+	imm: super::ImmPlace,
+	want_mut: bool,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, args, pos)?;
+	let call = hir::Expr {
 		kind: hir::ExprKind::Call {
 			callee: op_fun,
-			args: call_args,
+			args: ctx.cre.extra(args),
 		},
 		category: ExprCategory::RValue,
 		pos,
@@ -914,47 +1024,25 @@ pub fn index_place(
 	}
 	.push(ctx.cre);
 
-	// Unwrap `&Output` / `&uniq Output` returned by `index`
-	let (out_ty, out_cat) = match ctx.get(op_ret).kind {
-		hir::TypeKind::Ref { kind, ism, .. } => {
-			if want_mut && !ism {
-				ret_err!(
-					sum,
-					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
-				);
-			}
-			(
-				kind,
-				if ism {
-					ExprCategory::LValueMut
-				} else {
-					ExprCategory::LValueImm
-				},
-			)
+	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(op_ret).kind else {
+		if want_mut {
+			check_mut(ctx, sum, call, pos)?;
 		}
-		_ => (op_ret, ExprCategory::RValue),
+		return Success(call);
 	};
-
-	if matches!(ctx.get(op_ret).kind, hir::TypeKind::Ref { .. }) {
-		let place = hir::Expr {
-			kind: hir::ExprKind::Deref(call_expr, ctx.cmap.volatile_level > 0),
-			category: out_cat,
-			pos,
-			ety: out_ty,
-		}
-		.push(ctx.cre);
-		if !want_mut {
-			let imm = super::ImmPlace::Index {
-				target: source,
-				args: arg_ids.to_vec(),
-				pos,
-			};
-			ctx.cmap.imm_places.insert(place, imm);
-		}
-		Success(place)
-	} else {
-		Success(call_expr)
+	let place = hir::Expr {
+		kind: hir::ExprKind::Deref(call, ctx.cmap.volatile_level > 0),
+		category: ExprCategory::lvalue(ism),
+		pos,
+		ety: kind,
 	}
+	.push(ctx.cre);
+	if want_mut {
+		check_mut(ctx, sum, place, pos)?;
+	} else {
+		ctx.cmap.imm_places.insert(place, imm);
+	}
+	Success(place)
 }
 
 pub fn low_call(
@@ -984,7 +1072,7 @@ pub fn call_with(
 
 	// Dynamic dispatch on `&Iface` / `&mut Iface`
 	if let hir::ExprKind::BoundIfaceMethod {
-		this,
+		mut this,
 		iface_ty,
 		method_idx,
 		fn_ty,
@@ -1034,6 +1122,8 @@ pub fn call_with(
 						Label::new_pos(ctx.cre.get(this).pos)
 					)
 				);
+			} else if have_mut && !need_mut {
+				this = reborrow_shared(ctx, this);
 			}
 		}
 

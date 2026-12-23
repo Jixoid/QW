@@ -38,6 +38,7 @@ impl MirGen {
 
 		if let Some(root) = hir_cre.root() {
 			lower::lower_item(hir_cre, deps, &ty_info, sin, &mut mir_cre, root, false);
+			lower::lower_instances(hir_cre, deps, &ty_info, sin, &mut mir_cre);
 		}
 
 		(mir_cre, ty_info, sum)

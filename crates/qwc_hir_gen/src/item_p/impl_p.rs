@@ -12,7 +12,7 @@ use itertools::Itertools;
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
-	CollectOrErrors, StatusApi, StatusApi2, Summary,
+	CollectOrErrors, StatusApi, Summary,
 	msg::*,
 	ret_err, send_err,
 };
@@ -35,6 +35,7 @@ pub fn low_impl(
 ) -> Status<hir::ItemId> {
 	let ast_type_ty = type_ty;
 	let type_ty = TypeLow::low(ctx, sum, type_ty)?;
+	let ast_trait_ty = trait_ty;
 	let trait_pos = trait_ty.map(|id| ctx.src.get(id).pos);
 	let trait_ty = trait_ty.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
 
@@ -68,6 +69,7 @@ pub fn low_impl(
 			type_ty,
 			trait_ty,
 			methods: ctx.cre.extra(empty_items),
+			types: hir::Rng::empty(ctx.cre.cid()),
 		},
 		path: impl_path,
 		vis,
@@ -95,6 +97,26 @@ pub fn low_impl(
 					let res = ItemLow::prep_fun_field(ctx, sum, fid, fit, kind, blok);
 					ctx.cmap.self_ty.pop();
 					let (method_item, hir_kind, loc, fctx) = res?;
+					let unsized_self = matches!(
+						ctx.get(type_ty).kind,
+						hir::TypeKind::Slice(_) | hir::TypeKind::Str | hir::TypeKind::DynTrait(_)
+					);
+					if unsized_self
+						&& let hir::ItemKind::Function { kind, .. } = ctx.get(method_item).kind
+						&& let hir::TypeKind::Fun {
+							self_kind: Some(this),
+							..
+						} = ctx.get(kind).kind
+						&& !matches!(ctx.get(this).kind, hir::TypeKind::Ref { .. })
+					{
+						ret_err!(
+							sum,
+							Message::error(
+								UNSIZED_X_CANNOT_BE_SELF.args(&[&ctx.type_name(sum, type_ty)]),
+								Label::new_pos(fit.pos)
+							)
+						);
+					}
 					if trait_ty.is_some() && ctx.cre.get(method_item).vis == hir::ItemVis::Private {
 						ctx.cre.get_mut(method_item).vis = hir::ItemVis::Public(hir::SymVis::Internal);
 					}
@@ -129,7 +151,7 @@ pub fn low_impl(
 		}
 	}
 
-	let methods = if let Some(trait_ty) = trait_ty {
+	let (methods, types) = if let Some(trait_ty) = trait_ty {
 		low_impl_validate(
 			ctx,
 			sum,
@@ -142,14 +164,32 @@ pub fn low_impl(
 		)?
 	} else {
 		let ids = method_ids.into_iter().map(|(_, id, ..)| id).collect_vec();
-		ctx.cre.extra(&ids)
+		(ctx.cre.extra(&ids), hir::Rng::empty(ctx.cre.cid()))
 	};
 
+	// `impl T: Add(self, T) -> R` says what the associated type `add` returns is.
+	let returned = trait_ty
+		.and_then(|trait_ty| crate::Bounds::returned_assoc(ctx, trait_ty))
+		.and_then(|idx| ctx.extra_get(types).nth(idx as usize));
+	if let Some(ast_trait) = ast_trait_ty
+		&& let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(ast_trait).kind
+		&& let Some(id) = returned
+		&& let hir::Thing::NamedType(_, found) = *ctx.get(id)
+	{
+		ctx.cmap.self_ty.push(type_ty);
+		let want = TypeLow::low(ctx, sum, ret);
+		ctx.cmap.self_ty.pop();
+		TypeMatch::matches(ctx, sum, want?, found, ctx.src.get(ret).pos, None)?;
+	}
+
 	if let hir::ItemKind::Impl {
-		methods: ref mut m, ..
-	} = ctx.cre.get_mut(impl_item).kind
+		methods: m,
+		types: t,
+		..
+	} = &mut ctx.cre.get_mut(impl_item).kind
 	{
 		*m = methods;
+		*t = types;
 	}
 
 	if let Some(container) = ctx.scp.get(&id.to_any()).and_then(|scope| scope.parent)
@@ -186,7 +226,7 @@ fn low_impl_validate(
 	trait_span: Span,
 	implemented_methods: Vec<(Ident, hir::ItemId, ast::TypeId, Span)>,
 	implemented_types: Vec<(Ident, hir::TypeId, Span)>,
-) -> Status<hir::ItemRng> {
+) -> Status<(hir::ItemRng, hir::ThingRng)> {
 	let (trait_methods, trait_types, trait_reqs) = match ctx.get(trait_ty).kind {
 		hir::TypeKind::ItemTrait {
 			methods,
@@ -214,10 +254,8 @@ fn low_impl_validate(
 		),
 	};
 
-	let krate = ctx.get_krate(trait_ty.cid());
-
 	if let Some(reqs) = trait_reqs {
-		for req in ctx.extra_get(reqs) {
+		for req in ctx.extra_get(reqs).collect_vec() {
 			match ctx.get(req).kind {
 				hir::TypeKind::ItemTrait { .. } => {}
 
@@ -238,36 +276,25 @@ fn low_impl_validate(
 				),
 			};
 
-			let derived = ctx.cmap.derived_impls.iter().any(|&id| {
-				matches!(
-					ctx.get(id).kind,
-					hir::ItemKind::Impl { type_ty: t, trait_ty: Some(r), .. } if t == type_ty && r == req
-				)
-			});
-			ctx
-				.type_impls
-				.get(&type_ty)
-				.and_then(|tms| tms.traits.get(&req).map(|_| ()))
-				.or(derived.then_some(()))
-				.status()
-				.map_err(|| {
-					send_err!(
-						sum,
-						Message::error(
-							X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-								"trait",
-								&ctx.type_name(sum, req),
-								&ctx.type_name(sum, type_ty)
-							]),
-							Label::new_pos(impl_span)
-						)
+			if !crate::Bounds::implements(ctx, sum, type_ty, req) {
+				ret_err!(
+					sum,
+					Message::error(
+						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+							"trait",
+							&ctx.type_name(sum, req),
+							&ctx.type_name(sum, type_ty)
+						]),
+						Label::new_pos(impl_span)
 					)
-				})?;
+				);
+			}
 		}
 	};
 
 
 	// Expected List
+	let krate = ctx.get_krate(trait_ty.cid());
 	let expected_methods = krate
 		.extra_get(trait_methods)
 		.map(|id| {
@@ -446,5 +473,11 @@ fn low_impl_validate(
 		ordered_ids.push(*method_id);
 	}
 
-	Status::Success(ctx.cre.extra(&ordered_ids))
+	let types = expected_types
+		.iter()
+		.flatten()
+		.map(|(name, _)| hir::Thing::NamedType(*name, impl_types_map[name].1).push(ctx.cre))
+		.collect_vec();
+
+	Status::Success((ctx.cre.extra(&ordered_ids), ctx.cre.extra(&types)))
 }

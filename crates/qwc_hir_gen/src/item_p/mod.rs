@@ -50,8 +50,8 @@ impl ItemLow {
 				Some(ns_p::low_module(ctx, sum, id, it, rng)?)
 			}
 
-			ast::ItemKind::Generic { ctn: rng, reqs, .. } => {
-				Some(ns_p::low_generic(ctx, sum, id, rng, reqs)?)
+			ast::ItemKind::Generic { ctn: rng, .. } => {
+				Some(ns_p::low_generic(ctx, sum, id, rng)?)
 			}
 
 			// Symbols

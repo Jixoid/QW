@@ -393,6 +393,28 @@ pub const SIMD_INVALID_OP: CodedMsg = CodedMsg::new(
 );
 pub const REPEATED_VALUE_IS_NOT_COPY: CodedMsg =
 	CodedMsg::new(0x0094, "a repeated value must be `Copy`");
+pub const IMPL_FOR_A_REFERENCE_X: CodedMsg = CodedMsg::new(
+	0x0095,
+	"an impl cannot be for the reference `{}`; write it for the type and take `&self` or `&uniq self`",
+);
+pub const OPEN_RECEIVER_IS_WRITTEN_SELF: CodedMsg = CodedMsg::new(
+	0x0096,
+	"the receiver of a trait in a `generic<self>` block is written `self`; each impl chooses it",
+);
+pub const OPEN_RECEIVER_NEEDS_ONE_METHOD: CodedMsg = CodedMsg::new(
+	0x0097,
+	"a trait in a `generic<self>` block has exactly one method",
+);
+pub const RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS: CodedMsg =
+	CodedMsg::new(0x0098, "a `generic<self>` block can only hold traits");
+pub const SAM_RECEIVER_IS_MISSING: CodedMsg = CodedMsg::new(
+	0x0099,
+	"the receiver is missing: write `{}` first between the parentheses of `{}`",
+);
+pub const UNSIZED_X_CANNOT_BE_SELF: CodedMsg = CodedMsg::new(
+	0x009a,
+	"`{}` has no size, so a method cannot take it as `self`; use `&self` or `&uniq self`",
+);
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

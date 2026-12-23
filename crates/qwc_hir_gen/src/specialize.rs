@@ -13,10 +13,12 @@ use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_comptime::{Evaluator, GetConst};
 use qwc_hir::{self as hir, Layout, PushOkApi, TypeAttr};
 use qwc_ast as ast;
+use rustc_hash::FxHashMap;
 
 use crate::{
-	Ctx, ExprLow, FunCtx, HiddenSpace, TypeLow,
+	Bounds, Ctx, ExprLow, FunCtx, HiddenSpace, ReqCheck, TypeLow,
 	infer_lit::{PendingFloatLit, PendingIntLit},
+	generic_impl::GenericImpl,
 	type_p::TypeMatch,
 };
 
@@ -74,6 +76,15 @@ impl<'a> Specialization<'a> {
 		})
 	}
 
+	/// Whether the first parameter is `self`: the receiver of the traits of the block, given as
+	/// `Self`, `&Self` or `&uniq Self`.
+	pub fn has_receiver(ctx: &Ctx, generic: hir::ItemId) -> bool {
+		matches!(
+			Self::params(ctx, generic).first(),
+			Some(hir::Thing::DefaultType(name, _)) if *name == ctx.sin.sid_self()
+		)
+	}
+
 	pub fn all_defaulted(ctx: &Ctx, generic: hir::ItemId) -> bool {
 		let params = Self::params(ctx, generic);
 		!params.is_empty()
@@ -90,7 +101,15 @@ impl<'a> Specialization<'a> {
 		received: &[ast::AnyId],
 		pos: Span,
 	) -> Status<Vec<hir::AnyId>> {
-		let params = Self::params(ctx, generic);
+		let all_params = Self::params(ctx, generic);
+		let mut args = Vec::with_capacity(all_params.len());
+		// The receiver is not written between `<` and `>`; `Trait(&self, ...)` gives another one.
+		let params = if Self::has_receiver(ctx, generic) {
+			args.push(ctx.prims.ty_generic_self_type.to_any());
+			&all_params[1..]
+		} else {
+			&all_params[..]
+		};
 		let required = params
 			.iter()
 			.filter(|p| !matches!(p, hir::Thing::DefaultType(..)))
@@ -110,9 +129,7 @@ impl<'a> Specialization<'a> {
 			ret_err!(sum, Message::error(msg, Label::new_pos(pos)));
 		}
 
-		let mut args = Vec::with_capacity(params.len());
-
-		for (&param, &rec_id) in izip!(&params, received) {
+		for (&param, &rec_id) in izip!(params, received) {
 			let value_ty = match param {
 				hir::Thing::Name(_) | hir::Thing::DefaultType(..) => None,
 				hir::Thing::NamedType(_, ty) if ty == ctx.prims.ty_type => None,
@@ -178,6 +195,13 @@ impl<'a> Specialization<'a> {
 			args.push(ty.to_any());
 		}
 
+		if !Self::is_identity(ctx, generic, &args) {
+			ctx.cmap.req_checks.push(ReqCheck {
+				generic,
+				args: args.clone(),
+				pos,
+			});
+		}
 		Status::Success(args)
 	}
 
@@ -410,6 +434,15 @@ impl<'a> Specialization<'a> {
 
 			hir::TypeKind::AssociatedType { trait_ty, idx } => {
 				let trait_ty = self.sub_spec_type(ctx, sum, trait_ty);
+				if let hir::TypeKind::TraitFrom {
+					hidden,
+					trait_ty: of,
+				} = ctx.get(trait_ty).kind
+					&& let Some(ty) = Bounds::assoc(ctx, sum, hidden, of, idx)
+				{
+					ctx.cmap.cache_generic_type.insert(key, ty);
+					return ty;
+				}
 				hir::Type {
 					kind: hir::TypeKind::AssociatedType { trait_ty, idx },
 					layout: it.layout,
@@ -712,16 +745,32 @@ impl<'a> Specialization<'a> {
 					.into_iter()
 					.map(|x| self.sub_spec_expr(ctx, sum, x))
 					.collect();
-				let ety = t!(it.ety);
+				let mut ety = t!(it.ety);
 				if let Status::Success(Some(inlined)) =
 					crate::LangOp::inline_call(ctx, sum, callee, &args_vec, ety, it.pos)
 				{
 					return inlined;
 				}
-				K::Call {
-					callee,
-					args: ctx.cre.extra(&args_vec),
+				// The method of an impl may leave spaces open that the trait does not mention.
+				let callee = match HiddenSpace::op_call(ctx, sum, callee, ety, &args_vec, it.pos) {
+					Status::Success((callee, ret)) => {
+						ety = ret;
+						callee
+					}
+					Status::Fail => callee,
+				};
+				let new_id = hir::Expr {
+					kind: K::Call {
+						callee,
+						args: ctx.cre.extra(&args_vec),
+					},
+					category: it.category,
+					pos: it.pos,
+					ety,
 				}
+				.push(ctx.cre);
+				ctx.cmap.cache_generic_expr.insert(key, new_id);
+				return new_id;
 			}
 			K::Syscall { args } => K::Syscall { args: r!(args) },
 			K::Simd { op, vec_ty, args } => {
@@ -731,6 +780,42 @@ impl<'a> Specialization<'a> {
 					op,
 					vec_ty,
 					args: r!(args),
+				}
+			}
+			K::TraitMethod {
+				self_ty,
+				trait_ty,
+				idx,
+			} => {
+				let (self_ty, trait_ty) = (t!(self_ty), t!(trait_ty));
+				match Bounds::method(ctx, sum, self_ty, trait_ty, idx) {
+					Some(method) => {
+						let hir::ItemKind::Function { kind: ety, .. } = ctx.get(method).kind else {
+							unreachable!()
+						};
+						let new_id = hir::Expr {
+							kind: K::GlobalRef(method),
+							category: it.category,
+							pos: it.pos,
+							ety,
+						}
+						.push(ctx.cre);
+						ctx.cmap.cache_generic_expr.insert(key, new_id);
+						return new_id;
+					}
+					None => {
+						if GenericImpl::generic_in(ctx, self_ty).is_none() {
+							ctx
+								.cmap
+								.missing_methods
+								.push((self_ty, trait_ty, it.pos));
+						}
+						K::TraitMethod {
+							self_ty,
+							trait_ty,
+							idx,
+						}
+					}
 				}
 			}
 			K::BoundSelfMethod { callee, this } => K::BoundSelfMethod {
@@ -879,11 +964,17 @@ impl<'a> Specialization<'a> {
 				ref_of_expr,
 				ref_of_type,
 				target_iface,
-			} => K::CastToIfaceRef {
-				ref_of_expr: e!(ref_of_expr),
-				ref_of_type: t!(ref_of_type),
-				target_iface: t!(target_iface),
-			},
+			} => {
+				let (ref_of_type, target_iface) = (t!(ref_of_type), t!(target_iface));
+				if GenericImpl::generic_in(ctx, ref_of_type).is_none() {
+					Bounds::materialize(ctx, sum, ref_of_type, target_iface);
+				}
+				K::CastToIfaceRef {
+					ref_of_expr: e!(ref_of_expr),
+					ref_of_type,
+					target_iface,
+				}
+			}
 			K::CastToTrait { expr, target_trait } => K::CastToTrait {
 				expr: e!(expr),
 				target_trait: t!(target_trait),
@@ -1036,6 +1127,35 @@ impl<'a> Specialization<'a> {
 				return new_id;
 			}
 
+			hir::ItemKind::Impl {
+				type_ty,
+				trait_ty,
+				methods,
+				types,
+			} => {
+				let path = self.spec_path(ctx, sum, it.path, hir::SpecOrigin::Item(id));
+				let type_ty = self.sub_spec_type(ctx, sum, type_ty);
+				let trait_ty = trait_ty.map(|ty| self.sub_spec_type(ctx, sum, ty));
+				let methods = convert!(ctx, methods, |id| id, |&id| self.sub_spec_item(ctx, sum, id));
+				let types = convert!(ctx, types, |id| *ctx.get(id), |&thing| {
+					let hir::Thing::NamedType(name, ty) = thing else {
+						unreachable!()
+					};
+					hir::Thing::NamedType(name, self.sub_spec_type(ctx, sum, ty)).push(ctx.cre)
+				});
+				hir::Item {
+					kind: hir::ItemKind::Impl {
+						type_ty,
+						trait_ty,
+						methods,
+						types,
+					},
+					path,
+					..it
+				}
+				.push(ctx.cre)
+			}
+
 			_ => todo!("{it:#?}"),
 		};
 
@@ -1148,5 +1268,53 @@ pub(crate) fn const_arg(ctx: &Ctx, id: hir::ExprId) -> Option<hir::Const> {
 	match Evaluator::new(ctx.get_krate(id.cid())).eval(&mut scratch, id) {
 		Status::Success(c) => Some(c),
 		Status::Fail => None,
+	}
+}
+
+
+/// A count as a sum of products of value parameters, so that `N * 2` is `N + N`.
+#[derive(PartialEq, Eq)]
+pub struct Count(FxHashMap<Vec<(u32, hir::ItemId)>, i128>);
+
+impl Count {
+	pub fn of(ctx: &Ctx, id: hir::ExprId) -> Option<Self> {
+		use hir::{ExprKind::*, IntArithmeticOp as Op};
+
+		let terms = match ctx.get(id).kind {
+			GenericExpr { generic, idx } => FxHashMap::from_iter([(vec![(idx, generic)], 1)]),
+			IntArithmetic {
+				op: op @ (Op::Add | Op::Sub | Op::Mul),
+				lhs,
+				rhs,
+				..
+			} => {
+				let (Self(lhs), Self(rhs)) = (Self::of(ctx, lhs)?, Self::of(ctx, rhs)?);
+				let mut terms = FxHashMap::default();
+				let mut add = |key, val: i128| {
+					let sum = terms.entry(key).or_insert(0i128);
+					*sum = sum.checked_add(val)?;
+					Some(())
+				};
+				if op == Op::Mul {
+					for (a, x) in &lhs {
+						for (b, y) in &rhs {
+							let mut key = [&a[..], &b[..]].concat();
+							key.sort_by_key(|&(idx, _)| idx);
+							add(key, x.checked_mul(*y)?)?;
+						}
+					}
+				} else {
+					for (key, val) in lhs {
+						add(key, val)?;
+					}
+					for (key, val) in rhs {
+						add(key, if op == Op::Sub { -val } else { val })?;
+					}
+				}
+				terms
+			}
+			_ => FxHashMap::from_iter([(vec![], const_count(ctx, id)? as i128)]),
+		};
+		Some(Self(terms.into_iter().filter(|&(_, n)| n != 0).collect()))
 	}
 }

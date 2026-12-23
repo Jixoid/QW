@@ -17,8 +17,12 @@ use qwc_diagnostic::{
 	ret_err, send_err,
 };
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
+use qwc_string_interner::Sid;
 
-use crate::{Ctx, FunCtx, ExprLow, HiddenSpace, Infer, LangOp};
+use crate::{
+	Ctx, FunCtx, ExprLow, HiddenSpace, Infer, LangOp, OpUse,
+	expr_p::operator_p::{check_mut, lookup_place_op, op_self, place_call},
+};
 
 
 // Unary
@@ -41,9 +45,9 @@ pub fn low_unary(
 			view,
 		} => low_unary_ref(ctx, fctx, sum, it, id, ism, poly_mut, view),
 
-		Not => low_unary_not(ctx, fctx, sum, it, id),
+		Not => low_unary_op(ctx, fctx, sum, (LangKey::TraitNot, ctx.sin.sid_not()), it, id),
 
-		Neg => low_unary_neg(ctx, fctx, sum, it, id),
+		Neg => low_unary_op(ctx, fctx, sum, (LangKey::TraitNeg, ctx.sin.sid_neg()), it, id),
 		Poz => ExprLow::low(ctx, fctx, sum, id),
 
 		Unwrap => super::try_p::TryLow::unwrap(ctx, fctx, sum, it, id),
@@ -127,92 +131,15 @@ pub fn deref_place(
 	want_mut: bool,
 	pos: Span,
 ) -> Status<hir::ExprId> {
-	let val_ety = ctx.cre.get(val).ety;
-	// Trait lookup: Deref (`&?uniq self -> &?uniq Output`, or read-only `&self -> &Output`)
 	if want_mut {
-		match ctx.cre.get(val).category {
-			ExprCategory::LValueMut => {}
-			ExprCategory::LValueImm => {
-				ret_err!(
-					sum,
-					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
-				);
-			}
-			ExprCategory::RValue => {
-				ret_err!(
-					sum,
-					Message::error(CANNOT_ASSIGN_RVALUE, Label::new_pos(pos))
-				);
-			}
-		}
+		check_mut(ctx, sum, val, pos)?;
 	}
 	let op_trt = ctx.lang_trait(sum, LangKey::TraitDeref, pos)?;
 	let op_sid = ctx.sin.sid_deref();
-
-	let (op_fun, op_ret) = Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, pos)
-		.map_err(|| {
-			send_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"trait",
-						&ctx.type_name(sum, op_trt),
-						&ctx.type_name(sum, val_ety),
-					]),
-					Label::new_pos(pos)
-				)
-			)
-		})?;
-
-	let self_ref_ty = HiddenSpace::ref_ty(ctx, val, val_ety, want_mut);
-	let self_ref = hir::Expr {
-		kind: hir::ExprKind::Ref(val, want_mut),
-		category: ExprCategory::RValue,
-		pos,
-		ety: self_ref_ty,
-	}
-	.push(ctx.cre);
-
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_ref], pos)?;
-	let op_ret = super::operator_p::instantiate_poly_mut(ctx, op_ret, want_mut, false);
-	let call = hir::Expr {
-		kind: hir::ExprKind::Call {
-			callee: op_fun,
-			args: ctx.cre.extra(&[self_ref]),
-		},
-		category: ExprCategory::RValue,
-		pos,
-		ety: op_ret,
-	}
-	.push(ctx.cre);
-
-	// Unwrap the `&Output` / `&uniq Output` returned
-	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(op_ret).kind else {
-		return Success(call);
-	};
-	if want_mut && !ism {
-		ret_err!(
-			sum,
-			Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
-		);
-	}
-
-
-	// Post
-	let place = hir::Expr {
-		kind: hir::ExprKind::Deref(call, ctx.cmap.volatile_level > 0),
-		category: ExprCategory::lvalue(ism),
-		pos,
-		ety: kind,
-	}
-	.push(ctx.cre);
-	if !want_mut {
-		ctx
-			.cmap
-			.imm_places
-			.insert(place, super::ImmPlace::Deref { val, pos });
-	}
-	Success(place)
+	let (op_fun, op_ret) = lookup_place_op(ctx, sum, op_trt, val, None, op_sid, want_mut, pos)?;
+	let this = op_self(ctx, sum, op_fun, val, pos)?;
+	let imm = super::ImmPlace::Deref { val, pos };
+	place_call(ctx, sum, (op_fun, op_ret), &[this], imm, want_mut, pos)
 }
 
 fn place_is_poly_mut(ctx: &Ctx, mut expr: hir::ExprId) -> bool {
@@ -344,172 +271,47 @@ fn low_unary_ref(
 	.push_ok(ctx.cre)
 }
 
-fn low_unary_not(
+/// `-x` or `!x`, through the method `sid` of the trait bound to `key`.
+fn low_unary_op(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
 	sum: &mut Summary,
+	(key, sid): (LangKey, Sid),
 	it: &ast::Expr,
 	id: ast::ExprId,
 ) -> Status<hir::ExprId> {
 	let val = ExprLow::low(ctx, fctx, sum, id)?;
 	err_bypass!(ctx, it.pos, val);
 
-	let val_ety = ctx.cre.get(val).ety;
-
-	// Trait lookup: Not
-	let op_trt = ctx.lang_trait(sum, LangKey::TraitNot, it.pos)?;
-	let op_sid = ctx.sin.sid_not();
-
-	if let Some(expr) = LangOp::literal(ctx, op_trt, op_sid, &[val], |_, ty| ty, it.pos) {
+	let op_trt = ctx.lang_trait(sum, key, it.pos)?;
+	if let Some(expr) = LangOp::literal(ctx, op_trt, sid, &[val], |_, ty| ty, it.pos) {
 		return Success(expr);
 	}
 
-	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
+	let (op_fun, op_ret) = Infer::lookup_op(ctx, sum, op_trt, val, None, sid, OpUse::Value, it.pos)
+		.map_err(|| {
 			send_err!(
 				sum,
 				Message::error(
 					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
 						"trait",
 						&ctx.type_name(sum, op_trt),
-						&ctx.type_name(sum, val_ety),
+						&ctx.type_name(sum, ctx.cre.get(val).ety),
 					]),
 					Label::new_pos(it.pos)
 				)
 			)
 		})?;
-
 	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
 		return Success(expr);
 	}
 
-	let op_fun_ty = ctx.cre.get(op_fun).ety;
-	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
-		self_kind
-	} else {
-		None
-	};
-
-	let val_arg = match self_kind {
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, true),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, false),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		_ => val,
-	};
-
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
-	let args = ctx.cre.extra(&[val_arg]);
-
-
-	// Post
+	let this = op_self(ctx, sum, op_fun, val, it.pos)?;
+	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[this], it.pos)?;
 	hir::Expr {
 		kind: hir::ExprKind::Call {
 			callee: op_fun,
-			args,
-		},
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety: op_ret,
-	}
-	.push_ok(ctx.cre)
-}
-
-fn low_unary_neg(
-	ctx: &mut Ctx,
-	fctx: &FunCtx,
-	sum: &mut Summary,
-	it: &ast::Expr,
-	id: ast::ExprId,
-) -> Status<hir::ExprId> {
-	let val = ExprLow::low(ctx, fctx, sum, id)?;
-	err_bypass!(ctx, it.pos, val);
-
-	let val_ety = ctx.cre.get(val).ety;
-
-	// Trait lookup: Neg
-	let op_trt = ctx.lang_trait(sum, LangKey::TraitNeg, it.pos)?;
-	let op_sid = ctx.sin.sid_neg();
-
-	if let Some(expr) = LangOp::literal(ctx, op_trt, op_sid, &[val], |_, ty| ty, it.pos) {
-		return Success(expr);
-	}
-
-	let (op_fun, op_ret) =
-		Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, it.pos).map_err(|| {
-			send_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"trait",
-						&ctx.type_name(sum, op_trt),
-						&ctx.type_name(sum, val_ety),
-					]),
-					Label::new_pos(it.pos)
-				)
-			)
-		})?;
-
-	if let Some(expr) = LangOp::inline(ctx, sum, op_fun, &[val], op_ret, it.pos)? {
-		return Success(expr);
-	}
-
-	let op_fun_ty = ctx.cre.get(op_fun).ety;
-	let self_kind = if let hir::TypeKind::Fun { self_kind, .. } = ctx.get(op_fun_ty).kind {
-		self_kind
-	} else {
-		None
-	};
-
-	let val_arg = match self_kind {
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: true, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, true);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, true),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		Some(self_ty) if matches!(ctx.get(self_ty).kind, hir::TypeKind::Ref { ism: false, .. }) => {
-			let ty = HiddenSpace::ref_ty(ctx, val, val_ety, false);
-			hir::Expr {
-				kind: hir::ExprKind::Ref(val, false),
-				category: ExprCategory::RValue,
-				pos: it.pos,
-				ety: ty,
-			}
-			.push(ctx.cre)
-		}
-		_ => val,
-	};
-
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[val_arg], it.pos)?;
-	let args = ctx.cre.extra(&[val_arg]);
-
-
-	// Post
-	hir::Expr {
-		kind: hir::ExprKind::Call {
-			callee: op_fun,
-			args,
+			args: ctx.cre.extra(&[this]),
 		},
 		category: ExprCategory::RValue,
 		pos: it.pos,

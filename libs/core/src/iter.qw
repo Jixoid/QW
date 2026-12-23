@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use super::marker::*;
 use super::option::*;
 
 
@@ -17,6 +18,10 @@ generic<T> {
 		pub start: T;
 		pub end: T;
 	}
+}
+
+generic<T> reqs T: Copy {
+	impl Range<T>: Copy {}
 }
 
 // What `for` walks over: each `next` gives the following item, or none at the end.
