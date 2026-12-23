@@ -12,11 +12,12 @@ use sys::Mem;
 use crate::alloc::layout::{Layout, Allocator};
 
 
+/// Every allocation is made of whole pages from the system.
 pub struct PageAllocator {}
 
 impl PageAllocator: Allocator {
-  pub fun alloc(&uniq self, layout: Layout) -> ^mut u8 {
-    if layout.size == (0 as usize) {
+  fun alloc(&self, layout: Layout) -> ^mut u8 {
+    if layout.size == 0 || layout.align > 4096 {
       ret unsafe { (0 as usize) as ^mut u8 };
     }
     Mem::map(
@@ -26,9 +27,8 @@ impl PageAllocator: Allocator {
     )
   }
 
-  pub fun dealloc(&uniq self, ptr: ^mut u8, layout: Layout) {
-    let addr = unsafe { ptr as usize };
-    if addr == (0 as usize) || layout.size == (0 as usize) {
+  fun dealloc(&self, ptr: ^mut u8, layout: Layout) {
+    if unsafe { ptr as usize } == 0 || layout.size == 0 {
       ret;
     }
     Mem::unmap(ptr, layout.size);

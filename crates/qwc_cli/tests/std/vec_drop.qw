@@ -1,0 +1,50 @@
+use core::ops::Drop;
+use std::io::*;
+use std::vec::Vec;
+
+
+struct Loud { n: i32; }
+
+impl Loud: Drop {
+	fun drop(self) { print((self.n, " ")); }
+}
+
+fun fill(count: i32) -> Vec<Loud> {
+	var v = Vec::<Loud>::new();
+	for i in 0..count { v.push(Loud { n: i }); }
+	v
+}
+
+![entry]
+pub fun main() {
+	{
+		var v = fill(5);
+		v.truncate(3);
+		print("| ");
+		let first = v.remove(0);
+		let last = v.pop();
+		print("| ");
+		v[0] = Loud { n: 9 };
+		print("| ");
+	}
+	println("");
+
+	for x in fill(4) {
+		if x.n == 1 { break; }
+	}
+	println("");
+
+	{
+		var a = fill(2);
+		a = fill(1);
+		print("| ");
+	}
+	println("");
+
+	{
+		var nested = Vec::<Vec<Loud>>::new();
+		nested.push(fill(2));
+		let moved = nested;
+	}
+	println("");
+}

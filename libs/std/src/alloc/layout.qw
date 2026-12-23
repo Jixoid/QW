@@ -12,15 +12,51 @@ pub struct Layout {
   pub align: usize;
 }
 
+/// Where memory comes from. A failed or empty allocation gives a null pointer.
 pub trait Allocator {
-  fun alloc(&uniq self, layout: Layout) -> ^mut u8;
-  fun dealloc(&uniq self, ptr: ^mut u8, layout: Layout);
+  fun alloc(&self, layout: Layout) -> ^mut u8;
+  fun dealloc(&self, ptr: ^mut u8, layout: Layout);
+
+  /// Moves the memory at `ptr` to one of `size` bytes. When it fails, `ptr` stays as it is.
+  fun realloc(&self, ptr: ^mut u8, layout: Layout, size: usize) -> ^mut u8 {
+    let new = self.alloc(Layout { size: size, align: layout.align });
+    if unsafe { new as usize == 0 || ptr as usize == 0 } {
+      ret new;
+    }
+    let count = if layout.size < size { layout.size } else { size };
+    copy_bytes(new, unsafe { ptr as ^u8 }, count);
+    self.dealloc(ptr, layout);
+    new
+  }
+}
+
+/// Another allocator, borrowed: `Vec::<i32, Shared>::new_in(Shared { of: a.& as &dyn Allocator })`.
+pub struct Shared {
+  pub of: &dyn Allocator;
+}
+
+impl Shared: Allocator {
+  fun alloc(&self, layout: Layout) -> ^mut u8 { self.of.alloc(layout) }
+  fun dealloc(&self, ptr: ^mut u8, layout: Layout) { self.of.dealloc(ptr, layout) }
 }
 
 pub fun align_up(addr: usize, align: usize) -> usize {
-  if align <= (1 as usize) {
+  if align <= 1 {
     ret addr;
   }
-  let mask = align - (1 as usize);
+  let mask = align - 1;
   (addr + mask) & (!mask)
+}
+
+fun copy_bytes(to: ^mut u8, from: ^u8, count: usize) {
+  unsafe {
+    let (to, from) = (to as usize, from as usize);
+    let words = count / 8;
+    for i in 0..words {
+      ((to + i * 8) as ^mut [u8; 8]).^ = ((from + i * 8) as ^[u8; 8]).^;
+    }
+    for i in (words * 8)..count {
+      ((to + i) as ^mut u8).^ = ((from + i) as ^u8).^;
+    }
+  }
 }

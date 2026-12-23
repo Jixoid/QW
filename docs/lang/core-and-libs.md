@@ -12,7 +12,7 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 
 - **`libs/core`**: Primitive types, operator/comparison/conversion traits, `Option` / `Result`, primitive methods, layout queries, GPU vector/matrix/shader helpers, and direct syscalls.
 - **`libs/sys`**: Low-level OS/platform bindings. It exports only a platform-neutral surface: the traits and flags in `sys::base` (`base::io::IO` with its `FD` type, `base::mem::Mem`) and `sys::IO` / `sys::Mem`, which implement them for the target (Linux and Android through system calls, Windows through `kernel32.dll`). The platform modules themselves are private.
-- **`libs/std`**: Standard library (allocators, I/O, strings, math), built on top of `sys`.
+- **`libs/std`**: Standard library (`Vec`, `String`, formatting, I/O, allocators, math), built on top of `sys` (section 7).
 - **`libs/rtl`**: Per-target runtime start objects (`crt.o`, `qrt.o`, `cqrt.o`).
 
 ---
@@ -30,6 +30,7 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 - **`core::trap()`** stops the program.
 - **`str`:** `len`, `ptr`, `as_bytes`, and `==` by content. A string literal's length does not count the NUL byte that ends its data for C functions.
 - **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), indexing by a `Range<usize>`, `==` where `T` has it, `IntoIterator` for `&[T]` and `&uniq [T]`, plus `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
+- **`char`:** `c as u32` (or any integer) gives its number and `b as char` the character of a `u8`; a wider number may be none.
 - **Integers:** `abs` (signed only), `min`, `max`, and `clamp`. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
 - **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees` (`to_radians`/`to_degrees` are not declared on GPU targets).
 - **Raw Pointers (`^T`, `^mut T`):** Support `==`, `!=`, `<`, `<=`, `>`, `>=` via `PartialEq`/`PartialOrd` (not on GPU targets).
@@ -56,7 +57,7 @@ Not available on GPU targets or CIRCT.
 
 ## 4. Type Size & Layout Queries (`core::size_of`, `core::align_of`)
 
-> **Generic call syntax:** In expressions, type arguments are written with the turbofish `::<...>`:
+> **Generic call syntax:** In expressions, type arguments that the values of a call do not give are written with the turbofish `::<...>`:
 > `core::size_of::<i32>()`. Writing `core::size_of<i32>()` parses as the comparison
 > `(core::size_of < i32) > ()` and is rejected with `E0033`. In type positions the plain form is
 > used (`Box<i32>`).
@@ -100,3 +101,43 @@ Each function issues the system call `nr` with `N` word-sized arguments and retu
 let pid = core::syscall0(SysCall::NR_getpid as usize);
 core::syscall1(SysCall::NR_exit as usize, 42 as usize);
 ```
+
+---
+
+## 7. The Standard Library (`std`)
+
+Add `std: "default"` to `deps` in `qw.conf`. The programs in `crates/qwc_cli/tests/std/` show all of it in use.
+
+### Output (`std::io`, `std::fmt`)
+
+```qw
+use std::fmt::{fixed, format, hex};
+use std::io::*;
+
+println("hello");
+println(("x = ", x, ", y = ", fixed(y, 2)));   // the parts, one after the other
+let s: String = format(("0x", hex(255, 4)));   // 0x00ff
+```
+
+- **`print`, `println`, `eprint`, `eprintln`** take any `Display`: numbers, `char`, `bool`, `&str`, `&String`, `&[T]`, `&Vec<T>`, and tuples of 2 to 12 of these. They give whether all of it was written.
+- **Floats** are shown with the fewest digits that read back as the same value (`0.1`, `3.0`, `1e17`); `fixed(x, places)` gives a fixed number after the point.
+- **Your own types** implement `Display`, for `&self` or, if they are `Copy`, for `self`:
+  ```qw
+  impl Point: Display(&self, &uniq dyn Out) {
+    fun fmt(&self, out: &uniq dyn Out) -> bool { (self.x, ", ", self.y).fmt(out) }
+  }
+  ```
+- **`Read`, `Write`** are streams of bytes: `Stdin`, `Stdout`, `Stderr`, `Vec<u8>`. `BufWriter<W>` collects small writes and passes on the rest when it is dropped.
+
+### Collections (`std::vec`, `std::string`)
+
+- **`Vec<T>`:** `new`, `with_capacity`, `push`, `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `reserve`, `extend` (of `Copy` elements), `v[i]`, `v[a..b]`, `==`, and `for` over `v`, `v.&` and `v.&uniq`. It drops its elements. An index out of range stops the program, as does running out of memory.
+- **`String`:** UTF-8 text with `from`, `push`, `push_str`, `as_str`, `as_bytes`, `into_bytes` and `==` with another `String` or a `&str`. `String::from_utf8(bytes)` and `from_utf8(&[u8])` give none if the bytes are not UTF-8.
+
+### Memory (`std::alloc`)
+
+Both collections take memory from an `Allocator`, the second parameter of `Vec<T, A = Heap>`:
+
+- **`Heap`** is shared by the whole program and its threads. Blocks of up to 32 KiB are used again, larger ones go back to the system.
+- **`BumpAllocator`** hands out one block from start to end and frees it as a whole. Several collections share it through `Shared`, which borrows it: `Vec::<i32, Shared>::new_in(Shared { of: bump.& as &dyn Allocator })`.
+- **`PageAllocator`** takes whole pages from the system.

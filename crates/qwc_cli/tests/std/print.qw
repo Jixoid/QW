@@ -1,0 +1,15 @@
+use std::io::*;
+
+
+![entry]
+pub fun main() {
+	println("hello");
+
+	let x = 5;
+	println(("x = ", x, ", y = ", 1.5, ", ", true, ' ', 'é', "!"));
+	println(((1, "a"), "b", x.&));
+
+	print(-7);
+	print("\n");
+	eprintln("not in the output");
+}

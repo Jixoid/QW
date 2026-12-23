@@ -1,0 +1,35 @@
+use std::fmt::*;
+use std::io::*;
+use std::string::String;
+
+
+struct Point { x: i32; y: i32; }
+
+impl Point: Display(&self, &uniq dyn Out) {
+	fun fmt(&self, out: &uniq dyn Out) -> bool { (self.x, ", ", self.y).fmt(out) }
+}
+
+struct Shout {}
+
+impl Shout: Write {
+	fun write(&uniq self, buf: &[u8]) -> ?usize {
+		// One byte at a time, which `write_all` has to make up for.
+		var one: [u8; 1] = [buf[0]];
+		if one[0] >= 97 && one[0] <= 122 { one[0] -= 32; }
+		Stdout {}.write(one.&)
+	}
+}
+
+
+![entry]
+pub fun main() {
+	let p = Point { x: 1, y: -2 };
+	println(("(", p.&, ")"));
+
+	let s: String = format(("0x", hex(255, 4)));
+	println(s.&);
+
+	var out = BufWriter::<Shout>::new(Shout {});
+	("written when ", p.&, " dropped\n").fmt(out.&uniq as &uniq dyn Out);
+	print("first, then ");
+}

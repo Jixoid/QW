@@ -1,0 +1,38 @@
+use std::io::*;
+use std::vec::Vec;
+
+
+![entry]
+pub fun main() {
+	var v = Vec::<i32>::new();
+	for i in 0..10 { v.push(i * i); }
+	v[3] = 100;
+	v.insert(1, 7);
+	let first = v.remove(0);
+	let third = v.swap_remove(2);
+	println((v.&, " ", first, " ", third, " ", v.len()));
+	println(v[1..3].&);
+
+	var sum = 0;
+	for x in v.& { sum += x.^; }
+	for x in v.&uniq { x.^ += 1; }
+	for x in v { sum += x; }
+	println(sum);
+
+	var big = Vec::<u64>::new();
+	for i in (0 as u64)..100000 { big.push(i); }
+	var total: u64 = 0;
+	for x in big.& { total += x.^; }
+	println(total);
+
+	var units = Vec::<()>::new();
+	for _ in 0..5 { units.push(()); }
+	println((units.len(), " ", units.pop().is_some(), " ", units.len()));
+
+	var (a, b) = (Vec::<u8>::new(), Vec::<u8>::with_capacity(9));
+	a.extend("ab".as_bytes());
+	b.extend("ab".as_bytes());
+	println((a == b, " ", b.capacity()));
+	b.clear();
+	println((a == b, " ", b.is_empty()));
+}

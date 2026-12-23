@@ -1,0 +1,40 @@
+use core::option::*;
+use std::fmt::format;
+use std::io::*;
+use std::string::*;
+use std::vec::Vec;
+
+
+fun with_symbols(text: &str) -> String {
+	var out = String::from(text);
+	out.push('ş');
+	out.push('€');
+	out.push('😀');
+	out
+}
+
+![entry]
+pub fun main() {
+	let s = with_symbols("abc");
+	println(("[", s.&, "] ", s.len()));
+
+	let n = format(("n=", 3));
+	println((n.as_str() == "n=3", " ", n == String::from("n=3")));
+
+	var bytes = Vec::<u8>::new();
+	bytes.extend("hi".as_bytes());
+	match String::from_utf8(bytes) {
+		Some(text) => println(text.&),
+		None => println("none"),
+	};
+
+	// Too long, half of a pair, past the last character, cut off.
+	println((
+		from_utf8([0xc0 as u8, 0x80].&).is_none(), from_utf8([0xed as u8, 0xa0, 0x80].&).is_none(),
+		from_utf8([0xf4 as u8, 0x90, 0x80, 0x80].&).is_none(), from_utf8([0xe2 as u8, 0x82].&).is_none(),
+		from_utf8("aş€😀".as_bytes()).is_some(),
+	));
+
+	print("a\tb\\\"\'\x41\u{20ac}\u{1F600}\n");
+	println(('\'', '"', '\\', '\u{e9}', "\0".len(), "a\r\n".len()));
+}

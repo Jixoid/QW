@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::sync::atomic::*;
+use crate::alloc::layout::{Layout, Allocator};
+use crate::alloc::page::PageAllocator;
+
+
+/// The memory of the program, which collections use unless another allocator is named.
+///
+/// Up to `LARGEST` bytes, a block is a power of two from the free blocks of that size. Larger ones
+/// are pages of their own. Threads may share it.
+pub struct Heap {}
+
+let SMALLEST: usize = 16;
+let LARGEST: usize = 32768;
+let CHUNK: usize = 65536;
+
+// The first free block of each size; each block starts with the address of the next one.
+var FREE: [usize; 12] = [0; 12];
+var LOCK: u32 = 0;
+
+fun lock() -> &Atomic<u32> {
+  unsafe { (LOCK.& as ^u32 as ^Atomic<u32>).^.& }
+}
+
+/// The size of the blocks for `layout` and its place in `FREE`.
+fun class_of(layout: Layout) -> (usize, usize) {
+  let need = if layout.size < layout.align { layout.align } else { layout.size };
+  var size = SMALLEST;
+  var class: usize = 0;
+  while size < need {
+    size = size * 2;
+    class += 1;
+  }
+  (size, class)
+}
+
+fun is_large(layout: &Layout) -> bool {
+  layout.size > LARGEST || layout.align > 4096
+}
+
+impl Heap: Allocator {
+  fun alloc(&self, layout: Layout) -> ^mut u8 {
+    if layout.size == 0 || is_large(layout.&) {
+      ret PageAllocator {}.alloc(layout);
+    }
+    let (size, class) = class_of(layout);
+
+    while lock().swap(1, Ordering::Acquire) != 0 {}
+    var block = unsafe { FREE[class] };
+    if block == 0 {
+      let chunk = unsafe { PageAllocator {}.alloc(Layout { size: CHUNK, align: 1 }) as usize };
+      if chunk != 0 {
+        // The last block ends the list.
+        var at = chunk + CHUNK;
+        var next: usize = 0;
+        while at > chunk {
+          at -= size;
+          unsafe { (at as ^mut usize).^ = next; }
+          next = at;
+        }
+        block = chunk;
+      }
+    }
+    if block != 0 {
+      unsafe { FREE[class] = (block as ^usize).^; }
+    }
+    lock().store(0, Ordering::Release);
+    unsafe { block as ^mut u8 }
+  }
+
+  fun dealloc(&self, ptr: ^mut u8, layout: Layout) {
+    let block = unsafe { ptr as usize };
+    if block == 0 || layout.size == 0 {
+      ret;
+    }
+    if is_large(layout.&) {
+      ret PageAllocator {}.dealloc(ptr, layout);
+    }
+    let (_, class) = class_of(layout);
+
+    while lock().swap(1, Ordering::Acquire) != 0 {}
+    unsafe {
+      (block as ^mut usize).^ = FREE[class];
+      FREE[class] = block;
+    }
+    lock().store(0, Ordering::Release);
+  }
+}

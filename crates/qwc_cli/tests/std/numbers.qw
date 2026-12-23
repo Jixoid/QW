@@ -1,0 +1,21 @@
+use std::fmt::{fixed, hex};
+use std::io::*;
+
+
+![entry]
+pub fun main() {
+	let least: i8 = -128;
+	let most: u128 = !(0 as u128);
+	let low: i64 = -9223372036854775807;
+	println((least, " ", most, " ", (1 as i128) << 127, " ", low - 1));
+	println((hex(255, 0), " ", hex(10, 4), " ", hex(0, 0)));
+
+	println((0.1, " ", 3.0, " ", 0.0, " ", -0.0));
+	println((1e15, " ", 1e17, " ", 1e-5, " ", 1e-4, " ", 123.456));
+	let third: f64 = 1.0 / 3.0;
+	let (tiny, huge): (f64, f64) = (5e-324, 1.7976931348623157e308);
+	println((third, " ", third as f32, " ", tiny, " ", huge));
+	let zero: f64 = 0.0;
+	println((1.0 / zero, " ", -1.0 / zero, " ", zero / zero));
+	println((fixed(2.0 / 3.0, 2), " ", fixed(0.5, 0), " ", fixed(1.5, 0), " ", fixed(9.996, 2), " ", fixed(-1.0, 3)));
+}

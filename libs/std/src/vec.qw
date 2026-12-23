@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::cmp::PartialEq;
+use core::iter::*;
+use core::marker::Copy;
+use core::ops::*;
+use core::option::*;
+use core::slice::{SliceIter, SliceIterUniq};
+use crate::alloc::heap::Heap;
+use crate::alloc::layout::{Layout, Allocator};
+
+
+/// A list that grows, its elements side by side in memory from `A`.
+generic<T, A = Heap> {
+  pub struct Vec {
+    ptr: ^mut T;
+    len: usize;
+    cap: usize;
+    alloc: A;
+  }
+}
+
+generic<T> {
+  impl Vec<T, Heap> {
+    pub fun new() -> Vec<T, Heap> { Vec::<T, Heap>::new_in(Heap {}) }
+
+    pub fun with_capacity(cap: usize) -> Vec<T, Heap> {
+      var vec = Vec::<T, Heap>::new();
+      vec.reserve(cap);
+      vec
+    }
+  }
+}
+
+generic<T, A> reqs A: Allocator {
+  impl Vec<T, A> {
+    pub fun new_in(alloc: A) -> Vec<T, A> {
+      Vec::<T, A> {
+        ptr: unsafe { core::align_of::<T>() as ^mut T },
+        len: 0,
+        cap: 0,
+        alloc: alloc,
+      }
+    }
+
+    pub fun len(&self) -> usize { self.len }
+    pub fun is_empty(&self) -> bool { self.len == 0 }
+
+    /// How many elements fit before it grows.
+    pub fun capacity(&self) -> usize {
+      if core::size_of::<T>() == 0 { !(0 as usize) } else { self.cap }
+    }
+
+    pub fun as_slice(&self) -> &[T] {
+      unsafe { core::slice::from_raw::<T>(self.ptr as ^T, self.len) }
+    }
+
+    pub fun as_uniq_slice(&uniq self) -> &uniq [T] {
+      unsafe { core::slice::from_raw_uniq::<T>(self.ptr, self.len) }
+    }
+
+    fun at(&self, i: usize) -> ^mut T {
+      unsafe { (self.ptr as usize + i * core::size_of::<T>()) as ^mut T }
+    }
+
+    fun layout(&self) -> Layout {
+      Layout { size: self.cap * core::size_of::<T>(), align: core::align_of::<T>() }
+    }
+
+    /// Makes room for `more` elements; stops the program if there is no memory for them.
+    pub fun reserve(&uniq self, more: usize) {
+      if more <= self.capacity() - self.len {
+        ret;
+      }
+      let most = (!(0 as usize) >> 1) / core::size_of::<T>();
+      if more > most - self.len {
+        core::trap();
+      }
+      let need = self.len + more;
+      var cap = if self.cap > most / 2 { most } else { self.cap * 2 };
+      if cap < need { cap = need; }
+      if cap < 4 { cap = 4; }
+
+      let layout = self.layout();
+      let size = cap * core::size_of::<T>();
+      let ptr = if self.cap == 0 {
+        self.alloc.alloc(Layout { size: size, align: layout.align })
+      } else {
+        self.alloc.realloc(unsafe { self.ptr as ^mut u8 }, layout, size)
+      };
+      if unsafe { ptr as usize } == 0 {
+        core::trap();
+      }
+      self.ptr = unsafe { ptr as ^mut T };
+      self.cap = cap;
+    }
+
+    pub fun push(&uniq self, value: T) {
+      self.reserve(1);
+      unsafe { self.at(self.len).^ = value; }
+      self.len += 1;
+    }
+
+    pub fun pop(&uniq self) -> ?T {
+      if self.len == 0 {
+        ret Option::<T>::None;
+      }
+      self.len -= 1;
+      Option::<T>::Some(unsafe { self.at(self.len).^ })
+    }
+
+    /// Puts `value` at `i` and moves the elements from there on by one.
+    pub fun insert(&uniq self, i: usize, value: T) {
+      if i > self.len {
+        core::trap();
+      }
+      self.reserve(1);
+      var at = self.len;
+      while at > i {
+        unsafe { self.at(at).^ = self.at(at - 1).^; }
+        at -= 1;
+      }
+      unsafe { self.at(i).^ = value; }
+      self.len += 1;
+    }
+
+    /// Takes out the element at `i`; the ones after it move up.
+    pub fun remove(&uniq self, i: usize) -> T {
+      if i >= self.len {
+        core::trap();
+      }
+      let value = unsafe { self.at(i).^ };
+      self.len -= 1;
+      for at in i..self.len {
+        unsafe { self.at(at).^ = self.at(at + 1).^; }
+      }
+      value
+    }
+
+    /// Takes out the element at `i`; the last one takes its place.
+    pub fun swap_remove(&uniq self, i: usize) -> T {
+      if i >= self.len {
+        core::trap();
+      }
+      let value = unsafe { self.at(i).^ };
+      self.len -= 1;
+      if i < self.len {
+        unsafe { self.at(i).^ = self.at(self.len).^; }
+      }
+      value
+    }
+
+    /// Drops the elements from `len` on.
+    pub fun truncate(&uniq self, len: usize) {
+      while self.len > len {
+        let _last = self.pop();
+      }
+    }
+
+    pub fun clear(&uniq self) { self.truncate(0) }
+  }
+
+  impl Vec<T, A>: Drop {
+    fun drop(self) {
+      for i in 0..self.len {
+        let _value = unsafe { self.at(i).^ };
+      }
+      if self.cap != 0 {
+        self.alloc.dealloc(unsafe { self.ptr as ^mut u8 }, self.layout());
+      }
+    }
+  }
+
+  impl Vec<T, A>: Index(&self, usize) {
+    type Output = &T;
+    fun index(&self, i: usize) -> &T { self.as_slice()[i].& }
+  }
+
+  impl Vec<T, A>: Index(&uniq self, usize) {
+    type Output = &uniq T;
+    fun index(&uniq self, i: usize) -> &uniq T { self.as_uniq_slice()[i].&uniq }
+  }
+
+  impl Vec<T, A>: Index(&self, Range<usize>) {
+    type Output = &[T];
+    fun index(&self, at: Range<usize>) -> &[T] { self.as_slice()[at].& }
+  }
+
+  impl Vec<T, A>: Index(&uniq self, Range<usize>) {
+    type Output = &uniq [T];
+    fun index(&uniq self, at: Range<usize>) -> &uniq [T] { self.as_uniq_slice()[at].&uniq }
+  }
+
+  impl Vec<T, A>: IntoIterator(&self) {
+    type Iter = SliceIter<T>;
+    fun into_iter(&self) -> SliceIter<T> { self.as_slice().into_iter() }
+  }
+
+  impl Vec<T, A>: IntoIterator(&uniq self) {
+    type Iter = SliceIterUniq<T>;
+    fun into_iter(&uniq self) -> SliceIterUniq<T> { self.as_uniq_slice().into_iter() }
+  }
+
+  impl Vec<T, A>: IntoIterator(self) {
+    type Iter = IntoIter<T, A>;
+    fun into_iter(self) -> IntoIter<T, A> {
+      let end = self.len;
+      var rest = self;
+      rest.len = 0;
+      IntoIter::<T, A> { rest: rest, at: 0, end: end }
+    }
+  }
+}
+
+generic<T, A> reqs T: Copy, A: Allocator {
+  impl Vec<T, A> {
+    /// Adds a copy of each element of `items` at the end.
+    pub fun extend(&uniq self, items: &[T]) {
+      self.reserve(items.len());
+      for item in items {
+        self.push(item.^);
+      }
+    }
+  }
+}
+
+generic<T, A> reqs T: PartialEq<T>, A: Allocator {
+  impl Vec<T, A>: PartialEq<Vec<T, A>> {
+    fun eq(&self, other: &Vec<T, A>) -> bool { self.as_slice() == other.as_slice() }
+    fun ne(&self, other: &Vec<T, A>) -> bool { !self.eq(other) }
+  }
+}
+
+
+/// The elements of a `Vec`, taken out of it in order.
+generic<T, A> reqs A: Allocator {
+  pub struct IntoIter {
+    // Holds the memory; its length is 0, as the elements left belong to the iterator.
+    rest: Vec<T, A>;
+    at: usize;
+    end: usize;
+  }
+
+  impl IntoIter<T, A>: Iterator {
+    type Item = T;
+    fun next(&uniq self) -> ?T {
+      if self.at == self.end {
+        ret Option::<T>::None;
+      }
+      self.at += 1;
+      Option::<T>::Some(unsafe { self.rest.at(self.at - 1).^ })
+    }
+  }
+
+  impl IntoIter<T, A>: Drop {
+    fun drop(self) {
+      for i in (self.at)..(self.end) {
+        let _value = unsafe { self.rest.at(i).^ };
+      }
+    }
+  }
+}

@@ -507,7 +507,7 @@ async fn members_of_library_and_generic_types() {
 	let conf = "name: \"t\"\nvers: \"0.1.0\"\ndesc: \"\"\n\ndeps: {\n  std: \"default\"\n}\n";
 
 	let got = complete_in(LIBS, Some(conf), 0, "s.").await.unwrap();
-	assert!(got.contains("len") && got.contains("push_byte"), "{got:?}");
+	assert!(got.contains("len") && got.contains("push_str"), "{got:?}");
 	assert!(!got.contains("new"), "`new` takes no `self`");
 
 	let got = complete_in(LIBS, Some(conf), 0, "o.").await.unwrap();
@@ -522,7 +522,7 @@ async fn members_of_library_and_generic_types() {
 		"{got:?}"
 	);
 
-	let got = complete_in(LIBS, Some(conf), 0, "String::new(a).")
+	let got = complete_in(LIBS, Some(conf), 0, "String::new().")
 		.await
 		.unwrap();
 	assert!(got.contains("len"), "{got:?}");

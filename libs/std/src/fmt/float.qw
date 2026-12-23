@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::marker::Copy;
+use crate::fmt::{Display, Out};
+use crate::string::from_utf8;
+use core::option::*;
+
+
+/// A float taken apart: `mant * 2^exp`.
+pub struct Parts {
+  negative: bool;
+  mant: u64;
+  exp: i32;
+  // Infinite, or not a number when `mant` is not 0.
+  special: bool;
+  // The next smaller float is only half as far away as the next larger one.
+  narrow: bool;
+}
+
+impl Parts: Copy {}
+
+impl Parts {
+  pub fun of_f64(x: f64) -> Parts {
+    let bits = unsafe { (x.& as ^f64 as ^u64).^ };
+    Parts::split(bits >> 63 != 0, bits & 0xfffffffffffff, (bits >> 52 & 0x7ff) as i32, 52, 0x7ff)
+  }
+
+  pub fun of_f32(x: f32) -> Parts {
+    let bits = unsafe { (x.& as ^f32 as ^u32).^ };
+    Parts::split(bits >> 31 != 0, (bits & 0x7fffff) as u64, (bits >> 23 & 0xff) as i32, 23, 0xff)
+  }
+
+  fun split(negative: bool, frac: u64, exp: i32, bits: i32, most: i32) -> Parts {
+    let hidden = (1 as u64) << (bits as u64);
+    let special = exp == most;
+    Parts {
+      negative: negative,
+      mant: if exp == 0 || special { frac } else { frac | hidden },
+      exp: (if exp == 0 { 1 } else { exp }) - most / 2 - bits,
+      special: special,
+      narrow: frac == 0 && exp > 1,
+    }
+  }
+}
+
+
+let LIMBS: usize = 40;
+
+/// A whole number of up to 1280 bits, the lowest 32 first: enough for every `f64`.
+struct Big {
+  limbs: [u32; 40];
+}
+
+impl Big {
+  fun new(value: u64) -> Big {
+    var limbs: [u32; 40] = [0; 40];
+    limbs[0] = value as u32;
+    limbs[1] = (value >> 32) as u32;
+    Big { limbs: limbs }
+  }
+
+  fun mul(&uniq self, by: u32) {
+    var carry: u64 = 0;
+    for i in 0..LIMBS {
+      let all = self.limbs[i] as u64 * by as u64 + carry;
+      self.limbs[i] = all as u32;
+      carry = all >> 32;
+    }
+  }
+
+  fun shl(&uniq self, by: u32) {
+    let (words, bits) = ((by / 32) as usize, by % 32);
+    var i = LIMBS;
+    while i > 0 {
+      i -= 1;
+      let high: u64 = if i >= words { self.limbs[i - words] as u64 } else { 0 };
+      let low: u64 = if i > words { self.limbs[i - words - 1] as u64 } else { 0 };
+      self.limbs[i] = ((high << 32 | low) << (bits as u64) >> 32) as u32;
+    }
+  }
+
+  fun add(&uniq self, other: &Big) {
+    var carry: u64 = 0;
+    for i in 0..LIMBS {
+      let all = self.limbs[i] as u64 + other.limbs[i] as u64 + carry;
+      self.limbs[i] = all as u32;
+      carry = all >> 32;
+    }
+  }
+
+  /// `other` must not be larger.
+  fun sub(&uniq self, other: &Big) {
+    var borrow: i64 = 0;
+    for i in 0..LIMBS {
+      let all = self.limbs[i] as i64 - other.limbs[i] as i64 + borrow;
+      self.limbs[i] = all as u32;
+      borrow = all >> 32;
+    }
+  }
+
+  /// Below 0, 0 or above 0, as `self` is less than, equal to or more than `other`.
+  fun compare(&self, other: &Big) -> i32 {
+    var i = LIMBS;
+    while i > 0 {
+      i -= 1;
+      if self.limbs[i] != other.limbs[i] {
+        ret if self.limbs[i] < other.limbs[i] { -1 } else { 1 };
+      }
+    }
+    0
+  }
+
+  fun copy(&self) -> Big { Big { limbs: self.limbs } }
+
+  /// `self / by`, which must be below 10; the rest stays.
+  fun digit(&uniq self, by: &Big) -> u8 {
+    var digit: u8 = 0;
+    while self.compare(by) >= 0 {
+      self.sub(by);
+      digit += 1;
+    }
+    digit
+  }
+}
+
+
+/// Decimal digits with the point after the first `point` of them.
+struct Digits {
+  buf: [u8; 512];
+  len: usize;
+  point: i32;
+}
+
+impl Digits {
+  fun new() -> Digits { Digits { buf: [0; 512], len: 0, point: 0 } }
+
+  fun push(&uniq self, digit: u8) {
+    self.buf[self.len] = digit + 48;
+    self.len += 1;
+  }
+
+  /// Adds one to the last digit.
+  fun round_up(&uniq self) {
+    var at = self.len;
+    while at > 0 {
+      at -= 1;
+      if self.buf[at] != 57 {
+        self.buf[at] += 1;
+        ret;
+      }
+      self.buf[at] = 48;
+    }
+    // Every digit was 9, or there was none.
+    var i = self.len;
+    while i > 0 {
+      self.buf[i] = self.buf[i - 1];
+      i -= 1;
+    }
+    self.buf[0] = 49;
+    self.len += 1;
+    self.point += 1;
+  }
+
+  fun text(&self, from: usize, to: usize) -> &str {
+    let from = if from < self.len { from } else { self.len };
+    let to = if to < self.len { to } else { self.len };
+    from_utf8(self.buf[from..to].&).unwrap_or("")
+  }
+
+  /// The fewest digits that no other float is closer to (Steele and White, Burger and Dybvig).
+  fun shortest(x: Parts) -> Digits {
+    var out = Digits::new();
+    // The value is `num / den`; half the way to the next floats is `down / den` and `up / den`.
+    var num = Big::new(x.mant);
+    var den = Big::new(1);
+    var up = Big::new(1);
+    var down = Big::new(1);
+    let extra: u32 = if x.narrow { 2 } else { 1 };
+    num.shl(extra);
+    den.shl(extra);
+    up.shl(extra - 1);
+    if x.exp >= 0 {
+      num.shl(x.exp as u32);
+      up.shl(x.exp as u32);
+      down.shl(x.exp as u32);
+    } else {
+      den.shl((-x.exp) as u32);
+    }
+    let even = x.mant & 1 == 0;
+
+    while Digits::reaches(num.&, up.&, den.&, even) {
+      den.mul(10);
+      out.point += 1;
+    }
+    loop {
+      num.mul(10);
+      up.mul(10);
+      if Digits::reaches(num.&, up.&, den.&, even) {
+        break;
+      }
+      down.mul(10);
+      out.point -= 1;
+    }
+    down.mul(10);
+
+    loop {
+      let digit = num.digit(den.&);
+      let order = num.compare(down.&);
+      let low = order < 0 || even && order == 0;
+      let high = Digits::reaches(num.&, up.&, den.&, even);
+      if low || high {
+        num.shl(1);
+        out.push(digit);
+        if high && (!low || num.compare(den.&) >= 0) {
+          out.round_up();
+        }
+        ret out;
+      }
+      out.push(digit);
+      num.mul(10);
+      up.mul(10);
+      down.mul(10);
+    }
+  }
+
+  fun reaches(num: &Big, up: &Big, den: &Big, even: bool) -> bool {
+    var sum = num.copy();
+    sum.add(up);
+    let order = sum.compare(den);
+    order > 0 || even && order == 0
+  }
+
+  /// The digits up to the one `places` after the point, the last one rounded to even.
+  fun up_to(x: Parts, places: u32) -> Digits {
+    var out = Digits::new();
+    if x.mant == 0 {
+      ret out;
+    }
+    var num = Big::new(x.mant);
+    var den = Big::new(1);
+    if x.exp >= 0 { num.shl(x.exp as u32); } else { den.shl((-x.exp) as u32); }
+    while num.compare(den.&) >= 0 {
+      den.mul(10);
+      out.point += 1;
+    }
+    for _ in 0..(out.point as u32 + places) {
+      num.mul(10);
+      let digit = num.digit(den.&);
+      out.push(digit);
+    }
+    num.shl(1);
+    let order = num.compare(den.&);
+    let odd = out.len > 0 && out.buf[out.len - 1] & 1 == 1;
+    if order > 0 || order == 0 && odd {
+      out.round_up();
+    }
+    out
+  }
+}
+
+
+fun put_sign(out: &uniq dyn Out, x: Parts) -> bool {
+  !x.negative || x.special && x.mant != 0 || out.put("-")
+}
+
+fun put_special(out: &uniq dyn Out, x: Parts) -> bool {
+  out.put(if x.mant == 0 { "inf" } else { "NaN" })
+}
+
+fun put_zeros(out: &uniq dyn Out, count: usize) -> bool {
+  for _ in 0..count {
+    if !out.put("0") { ret false; }
+  }
+  true
+}
+
+/// The shortest text that reads back as the same float: `0.1`, `3.0`, `1.5e300`.
+pub fun put(out: &uniq dyn Out, x: Parts) -> bool {
+  if !put_sign(out, x) { ret false; }
+  if x.special { ret put_special(out, x); }
+  if x.mant == 0 { ret out.put("0.0"); }
+
+  let digits = Digits::shortest(x);
+  let (len, point) = (digits.len, digits.point);
+  if point > 16 || point < -4 {
+    let ok = out.put(digits.text(0, 1)) && (len == 1 || out.put(".") && out.put(digits.text(1, len)));
+    ret ok && out.put("e") && (point - 1).fmt(out);
+  }
+  if point <= 0 {
+    ret out.put("0.") && put_zeros(out, (-point) as usize) && out.put(digits.text(0, len));
+  }
+  let whole = point as usize;
+  if whole >= len {
+    ret out.put(digits.text(0, len)) && put_zeros(out, whole - len) && out.put(".0");
+  }
+  out.put(digits.text(0, whole)) && out.put(".") && out.put(digits.text(whole, len))
+}
+
+
+/// A float shown with a fixed number of digits after the point.
+pub struct Fixed {
+  parts: Parts;
+  places: u32;
+}
+
+/// `x` with `places` digits after the point, 100 at most: `fixed(2.0 / 3.0, 2)` is `0.67`.
+pub fun fixed(x: f64, places: u32) -> Fixed {
+  Fixed { parts: Parts::of_f64(x), places: if places > 100 { 100 } else { places } }
+}
+
+impl Fixed: Display(self, &uniq dyn Out) {
+  fun fmt(self, out: &uniq dyn Out) -> bool {
+    let x = self.parts;
+    if !put_sign(out, x) { ret false; }
+    if x.special { ret put_special(out, x); }
+
+    let places = self.places as usize;
+    let digits = Digits::up_to(x, self.places);
+    let whole = digits.point as usize;
+    let ok = if whole == 0 { out.put("0") } else { out.put(digits.text(0, whole)) };
+    if !ok || places == 0 { ret ok; }
+    // The digits after the point, short of the zeros they start with.
+    let frac = digits.len - whole;
+    out.put(".") && put_zeros(out, places - frac) && out.put(digits.text(whole, digits.len))
+  }
+}

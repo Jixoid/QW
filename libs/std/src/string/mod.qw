@@ -7,168 +7,155 @@
 // Copyright Kadir Aydın
 
 
-use crate::alloc::layout::{Layout, Allocator};
-use crate::io::{Write};
+use core::cmp::PartialEq;
+use core::marker::Copy;
+use core::option::*;
+use crate::alloc::heap::Heap;
+use crate::alloc::layout::Allocator;
+use crate::fmt::{Display, Out};
+use crate::vec::Vec;
 
 
-pub struct String {
-  ptr: ^mut u8;
-  len: usize;
-  cap: usize;
-  alloc: &uniq dyn Allocator;
-}
-
-impl String {
-  pub fun new(alloc: &uniq dyn Allocator) -> Self {
-    Self {
-      ptr: unsafe { (0 as usize) as ^mut u8 },
-      len: 0 as usize,
-      cap: 0 as usize,
-      alloc: alloc,
-    }
-  }
-
-  pub fun with_capacity(alloc: &uniq dyn Allocator, cap: usize) -> String {
-    if cap == (0 as usize) {
-      ret String::new(alloc);
-    }
-    let ptr = alloc.alloc(Layout { size: cap, align: 1 as usize });
-    let actual_cap = if unsafe { ptr as usize } == (0 as usize) {
-      0 as usize
-    } else {
-      cap
-    };
-    String {
-      ptr: ptr,
-      len: 0 as usize,
-      cap: actual_cap,
-      alloc: alloc,
-    }
-  }
-
-  pub fun len(&self) -> usize {
-    self.^.len
-  }
-
-  pub fun cap(&self) -> usize {
-    self.^.cap
-  }
-
-  pub fun is_empty(&self) -> bool {
-    self.^.len == (0 as usize)
-  }
-
-  pub fun as_ptr(&self) -> ^u8 {
-    unsafe { self.^.ptr as ^u8 }
-  }
-
-  pub fun as_bytes(&self) -> &[u8] {
-    unsafe { core::slice::from_raw::<u8>(self.^.ptr as ^u8, self.^.len) }
-  }
-
-  pub fun clear(&uniq self) {
-    self.^.len = 0 as usize;
-  }
-
-  pub fun reserve(&uniq self, additional: usize) {
-    let needed = self.^.len + additional;
-    if needed <= self.^.cap {
-      ret;
-    }
-
-    var new_cap = if self.^.cap == (0 as usize) {
-      16 as usize
-    } else {
-      self.^.cap * (2 as usize)
-    };
-    while new_cap < needed {
-      new_cap = new_cap * (2 as usize);
-    }
-
-    let new_ptr = self.^.alloc.alloc(Layout { size: new_cap, align: 1 as usize });
-    let new_addr = unsafe { new_ptr as usize };
-    if new_addr == (0 as usize) {
-      ret;
-    }
-
-    let old_ptr = self.^.ptr;
-    let old_addr = unsafe { old_ptr as usize };
-    let old_cap = self.^.cap;
-
-    if old_addr != (0 as usize) && self.^.len > (0 as usize) {
-      var i: usize = 0 as usize;
-      while i < self.^.len {
-        unsafe {
-          let src_p = (old_addr + i) as ^u8;
-          let dst_p = (new_addr + i) as ^mut u8;
-          dst_p.^ = src_p.^;
-        }
-        i += (1 as usize);
-      }
-    }
-
-    if old_addr != (0 as usize) && old_cap > (0 as usize) {
-      self.^.alloc.dealloc(old_ptr, Layout { size: old_cap, align: 1 as usize });
-    }
-
-    self.^.ptr = new_ptr;
-    self.^.cap = new_cap;
-  }
-
-  pub fun push_byte(&uniq self, b: u8) {
-    self.reserve(1 as usize);
-    let base = unsafe { self.^.ptr as usize };
-    if base == (0 as usize) || self.^.len >= self.^.cap {
-      ret;
-    }
-    unsafe {
-      let dst = (base + self.^.len) as ^mut u8;
-      dst.^ = b;
-    }
-    self.^.len += (1 as usize);
-  }
-
-  pub fun push_bytes(&uniq self, src: ^u8, count: usize) {
-    if count == (0 as usize) {
-      ret;
-    }
-    self.reserve(count);
-    let base = unsafe { self.^.ptr as usize };
-    let src_addr = unsafe { src as usize };
-    if base == (0 as usize) || src_addr == (0 as usize) || (self.^.len + count) > self.^.cap {
-      ret;
-    }
-    var i: usize = 0 as usize;
-    while i < count {
-      unsafe {
-        let s = (src_addr + i) as ^u8;
-        let d = (base + self.^.len + i) as ^mut u8;
-        d.^ = s.^;
-      }
-      i += (1 as usize);
-    }
-    self.^.len += count;
-  }
-
-  pub fun push_str(&uniq self, s: &str) {
-    self.push_bytes(unsafe { s.ptr() }, s.len());
-  }
-
-  pub fun destroy(&uniq self) {
-    let addr = unsafe { self.^.ptr as usize };
-    if addr != (0 as usize) && self.^.cap > (0 as usize) {
-      self.^.alloc.dealloc(self.^.ptr, Layout { size: self.^.cap, align: 1 as usize });
-    }
-    self.^.ptr = unsafe { (0 as usize) as ^mut u8 };
-    self.^.len = 0 as usize;
-    self.^.cap = 0 as usize;
+/// Text in UTF-8 that grows, in memory from `A`.
+generic<A = Heap> {
+  pub struct String {
+    bytes: Vec<u8, A>;
   }
 }
 
-impl String: Write {
-  pub fun write(&uniq self, buf: &[u8]) -> ?usize {
-    let n = buf.len();
-    self.push_bytes(unsafe { buf.ptr() }, n);
-    if true { n }
+impl String<Heap> {
+  pub fun new() -> String<Heap> { String::<Heap>::new_in(Heap {}) }
+
+  pub fun with_capacity(cap: usize) -> String<Heap> {
+    String::<Heap> { bytes: Vec::<u8>::with_capacity(cap) }
   }
+
+  pub fun from(text: &str) -> String<Heap> {
+    var out = String::<Heap>::with_capacity(text.len());
+    out.push_str(text);
+    out
+  }
+}
+
+generic<A> reqs A: Allocator {
+  impl String<A> {
+    pub fun new_in(alloc: A) -> String<A> {
+      String::<A> { bytes: Vec::<u8, A>::new_in(alloc) }
+    }
+
+    /// None if `bytes` is not UTF-8.
+    pub fun from_utf8(bytes: Vec<u8, A>) -> ?String<A> {
+      if !is_utf8(bytes.as_slice()) {
+        ret Option::<String<A>>::None;
+      }
+      Option::<String<A>>::Some(String::<A> { bytes: bytes })
+    }
+
+    /// The length in bytes.
+    pub fun len(&self) -> usize { self.bytes.len() }
+    pub fun is_empty(&self) -> bool { self.bytes.is_empty() }
+    pub fun capacity(&self) -> usize { self.bytes.capacity() }
+
+    pub fun as_str(&self) -> &str { as_str(self.bytes.as_slice()) }
+    pub fun as_bytes(&self) -> &[u8] { self.bytes.as_slice() }
+    pub fun into_bytes(self) -> Vec<u8, A> { self.bytes }
+
+    pub fun reserve(&uniq self, more: usize) { self.bytes.reserve(more); }
+    pub fun clear(&uniq self) { self.bytes.clear(); }
+
+    pub fun push_str(&uniq self, text: &str) { self.bytes.extend(text.as_bytes()); }
+
+    pub fun push(&uniq self, c: char) {
+      var buf: [u8; 4] = [0; 4];
+      self.push_str(encode(c, buf.&uniq));
+    }
+  }
+
+  impl String<A>: Out {
+    fun put(&uniq self, text: &str) -> bool {
+      self.push_str(text);
+      true
+    }
+  }
+
+  impl String<A>: Display(&self, &uniq dyn Out) {
+    fun fmt(&self, out: &uniq dyn Out) -> bool { out.put(self.as_str()) }
+  }
+
+  impl String<A>: PartialEq<String<A>> {
+    fun eq(&self, other: &String<A>) -> bool { self.as_str() == other.as_str() }
+    fun ne(&self, other: &String<A>) -> bool { !self.eq(other) }
+  }
+
+  impl String<A>: PartialEq<str> {
+    fun eq(&self, other: &str) -> bool { self.as_str() == other }
+    fun ne(&self, other: &str) -> bool { !self.eq(other) }
+  }
+}
+
+
+/// `bytes` as text; none if it is not UTF-8.
+pub fun from_utf8(bytes: &[u8]) -> ?&str {
+  if !is_utf8(bytes) {
+    ret Option::<&str>::None;
+  }
+  Option::<&str>::Some(as_str(bytes))
+}
+
+/// The bytes of `c` in UTF-8, written to `buf`.
+pub fun encode(c: char, buf: &uniq [u8; 4]) -> &str {
+  let code = c as u32;
+  let len: usize = if code < 0x80 { 1 } ef code < 0x800 { 2 } ef code < 0x10000 { 3 } else { 4 };
+  var rest = code;
+  var at = len - 1;
+  while at > 0 {
+    buf[at] = (rest & 0x3f) as u8 | 0x80;
+    rest = rest >> 6;
+    at -= 1;
+  }
+  let mark: u8 = match len { 1 => 0, 2 => 0xc0, 3 => 0xe0, _ => 0xf0 };
+  buf[0] = rest as u8 | mark;
+  as_str(buf[0..len].&)
+}
+
+fun is_utf8(bytes: &[u8]) -> bool {
+  var at: usize = 0;
+  while at < bytes.len() {
+    let first = bytes[at];
+    if first < 0x80 {
+      at += 1;
+      continue;
+    }
+    // The number of bytes that follow, and the smallest code that needs them.
+    let (more, least): (usize, u32) = if first >= 0xc2 && first < 0xe0 {
+      (1, 0x80)
+    } ef first >= 0xe0 && first < 0xf0 {
+      (2, 0x800)
+    } ef first >= 0xf0 && first < 0xf5 {
+      (3, 0x10000)
+    } else {
+      ret false;
+    };
+    if more >= bytes.len() - at {
+      ret false;
+    }
+    var code = first as u32 & (0x3f >> (more as u32));
+    for i in 1..(more + 1) {
+      let next = bytes[at + i];
+      if next & 0xc0 != 0x80 {
+        ret false;
+      }
+      code = code << 6 | (next & 0x3f) as u32;
+    }
+    if code < least || code > 0x10ffff || code >= 0xd800 && code < 0xe000 {
+      ret false;
+    }
+    at += more + 1;
+  }
+  true
+}
+
+/// `bytes`, which must be UTF-8. A `&str` has the layout of a `&[u8]`.
+fun as_str(bytes: &[u8]) -> &str {
+  unsafe { (bytes.& as ^&[u8] as ^&str).^ }
 }

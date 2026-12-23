@@ -1,0 +1,35 @@
+use std::alloc::bump::BumpAllocator;
+use std::alloc::heap::Heap;
+use std::alloc::layout::*;
+use std::io::*;
+use std::string::String;
+use std::vec::Vec;
+
+
+![entry]
+pub fun main() {
+	let bump = BumpAllocator::new(4096);
+	{
+		let of = bump.& as &dyn Allocator;
+		var v = Vec::<i32, Shared>::new_in(Shared { of: of });
+		var s = String::<Shared>::new_in(Shared { of: of });
+		for i in 0..20 {
+			v.push(i);
+			s.push('x');
+		}
+		println((v[19], " ", s.&, " ", bump.used() > 100));
+	}
+
+	// A freed block is used again for the same size.
+	let heap = Heap {};
+	let old = heap.alloc(Layout { size: 100, align: 8 });
+	heap.dealloc(old, Layout { size: 100, align: 8 });
+	println(heap.alloc(Layout { size: 128, align: 8 }) == old);
+
+	// Far more than there is memory for, if nothing were freed.
+	for i in 0..200000 {
+		var v = Vec::<[i64; 64]>::with_capacity(1000);
+		v.push([i as i64; 64]);
+	}
+	println("done");
+}

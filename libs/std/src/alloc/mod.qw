@@ -10,3 +10,4 @@
 pub mod layout;
 pub mod page;
 pub mod bump;
+pub mod heap;
