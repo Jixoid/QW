@@ -1,5 +1,4 @@
 //@ from: tests/ui/borrowck/borrowck-match-already-borrowed.rs
-//@ known-bug: the error is given for every arm, not for the matched value
 
 variant Foo { A(i32), B }
 fun main() -> i32 {

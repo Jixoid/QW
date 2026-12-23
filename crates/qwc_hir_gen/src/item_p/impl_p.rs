@@ -152,6 +152,10 @@ pub fn low_impl(
 	}
 
 	let (methods, types) = if let Some(trait_ty) = trait_ty {
+		ctx
+			.cmap
+			.written_impls
+			.push((type_ty, trait_ty, trait_pos.unwrap()));
 		low_impl_validate(
 			ctx,
 			sum,

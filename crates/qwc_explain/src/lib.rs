@@ -153,35 +153,71 @@ pub fn explain(code: String) {
 "#,
 		);
 	} else if USE_OF_MOVED_VALUE.code().unwrap() == code {
-		println!("A non-`Copy` value was moved and then accessed again. Implement `core::marker::Copy` if bitwise copying is valid, or borrow it with `.&`.");
+		println!(
+			"A non-`Copy` value was moved and then accessed again. Implement `core::marker::Copy` if bitwise copying is valid, or borrow it with `.&`."
+		);
 	} else if REPEATED_VALUE_IS_NOT_COPY.code().unwrap() == code {
-		println!("`[x; N]` evaluates `x` once and copies it, so its type must be `Copy`. Implement `core::marker::Copy` if bitwise copying is valid, or write the elements out as `[a, b]`.");
+		println!(
+			"`[x; N]` evaluates `x` once and copies it, so its type must be `Copy`. Implement `core::marker::Copy` if bitwise copying is valid, or write the elements out as `[a, b]`."
+		);
+	} else if CANNOT_MOVE_OUT_OF_UNKNOWN_INDEX.code().unwrap() == code {
+		println!(
+			"Which element of an array was moved must be known when compiling. Use a constant index, borrow the element with `.&`, or take the array apart with a pattern."
+		);
+	} else if CANNOT_MOVE_OUT_OF_GLOBAL.code().unwrap() == code {
+		println!(
+			"A global keeps its value for the whole program, so it cannot be moved out. Borrow it with `.&`, or implement `core::marker::Copy` if bitwise copying is valid."
+		);
+	} else if CANNOT_FIND_LOOP_LABEL_X.code().unwrap() == code {
+		println!("`break` and `continue` can name only a loop they are in.");
+	} else if INDEX_X_IS_OUT_OF_BOUNDS_OF_X.code().unwrap() == code {
+		println!(
+			"The indices of an array of `N` elements are `0` to `N - 1`. An index known only at run time is checked when the program runs, except inside `unsafe`."
+		);
 	} else if LINEAR_VALUE_NOT_CONSUMED.code().unwrap() == code {
-		println!("A `![linear]` value cannot be dropped automatically; it must be explicitly consumed by a by-value method before leaving scope.");
+		println!(
+			"A `![linear]` value cannot be dropped automatically; it must be explicitly consumed by a by-value method before leaving scope."
+		);
 	} else if LINEAR_CANNOT_IMPL_X.code().unwrap() == code {
-		println!("A `![linear]` type cannot implement `Copy` or `Drop` because linear values must be consumed explicitly exactly once.");
+		println!(
+			"A `![linear]` type cannot implement `Copy` or `Drop` because linear values must be consumed explicitly exactly once."
+		);
 	} else if COPY_AND_DROP_CONFLICT.code().unwrap() == code {
 		println!("A type cannot implement both `Copy` and `Drop`.");
 	} else if BORROW_CONFLICT.code().unwrap() == code {
-		println!("A value cannot be borrowed as `&uniq` while another borrow (`&` or `&uniq`) of the same place is still active.");
+		println!(
+			"A value cannot be borrowed as `&uniq` while another borrow (`&` or `&uniq`) of the same place is still active."
+		);
 	} else if CANNOT_USE_BORROWED.code().unwrap() == code {
-		println!("A borrowed value cannot be mutated, moved, or read (while uniquely borrowed) until the active borrow ends.");
+		println!(
+			"A borrowed value cannot be mutated, moved, or read (while uniquely borrowed) until the active borrow ends."
+		);
 	} else if RETURN_REF_TO_LOCAL.code().unwrap() == code {
-		println!("A function cannot return a reference pointing to a local variable or temporary that is destroyed when the function returns.");
+		println!(
+			"A function cannot return a reference pointing to a local variable or temporary that is destroyed when the function returns."
+		);
 	} else if RETURN_LIFETIME_MISMATCH.code().unwrap() == code {
-		println!("The returned reference originates from a parameter not listed in the declared return lifetime (`&@x` / `&@(x, y)` / `&.static`).");
+		println!(
+			"The returned reference originates from a parameter not listed in the declared return lifetime (`&@x` / `&@(x, y)` / `&.static`)."
+		);
 	} else if UNKNOWN_LIFETIME_PARAM.code().unwrap() == code {
 		println!("The parameter named in `@param` does not exist in this function's parameter list.");
 	} else if LIFETIME_PARAM_NOT_A_REF.code().unwrap() == code {
-		println!("Only parameters that contain a reference can be named in a return lifetime (`&@param`).");
+		println!(
+			"Only parameters that contain a reference can be named in a return lifetime (`&@param`)."
+		);
 	} else if CANNOT_MOVE_OUT_OF_REF.code().unwrap() == code {
 		println!("Cannot move a non-`Copy` value out from behind a `&` or `&uniq` reference.");
 	} else if CANNOT_MOVE_OUT_OF_DROP.code().unwrap() == code {
 		println!("Cannot partially move a field out of a type that implements `Drop`.");
 	} else if CANNOT_MUTATE_BEHIND_SHARED_REF.code().unwrap() == code {
-		println!("Cannot assign to or uniquely borrow a place accessed through a shared `&` reference.");
+		println!(
+			"Cannot assign to or uniquely borrow a place accessed through a shared `&` reference."
+		);
 	} else if BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH.code().unwrap() == code {
-		println!("A borrowed local variable or temporary goes out of scope while a reference to it is still live.");
+		println!(
+			"A borrowed local variable or temporary goes out of scope while a reference to it is still live."
+		);
 	} else if PARTIAL_BORROW_REQUIRES_STRUCT.code().unwrap() == code {
 		println!("Partial borrows (`&{{field, uniq other}} T`) can only be used on struct types.");
 	} else if PARTIAL_BORROW_DUPLICATE_FIELD.code().unwrap() == code {
@@ -189,33 +225,57 @@ pub fn explain(code: String) {
 	} else if PARTIAL_BORROW_FIELD_NOT_INCLUDED.code().unwrap() == code {
 		println!("The accessed field was not listed in the partial borrow view `&{{...}}`.");
 	} else if PARTIAL_BORROW_CANNOT_DEREF_WHOLE.code().unwrap() == code {
-		println!("Cannot dereference the entire struct through a partial borrow; access its listed fields directly.");
+		println!(
+			"Cannot dereference the entire struct through a partial borrow; access its listed fields directly."
+		);
 	} else if PARTIAL_BORROW_TOO_MANY_FIELDS.code().unwrap() == code {
 		println!("Partial borrows currently support fields at indices 0..63.");
 	} else if DYN_REQUIRES_TRAIT.code().unwrap() == code {
-		println!("`dyn` can only be applied to a `trait` type (e.g., `&dyn Draw` or `&uniq dyn Allocator`).");
+		println!(
+			"`dyn` can only be applied to a `trait` type (e.g., `&dyn Draw` or `&uniq dyn Allocator`)."
+		);
 	} else if TRAIT_NOT_DYN_COMPATIBLE.code().unwrap() == code {
-		println!("A trait used with `dyn` must have only `&self`, `&uniq self`, or `&?uniq self` methods and must not return `Self` by value.");
+		println!(
+			"A trait used with `dyn` must have only `&self`, `&uniq self`, or `&?uniq self` methods and must not return `Self` by value."
+		);
 	} else if SAM_REQUIRES_TRAIT.code().unwrap() == code {
-		println!("Parenthesized SAM syntax (`Trait(receiver?, Args...) -> Ret?`) can only be used on a `trait`.");
+		println!(
+			"Parenthesized SAM syntax (`Trait(receiver?, Args...) -> Ret?`) can only be used on a `trait`."
+		);
 	} else if TRAIT_NOT_SAM.code().unwrap() == code {
 		println!("Parenthesized SAM syntax requires a trait with exactly one abstract method.");
 	} else if SAM_RECEIVER_MISMATCH.code().unwrap() == code {
-		println!("The receiver written in parenthesized SAM syntax (`&`, `&uniq`, `&?uniq`, `self`) is not compatible with the trait method's `self` parameter.");
+		println!(
+			"The receiver written in parenthesized SAM syntax (`&`, `&uniq`, `&?uniq`, `self`) is not compatible with the trait method's `self` parameter."
+		);
 	} else if IMPL_FOR_A_REFERENCE_X.code().unwrap() == code {
-		println!("`impl &T` is not allowed. Write `impl T` and take `&self` or `&uniq self`; for a trait whose receiver is open, `impl T: Add(&self, T)`. A slice works the same way: `impl [T]`.");
+		println!(
+			"`impl &T` is not allowed. Write `impl T` and take `&self` or `&uniq self`; for a trait whose receiver is open, `impl T: Add(&self, T)`. A slice works the same way: `impl [T]`."
+		);
 	} else if OPEN_RECEIVER_IS_WRITTEN_SELF.code().unwrap() == code {
-		println!("In `generic<self, Rhs> {{ trait Add {{ fun add(self, rhs: Rhs); }} }}`, `self` stands for the receiver each impl chooses: `Add(self, T)`, `Add(&self, T)` or `Add(&uniq self, T)`.");
+		println!(
+			"In `generic<self, Rhs> {{ trait Add {{ fun add(self, rhs: Rhs); }} }}`, `self` stands for the receiver each impl chooses: `Add(self, T)`, `Add(&self, T)` or `Add(&uniq self, T)`."
+		);
 	} else if OPEN_RECEIVER_NEEDS_ONE_METHOD.code().unwrap() == code {
-		println!("An impl chooses the receiver by the signature of the one method of the trait, so a trait in a `generic<self>` block has exactly one.");
+		println!(
+			"An impl chooses the receiver by the signature of the one method of the trait, so a trait in a `generic<self>` block has exactly one."
+		);
 	} else if RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS.code().unwrap() == code {
-		println!("The `self` parameter of a `generic<self>` block is the receiver of a trait method. Move other items out of the block.");
+		println!(
+			"The `self` parameter of a `generic<self>` block is the receiver of a trait method. Move other items out of the block."
+		);
 	} else if SAM_RECEIVER_IS_MISSING.code().unwrap() == code {
-		println!("`Trait(receiver, Args)` repeats the receiver of the method. Leave it out only when the method has no `self`.");
+		println!(
+			"`Trait(receiver, Args)` repeats the receiver of the method. Leave it out only when the method has no `self`."
+		);
 	} else if UNSIZED_X_CANNOT_BE_SELF.code().unwrap() == code {
-		println!("`[T]`, `str` and `dyn Trait` only exist behind a reference, so their methods take `&self` or `&uniq self`.");
+		println!(
+			"`[T]`, `str` and `dyn Trait` only exist behind a reference, so their methods take `&self` or `&uniq self`."
+		);
 	} else if POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE.code().unwrap() == code {
-		println!("Taking a `&?uniq` reference requires a mutable place (`var` / `&uniq`) or a place derived from a `&?uniq` reference.");
+		println!(
+			"Taking a `&?uniq` reference requires a mutable place (`var` / `&uniq`) or a place derived from a `&?uniq` reference."
+		);
 	} else if INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128.code().unwrap() == code {
 		println!("An integer type is named by its width in bits: `i1` to `i128` and `u1` to `u128`.");
 	} else if ATOMIC_ORDERING_MUST_BE_CONSTANT.code().unwrap() == code {
@@ -231,13 +291,21 @@ pub fn explain(code: String) {
 			"The type argument does not fit: `NonZero<T>` takes integers, and `Atomic<T>` takes 8- to 64-bit integers, `bool` and raw pointers."
 		);
 	} else if VSCALE_CANNOT_EXIST_IN_X.code().unwrap() == code {
-		println!("A scalable SIMD vector `[T *]` has a target-dependent width and cannot be stored in structs, tuples, variants, arrays, or globals.");
+		println!(
+			"A scalable SIMD vector `[T *]` has a target-dependent width and cannot be stored in structs, tuples, variants, arrays, or globals."
+		);
 	} else if VSCALE_NO_STATIC_SIZE.code().unwrap() == code {
-		println!("`size_of` and `align_of` cannot be evaluated on `[T *]` because its lane count depends on the target SIMD width; use `[T *]::lanes()` instead.");
+		println!(
+			"`size_of` and `align_of` cannot be evaluated on `[T *]` because its lane count depends on the target SIMD width; use `[T *]::lanes()` instead."
+		);
 	} else if SIMD_REQUIRES_SCALAR_ELEMENT.code().unwrap() == code {
-		println!("SIMD vectors `[T * N]` and `[T *]` only support scalar integer (`i8`..`i64`, `u8`..`u64`, `isize`, `usize`), float (`f16`, `f32`, `f64`), or `bool` elements.");
+		println!(
+			"SIMD vectors `[T * N]` and `[T *]` only support scalar integer (`i8`..`i64`, `u8`..`u64`, `isize`, `usize`), float (`f16`, `f32`, `f64`), or `bool` elements."
+		);
 	} else if SIMD_INVALID_OP.code().unwrap() == code {
-		println!("The requested SIMD operation is not supported for this vector element type (for example, `sqrt` requires floats and bitwise reductions require integers or `bool`).");
+		println!(
+			"The requested SIMD operation is not supported for this vector element type (for example, `sqrt` requires floats and bitwise reductions require integers or `bool`)."
+		);
 	} else {
 		eprintln!(
 			"{}{} E{:04x} is not a valid error code",

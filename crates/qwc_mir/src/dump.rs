@@ -42,6 +42,7 @@ fn dump_place(p: &Place, f: &mut fmt::Formatter) -> fmt::Result {
 			Projection::Deref => write!(f, ".^")?,
 			Projection::Field(idx) => write!(f, ".{idx}")?,
 			Projection::Index(idx) => write!(f, "[_{}]", idx.0)?,
+			Projection::ConstIndex(idx) => write!(f, "[{idx}]")?,
 			Projection::VariantPayload(case) => write!(f, ".payload({case})")?,
 		}
 	}
@@ -143,6 +144,13 @@ fn dump_block(idx: usize, bb: &BasicBlock, f: &mut fmt::Formatter) -> fmt::Resul
 				write!(f, " {} ", punct("="))?;
 				dump_rvalue(rvalue, f)?;
 				writeln!(f, ";")?;
+			}
+			StatementKind::CheckIndex { place, index } => {
+				write!(f, "check_index(")?;
+				dump_place(place, f)?;
+				write!(f, ", ")?;
+				dump_operand(index, f)?;
+				writeln!(f, ");")?;
 			}
 			StatementKind::StorageLive(l) => writeln!(f, "StorageLive(_{});", l.0)?,
 			StatementKind::StorageDead(l) => writeln!(f, "StorageDead(_{});", l.0)?,

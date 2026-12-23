@@ -17,6 +17,8 @@ use qwc_mir::{
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
+use crate::ty_info::{TypeInfo, krate_of};
+
 
 #[derive(Debug, Clone)]
 pub struct LoopTarget {
@@ -27,7 +29,10 @@ pub struct LoopTarget {
 }
 
 
-pub struct MirBuilder {
+pub struct MirBuilder<'a> {
+	cre: &'a hir::Krate,
+	deps: &'a hir::Deps,
+	ty_info: &'a TypeInfo,
 	item: hir::ItemId,
 	name: Option<Sid>,
 	param_count: u32,
@@ -46,11 +51,18 @@ pub struct MirBuilder {
 	scopes: Vec<Vec<LocalId>>,
 	/// Active loops mapped by HIR `LoopId`.
 	loops: FxHashMap<hir::LoopId, LoopTarget>,
+	globals: FxHashMap<hir::ItemId, LocalId>,
+	/// Temporaries a `let` keeps to the end of its block, by the expression they hold, with the
+	/// depth of that block's scope.
+	extended: FxHashMap<hir::ExprId, usize>,
 }
 
-impl MirBuilder {
+impl<'a> MirBuilder<'a> {
 	#[allow(clippy::too_many_arguments)]
 	pub fn new(
+		cre: &'a hir::Krate,
+		deps: &'a hir::Deps,
+		ty_info: &'a TypeInfo,
 		item: hir::ItemId,
 		name: Option<Sid>,
 		param_count: u32,
@@ -73,6 +85,9 @@ impl MirBuilder {
 			root_scope.push(LocalId(idx));
 		}
 		Self {
+			cre,
+			deps,
+			ty_info,
 			item,
 			name,
 			param_count,
@@ -87,6 +102,8 @@ impl MirBuilder {
 			terminated: vec![false],
 			scopes: vec![root_scope],
 			loops: FxHashMap::default(),
+			globals: FxHashMap::default(),
+			extended: FxHashMap::default(),
 		}
 	}
 
@@ -112,7 +129,8 @@ impl MirBuilder {
 		self.terminated[self.cur_bb.0 as usize]
 	}
 
-	pub fn new_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
+	/// Creates a temporary that nothing drops: its value is always moved out.
+	pub fn raw_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
 		let id = LocalId(self.locals.len() as u32);
 		self.locals.push(LocalDecl {
 			name: None,
@@ -127,12 +145,31 @@ impl MirBuilder {
 		id
 	}
 
+	/// Creates a temporary that ends with the current scope if its value has to be dropped.
+	pub fn new_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
+		self.temp_at(self.scopes.len() - 1, ty, span)
+	}
+
+	/// `new_temp` for the scope at `depth`.
+	pub fn temp_at(&mut self, depth: usize, ty: hir::TypeId, span: Span) -> LocalId {
+		let id = self.raw_temp(ty, span);
+		if self.ty_info.needs_drop(self.cre, self.deps, ty)
+			|| self.ty_info.is_linear(self.cre, self.deps, ty)
+		{
+			self.scopes[depth].push(id);
+		}
+		id
+	}
+
 	/// Creates a synthetic local aliasing a module-level global variable (`ItemKind::Variable`)
 	/// so assignments, field/index projections, and borrows of globals work uniformly.
 	pub fn global_local(&mut self, item: hir::ItemId, ty: hir::TypeId, span: Span) -> LocalId {
+		if let Some(&id) = self.globals.get(&item) {
+			return id;
+		}
 		let id = LocalId(self.locals.len() as u32);
 		self.locals.push(LocalDecl {
-			name: None,
+			name: krate_of(self.cre, self.deps, item.cid()).get(item).name,
 			ty,
 			ism: true,
 			span,
@@ -140,17 +177,70 @@ impl MirBuilder {
 			is_temp: true,
 			global: Some(item),
 		});
+		self.globals.insert(item, id);
 		id
 	}
 
-	/// Creates a temporary bound to the current lexical scope so `StorageDead` is emitted when
-	/// the enclosing block exits (used for borrowed temporaries like `make().&`).
-	pub fn new_scoped_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
-		let id = self.new_temp(ty, span);
-		if let Some(scope) = self.scopes.last_mut() {
-			scope.push(id);
-		}
+	/// Creates the temporary that holds the value of `expr` while it is used as a place. It ends with
+	/// the current scope, or with the one `extend` gave it.
+	pub fn place_temp(&mut self, expr: hir::ExprId, span: Span) -> LocalId {
+		let id = self.raw_temp(self.cre.get(expr).ety, span);
+		let innermost = self.scopes.len() - 1;
+		let depth = self.extended.get(&expr).copied().unwrap_or(innermost);
+		self.scopes[depth].push(id);
 		id
+	}
+
+	/// Keeps the temporaries that the value of `init` refers to until the current scope ends.
+	pub fn extend(&mut self, init: hir::ExprId) {
+		use hir::ExprKind;
+
+		let cre = self.cre;
+		match cre.get(init).kind {
+			ExprKind::Ref(inner, _) => {
+				let mut base = inner;
+				while let ExprKind::Field { target: next, .. }
+				| ExprKind::Index { target: next, .. }
+				| ExprKind::VariantPayload { val: next, .. }
+				| ExprKind::Deref(next, _) = cre.get(base).kind
+				{
+					base = next;
+				}
+				self.extended.insert(base, self.scopes.len() - 1);
+				self.extend(base);
+			}
+			ExprKind::CombinatedInit { fields: rng, .. } | ExprKind::Const(hir::Const::Array(_, rng)) => {
+				for item in cre.extra_get(rng) {
+					self.extend(item);
+				}
+			}
+			ExprKind::Block {
+				expr: Some(inner), ..
+			}
+			| ExprKind::VariantNew { payload: inner, .. }
+			| ExprKind::GenericRaw { kind: inner, .. }
+			| ExprKind::CastToIfaceRef {
+				ref_of_expr: inner, ..
+			}
+			| ExprKind::CastToTrait { expr: inner, .. }
+			| ExprKind::CastToPtr { expr: inner } => self.extend(inner),
+			_ => {}
+		}
+	}
+
+	pub fn is_temp(&self, local: LocalId) -> bool {
+		self.locals[local.0 as usize].is_temp
+	}
+
+	pub fn is_global(&self, local: LocalId) -> bool {
+		self.locals[local.0 as usize].global.is_some()
+	}
+
+	/// Whether `local` ends with a scope at `depth` or deeper.
+	pub fn ends_within(&self, depth: usize, local: LocalId) -> bool {
+		self.scopes[depth..]
+			.iter()
+			.any(|scope| scope.contains(&local))
 	}
 
 	pub fn register_local_in_scope(&mut self, local: LocalId, span: Span) {

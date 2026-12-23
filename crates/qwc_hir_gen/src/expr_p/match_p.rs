@@ -73,6 +73,7 @@ impl MatchLow {
 	) -> Status<hir::ExprId> {
 		let scrut = ExprLow::low(ctx, fctx, sum, cond)?;
 		let scrut_ty = ctx.resolve_infer(ctx.cre.get(scrut).ety);
+		let scrut_pos = ctx.src.get(cond).pos;
 		// Looking at a place does not move out of it; only a binding does.
 		let hidden = (!Self::is_path(ctx, scrut))
 			.then(|| ctx.loc.insert_hidden(ctx.sin.sid_core(), scrut_ty, it.pos));
@@ -89,9 +90,10 @@ impl MatchLow {
 			let pat = Self::pat(ctx, fctx, sum, pat, scrut_ty)?;
 
 			ctx.loc.push_scope(ctx.src.get(arm).pos);
-			let res = Self::arm(ctx, fctx, sum, &root, scrut_ty, &pat, body);
+			let test = Self::test(ctx, sum, &root, scrut_ty, &pat, scrut_pos);
+			let then = Self::arm(ctx, fctx, sum, &root, scrut_ty, &pat, body);
 			ctx.loc.pop_scope();
-			let (test, then) = res?;
+			let (test, then) = (test?, then?);
 			lowered.push((pat, test, then));
 		}
 
@@ -109,10 +111,10 @@ impl MatchLow {
 
 		let mut ety = None;
 		for &(_, _, then) in &lowered {
-			let then_ty = ctx.cre.get(then).ety;
+			let (then_ty, then_pos) = (ctx.cre.get(then).ety, ctx.cre.get(then).pos);
 			ety = Some(match ety {
 				None => then_ty,
-				Some(prev) => helper::find_duo_res_ty(ctx, sum, it.pos, prev, Some(then_ty))?,
+				Some(prev) => helper::find_duo_res_ty(ctx, sum, then_pos, prev, Some(then_ty))?,
 			});
 		}
 		let ety = ety.unwrap_or(ctx.prims.ty_never);
@@ -166,7 +168,7 @@ impl MatchLow {
 		.push_ok(ctx.cre)
 	}
 
-	fn is_path(ctx: &Ctx, id: hir::ExprId) -> bool {
+	pub fn is_path(ctx: &Ctx, id: hir::ExprId) -> bool {
 		match ctx.cre.get(id).kind {
 			hir::ExprKind::LocalRef(_) => true,
 			hir::ExprKind::GlobalRef(item) => {
@@ -179,7 +181,7 @@ impl MatchLow {
 		}
 	}
 
-	/// The test of one arm and its body with the bindings in front.
+	/// The body of one arm with its bindings in front.
 	fn arm(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
@@ -188,15 +190,14 @@ impl MatchLow {
 		ty: hir::TypeId,
 		pat: &Pat,
 		body: ast::ExprId,
-	) -> Status<(Option<hir::ExprId>, hir::ExprId)> {
+	) -> Status<hir::ExprId> {
 		let pos = ctx.src.get(body).pos;
-		let test = Self::test(ctx, sum, root, ty, pat, pos)?;
 
 		let mut binds = vec![];
 		Self::binds(ctx, root, ty, pat, &mut binds);
 		let mut lets = vec![];
 		for (name, place, ty) in binds {
-			let init = Self::place(ctx, &place, pos);
+			let init = Self::place(ctx, &place, name.into());
 			let local = ctx.loc.insert(name.sid(), ty, false, name);
 			lets.push(Self::expr(
 				ctx,
@@ -223,7 +224,7 @@ impl MatchLow {
 			)
 		};
 
-		Success((test, then))
+		Success(then)
 	}
 
 	fn pat(
@@ -348,7 +349,12 @@ impl MatchLow {
 			Pat::Any | Pat::Bind(_) => Success(None),
 			Pat::Value(val) => {
 				let lhs = Self::place(ctx, place, pos);
-				Success(Some(operator_p::low_eq(ctx, sum, pos, lhs, val)?))
+				if let Success(eq) = operator_p::low_eq(ctx, &mut Summary::new(), pos, lhs, val) {
+					return Success(Some(eq));
+				}
+				// A comparison that is refused is the pattern's fault, not the matched value's.
+				let val_pos = ctx.cre.get(val).pos;
+				Success(Some(operator_p::low_eq(ctx, sum, val_pos, lhs, val)?))
 			}
 			Pat::Case { case, ref subs } => {
 				let val = Self::place(ctx, place, pos);
@@ -485,6 +491,7 @@ impl MatchLow {
 							target: cur,
 							index,
 							volatile: false,
+							checked: false,
 						},
 						elem,
 					)

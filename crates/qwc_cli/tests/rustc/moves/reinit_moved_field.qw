@@ -1,6 +1,5 @@
 //@ from: tests/ui/borrowck/borrowck-field-sensitivity-rpass.rs
 //@ check
-//@ known-bug: assigning to a field that was moved out of is rejected
 
 struct B { v: i32; }
 struct A { a: i32; b: B; }

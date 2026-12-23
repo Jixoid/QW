@@ -1,6 +1,5 @@
 //@ from: tests/ui/mir/mir_assign_eval_order.rs
 //@ run
-//@ known-bug: the fields of a struct literal are evaluated in declaration order
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

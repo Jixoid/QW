@@ -39,7 +39,7 @@ impl BorrowChecker {
 				hir::DefPath::Spec { .. } => &mut instances,
 				_ => &mut *sum,
 			};
-			move_check::check_and_elaborate_body(hir_cre, deps, body, ty_info, sin, sum);
+			move_check::MoveCheck::check_and_elaborate(hir_cre, deps, body, ty_info, sin, sum);
 			loan_check::check_borrows(hir_cre, deps, body, ty_info, sin, sum);
 		}
 		sum.add_unseen(instances);

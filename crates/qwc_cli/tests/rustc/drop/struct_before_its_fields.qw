@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/struct-field-drop-order.rs
 //@ run
-//@ known-bug: the fields of a struct with a `Drop` impl are not dropped
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

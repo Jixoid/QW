@@ -10,7 +10,7 @@
 
 use qwc_ast as ast;
 use qwc_diagnostic::{
-	Label, Message,
+	Label, Message, Span,
 	Status::{self, Success},
 	StatusApi, Summary,
 	msg::*,
@@ -41,6 +41,7 @@ pub fn low_loop(
 	let (blok, lctx) = {
 		let lctx = LoopCtx {
 			id,
+			label: block_label(ctx, blok),
 			ret_ty: None,
 			opt_ty: false,
 			breaks: Vec::new(),
@@ -131,6 +132,7 @@ pub fn low_while(
 
 	fctx.loops.borrow_mut().push(LoopCtx {
 		id,
+		label: block_label(ctx, blok),
 		ret_ty: None,
 		opt_ty: false,
 		breaks: Vec::new(),
@@ -142,11 +144,16 @@ pub fn low_while(
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
 		.transpose()?;
 
+	// The loop ends when the condition fails, even if its body never gets to its end.
+	let blok_ty = match ctx.cre.get(blok).ety {
+		ty if ty == ctx.prims.ty_never => ctx.prims.ty_unit,
+		ty => ty,
+	};
 	let ety = helper::find_duo_res_ty(
 		ctx,
 		sum,
 		it.pos,
-		ctx.cre.get(blok).ety,
+		blok_ty,
 		elsb.map(|id| ctx.cre.get(id).ety),
 	)?;
 	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
@@ -286,6 +293,7 @@ pub fn low_for(
 	let id = new_loop_id(ctx);
 	fctx.loops.borrow_mut().push(LoopCtx {
 		id,
+		label: block_label(ctx, blok),
 		ret_ty: None,
 		opt_ty: false,
 		breaks: Vec::new(),
@@ -297,11 +305,11 @@ pub fn low_for(
 			steps: vec![],
 		};
 		let item = MatchLow::place(ctx, &root.with(Step::Payload(some)), pos);
-		let bind = LetPattern::low(ctx, sum, vars, item, item_ty, false, pos)?;
+		let binds = LetPattern::low(ctx, sum, vars, item, item_ty, false, pos)?;
 		let body = ExprLow::low(ctx, fctx, sum, blok)?;
 		let body_ty = ctx.cre.get(body).ety;
 		TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, body_ty, pos, None)?;
-		let stmt = ctx.cre.extra(&[bind]);
+		let stmt = ctx.cre.extra(&binds);
 		Success(MatchLow::expr(
 			ctx,
 			hir::ExprKind::Block {
@@ -408,6 +416,14 @@ fn fit_breaks(
 	VariantLow::fit(ctx, ety, elsb, pos)
 }
 
+
+/// The label on the body of a loop.
+fn block_label(ctx: &Ctx, blok: ast::ExprId) -> Option<Span> {
+	match ctx.src.get(blok).kind {
+		ast::ExprKind::Block { label, .. } => label,
+		_ => None,
+	}
+}
 
 /// Allocates a new `hir::LoopId`, unique in this crate
 fn new_loop_id(ctx: &mut Ctx) -> hir::LoopId {

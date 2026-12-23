@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/drop-once-on-move.rs
 //@ run
-//@ known-bug: values taken out of a tuple by a pattern are dropped at once
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

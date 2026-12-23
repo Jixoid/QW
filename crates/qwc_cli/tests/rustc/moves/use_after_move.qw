@@ -1,5 +1,4 @@
 //@ from: tests/ui/moves/matching-partially-moved-value-17385.rs
-//@ known-bug: the error points at an arm, not at the matched value
 
 struct X { v: i32; }
 impl X: core::ops::Drop { fun drop(self) {} }

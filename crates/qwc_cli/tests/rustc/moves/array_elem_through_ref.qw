@@ -1,5 +1,4 @@
 //@ from: tests/ui/moves/move-out-of-array-ref.rs
-//@ known-bug: an error in the last expression points at the start of the function
 
 struct D { x: u8; }
 impl D: core::ops::Drop { fun drop(self) {} }

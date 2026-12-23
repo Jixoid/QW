@@ -56,6 +56,11 @@ impl Span {
 	}
 
 
+	/// Orders places by where they start in the source.
+	pub fn start(&self) -> (u16, u32) {
+		(self.fid, self.off)
+	}
+
 	pub fn str<'a>(&self, far: &'a Files) -> &'a str {
 		if self.is_builtin() {
 			return "";

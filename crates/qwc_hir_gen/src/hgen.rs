@@ -57,6 +57,7 @@ pub struct TypeMethods {
 
 pub struct LoopCtx {
 	pub id: hir::LoopId,
+	pub label: Option<Span>,
 	pub ret_ty: Option<hir::TypeId>,
 	pub opt_ty: bool,
 	/// The `break`s with this target, fitted to the loop's type once it is known.
@@ -132,6 +133,8 @@ pub struct CacheMap {
 	pub(crate) op_checks: Vec<crate::lang_op::OpCheck>,
 	/// Written type arguments, checked against the requirements once every impl is known.
 	pub(crate) req_checks: Vec<crate::ReqCheck>,
+	/// The types, traits and places of the trait impls written in this crate.
+	pub(crate) written_impls: Vec<(hir::TypeId, hir::TypeId, Span)>,
 	/// Trait methods an instance needs and no impl gives.
 	pub(crate) missing_methods: Vec<(hir::TypeId, hir::TypeId, Span)>,
 	/// The impls of each trait, by its path without arguments.
@@ -303,8 +306,7 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 
 	fn len_name(&self, len: hir::ExprId) -> String {
-		crate::specialize::const_count(self, len)
-			.map_or_else(|| "_".to_string(), |n| n.to_string())
+		crate::specialize::const_count(self, len).map_or_else(|| "_".to_string(), |n| n.to_string())
 	}
 
 	pub fn poit<T: hir::HirKind + hir::GetApi<T> + PathApi>(&self, id: hir::HirId<T>) -> HPoit {
@@ -373,7 +375,10 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 				_ if args.len() == 1 => return base,
 				_ => return format!("{base}<{}>", args[1..].join(", ")),
 			};
-			return format!("{base}({})", [&[recv.to_string()], &args[1..]].concat().join(", "));
+			return format!(
+				"{base}({})",
+				[&[recv.to_string()], &args[1..]].concat().join(", ")
+			);
 		}
 		format!("{base}<{}>", args.join(", "))
 	}
@@ -721,6 +726,7 @@ impl<'ast, 'imod> HGen {
 			space_exprs: FxHashMap::default(),
 			resource_param: false,
 			req_checks: vec![],
+			written_impls: vec![],
 			missing_methods: vec![],
 			trait_impls: FxHashMap::default(),
 			materialized: FxHashSet::default(),
@@ -846,6 +852,7 @@ impl<'ast, 'imod> HGen {
 		}
 		crate::LangOp::check_literals(ctx, &mut sum);
 		crate::Bounds::check_reqs(ctx, &mut sum);
+		crate::Bounds::check_markers(ctx, &mut sum);
 
 		crate::dialect_p::DialectCheck {
 			cre: &cre,
@@ -883,7 +890,11 @@ impl<'ast, 'imod> HGen {
 			let Some(scope) = scp.get(&ast_id.to_any()) else {
 				continue;
 			};
-			for import in scope.import.iter().filter(|i| i.vis == ast::Visibility::Public) {
+			for import in scope
+				.import
+				.iter()
+				.filter(|i| i.vis == ast::Visibility::Public)
+			{
 				for &name in &import.bound {
 					let Some(&(kind, _)) = scope.get(&name) else {
 						continue;

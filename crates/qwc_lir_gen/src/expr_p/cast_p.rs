@@ -29,6 +29,10 @@ pub fn low_cast_int(
 	let kind = TypeLow::low(ctx, sum, it.ety)?;
 
 	let src_ty = ctx.src.get(expr).ety;
+	let src_ty = match ctx.get(src_ty).kind {
+		hir::TypeKind::ItemEnum { repr, .. } | hir::TypeKind::ItemFlag { repr, .. } => repr,
+		_ => src_ty,
+	};
 	let signed = match ctx.get(src_ty).kind {
 		hir::TypeKind::Int(_, signed) | hir::TypeKind::ArchInt(signed) => signed,
 		_ => false,

@@ -1,5 +1,4 @@
 //@ from: tests/ui/borrowck/borrowck-unsafe-static-mutable-borrows.rs
-//@ known-bug: two unique loans of one global are accepted
 
 var G: i32 = 1;
 fun main() -> i32 {

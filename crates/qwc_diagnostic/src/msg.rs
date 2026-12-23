@@ -25,7 +25,7 @@ pub const CANNOT_FIND_X_IN_SCOPE: CodedMsg =
 	CodedMsg::new(0x0006, "cannot find `{}` in this scope");
 pub const NOT_FOUND_IN_SCOPE: CodedMsg = CodedMsg::new(0x0007, "`{}` not found in `{}` scope");
 pub const LOOP_BRANCHES_HAVE_INCOMPATIBLE_TYPE: CodedMsg =
-	CodedMsg::new(0x0008, "loop branches have incompatible types");
+	CodedMsg::new(0x0008, "branches have incompatible types");
 pub const CANNOT_ASSIGN_IMMUTABLE: CodedMsg =
 	CodedMsg::new(0x0009, "cannot assign to immutable expression");
 pub const CANNOT_ASSIGN_RVALUE: CodedMsg = CodedMsg::new(0x000a, "cannot assign to rvalue");
@@ -297,26 +297,30 @@ pub const WORKGROUP_MEMORY_X: CodedMsg = CodedMsg::new(0x006f, "`![workgroup]` m
 pub const MODULE_VARIABLE_NEEDS_A_VALUE: CodedMsg =
 	CodedMsg::new(0x0070, "a module variable needs a value");
 pub const USE_OF_MOVED_VALUE: CodedMsg = CodedMsg::new(0x0071, "use of moved value `{}`");
-pub const LINEAR_VALUE_NOT_CONSUMED: CodedMsg = CodedMsg::new(
-	0x0072,
-	"linear value `{}` cannot be dropped automatically",
-);
+pub const LINEAR_VALUE_NOT_CONSUMED: CodedMsg =
+	CodedMsg::new(0x0072, "linear value `{}` cannot be dropped automatically");
 pub const LINEAR_CANNOT_IMPL_X: CodedMsg =
 	CodedMsg::new(0x0073, "`![linear]` type cannot implement `{}`");
 pub const COPY_AND_DROP_CONFLICT: CodedMsg =
 	CodedMsg::new(0x0074, "type cannot implement both `Copy` and `Drop`");
-pub const BORROW_CONFLICT: CodedMsg =
-	CodedMsg::new(0x0075, "cannot borrow `{}` as {} because it is already borrowed as {}");
+pub const BORROW_CONFLICT: CodedMsg = CodedMsg::new(
+	0x0075,
+	"cannot borrow `{}` as {} because it is already borrowed as {}",
+);
 pub const CANNOT_USE_BORROWED: CodedMsg =
 	CodedMsg::new(0x0076, "cannot {} `{}` because it is borrowed");
 pub const RETURN_REF_TO_LOCAL: CodedMsg =
 	CodedMsg::new(0x0077, "cannot return reference to local variable `{}`");
-pub const RETURN_LIFETIME_MISMATCH: CodedMsg =
-	CodedMsg::new(0x0078, "returned reference does not match declared lifetime `{}`");
+pub const RETURN_LIFETIME_MISMATCH: CodedMsg = CodedMsg::new(
+	0x0078,
+	"returned reference does not match declared lifetime `{}`",
+);
 pub const UNKNOWN_LIFETIME_PARAM: CodedMsg =
 	CodedMsg::new(0x0079, "unknown lifetime parameter `@{}`");
-pub const LIFETIME_PARAM_NOT_A_REF: CodedMsg =
-	CodedMsg::new(0x007a, "parameter `{}` has no reference lifetime to borrow from");
+pub const LIFETIME_PARAM_NOT_A_REF: CodedMsg = CodedMsg::new(
+	0x007a,
+	"parameter `{}` has no reference lifetime to borrow from",
+);
 pub const CANNOT_MOVE_OUT_OF_REF: CodedMsg = CodedMsg::new(
 	0x007b,
 	"cannot move out of `{}` which is behind a reference",
@@ -339,10 +343,8 @@ pub const PARTIAL_BORROW_DUPLICATE_FIELD: CodedMsg = CodedMsg::new(
 	0x0080,
 	"field `{}` is listed more than once in partial borrow",
 );
-pub const PARTIAL_BORROW_FIELD_NOT_INCLUDED: CodedMsg = CodedMsg::new(
-	0x0081,
-	"field `{}` is not included in this partial borrow",
-);
+pub const PARTIAL_BORROW_FIELD_NOT_INCLUDED: CodedMsg =
+	CodedMsg::new(0x0081, "field `{}` is not included in this partial borrow");
 pub const PARTIAL_BORROW_CANNOT_DEREF_WHOLE: CodedMsg = CodedMsg::new(
 	0x0082,
 	"cannot dereference whole struct through a partial borrow; access its fields directly",
@@ -351,10 +353,8 @@ pub const PARTIAL_BORROW_TOO_MANY_FIELDS: CodedMsg = CodedMsg::new(
 	0x0083,
 	"partial borrow cannot reference field `{}` beyond field index 63",
 );
-pub const DYN_REQUIRES_TRAIT: CodedMsg = CodedMsg::new(
-	0x0084,
-	"`dyn` can only be used with a `trait`, found `{}`",
-);
+pub const DYN_REQUIRES_TRAIT: CodedMsg =
+	CodedMsg::new(0x0084, "`dyn` can only be used with a `trait`, found `{}`");
 pub const TRAIT_NOT_DYN_COMPATIBLE: CodedMsg = CodedMsg::new(
 	0x0085,
 	"trait `{}` cannot be used as `dyn` because method `{}` is not dyn-compatible",
@@ -375,10 +375,8 @@ pub const POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE: CodedMsg = CodedMsg::new(
 	0x0089,
 	"`&?uniq` requires a mutable place or a `&?uniq` reference",
 );
-pub const VSCALE_CANNOT_EXIST_IN_X: CodedMsg = CodedMsg::new(
-	0x0090,
-	"scalable vector `[T *]` cannot be used in {}",
-);
+pub const VSCALE_CANNOT_EXIST_IN_X: CodedMsg =
+	CodedMsg::new(0x0090, "scalable vector `[T *]` cannot be used in {}");
 pub const VSCALE_NO_STATIC_SIZE: CodedMsg = CodedMsg::new(
 	0x0091,
 	"`{}` cannot be called on scalable vector `{}` whose lane count is target-dependent",
@@ -421,6 +419,18 @@ pub const MODULE_X_LOADS_ITSELF: CodedMsg = CodedMsg::new(
 	"module `{}` loads a file that is already being loaded",
 );
 pub const CANNOT_READ_FILE_X: CodedMsg = CodedMsg::new(0x009d, "cannot read file `{}`: {}");
+pub const CANNOT_MOVE_OUT_OF_UNKNOWN_INDEX: CodedMsg = CodedMsg::new(
+	0x009e,
+	"cannot move out of `{}` at an index that is not constant",
+);
+pub const CANNOT_MOVE_OUT_OF_GLOBAL: CodedMsg =
+	CodedMsg::new(0x009f, "cannot move out of the global `{}`");
+pub const CANNOT_FIND_LOOP_LABEL_X: CodedMsg =
+	CodedMsg::new(0x00a0, "cannot find a loop labeled `{}` around this");
+pub const INDEX_X_IS_OUT_OF_BOUNDS_OF_X: CodedMsg = CodedMsg::new(
+	0x00a1,
+	"index {} is out of bounds for an array of {} elements",
+);
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

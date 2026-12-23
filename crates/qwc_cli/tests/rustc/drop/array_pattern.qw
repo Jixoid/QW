@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/array-partial-move-drop-order.rs
 //@ run
-//@ known-bug: an array pattern cannot take values that are not `Copy`
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

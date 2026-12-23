@@ -16,7 +16,7 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err,
 };
-use qwc_hir::{self as hir, ExprCategory, PushOkApi};
+use qwc_hir as hir;
 use qwc_ast as ast;
 
 use super::match_p::{MatchLow, Place, Root, Step};
@@ -32,6 +32,7 @@ pub struct LetPattern {
 }
 
 impl LetPattern {
+	/// The statements that bind the names, for the block the pattern stands in.
 	pub fn low(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -40,33 +41,47 @@ impl LetPattern {
 		ty: hir::TypeId,
 		ism: bool,
 		pos: Span,
-	) -> Status<hir::ExprId> {
-		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), ty, pos);
-		let hidden = MatchLow::expr(
-			ctx,
-			hir::ExprKind::Let { local, init },
-			pos,
-			ctx.prims.ty_unit,
-		);
+	) -> Status<Vec<hir::ExprId>> {
 		let mut this = Self {
 			ism,
 			pos,
-			lets: vec![hidden],
+			lets: vec![],
 		};
+		// Like in a `match`, what a place holds is only taken by the names bound to it.
+		if MatchLow::is_path(ctx, init) {
+			let root = Place {
+				root: Root::Expr(init),
+				steps: vec![],
+			};
+			this.bind(ctx, sum, patt, &root, ty)?;
+			return Success(this.lets);
+		}
+
+		// The block ends the temporaries of `init` with the statement.
+		let stmt = ctx.cre.extra::<hir::Expr>(&[]);
+		let init_ty = ctx.cre.get(init).ety;
+		let init = MatchLow::expr(
+			ctx,
+			hir::ExprKind::Block {
+				stmt,
+				expr: Some(init),
+			},
+			pos,
+			init_ty,
+		);
+		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), ty, pos);
+		let unit = ctx.prims.ty_unit;
+		let hidden = MatchLow::expr(ctx, hir::ExprKind::Let { local, init }, pos, unit);
+		this.lets.push(hidden);
 		let root = Place {
 			root: Root::Local(local),
 			steps: vec![],
 		};
 		this.bind(ctx, sum, patt, &root, ty)?;
-
-		let stmt = ctx.cre.extra(&this.lets);
-		hir::Expr {
-			kind: hir::ExprKind::Block { stmt, expr: None },
-			category: ExprCategory::RValue,
-			pos,
-			ety: ctx.prims.ty_unit,
-		}
-		.push_ok(ctx.cre)
+		// What no name took ends here.
+		let rest = MatchLow::place(ctx, &root, pos);
+		this.lets.push(rest);
+		Success(this.lets)
 	}
 
 	fn bind(

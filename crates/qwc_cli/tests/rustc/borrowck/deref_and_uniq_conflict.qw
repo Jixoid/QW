@@ -1,5 +1,4 @@
 //@ from: tests/ui/borrowck/deref-and-mut-borrow-conflict.rs
-//@ known-bug: a loan held by a struct is lost when the struct is borrowed
 
 struct MyPtr { p: &uniq i32; }
 impl MyPtr { fun poke(&self, s: &uniq i32) { s.^ = self.p.^; } }

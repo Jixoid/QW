@@ -1,5 +1,4 @@
 //@ from: tests/ui/match/match-arm-resolving-to-never.rs
-//@ known-bug: the error points at the `match`, not at the arm
 
 variant E { A, B }
 fun main() -> i32 {

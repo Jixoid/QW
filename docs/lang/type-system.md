@@ -192,6 +192,15 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
   ```
   Raw pointers are **not** auto-dereferenced; use `p.^.field` inside `unsafe`.
 
+### Ownership, moves and `Drop`
+- A value has one owner. Using a value whose type is not `Copy` moves it, and the place it was in cannot be read again (`E0071`) until it is given a new value. A field, a tuple field and an array element at a constant index are moved on their own; the rest stays usable.
+- `Copy` can be implemented only if every field is `Copy` (`E0016`) and the type has no `Drop` impl (`E0074`).
+- A value cannot be moved out of a reference (`E007b`), a global (`E009f`), an array element whose index is known only at run time (`E009e`), or a type with a `Drop` impl.
+- A local is dropped at the end of its block, the last one first: its `Drop` impl runs, then its fields in the order they are declared. Parts that were moved away are left out, also when they were moved on some paths only.
+- Assigning drops the old value of the place: a local, a field, an element, a global, or what a reference points at. **Not** through a raw pointer, whose target may not hold a value yet.
+- A temporary lives until the end of its statement, or of the condition of an `if` or `while`. In `let r = f().&;` it lives as long as `r`.
+- `drop(self)` takes its value, so `x.drop()` drops `x` there and only there.
+
 ### Address Spaces (`&:S T`, `^:S T`)
 - A reference or pointer may name the address space it points into: `&:1 i32`, `^:0 mut f32`. The space is a `u16` constant. On CPU targets there are no address spaces; a written one is ignored with a warning.
 - On SPIR-V every reference has a space. `x.&` takes the space of the place `x` names: a local or temporary is `Function`, a global `Private`, and a path through a reference (`r.^`, `r.field`, `a[i]`) stays in that reference's space.
@@ -253,6 +262,8 @@ let w: [f32 * 8] = [1.0; 8];
 ```
 
 `[x; N]` evaluates `x` once, also when `N` is 0, and copies it. For `N` other than 1 the type of `x` must therefore be `Copy` (`E0094`); write the elements out (`[a, b]`) otherwise. `N` is a constant, which may be a value parameter: `[x; N]` in a `generic<T; N: usize>` block is a `[T; N]`.
+
+An index past the end of an array or slice stops the program. If the index is a constant and the length is known, it is an error (`E00a1`) instead. Inside `unsafe`, behind a raw pointer and in shaders there is no run-time check.
 
 A `[...]` literal takes its type from its target: a variable's type, a parameter, a field, a return type, an operand. It is a `[T * N]` vector if the target is one, otherwise a `[T; N]` array. This holds for the literal only: `let a = [1, 2];` is an array, and an array is never converted to a vector (`E000c`; use `[T * N]::from_array`).
 

@@ -1,6 +1,5 @@
 //@ from: tests/ui/binop/binop-mutate-lhs-in-rhs.rs
 //@ run
-//@ known-bug: a variable on the left is read after the right side ran
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

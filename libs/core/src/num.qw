@@ -20,7 +20,7 @@ generic<T> {
 	}
 }
 
-generic<T> {
+generic<T> reqs T: Copy {
 	impl NonZero<T>: Copy {}
 }
 

@@ -1,6 +1,5 @@
 //@ from: tests/ui/borrowck/borrowck-rvalues-mutable.rs
 //@ run
-//@ known-bug: a temporary cannot be borrowed as `&uniq`
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

@@ -11,7 +11,7 @@
 use qwc_hir::{self as hir, ExprId, ExprKind, ItemAttr, ItemId, ItemKind, TypeKind};
 use qwc_mir::{
 	AggregateKind, BorrowKind, LocalDecl, LocalId, MergeInfo, Operand, Place, Projection, Rvalue,
-	TerminatorKind,
+	StatementKind, TerminatorKind,
 };
 use qwc_string_interner::StrInterner;
 
@@ -267,6 +267,9 @@ fn lower_fn(
 
 	let is_drop_fn = ty_info.is_drop_fn(origin_item(cre, item_id));
 	let mut bld = MirBuilder::new(
+		cre,
+		deps,
+		ty_info,
 		item_id,
 		name,
 		param_count,
@@ -286,18 +289,11 @@ fn lower_fn(
 		} else if matches!(body_ty, TypeKind::Unit) {
 			None
 		} else {
-			match &tail_op {
-				Operand::Copy(p) | Operand::Move(p) if p.is_local() => {
-					bld.set_return_local(p.local);
-					Some(tail_op)
-				}
-				_ => {
-					let tmp = bld.new_temp(cre.get(body_expr).ety, body_span);
-					bld.push_assign(Place::from_local(tmp), Rvalue::Use(tail_op), body_span);
-					bld.set_return_local(tmp);
-					Some(Operand::Move(Place::from_local(tmp)))
-				}
-			}
+			let pos = tail_pos(cre, body_expr);
+			let tmp = bld.raw_temp(cre.get(body_expr).ety, pos);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Use(tail_op), pos);
+			bld.set_return_local(tmp);
+			Some(Operand::Move(Place::from_local(tmp)))
 		}
 	} else {
 		None
@@ -323,23 +319,11 @@ fn lower_place(
 				None
 			}
 		}
-		ExprKind::GlobalRef(item)
-			if matches!(
-				krate_of(cre, deps, item.cid()).get(item).kind,
-				ItemKind::Variable { .. }
-			) =>
-		{
+		ExprKind::GlobalRef(item) if is_variable(cre, deps, item) => {
 			Some(Place::from_local(bld.global_local(item, e.ety, e.pos)))
 		}
 		ExprKind::Field { target, idx } => {
-			let mut base = if let Some(p) = lower_place(cre, deps, ty_info, bld, target) {
-				p
-			} else {
-				let op = lower_expr(cre, deps, ty_info, bld, target);
-				let tmp = bld.new_temp(cre.get(target).ety, cre.get(target).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(target).pos);
-				Place::from_local(tmp)
-			};
+			let mut base = base_place(cre, deps, ty_info, bld, target);
 			if matches!(
 				ty_kind(cre, deps, cre.get(target).ety),
 				TypeKind::Ref { .. } | TypeKind::Ptr { .. }
@@ -349,14 +333,7 @@ fn lower_place(
 			Some(base.project(Projection::Field(idx)))
 		}
 		ExprKind::Deref(inner, volatile) => {
-			let base = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
-				p
-			} else {
-				let op = lower_expr(cre, deps, ty_info, bld, inner);
-				let tmp = bld.new_temp(cre.get(inner).ety, cre.get(inner).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
-				Place::from_local(tmp)
-			};
+			let base = base_place(cre, deps, ty_info, bld, inner);
 			let mut place = base.project(Projection::Deref);
 			place.volatile |= volatile;
 			Some(place)
@@ -365,15 +342,9 @@ fn lower_place(
 			target,
 			index,
 			volatile,
+			checked,
 		} => {
-			let mut base = if let Some(p) = lower_place(cre, deps, ty_info, bld, target) {
-				p
-			} else {
-				let op = lower_expr(cre, deps, ty_info, bld, target);
-				let tmp = bld.new_temp(cre.get(target).ety, cre.get(target).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(target).pos);
-				Place::from_local(tmp)
-			};
+			let mut base = base_place(cre, deps, ty_info, bld, target);
 			if matches!(
 				ty_kind(cre, deps, cre.get(target).ety),
 				TypeKind::Ref { .. } | TypeKind::Ptr { .. }
@@ -381,30 +352,202 @@ fn lower_place(
 				base = base.project(Projection::Deref);
 				base.volatile |= volatile;
 			}
+			if let ExprKind::Const(idx) = cre.get(index).kind
+				&& let Some(idx) = idx.int_bits()
+			{
+				if checked {
+					let place = base.clone();
+					let index = Operand::Const(Some(index));
+					bld.push_stmt(StatementKind::CheckIndex { place, index }, e.pos);
+				}
+				return Some(base.project(Projection::ConstIndex(idx as u64)));
+			}
 			let idx_op = lower_expr(cre, deps, ty_info, bld, index);
 			let idx_local = match idx_op {
 				Operand::Copy(p) | Operand::Move(p) if p.is_local() => p.local,
 				other => {
 					let tmp = bld.new_temp(cre.get(index).ety, cre.get(index).pos);
-					bld.push_assign(Place::from_local(tmp), Rvalue::Use(other), cre.get(index).pos);
+					bld.push_assign(
+						Place::from_local(tmp),
+						Rvalue::Use(other),
+						cre.get(index).pos,
+					);
 					tmp
 				}
 			};
+			if checked {
+				let place = base.clone();
+				let index = Operand::Copy(Place::from_local(idx_local));
+				bld.push_stmt(StatementKind::CheckIndex { place, index }, e.pos);
+			}
 			Some(base.project(Projection::Index(idx_local)))
 		}
 		ExprKind::VariantPayload { val, case } => {
-			let base = if let Some(p) = lower_place(cre, deps, ty_info, bld, val) {
-				p
-			} else {
-				let op = lower_expr(cre, deps, ty_info, bld, val);
-				let tmp = bld.new_temp(cre.get(val).ety, cre.get(val).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(val).pos);
-				Place::from_local(tmp)
-			};
+			let base = base_place(cre, deps, ty_info, bld, val);
 			Some(base.project(Projection::VariantPayload(case)))
 		}
 		_ => None,
 	}
+}
+
+fn is_variable(cre: &hir::Krate, deps: &hir::Deps, item: hir::ItemId) -> bool {
+	matches!(
+		krate_of(cre, deps, item.cid()).get(item).kind,
+		ItemKind::Variable { .. }
+	)
+}
+
+/// The place of `id`; a value that has none is kept in a temporary.
+fn base_place(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	id: ExprId,
+) -> Place {
+	if let Some(place) = lower_place(cre, deps, ty_info, bld, id) {
+		return place;
+	}
+	let op = lower_expr(cre, deps, ty_info, bld, id);
+	let pos = cre.get(id).pos;
+	let tmp = Place::from_local(bld.place_temp(id, pos));
+	bld.push_assign(tmp.clone(), Rvalue::Use(op), pos);
+	tmp
+}
+
+/// Lowers `id` in a scope of its own, at whose end its temporaries are dropped.
+fn lower_scoped(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	id: ExprId,
+) -> Operand {
+	let e = cre.get(id);
+	let depth = bld.scope_depth();
+	bld.push_scope();
+	let mut op = lower_expr(cre, deps, ty_info, bld, id);
+	if let Operand::Copy(p) | Operand::Move(p) = &op
+		&& !bld.is_terminated()
+		&& bld.ends_within(depth, p.local)
+	{
+		let tmp = Place::from_local(bld.temp_at(depth - 1, e.ety, e.pos));
+		bld.push_assign(tmp.clone(), Rvalue::Use(op), e.pos);
+		op = Operand::Move(tmp);
+	}
+	bld.pop_scope(e.pos);
+	op
+}
+
+/// Lowers a statement whose value nothing takes.
+fn lower_stmt(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	id: ExprId,
+) {
+	let e = cre.get(id);
+	if let ExprKind::Let { .. } = e.kind {
+		lower_expr(cre, deps, ty_info, bld, id);
+		return;
+	}
+
+	bld.push_scope();
+	let ignored = lower_expr(cre, deps, ty_info, bld, id);
+	if let Operand::Move(p) = ignored {
+		if p.is_local() {
+			bld.push_stmt(StatementKind::StorageDead(p.local), e.pos);
+		} else {
+			let tmp = Place::from_local(bld.new_temp(e.ety, e.pos));
+			bld.push_assign(tmp, Rvalue::Use(Operand::Move(p)), e.pos);
+		}
+	}
+	bld.pop_scope(e.pos);
+}
+
+/// Lowers operands from left to right. One that names a place is read before a later one can
+/// change it.
+fn lower_operands(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty_info: &TypeInfo,
+	bld: &mut MirBuilder,
+	ids: &[ExprId],
+) -> Vec<Operand> {
+	let mut ops = vec![Operand::Const(None); ids.len()];
+	let order = written_order(cre, ids);
+	for (i, &at) in order.iter().enumerate() {
+		let later: Vec<ExprId> = order[i + 1..].iter().map(|&at| ids[at]).collect();
+		let op = lower_expr(cre, deps, ty_info, bld, ids[at]);
+		ops[at] = read_before(cre, bld, op, ids[at], &later);
+	}
+	ops
+}
+
+/// The indices of `ids` in the order they stand in the source. Fields and named arguments may be
+/// written in another order than the one they are declared in.
+fn written_order(cre: &hir::Krate, ids: &[ExprId]) -> Vec<usize> {
+	let mut order: Vec<usize> = (0..ids.len()).collect();
+	order.sort_by_key(|&at| cre.get(ids[at]).pos.start());
+	order
+}
+
+/// `op`, the value of `id`, held in a temporary if evaluating `later` could change its place.
+fn read_before(
+	cre: &hir::Krate,
+	bld: &mut MirBuilder,
+	op: Operand,
+	id: ExprId,
+	later: &[ExprId],
+) -> Operand {
+	let (Operand::Copy(p) | Operand::Move(p)) = &op else {
+		return op;
+	};
+	let shared = bld.is_global(p.local) || p.proj.contains(&Projection::Deref);
+	if (bld.is_temp(p.local) && !shared) || !later.iter().any(|&l| may_write(cre, l, shared)) {
+		return op;
+	}
+	let e = cre.get(id);
+	let tmp = Place::from_local(bld.new_temp(e.ety, e.pos));
+	bld.push_assign(tmp.clone(), Rvalue::Use(op), e.pos);
+	Operand::Move(tmp)
+}
+
+/// Whether evaluating `id` could change a variable, or with `shared` what a reference or a global
+/// holds.
+fn may_write(cre: &hir::Krate, id: ExprId, shared: bool) -> bool {
+	let kind = cre.get(id).kind;
+	match kind {
+		ExprKind::Assign { .. }
+		| ExprKind::AssignIntArithmetic { .. }
+		| ExprKind::AssignIntLogic { .. }
+		| ExprKind::AssignFloatArithmetic { .. }
+		| ExprKind::Ref(_, true) => return true,
+		ExprKind::Call { .. }
+		| ExprKind::IfaceCall { .. }
+		| ExprKind::Atomic { .. }
+		| ExprKind::Syscall { .. }
+			if shared =>
+		{
+			return true;
+		}
+		_ => {}
+	}
+	let mut found = false;
+	kind.for_each_child(cre, |child| found |= may_write(cre, child, shared));
+	found
+}
+
+/// Where the value of a block comes from.
+fn tail_pos(cre: &hir::Krate, mut id: ExprId) -> qwc_diagnostic::Span {
+	while let ExprKind::Block {
+		expr: Some(tail), ..
+	} = cre.get(id).kind
+	{
+		id = tail;
+	}
+	cre.get(id).pos
 }
 
 fn bld_local_count(_bld: &MirBuilder, _idx: u32) -> usize {
@@ -506,9 +649,7 @@ fn lower_call_arg(
 			view: exp_view,
 			..
 		} = ty_kind(cre, deps, exp)
-		&& let TypeKind::Ref {
-			ism: have_ism, ..
-		} = ty_kind(cre, deps, e.ety)
+		&& let TypeKind::Ref { ism: have_ism, .. } = ty_kind(cre, deps, e.ety)
 	{
 		// Coercing `&uniq T` -> `&T` (shared) or narrowing `&uniq T`/`&T`/`&{...} T` -> `&{...} T`:
 		let needs_shared_reborrow = !exp_ism && !exp_poly && !exp_view.is_partial() && have_ism;
@@ -558,14 +699,7 @@ fn lower_two_phase_receiver(
 			TypeKind::Ref { view, .. } => view,
 			_ => hir::ViewMask::NONE,
 		};
-		let place = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
-			p
-		} else {
-			let op = lower_expr(cre, deps, ty_info, bld, inner);
-			let tmp = bld.new_scoped_temp(cre.get(inner).ety, cre.get(inner).pos);
-			bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
-			Place::from_local(tmp)
-		};
+		let place = base_place(cre, deps, ty_info, bld, inner);
 		let tmp = bld.new_temp(e.ety, e.pos);
 		bld.push_assign(
 			Place::from_local(tmp),
@@ -618,7 +752,6 @@ fn lower_expr(
 		| ExprKind::Const(hir::Const::F32(..))
 		| ExprKind::Const(hir::Const::F64(..))
 		| ExprKind::Const(hir::Const::F128(..))
-		| ExprKind::GlobalRef(..)
 		| ExprKind::TraitMethod { .. }
 		| ExprKind::TypeOf { .. }
 		| ExprKind::SizeOf(..)
@@ -628,10 +761,8 @@ fn lower_expr(
 		| ExprKind::GpuBarrier(..) => Operand::Const(Some(id)),
 
 		ExprKind::Const(hir::Const::Array(_, items)) => {
-			let ops: Vec<Operand> = cre
-				.extra_get(items)
-				.map(|item| lower_expr(cre, deps, ty_info, bld, item))
-				.collect();
+			let items: Vec<ExprId> = cre.extra_get(items).collect();
+			let ops = lower_operands(cre, deps, ty_info, bld, &items);
 			let tmp = bld.new_temp(ty, span);
 			bld.push_assign(
 				Place::from_local(tmp),
@@ -646,13 +777,14 @@ fn lower_expr(
 		}
 
 		ExprKind::Repeat { items, count } => {
-			let mut ops = vec![];
-			for item in cre.extra_get(items) {
-				let op = lower_expr(cre, deps, ty_info, bld, item);
-				ops.push(match op {
-					Operand::Move(p) if ty_info.is_copy(cre, deps, cre.get(item).ety) => Operand::Copy(p),
-					op => op,
-				});
+			let items: Vec<ExprId> = cre.extra_get(items).collect();
+			let mut ops = lower_operands(cre, deps, ty_info, bld, &items);
+			for (op, &item) in ops.iter_mut().zip(&items) {
+				if let Operand::Move(p) = op
+					&& ty_info.is_copy(cre, deps, cre.get(item).ety)
+				{
+					*op = Operand::Copy(p.clone());
+				}
 			}
 			// Nothing takes the elements, so they end here.
 			if cre.get(count).kind == ExprKind::Const(hir::Const::U64(0)) {
@@ -660,22 +792,21 @@ fn lower_expr(
 					if let Operand::Move(p) = op
 						&& p.is_local()
 					{
-						bld.push_stmt(qwc_mir::StatementKind::StorageDead(p.local), span);
+						bld.push_stmt(StatementKind::StorageDead(p.local), span);
 					}
 				}
 			}
 			let tmp = bld.new_temp(ty, span);
-			bld.push_assign(
-				Place::from_local(tmp),
-				Rvalue::Op { expr: id, ops },
-				span,
-			);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Op { expr: id, ops }, span);
 			Operand::Move(Place::from_local(tmp))
 		}
 
 		ExprKind::GenericRaw { kind, .. } => lower_expr(cre, deps, ty_info, bld, kind),
 
+		ExprKind::GlobalRef(item) if !is_variable(cre, deps, item) => Operand::Const(Some(id)),
+
 		ExprKind::LocalRef(_)
+		| ExprKind::GlobalRef(_)
 		| ExprKind::Field { .. }
 		| ExprKind::Deref(..)
 		| ExprKind::Index { .. }
@@ -704,11 +835,7 @@ fn lower_expr(
 					Operand::Const(None)
 				} else {
 					let tmp = bld.new_temp(ty, span);
-					bld.push_assign(
-						Place::from_local(tmp),
-						Rvalue::Op { expr: id, ops },
-						span,
-					);
+					bld.push_assign(Place::from_local(tmp), Rvalue::Op { expr: id, ops }, span);
 					Operand::Move(Place::from_local(tmp))
 				}
 			}
@@ -724,14 +851,7 @@ fn lower_expr(
 			} else {
 				BorrowKind::Shared
 			};
-			let place = if let Some(p) = lower_place(cre, deps, ty_info, bld, inner) {
-				p
-			} else {
-				let op = lower_expr(cre, deps, ty_info, bld, inner);
-				let tmp = bld.new_scoped_temp(cre.get(inner).ety, cre.get(inner).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), cre.get(inner).pos);
-				Place::from_local(tmp)
-			};
+			let place = base_place(cre, deps, ty_info, bld, inner);
 			let tmp = bld.new_temp(ty, span);
 			bld.push_assign(
 				Place::from_local(tmp),
@@ -742,20 +862,31 @@ fn lower_expr(
 		}
 
 		ExprKind::Let { local, init } => {
-			let init_op = lower_expr(cre, deps, ty_info, bld, init);
 			let loc = LocalId(local);
+			bld.extend(init);
+			// What a hidden local holds is looked at in the rest of the block.
+			let init_op = if bld.is_temp(loc) {
+				lower_expr(cre, deps, ty_info, bld, init)
+			} else {
+				lower_scoped(cre, deps, ty_info, bld, init)
+			};
 			bld.register_local_in_scope(loc, span);
 			bld.push_assign(Place::from_local(loc), Rvalue::Use(init_op), span);
 			Operand::Const(None)
 		}
 
 		ExprKind::Assign { lhs, rhs } => {
-			let mut rhs_op = lower_expr(cre, deps, ty_info, bld, rhs);
+			let rhs_op = lower_expr(cre, deps, ty_info, bld, rhs);
+			let mut rhs_op = read_before(cre, bld, rhs_op, rhs, &[lhs]);
 			if let Operand::Copy(p) | Operand::Move(p) = &rhs_op
 				&& p.proj.iter().any(|pr| matches!(pr, Projection::Deref))
 			{
 				let tmp = bld.new_temp(cre.get(rhs).ety, cre.get(rhs).pos);
-				bld.push_assign(Place::from_local(tmp), Rvalue::Use(rhs_op), cre.get(rhs).pos);
+				bld.push_assign(
+					Place::from_local(tmp),
+					Rvalue::Use(rhs_op),
+					cre.get(rhs).pos,
+				);
 				rhs_op = Operand::Move(Place::from_local(tmp));
 			}
 			if let Some(lhs_place) = lower_place(cre, deps, ty_info, bld, lhs) {
@@ -788,28 +919,28 @@ fn lower_expr(
 		}
 
 		ExprKind::Block { stmt, expr } => {
+			let depth = bld.scope_depth();
 			bld.push_scope();
 			for s in cre.extra_get(stmt) {
 				if bld.is_terminated() {
 					break;
 				}
-				let ignored = lower_expr(cre, deps, ty_info, bld, s);
-				if let Operand::Move(p) = ignored
-					&& p.is_local()
-				{
-					bld.push_stmt(qwc_mir::StatementKind::StorageDead(p.local), cre.get(s).pos);
-				}
+				lower_stmt(cre, deps, ty_info, bld, s);
 			}
 			let res = if !bld.is_terminated()
 				&& let Some(tail) = expr
 			{
-				let op = lower_expr(cre, deps, ty_info, bld, tail);
-				if matches!(cre.get(tail).ety, t if ty_kind(cre, deps, t) == TypeKind::Unit) {
+				let op = lower_scoped(cre, deps, ty_info, bld, tail);
+				if matches!(
+					ty_kind(cre, deps, cre.get(tail).ety),
+					TypeKind::Unit | TypeKind::Never
+				) {
 					Operand::Const(None)
 				} else {
-					let tmp = bld.new_temp(ty, span);
-					bld.push_assign(Place::from_local(tmp), Rvalue::Use(op), span);
-					Operand::Move(Place::from_local(tmp))
+					let pos = tail_pos(cre, tail);
+					let tmp = Place::from_local(bld.temp_at(depth - 1, ty, pos));
+					bld.push_assign(tmp.clone(), Rvalue::Use(op), pos);
+					Operand::Move(tmp)
 				}
 			} else {
 				Operand::Const(None)
@@ -819,7 +950,7 @@ fn lower_expr(
 		}
 
 		ExprKind::If { cond, then, elsb } => {
-			let cond_op = lower_expr(cre, deps, ty_info, bld, cond);
+			let cond_op = lower_scoped(cre, deps, ty_info, bld, cond);
 			let then_bb = bld.new_block(span);
 			let else_bb = bld.new_block(span);
 			let join_bb = bld.new_block(span);
@@ -916,7 +1047,7 @@ fn lower_expr(
 				},
 			);
 
-			let _ = lower_expr(cre, deps, ty_info, bld, blok);
+			let _ = lower_scoped(cre, deps, ty_info, bld, blok);
 			if !bld.is_terminated() {
 				bld.terminate(TerminatorKind::Goto(head_bb), span);
 			}
@@ -972,7 +1103,7 @@ fn lower_expr(
 			) {
 				None
 			} else {
-				let tmp = bld.new_temp(cre.get(val).ety, span);
+				let tmp = bld.raw_temp(cre.get(val).ety, tail_pos(cre, val));
 				bld.push_assign(Place::from_local(tmp), Rvalue::Use(ret_op), span);
 				bld.set_return_local(tmp);
 				Some(Operand::Move(Place::from_local(tmp)))
@@ -1018,24 +1149,32 @@ fn lower_expr(
 						param_tys.first().copied(),
 						true,
 					);
+					let later: Vec<ExprId> = cre.extra_get(args).collect();
+					let this_op = read_before(cre, bld, this_op, this, &later);
 					let c_op = lower_expr(cre, deps, ty_info, bld, inner_callee);
 					(c_op, vec![this_op])
 				}
 				_ => (lower_expr(cre, deps, ty_info, bld, callee), Vec::new()),
 			};
 			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
-			for (i, arg) in arg_list.iter().enumerate() {
-				let param_idx = arg_ops.len();
-				let allow_tp = i == 0 && arg_ops.is_empty() && arg_list.len() > 1;
-				arg_ops.push(lower_call_arg(
+			let first = arg_ops.len();
+			arg_ops.resize(first + arg_list.len(), Operand::Const(None));
+			let order = written_order(cre, &arg_list);
+			for (i, &at) in order.iter().enumerate() {
+				let arg = arg_list[at];
+				let param_idx = first + at;
+				let allow_tp = param_idx == 0 && arg_list.len() > 1;
+				let op = lower_call_arg(
 					cre,
 					deps,
 					ty_info,
 					bld,
-					*arg,
+					arg,
 					param_tys.get(param_idx).copied(),
 					allow_tp,
-				));
+				);
+				let later: Vec<ExprId> = order[i + 1..].iter().map(|&at| arg_list[at]).collect();
+				arg_ops[param_idx] = read_before(cre, bld, op, arg, &later);
 			}
 
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
@@ -1091,9 +1230,9 @@ fn lower_expr(
 				false,
 			)];
 			let arg_list: Vec<ExprId> = cre.extra_get(args).collect();
-			for arg in arg_list {
+			for (i, &arg) in arg_list.iter().enumerate() {
 				let param_idx = arg_ops.len();
-				arg_ops.push(lower_call_arg(
+				let op = lower_call_arg(
 					cre,
 					deps,
 					ty_info,
@@ -1101,7 +1240,8 @@ fn lower_expr(
 					arg,
 					param_tys.get(param_idx).copied(),
 					false,
-				));
+				);
+				arg_ops.push(read_before(cre, bld, op, arg, &arg_list[i + 1..]));
 			}
 			let is_never = matches!(ty_kind(cre, deps, ty), TypeKind::Never);
 			let dest = if matches!(ty_kind(cre, deps, ty), TypeKind::Unit | TypeKind::Never) {
@@ -1149,10 +1289,8 @@ fn lower_expr(
 		}
 
 		ExprKind::CombinatedInit { fields, .. } => {
-			let ops: Vec<Operand> = cre
-				.extra_get(fields)
-				.map(|f| lower_expr(cre, deps, ty_info, bld, f))
-				.collect();
+			let fields: Vec<ExprId> = cre.extra_get(fields).collect();
+			let ops = lower_operands(cre, deps, ty_info, bld, &fields);
 			let kind = match ty_kind(cre, deps, ty) {
 				TypeKind::Tuple(_) | TypeKind::ItemTuple { .. } => AggregateKind::Tuple,
 				_ => AggregateKind::Struct,
@@ -1201,11 +1339,7 @@ fn lower_expr(
 			} else {
 				let op = lower_expr(cre, deps, ty_info, bld, val);
 				let tmp = bld.new_temp(ty, span);
-				bld.push_assign(
-					Place::from_local(tmp),
-					Rvalue::Unary { expr: id, op },
-					span,
-				);
+				bld.push_assign(Place::from_local(tmp), Rvalue::Unary { expr: id, op }, span);
 				Operand::Move(Place::from_local(tmp))
 			}
 		}
@@ -1225,11 +1359,7 @@ fn lower_expr(
 		| ExprKind::GpuNonUniform(x) => {
 			let op = lower_expr(cre, deps, ty_info, bld, x);
 			let tmp = bld.new_temp(ty, span);
-			bld.push_assign(
-				Place::from_local(tmp),
-				Rvalue::Unary { expr: id, op },
-				span,
-			);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Unary { expr: id, op }, span);
 			Operand::Move(Place::from_local(tmp))
 		}
 
@@ -1259,6 +1389,7 @@ fn lower_expr(
 		| ExprKind::BoolLogic { lhs, rhs, .. }
 		| ExprKind::SliceFromRaw { ptr: lhs, len: rhs } => {
 			let a = lower_expr(cre, deps, ty_info, bld, lhs);
+			let a = read_before(cre, bld, a, lhs, &[rhs]);
 			let b = lower_expr(cre, deps, ty_info, bld, rhs);
 			let tmp = bld.new_temp(ty, span);
 			bld.push_assign(
@@ -1286,16 +1417,10 @@ fn lower_expr(
 		| ExprKind::Simd { args, .. }
 		| ExprKind::Subgroup { args, .. }
 		| ExprKind::Texture { args, .. } => {
-			let ops: Vec<Operand> = cre
-				.extra_get(args)
-				.map(|a| lower_expr(cre, deps, ty_info, bld, a))
-				.collect();
+			let args: Vec<ExprId> = cre.extra_get(args).collect();
+			let ops = lower_operands(cre, deps, ty_info, bld, &args);
 			let tmp = bld.new_temp(ty, span);
-			bld.push_assign(
-				Place::from_local(tmp),
-				Rvalue::Op { expr: id, ops },
-				span,
-			);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Op { expr: id, ops }, span);
 			Operand::Move(Place::from_local(tmp))
 		}
 	}

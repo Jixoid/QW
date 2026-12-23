@@ -1,6 +1,5 @@
 //@ from: tests/ui/nll/polonius/call-kills-loans.rs
 //@ check
-//@ known-bug: assigning to a reference is refused while what it points at is borrowed
 
 struct Thing { v: i32; }
 impl Thing { fun next(&uniq self) -> &uniq Thing { self } }

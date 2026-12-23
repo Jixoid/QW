@@ -15,6 +15,7 @@ use std::{
 	time::{Duration, Instant},
 };
 use owo_colors::OwoColorize;
+use qwc_diagnostic::Summary;
 use qwc_arena::Files;
 use qwc_ast as ast;
 use qwc_cgen::{self as cgen, GenOptions, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
@@ -232,7 +233,8 @@ pub fn build_mir_krate(
 	far: &Files,
 ) -> Result<(mir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let (mut mir_cre, ty_info, mut sum) = MirGen::lower(hir_cre, deps, sin);
+	let (mut mir_cre, ty_info) = MirGen::lower(hir_cre, deps, sin);
+	let mut sum = Summary::default();
 	BorrowChecker::check(hir_cre, deps, &mut mir_cre, &ty_info, sin, &mut sum);
 	let time = now.elapsed();
 

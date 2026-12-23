@@ -8,11 +8,8 @@
 // Copyright Kadir Aydın
 
 
-use qwc_diagnostic::{
-	Label, Message, Summary,
-	msg::{COPY_AND_DROP_CONFLICT, LINEAR_CANNOT_IMPL_X},
-};
 use qwc_hir::{self as hir, DefPathId, ItemId, LangKey, TypeAttr, TypeId, TypeKind};
+use qwc_mir::{Place, Projection};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 
@@ -29,7 +26,7 @@ pub struct TypeInfo {
 }
 
 impl TypeInfo {
-	pub fn build(cre: &hir::Krate, deps: &hir::Deps, sum: &mut Summary) -> Self {
+	pub fn build(cre: &hir::Krate, deps: &hir::Deps) -> Self {
 		let mut info = Self::default();
 
 		// Find lang trait DefPaths for Copy and Drop (from core or current crate).
@@ -38,12 +35,10 @@ impl TypeInfo {
 
 		info.copy_trait = copy_trait_path;
 
-		// Collect impls from dependencies first (no errors reported for deps).
 		for dep in deps.iter() {
-			info.collect_impls(dep, deps, copy_trait_path, drop_trait_path, None);
+			info.collect_impls(dep, deps, copy_trait_path, drop_trait_path, false);
 		}
-		// Collect impls from current crate and validate conflicts.
-		info.collect_impls(cre, deps, copy_trait_path, drop_trait_path, Some(sum));
+		info.collect_impls(cre, deps, copy_trait_path, drop_trait_path, true);
 
 		info
 	}
@@ -54,15 +49,10 @@ impl TypeInfo {
 		deps: &hir::Deps,
 		copy_trait_path: Option<DefPathId>,
 		drop_trait_path: Option<DefPathId>,
-		mut sum: Option<&mut Summary>,
+		own: bool,
 	) {
-		let own = sum.is_some();
 		for imp_id in cre.impl_items() {
 			let imp = cre.get(imp_id);
-			// The impl an instance comes from is already checked.
-			let mut sum = sum
-				.as_deref_mut()
-				.filter(|_| !matches!(cre.get(imp.path), hir::DefPath::Spec { .. }));
 			let hir::ItemKind::Impl {
 				type_ty,
 				trait_ty: Some(trait_ty),
@@ -80,34 +70,12 @@ impl TypeInfo {
 			let Some(ty_path) = ty_node.path() else {
 				continue;
 			};
-			let ty_is_linear = ty_node.attr.contains(TypeAttr::Linear);
-			let err_span = qwc_diagnostic::Span::BUILTIN;
 
 			if copy_trait_path.is_some_and(|p| same_base_path(cre, deps, trt_path, p)) {
-				if ty_is_linear && let Some(s) = sum.as_deref_mut() {
-					s.add(Message::error(
-						LINEAR_CANNOT_IMPL_X.args(&["Copy"]),
-						Label::new_pos(err_span),
-					));
-				}
 				self.copy_paths.insert(ty_path);
-				if self.drop_paths.contains(&ty_path)
-					&& let Some(s) = sum.as_deref_mut()
-				{
-					s.add(Message::error(
-						COPY_AND_DROP_CONFLICT,
-						Label::new_pos(err_span),
-					));
-				}
 			}
 
 			if drop_trait_path.is_some_and(|p| same_base_path(cre, deps, trt_path, p)) {
-				if ty_is_linear && let Some(s) = sum.as_deref_mut() {
-					s.add(Message::error(
-						LINEAR_CANNOT_IMPL_X.args(&["Drop"]),
-						Label::new_pos(err_span),
-					));
-				}
 				self.drop_paths.insert(ty_path);
 				for mid in cre.extra_get(methods) {
 					self.drop_fn_items.insert(mid);
@@ -117,14 +85,6 @@ impl TypeInfo {
 					} else {
 						self.drop_fn_by_type.entry(ty_path).or_insert(mid);
 					}
-				}
-				if self.copy_paths.contains(&ty_path)
-					&& let Some(s) = sum
-				{
-					s.add(Message::error(
-						COPY_AND_DROP_CONFLICT,
-						Label::new_pos(err_span),
-					));
 				}
 			}
 		}
@@ -297,8 +257,7 @@ impl TypeInfo {
 				.any(|e| self.is_linear_inner(cre, deps, e, visiting)),
 			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
 				owner.extra_get(fields).any(|fid| {
-					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid)
-					else {
+					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid) else {
 						return false;
 					};
 					self.is_linear_inner(cre, deps, fty, visiting)
@@ -360,8 +319,7 @@ impl TypeInfo {
 				.any(|e| self.needs_drop_inner(cre, deps, e, visiting)),
 			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
 				owner.extra_get(fields).any(|fid| {
-					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid)
-					else {
+					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid) else {
 						return false;
 					};
 					self.needs_drop_inner(cre, deps, fty, visiting)
@@ -406,8 +364,7 @@ impl TypeInfo {
 				.any(|e| self.may_contain_ref_inner(cre, deps, e, visiting)),
 			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
 				owner.extra_get(fields).any(|fid| {
-					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid)
-					else {
+					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid) else {
 						return false;
 					};
 					self.may_contain_ref_inner(cre, deps, fty, visiting)
@@ -427,12 +384,61 @@ impl TypeInfo {
 }
 
 
-pub fn krate_of<'a>(cre: &'a hir::Krate, deps: &'a hir::Deps, cid: hir::CID) -> &'a hir::Krate {
-	if cid == cre.cid() {
-		cre
-	} else {
-		deps.get(cid)
+/// The type of `place`'s local, then the type after each of its projections, as far as known.
+pub fn place_types(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	body: &qwc_mir::Body,
+	place: &Place,
+) -> Vec<TypeId> {
+	let mut tys = vec![body.locals[place.local.0 as usize].ty];
+	for proj in &place.proj {
+		let Some(next) = project(cre, deps, tys[tys.len() - 1], proj) else {
+			break;
+		};
+		tys.push(next);
 	}
+	tys
+}
+
+/// The type of the part `proj` of a value of type `ty`.
+pub fn project(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	ty: TypeId,
+	proj: &Projection,
+) -> Option<TypeId> {
+	let owner = krate_of(cre, deps, ty.cid());
+	match (proj, owner.get(ty).kind) {
+		(Projection::Deref, TypeKind::Ref { kind, .. } | TypeKind::Ptr { kind, .. }) => Some(kind),
+		(Projection::Field(idx), TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. }) => {
+			let id = owner.extra_get(fields).nth(*idx as usize)?;
+			match *krate_of(cre, deps, id.cid()).get(id) {
+				hir::Thing::NamedType(_, ty) => Some(ty),
+				_ => None,
+			}
+		}
+		(
+			Projection::Field(idx),
+			TypeKind::Tuple(elems) | TypeKind::ItemTuple { fields: elems, .. },
+		) => owner.extra_get(elems).nth(*idx as usize),
+		(
+			Projection::Index(_) | Projection::ConstIndex(_),
+			TypeKind::Array(elem, _) | TypeKind::Slice(elem),
+		) => Some(elem),
+		(Projection::VariantPayload(case), TypeKind::ItemVariant { cases, .. }) => {
+			let id = owner.extra_get(cases).nth(*case as usize)?;
+			match *krate_of(cre, deps, id.cid()).get(id) {
+				hir::Thing::Case(_, ty, _) | hir::Thing::NamedType(_, ty) => Some(ty),
+				_ => None,
+			}
+		}
+		_ => None,
+	}
+}
+
+pub fn krate_of<'a>(cre: &'a hir::Krate, deps: &'a hir::Deps, cid: hir::CID) -> &'a hir::Krate {
+	if cid == cre.cid() { cre } else { deps.get(cid) }
 }
 
 fn origin_path(cre: &hir::Krate, deps: &hir::Deps, origin: hir::SpecOrigin) -> Option<DefPathId> {
@@ -500,9 +506,9 @@ fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 	let owner = krate_of(cre, deps, ty.cid());
 	let node = owner.get(ty);
 	match node.kind {
-		TypeKind::GenericType { .. }
-		| TypeKind::GenericSelfType
-		| TypeKind::AssociatedType { .. } => true,
+		TypeKind::GenericType { .. } | TypeKind::GenericSelfType | TypeKind::AssociatedType { .. } => {
+			true
+		}
 		TypeKind::Ref { kind, .. }
 		| TypeKind::Ptr { kind, .. }
 		| TypeKind::Slice(kind)
@@ -520,7 +526,9 @@ fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 					_ => false,
 				})
 		}
-		_ => node.path().is_some_and(|path| mentions_param(cre, deps, path)),
+		_ => node
+			.path()
+			.is_some_and(|path| mentions_param(cre, deps, path)),
 	}
 }
 

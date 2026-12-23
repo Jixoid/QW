@@ -200,6 +200,43 @@ impl Bounds {
 		}
 	}
 
+	/// Reports the impls of `Copy` and `Drop` that their type cannot have: a value is copied only
+	/// if all its parts are, and one that is dropped or linear is not.
+	pub fn check_markers(ctx: &mut Ctx, sum: &mut Summary) {
+		let lang = |ctx: &Ctx, key| ctx.lang_trait(&mut Summary::new(), key, Span::BUILTIN).ok();
+		let (copy, drop) = (lang(ctx, LangKey::TraitCopy), lang(ctx, LangKey::TraitDrop));
+		for (ty, trait_ty, pos) in std::mem::take(&mut ctx.cmap.written_impls) {
+			let is_copy = Some(trait_ty) == copy;
+			if !is_copy && Some(trait_ty) != drop {
+				continue;
+			}
+			if ctx.get(ty).attr.contains(TypeAttr::Linear) {
+				let name = if is_copy { "Copy" } else { "Drop" };
+				sum.add(Message::error(
+					LINEAR_CANNOT_IMPL_X.args(&[name]),
+					Label::new_pos(pos),
+				));
+			}
+			if !is_copy {
+				continue;
+			}
+			if drop.is_some_and(|drop| Self::implements(ctx, sum, ty, drop)) {
+				sum.add(Message::error(COPY_AND_DROP_CONFLICT, Label::new_pos(pos)));
+			}
+			let part = Self::parts(ctx, ty)
+				.into_iter()
+				.find(|&part| !Self::implements(ctx, sum, part, trait_ty));
+			if let Some(part) = part {
+				let msg = X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+					"trait",
+					&ctx.type_name(sum, trait_ty),
+					&ctx.type_name(sum, part),
+				]);
+				sum.add(Message::error(msg, Label::new_pos(pos)));
+			}
+		}
+	}
+
 	pub fn satisfied(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -317,9 +354,8 @@ impl Bounds {
 		else {
 			return None;
 		};
-		let by_value = |ctx: &Ctx| {
-			ctx.get(hir::TypeId::from_any(args[0])).kind == hir::TypeKind::GenericSelfType
-		};
+		let by_value =
+			|ctx: &Ctx| ctx.get(hir::TypeId::from_any(args[0])).kind == hir::TypeKind::GenericSelfType;
 		if !Specialization::has_receiver(ctx, generic) || !by_value(ctx) {
 			return None;
 		}
@@ -337,12 +373,7 @@ impl Bounds {
 	}
 
 	/// The types that are `Copy` without an impl, as `TypeInfo::is_copy` has them.
-	fn copies_itself(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		ty: hir::TypeId,
-		copy: hir::TypeId,
-	) -> bool {
+	fn copies_itself(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId, copy: hir::TypeId) -> bool {
 		use hir::TypeKind as K;
 
 		if ctx.get(ty).attr.contains(TypeAttr::Linear) {
@@ -381,16 +412,18 @@ impl Bounds {
 	}
 
 	/// Every written impl of the trait `base`; an instance of one is not an impl of its own.
-	fn impls(ctx: &mut Ctx, base: Option<hir::DefPathId>) -> Vec<(hir::TypeId, hir::TypeId, ImplRef)> {
+	fn impls(
+		ctx: &mut Ctx,
+		base: Option<hir::DefPathId>,
+	) -> Vec<(hir::TypeId, hir::TypeId, ImplRef)> {
 		let of_base = |ctx: &Ctx, of| ctx.type_path(of).map(|path| ctx.base_path(path)) == base;
 		let lowered = |ctx: &Ctx, item: hir::ItemId| match *ctx.get(item) {
 			hir::Item {
-				kind:
-					hir::ItemKind::Impl {
-						type_ty,
-						trait_ty: Some(of),
-						..
-					},
+				kind: hir::ItemKind::Impl {
+					type_ty,
+					trait_ty: Some(of),
+					..
+				},
 				path,
 				..
 			} if ctx.spec_of_path(path).is_none() && of_base(ctx, of) => {
@@ -424,7 +457,13 @@ impl Bounds {
 				impls
 			}
 		};
-		impls.extend(ctx.cmap.derived_impls.iter().filter_map(|&item| lowered(ctx, item)));
+		impls.extend(
+			ctx
+				.cmap
+				.derived_impls
+				.iter()
+				.filter_map(|&item| lowered(ctx, item)),
+		);
 		impls
 	}
 
@@ -547,13 +586,15 @@ impl Bounds {
 			| K::Array(kind, _)
 			| K::Range(kind) => vec![kind],
 			K::Tuple(items) | K::ItemTuple { fields: items, .. } => ctx.extra_get(items).collect(),
-			K::Struct(fields) | K::ItemStruct { fields, .. } | K::ItemVariant { cases: fields, .. } => ctx
-				.extra_get(fields)
-				.filter_map(|id| match *ctx.get(id) {
-					hir::Thing::NamedType(_, ty) | hir::Thing::Case(_, ty, _) => Some(ty),
-					_ => None,
-				})
-				.collect(),
+			K::Struct(fields) | K::ItemStruct { fields, .. } | K::ItemVariant { cases: fields, .. } => {
+				ctx
+					.extra_get(fields)
+					.filter_map(|id| match *ctx.get(id) {
+						hir::Thing::NamedType(_, ty) | hir::Thing::Case(_, ty, _) => Some(ty),
+						_ => None,
+					})
+					.collect()
+			}
 			_ => vec![],
 		}
 	}
@@ -579,8 +620,7 @@ impl Bounds {
 		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
 			return None;
 		};
-		let hir::Thing::NamedType(name, _) = *ctx.get(ctx.extra_get(methods).nth(idx as usize)?)
-		else {
+		let hir::Thing::NamedType(name, _) = *ctx.get(ctx.extra_get(methods).nth(idx as usize)?) else {
 			return None;
 		};
 
@@ -676,13 +716,15 @@ impl Bounds {
 		{
 			return origin1 == origin2
 				&& args1.len() == args2.len()
-				&& args1.iter().zip(&args2).all(|(&a, &b)| Self::same_arg(ctx, a, b));
+				&& args1
+					.iter()
+					.zip(&args2)
+					.all(|(&a, &b)| Self::same_arg(ctx, a, b));
 		}
 
 		// What converts is not the same: `&uniq T` to `&T`, or `!` to anything.
 		let (a_kind, b_kind) = (ctx.get(a).kind, ctx.get(b).kind);
-		if let (hir::TypeKind::Ref { ism: a, .. }, hir::TypeKind::Ref { ism: b, .. }) =
-			(a_kind, b_kind)
+		if let (hir::TypeKind::Ref { ism: a, .. }, hir::TypeKind::Ref { ism: b, .. }) = (a_kind, b_kind)
 			&& a != b
 		{
 			return false;
@@ -718,9 +760,7 @@ impl Bounds {
 			return true;
 		}
 		match (a.kind(), b.kind()) {
-			(N::Type, N::Type) => {
-				Self::same(ctx, hir::TypeId::from_any(a), hir::TypeId::from_any(b))
-			}
+			(N::Type, N::Type) => Self::same(ctx, hir::TypeId::from_any(a), hir::TypeId::from_any(b)),
 			(N::Expr, N::Expr) => {
 				let (a, b) = (hir::ExprId::from_any(a), hir::ExprId::from_any(b));
 				ctx.get(a).kind == ctx.get(b).kind

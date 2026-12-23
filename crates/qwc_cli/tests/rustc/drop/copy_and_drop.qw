@@ -1,5 +1,4 @@
 //@ from: tests/ui/error-codes/E0184.rs
-//@ known-bug: the error has no position and is given twice
 
 struct Foo { v: i32; }
 impl Foo: core::marker::Copy {} //~ E0074

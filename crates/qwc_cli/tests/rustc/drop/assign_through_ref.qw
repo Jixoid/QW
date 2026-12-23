@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/issue-90752.rs
 //@ run
-//@ known-bug: assigning through a reference does not drop the old value
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

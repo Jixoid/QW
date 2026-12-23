@@ -327,7 +327,8 @@ impl<'a> Specialization<'a> {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 				let addr = addrspace.map(|id| self.sub_spec_expr(ctx, sum, id));
 
-				ctx.tin
+				ctx
+					.tin
 					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addr, lifetime, view)
 			}
 
@@ -805,10 +806,7 @@ impl<'a> Specialization<'a> {
 					}
 					None => {
 						if GenericImpl::generic_in(ctx, self_ty).is_none() {
-							ctx
-								.cmap
-								.missing_methods
-								.push((self_ty, trait_ty, it.pos));
+							ctx.cmap.missing_methods.push((self_ty, trait_ty, it.pos));
 						}
 						K::TraitMethod {
 							self_ty,
@@ -862,10 +860,12 @@ impl<'a> Specialization<'a> {
 				target,
 				index,
 				volatile,
+				checked,
 			} => K::Index {
 				target: e!(target),
 				index: e!(index),
 				volatile,
+				checked,
 			},
 			K::CombinatedInit { kind, fields } => K::CombinatedInit {
 				kind: t!(kind),
@@ -1136,7 +1136,8 @@ impl<'a> Specialization<'a> {
 				let path = self.spec_path(ctx, sum, it.path, hir::SpecOrigin::Item(id));
 				let type_ty = self.sub_spec_type(ctx, sum, type_ty);
 				let trait_ty = trait_ty.map(|ty| self.sub_spec_type(ctx, sum, ty));
-				let methods = convert!(ctx, methods, |id| id, |&id| self.sub_spec_item(ctx, sum, id));
+				let methods = convert!(ctx, methods, |id| id, |&id| self
+					.sub_spec_item(ctx, sum, id));
 				let types = convert!(ctx, types, |id| *ctx.get(id), |&thing| {
 					let hir::Thing::NamedType(name, ty) = thing else {
 						unreachable!()

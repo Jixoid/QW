@@ -156,7 +156,9 @@ impl QwTestEnv {
 		let main_path = self.write_src("main.qw", src);
 		let outdir = self.dir.join("out");
 		fs::create_dir_all(&outdir).unwrap();
-		let bin_path = self.dir.join(format!("prog{}", std::env::consts::EXE_SUFFIX));
+		let bin_path = self
+			.dir
+			.join(format!("prog{}", std::env::consts::EXE_SUFFIX));
 
 		let compile = Command::new(Self::qw_bin())
 			.args([
@@ -2210,7 +2212,9 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
+	let bin = env
+		.dir
+		.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -2412,7 +2416,9 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
+	let bin = env
+		.dir
+		.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -2907,13 +2913,15 @@ use core::ops::*;
 use core::cmp::*;
 use core::marker::Copy;
 
+generic<T> reqs T: Copy {
+	impl V2<T>: Copy {}
+}
+
 generic<T> {
 	pub struct V2 {
 		pub x: T;
 		pub y: T;
 	}
-
-	impl V2<T>: Copy {}
 
 	impl V2<T>: Add<V2<T>> {
 		type Output = V2;
@@ -3009,7 +3017,9 @@ pub fun main() {
 }
 "#,
 	);
-	let bin = env.dir.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
+	let bin = env
+		.dir
+		.join(format!("app_bin{}", std::env::consts::EXE_SUFFIX));
 	let app = Command::new(QwTestEnv::qw_bin())
 		.args([
 			"compile",
@@ -4025,7 +4035,10 @@ fn e2e_sys_windows_imports_kernel32() {
 	let run = if cfg!(windows) {
 		Command::new(&exe).output()
 	} else {
-		Command::new("wine").arg(&exe).env("WINEDEBUG", "-all").output()
+		Command::new("wine")
+			.arg(&exe)
+			.env("WINEDEBUG", "-all")
+			.output()
 	};
 	if let Ok(run) = run {
 		assert_eq!(run.stdout, b"h");
@@ -4050,7 +4063,10 @@ pub fun main() {
 	);
 	let stderr = String::from_utf8_lossy(&out.stderr);
 	assert!(!out.status.success());
-	assert!(stderr.contains("E0006") && stderr.contains("`linux`"), "{stderr}");
+	assert!(
+		stderr.contains("E0006") && stderr.contains("`linux`"),
+		"{stderr}"
+	);
 }
 
 #[test]
@@ -5846,16 +5862,37 @@ pub fun main() {
 	#[cfg(target_arch = "x86_64")]
 	{
 		let ir = env.llvm_ir(src);
-		assert!(ir.contains("sum_slice__sse2"), "missing __sse2 clone:\n{ir}");
-		assert!(ir.contains("sum_slice__avx2"), "missing __avx2 clone:\n{ir}");
-		assert!(ir.contains("sum_slice__avx512"), "missing __avx512 clone:\n{ir}");
-		assert!(ir.contains("+avx2,+fma"), "missing +avx2,+fma target-features");
+		assert!(
+			ir.contains("sum_slice__sse2"),
+			"missing __sse2 clone:\n{ir}"
+		);
+		assert!(
+			ir.contains("sum_slice__avx2"),
+			"missing __avx2 clone:\n{ir}"
+		);
+		assert!(
+			ir.contains("sum_slice__avx512"),
+			"missing __avx512 clone:\n{ir}"
+		);
+		assert!(
+			ir.contains("+avx2,+fma"),
+			"missing +avx2,+fma target-features"
+		);
 		assert!(ir.contains("+avx512f"), "missing +avx512f target-features");
 		assert!(ir.contains("cpuid"), "missing cpuid in dispatcher");
 		assert!(ir.contains("xgetbv"), "missing xgetbv in dispatcher");
-		assert!(ir.contains("<4 x i32>"), "missing 128-bit SSE2 vector width");
-		assert!(ir.contains("<8 x i32>"), "missing 256-bit AVX2 vector width");
-		assert!(ir.contains("<16 x i32>"), "missing 512-bit AVX-512 vector width");
+		assert!(
+			ir.contains("<4 x i32>"),
+			"missing 128-bit SSE2 vector width"
+		);
+		assert!(
+			ir.contains("<8 x i32>"),
+			"missing 256-bit AVX2 vector width"
+		);
+		assert!(
+			ir.contains("<16 x i32>"),
+			"missing 512-bit AVX-512 vector width"
+		);
 	}
 }
 
@@ -9322,4 +9359,237 @@ impl V { fun at(&self) -> &i32 { self.a.& } fun st(&uniq self) -> &uniq i32 { se
 fn e2e_module_loading_itself_errors() {
 	let env = QwTestEnv::new("module_loading_itself");
 	env.check_err("mod main;\nfun main() -> i32 { 0 }\n", "E009c");
+}
+
+
+#[test]
+fn e2e_index_bounds() {
+	let env = QwTestEnv::new("index_bounds");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+fun f(a: [i32; 3], i: usize) -> i32 { a[i] }
+![entry] pub fun main() { exit(f([1, 2, 3], 2)); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+struct P { a: [i32; 2]; b: i32; }
+fun f(p: &P, i: usize) -> i32 { unsafe { p.a[i] } }
+![entry] pub fun main() { let p = P { a: [1, 2], b: 3 }; exit(f(p.&, 2)); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+use core::slice::*;
+fun f(s: &[i32], i: usize) -> i32 { s[i] }
+![entry] pub fun main() { let a = [1, 2, 3]; let s: &[i32] = unsafe { from_raw::<i32>(a[0].& as ^i32, 3) }; exit(f(s, 2)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	// An index past the end stops the program.
+	for src in [
+		r#"
+![C] fun exit(code: i32);
+fun f(a: [i32; 3], i: usize) -> i32 { a[i] }
+![entry] pub fun main() { exit(f([1, 2, 3], 3)); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+fun f(i: usize) -> i32 { var a = [1, 2, 3]; a[i] = 4; a[0] }
+![entry] pub fun main() { exit(f(9)); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+fun f(i: usize) -> i32 { var a = [1, 2, 3]; let r = a[i].&uniq; r.^ = 4; a[0] }
+![entry] pub fun main() { exit(f(9)); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+generic<N: usize> { fun f(a: [i32; N]) -> i32 { a[2] } }
+![entry] pub fun main() { exit(f::<2>([1, 2])); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+fun f(i: usize) -> i32 { let a = [[1, 2], [3, 4]]; a[1][i] }
+![entry] pub fun main() { exit(f(2)); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+use core::slice::*;
+fun f(s: &[i32], i: usize) -> i32 { s[i] }
+![entry] pub fun main() { let a = [1, 2, 3]; let s: &[i32] = unsafe { from_raw::<i32>(a[0].& as ^i32, 3) }; exit(f(s, 3)); }
+"#,
+	] {
+		let code = env.compile_and_status(src).code();
+		assert!(code.is_none_or(|code| code < 0), "{src}");
+	}
+	for (code, src) in [
+		(
+			"E00a1",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; exit(a[3]); }
+"#,
+		),
+		(
+			"E00a1",
+			r#"
+![C] fun exit(code: i32);
+fun f(r: &[i32; 3]) -> i32 { r[3] }
+![entry] pub fun main() { let a = [1, 2, 3]; exit(f(a.&)); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_drops_of_parts() {
+	let env = QwTestEnv::new("drops_of_parts");
+	for (code, src) in [
+		(
+			21,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+struct P { a: D; b: D; }
+fun take(d: D) {}
+fun f(c: bool) { let p = P { a: D { v: 1 }, b: D { v: 2 } }; if c { take(p.b); } }
+![entry] pub fun main() { f(true); exit(N); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+struct P { a: D; b: D; }
+fun take(d: D) {}
+fun f(c: bool) { let p = P { a: D { v: 1 }, b: D { v: 2 } }; if c { take(p.b); } }
+![entry] pub fun main() { f(false); exit(N); }
+"#,
+		),
+		(
+			123,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+![entry] pub fun main() { { var d = D { v: 1 }; var i = 2; while i < 4 { d = D { v: i }; i += 1; } } exit(N); }
+"#,
+		),
+		(
+			21,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+variant V { A(D, D), B }
+fun f(v: V) { match v { A(_x, _) => { }, B => {} } }
+![entry] pub fun main() { f(V::A(D { v: 2 }, D { v: 1 })); exit(N); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+fun mk() -> (D, D) { (D { v: 2 }, D { v: 1 }) }
+![entry] pub fun main() { { let (_a, _) = mk(); } exit(N); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D { fun yes(&self) -> bool { self.v == 1 } }
+impl D: core::ops::Drop { fun drop(self) { N += 1; } }
+![entry] pub fun main() { if (D { v: 1 }).yes() { exit(N); } exit(9); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_written_order_and_globals() {
+	let env = QwTestEnv::new("order_and_globals");
+	for (code, src) in [
+		(
+			45,
+			r#"
+![C] fun exit(code: i32);
+var L: i32 = 0;
+struct S { a: i32; b: i32; }
+fun id(x: i32) -> i32 { L = L * 10 + x; x }
+![entry] pub fun main() { let s = S { b: id(4), a: id(5) }; if s.a != 5 { exit(1); } exit(L); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+var G: i32 = 1;
+fun f(a: i32, b: i32) -> i32 { a }
+fun set() -> i32 { G = 5; 0 }
+![entry] pub fun main() { exit(f(G, set())); }
+"#,
+		),
+		(
+			254,
+			r#"
+![C] fun exit(code: i32);
+enum H: i8 { A = -2 }
+![entry] pub fun main() { let h = H::A; exit((h as i32) & 255); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+struct D { v: i32; }
+impl D: core::marker::Copy {}
+var G: D = D { v: 1 };
+![entry] pub fun main() { let r = G.&uniq; let x = G; r.v = 2; exit(x.v); }
+"#,
+		),
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+struct S { r: &uniq i32; }
+impl S: core::marker::Copy {}
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
 }

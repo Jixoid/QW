@@ -12,12 +12,11 @@ mod builder;
 mod lower;
 pub mod ty_info;
 
-use qwc_diagnostic::Summary;
 use qwc_hir as hir;
 use qwc_mir as mir;
 use qwc_string_interner::StrInterner;
 
-pub use ty_info::{TypeInfo, krate_of};
+pub use ty_info::{TypeInfo, krate_of, place_types, project};
 
 
 pub struct MirGen;
@@ -28,9 +27,8 @@ impl MirGen {
 		hir_cre: &hir::Krate,
 		deps: &hir::Deps,
 		sin: &StrInterner,
-	) -> (mir::Krate, TypeInfo, Summary) {
-		let mut sum = Summary::default();
-		let ty_info = TypeInfo::build(hir_cre, deps, &mut sum);
+	) -> (mir::Krate, TypeInfo) {
+		let ty_info = TypeInfo::build(hir_cre, deps);
 		let mut mir_cre = mir::Krate {
 			drop_fns: ty_info.drop_fns().clone(),
 			..Default::default()
@@ -41,6 +39,6 @@ impl MirGen {
 			lower::lower_instances(hir_cre, deps, &ty_info, sin, &mut mir_cre);
 		}
 
-		(mir_cre, ty_info, sum)
+		(mir_cre, ty_info)
 	}
 }

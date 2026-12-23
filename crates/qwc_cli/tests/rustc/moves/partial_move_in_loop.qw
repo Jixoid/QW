@@ -1,5 +1,4 @@
 //@ from: tests/ui/borrowck/move-in-pattern-mut-in-loop.rs
-//@ known-bug: the error is given for every arm
 
 struct S { v: i32; }
 variant E { V(S), N }

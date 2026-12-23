@@ -312,7 +312,16 @@ fn fix_literal_lhs(
 		}
 		.push(ctx.cre);
 		let scratch = &mut Summary::new();
-		let found = Infer::lookup_op(ctx, scratch, op_trt, probe, Some(rhs), sid, OpUse::Value, pos);
+		let found = Infer::lookup_op(
+			ctx,
+			scratch,
+			op_trt,
+			probe,
+			Some(rhs),
+			sid,
+			OpUse::Value,
+			pos,
+		);
 		if found.is_success() {
 			return TypeMatch::matches(ctx, sum, ty, lhs_ety, pos, None);
 		}
@@ -877,11 +886,17 @@ pub fn index_place(
 				ctx.get(target_ety).kind,
 				hir::TypeKind::Ptr { .. } | hir::TypeKind::Ref { .. }
 			);
+			check_const_index(ctx, sum, target_ety, idx_expr)?;
+			// A shader has no way to stop, and a raw slice is as long as its author says.
+			let checked = ctx.cmap.unsafe_level == 0
+				&& ctx.dialect.is_empty()
+				&& !matches!(ctx.get(target_ety).kind, hir::TypeKind::Ptr { .. });
 			return hir::Expr {
 				kind: hir::ExprKind::Index {
 					target,
 					index: idx_expr,
 					volatile: is_ptr_or_ref && ctx.cmap.volatile_level > 0,
+					checked,
 				},
 				category: cat,
 				pos,
@@ -933,15 +948,61 @@ pub fn index_place(
 	let op_trt = ctx.lang_trait(sum, LangKey::TraitIndex, pos)?;
 	let op_sid = ctx.sin.sid_index();
 
-	let (op_fun, op_ret) =
-		lookup_place_op(ctx, sum, op_trt, this, Some(idx_expr), op_sid, want_mut, pos)?;
+	let (op_fun, op_ret) = lookup_place_op(
+		ctx,
+		sum,
+		op_trt,
+		this,
+		Some(idx_expr),
+		op_sid,
+		want_mut,
+		pos,
+	)?;
 	let self_arg = op_self(ctx, sum, op_fun, this, pos)?;
 	let imm = super::ImmPlace::Index {
 		target: source,
 		args: arg_ids.to_vec(),
 		pos,
 	};
-	place_call(ctx, sum, (op_fun, op_ret), &[self_arg, idx_expr], imm, want_mut, pos)
+	place_call(
+		ctx,
+		sum,
+		(op_fun, op_ret),
+		&[self_arg, idx_expr],
+		imm,
+		want_mut,
+		pos,
+	)
+}
+
+/// Reports a constant index past the end of an array.
+fn check_const_index(
+	ctx: &Ctx,
+	sum: &mut Summary,
+	target_ty: hir::TypeId,
+	index: hir::ExprId,
+) -> Status<()> {
+	let array = match ctx.get(target_ty).kind {
+		hir::TypeKind::Ref { kind, .. } => kind,
+		_ => target_ty,
+	};
+	let index = *ctx.cre.get(index);
+	if let hir::TypeKind::Array(_, len) = ctx.get(array).kind
+		&& let hir::ExprKind::Const(len) = ctx.get(len).kind
+		&& let Some(len) = len.int_bits()
+		&& let hir::ExprKind::Const(at) = index.kind
+		&& let Some(at) = at.int_bits()
+		&& at >= len
+	{
+		ret_err!(
+			sum,
+			Message::error(
+				INDEX_X_IS_OUT_OF_BOUNDS_OF_X.args(&[&at.to_string(), &len.to_string()]),
+				Label::new_pos(index.pos)
+			)
+		);
+	}
+	Success(())
 }
 
 /// Reports a place that cannot be written.
@@ -971,12 +1032,30 @@ pub fn lookup_place_op(
 	want_mut: bool,
 	pos: Span,
 ) -> Status<(hir::ExprId, hir::TypeId)> {
-	if let Success(found) = Infer::lookup_op(ctx, sum, op_trt, this, arg, sid, OpUse::place(want_mut), pos)
-	{
+	if let Success(found) = Infer::lookup_op(
+		ctx,
+		sum,
+		op_trt,
+		this,
+		arg,
+		sid,
+		OpUse::place(want_mut),
+		pos,
+	) {
 		return Success(found);
 	}
 	if want_mut
-		&& Infer::lookup_op(ctx, &mut Summary::new(), op_trt, this, arg, sid, OpUse::Read, pos).is_success()
+		&& Infer::lookup_op(
+			ctx,
+			&mut Summary::new(),
+			op_trt,
+			this,
+			arg,
+			sid,
+			OpUse::Read,
+			pos,
+		)
+		.is_success()
 	{
 		ret_err!(
 			sum,
@@ -1312,7 +1391,7 @@ pub fn call_with(
 							if need_mut && let Some(place) = super::ImmPlace::to_mut(ctx, sum, this_expr)? {
 								this_expr = place;
 							}
-							if need_mut && ctx.cre.get(this_expr).category != ExprCategory::LValueMut {
+							if need_mut && ctx.cre.get(this_expr).category == ExprCategory::LValueImm {
 								ret_err!(
 									sum,
 									Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(this_pos))
@@ -1783,9 +1862,9 @@ fn low_member_chain(
 		}
 
 		let bsearch = match ctx.get(ctx.cre.get(field_base).ety).kind {
-			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => {
-				Some(low_member_struct(ctx, sum, it, field_base, ident, fields, active_view)?)
-			}
+			hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. } => Some(
+				low_member_struct(ctx, sum, it, field_base, ident, fields, active_view)?,
+			),
 
 			_ => None,
 		}

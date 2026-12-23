@@ -1,7 +1,6 @@
 //@ from: tests/ui/consts/const-eval/index-out-of-bounds-never-type.rs
-//@ known-bug: a constant index past the end is accepted
 
 fun main() -> i32 {
 	let a = [1, 2, 3];
-	a[5] //~ out of bounds
+	a[5] //~ E00a1
 }

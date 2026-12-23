@@ -411,7 +411,6 @@ pub enum ExprKind {
 		expr: Option<ExprId>,
 	},
 	/// A block whose loads and stores through references and pointers are volatile.
-
 	// TypeOf
 	TypeOf {
 		kind: TypeId,
@@ -523,6 +522,8 @@ pub enum ExprKind {
 		target: ExprId,
 		index: ExprId,
 		volatile: bool,
+		/// Whether an index past the end stops the program.
+		checked: bool,
 	},
 	CombinatedInit {
 		kind: TypeId,

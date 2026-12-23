@@ -1,5 +1,4 @@
 //@ from: tests/ui/label/undeclared-label-span.rs
-//@ known-bug: labels of `break` and `continue` are ignored
 
 fun main() -> i32 {
 	loop { break `a; } //~ cannot find

@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/lint-tail-expr-drop-order-gated.rs
 //@ run
-//@ known-bug: a temporary whose method is called lives to the end of the block
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

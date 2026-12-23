@@ -40,11 +40,13 @@ pub struct LocalDecl {
 }
 
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Projection {
 	Deref,
 	Field(u32),
 	Index(LocalId),
+	/// An array element whose index is known, so that it is a place of its own.
+	ConstIndex(u64),
 	VariantPayload(u32),
 }
 
@@ -147,6 +149,11 @@ pub enum StatementKind {
 	Assign {
 		place: Place,
 		rvalue: Rvalue,
+	},
+	/// Stops the program unless `index` is inside `place`, an array or a slice.
+	CheckIndex {
+		place: Place,
+		index: Operand,
 	},
 	StorageLive(LocalId),
 	StorageDead(LocalId),

@@ -1,6 +1,5 @@
 //@ from: tests/ui/borrowck/pointer-reassignment-after-deref-78192.rs
 //@ run
-//@ known-bug: assigning to a pointer is refused while what it points at is borrowed
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

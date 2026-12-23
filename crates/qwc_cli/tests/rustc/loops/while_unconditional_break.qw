@@ -1,6 +1,5 @@
 //@ from: tests/ui/for-loop-while/while-with-break.rs
 //@ run
-//@ known-bug: a `while` whose body always breaks never ends
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

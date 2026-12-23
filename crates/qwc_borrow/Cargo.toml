@@ -10,3 +10,4 @@ qwc_hir = { path = "../qwc_hir" }
 qwc_mir = { path = "../qwc_mir" }
 qwc_mir_gen = { path = "../qwc_mir_gen" }
 qwc_string_interner = { path = "../qwc_string_interner" }
+rustc-hash = "2.1.3"

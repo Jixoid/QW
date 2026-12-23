@@ -1,10 +1,18 @@
 //@ from: tests/ui/drop/explicit-call-to-dtor.rs
-//@ known-bug: calling `drop` by hand is accepted
+//@ run
 
+// `drop` takes its value, so calling it by hand drops the value there and only there.
+![C] fun exit(code: i32);
+var DROPS: i32 = 0;
 struct Foo { x: i32; }
-impl Foo: core::ops::Drop { fun drop(self) {} }
-fun main() -> i32 {
-	let x = Foo { x: 3 };
-	x.drop(); //~ explicit
-	0
+impl Foo: core::ops::Drop { fun drop(self) { DROPS = DROPS * 10 + self.x; } }
+![entry] pub fun main() {
+	{
+		let x = Foo { x: 3 };
+		let _y = Foo { x: 4 };
+		x.drop();
+		if DROPS != 3 { exit(1); }
+	}
+	if DROPS != 34 { exit(2); }
+	exit(0);
 }

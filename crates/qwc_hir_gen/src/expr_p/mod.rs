@@ -104,6 +104,7 @@ impl ImmPlace {
 				target,
 				index,
 				volatile,
+				checked,
 			} => {
 				let target_ty = ctx.resolve_infer(ctx.cre.get(target).ety);
 				if matches!(ctx.get(target_ty).kind, hir::TypeKind::Array(..)) {
@@ -111,6 +112,7 @@ impl ImmPlace {
 						target,
 						index,
 						volatile,
+						checked,
 					})
 				} else {
 					None
@@ -290,9 +292,9 @@ impl ExprLow {
 			} => loop_p::low_for(ctx, fctx, sum, it, vars, iter, blok, elsb)?,
 
 			// Route
-			Return { val, .. } => route_p::low_return(ctx, fctx, sum, it, val)?,
-			Break { val, .. } => route_p::low_break(ctx, fctx, sum, it, val)?,
-			Continue { .. } => route_p::low_continue(ctx, fctx, sum, it)?,
+			Return { label, val } => route_p::low_return(ctx, fctx, sum, it, label, val)?,
+			Break { label, val } => route_p::low_break(ctx, fctx, sum, it, label, val)?,
+			Continue { label } => route_p::low_continue(ctx, fctx, sum, it, label)?,
 
 			// Operator
 			Unary {

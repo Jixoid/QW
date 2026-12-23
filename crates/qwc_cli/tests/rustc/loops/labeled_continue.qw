@@ -1,6 +1,5 @@
 //@ from: tests/ui/for-loop-while/loop-label-shadowing.rs
 //@ run
-//@ known-bug: labels of `break` and `continue` are ignored
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

@@ -1,6 +1,5 @@
 //@ from: tests/ui/drop/static-variable-with-drop-trait-9243.rs
 //@ run
-//@ known-bug: assigning to a global does not drop the old value
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

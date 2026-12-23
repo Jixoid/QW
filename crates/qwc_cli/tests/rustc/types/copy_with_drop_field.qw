@@ -1,5 +1,4 @@
 //@ from: tests/ui/traits/copy-requires-all-fields-copy.rs
-//@ known-bug: `Copy` is accepted for a struct with a field that is dropped
 
 struct D { v: i32; }
 impl D: core::ops::Drop { fun drop(self) {} }

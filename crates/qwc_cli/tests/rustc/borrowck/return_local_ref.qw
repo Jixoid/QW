@@ -1,8 +1,7 @@
 //@ from: tests/ui/nll/borrowed-universal-error-2.rs
-//@ known-bug: E0077 is reported as well, at the start of the function
 
 fun foo(x: &i32) -> &@x i32 {
 	let v = 22;
-	v.& //~ E007e
+	v.& //~ E0077
 }
 fun main() -> i32 { 0 }

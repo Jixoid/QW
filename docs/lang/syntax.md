@@ -405,6 +405,8 @@ CallArg       <- NamedArg / Expression
 NamedArg      <- Identifier ':' Spacing Expression
 ```
 
+Operands, arguments and field initializers are evaluated from left to right, in the order they are written.
+
 A function call takes `CallArgs`: positional arguments first, then `name: value` for named parameters.
 
 ---
@@ -442,6 +444,8 @@ UnsafeExpr    <- Unsafe CodeBlock
 RelaxedExpr   <- Relaxed CodeBlock
 VolatileExpr  <- Volatile CodeBlock
 ```
+
+A label stands before the body of a loop: `` loop `outer: { ... } ``, `` while c `outer: { ... } ``. `` break `outer `` leaves that loop and `` continue `outer `` starts its next round; without a label they mean the innermost one. A label that names no enclosing loop is an error (`E00a0`).
 
 `for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` (see [`type-system.md`](type-system.md)).
 

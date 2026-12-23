@@ -48,7 +48,14 @@ pub fn low_block(
 			return Status::Fail;
 		}
 		let hir_id = hir_id.unwrap();
-		stmt.push(hir_id);
+		// The names of a pattern belong to this block.
+		if let ast::ExprKind::Let { .. } = ctx.src.get(id).kind
+			&& let hir::ExprKind::Block { stmt: lets, .. } = ctx.cre.get(hir_id).kind
+		{
+			stmt.extend(ctx.cre.extra_get(lets));
+		} else {
+			stmt.push(hir_id);
+		}
 
 		if ctx.cre.get(hir_id).ety == ctx.prims.ty_never {
 			unreachable = true;
@@ -180,7 +187,15 @@ pub fn low_let(
 	}
 
 	let ast::Patt::One(span) = *ctx.src.get(item) else {
-		return LetPattern::low(ctx, sum, item, init_hir, kind, ism, it.pos);
+		let lets = LetPattern::low(ctx, sum, item, init_hir, kind, ism, it.pos)?;
+		let stmt = ctx.cre.extra(&lets);
+		return hir::Expr {
+			kind: hir::ExprKind::Block { stmt, expr: None },
+			category: ExprCategory::RValue,
+			pos: it.pos,
+			ety: ctx.prims.ty_unit,
+		}
+		.push_ok(ctx.cre);
 	};
 
 	// Local Push
