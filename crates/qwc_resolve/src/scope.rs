@@ -37,6 +37,23 @@ impl ScopeMap {
 		self.map.iter_mut()
 	}
 
+	/// Whether the name `sid` of the scope `holder` can be used in the scope `from`.
+	pub fn sees(&self, from: &Scope, holder: &Scope, sid: &Sid) -> bool {
+		(holder.limits.get(sid)).is_none_or(|&module| self.is_within(from, module))
+	}
+
+	/// Whether `scope` is in `module` or in a module inside it.
+	pub fn is_within(&self, scope: &Scope, module: ast::AnyId) -> bool {
+		let mut cur = Some(scope);
+		while let Some(scope) = cur {
+			if scope.module == module {
+				return true;
+			}
+			cur = scope.parent.and_then(|id| self.get(&id));
+		}
+		false
+	}
+
 	/// The innermost scope that holds `off` in file `fid`.
 	pub fn scope_at(&self, cre: &ast::Krate, fid: u16, off: u32) -> Option<ast::AnyId> {
 		let root = cre.root()?;
@@ -187,17 +204,63 @@ pub enum InsertResult {
 
 pub struct Scope {
 	pub parent: Option<ast::AnyId>,
+	/// The module the scope is in, or is.
+	pub module: ast::AnyId,
+	/// The module around `module`; the root has itself.
+	pub outer: ast::AnyId,
+	/// The names that can only be used inside a module.
+	pub(crate) limits: FxHashMap<Sid, ast::AnyId>,
 	pub import: Vec<ImportDef>,
 	pub(crate) map: FxHashMap<Sid, (ScopeKind, Span)>,
 }
 
 impl Scope {
-	pub fn new(parent: Option<ast::AnyId>) -> Self {
+	/// The scope of the module `id`.
+	pub fn of_module(id: ast::AnyId, parent: Option<(ast::AnyId, &Scope)>) -> Self {
 		Self {
-			parent,
+			parent: parent.map(|(id, _)| id),
+			module: id,
+			outer: parent.map_or(id, |(_, scope)| scope.module),
+			limits: FxHashMap::default(),
 			import: vec![],
 			map: FxHashMap::default(),
 		}
+	}
+
+	/// A scope inside the one `parent` of the same module.
+	pub fn inside(id: ast::AnyId, parent: &Scope) -> Self {
+		Self {
+			parent: Some(id),
+			module: parent.module,
+			outer: parent.outer,
+			limits: FxHashMap::default(),
+			import: vec![],
+			map: FxHashMap::default(),
+		}
+	}
+
+	/// The module outside of which something `vis` declared here cannot be used.
+	pub fn limit(&self, vis: ast::Visibility) -> Option<ast::AnyId> {
+		match vis {
+			ast::Visibility::Public | ast::Visibility::Crate => None,
+			ast::Visibility::Super => Some(self.outer),
+			_ => Some(self.module),
+		}
+	}
+
+	pub fn insert_item(
+		&mut self,
+		ident: Ident,
+		vis: ast::Visibility,
+		kind: ScopeKindAst,
+		sum: &mut Summary,
+	) {
+		if !self.contains_key(&ident.sid())
+			&& let Some(module) = self.limit(vis)
+		{
+			self.limits.insert(ident.sid(), module);
+		}
+		self.insert(ident, kind, sum);
 	}
 
 	pub fn insert(&mut self, ident: Ident, kind: ScopeKindAst, sum: &mut Summary) {
@@ -219,8 +282,20 @@ impl Scope {
 		}
 	}
 
-	pub fn insert_import(&mut self, sid: Sid, kind: ScopeKind, span: Span) -> InsertResult {
+	pub fn insert_import(
+		&mut self,
+		sid: Sid,
+		vis: ast::Visibility,
+		kind: ScopeKind,
+		span: Span,
+	) -> InsertResult {
 		use std::collections::hash_map::Entry;
+
+		match (self.limit(vis), self.map.get(&sid)) {
+			(Some(module), None) => _ = self.limits.insert(sid, module),
+			(None, Some(&(existing, _))) if existing == kind => _ = self.limits.remove(&sid),
+			_ => {}
+		}
 
 		match self.map.entry(sid) {
 			Entry::Occupied(entry) => {

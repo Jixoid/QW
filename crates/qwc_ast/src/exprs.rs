@@ -88,6 +88,8 @@ pub enum ExprKind {
 
 	/// `_`, only in a pattern.
 	Wildcard,
+	/// `..`, only in a list of patterns.
+	Rest,
 
 	// Lit
 	Unit,

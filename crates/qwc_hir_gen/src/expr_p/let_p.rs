@@ -8,7 +8,6 @@
 // Copyright Kadir Aydın
 
 
-use qwc_comptime::{Evaluator, GetConst};
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
@@ -19,7 +18,10 @@ use qwc_diagnostic::{
 use qwc_hir as hir;
 use qwc_ast as ast;
 
-use super::match_p::{MatchLow, Place, Root, Step};
+use super::{
+	list_p::List,
+	match_p::{MatchLow, Place, Root},
+};
 use crate::Ctx;
 
 
@@ -112,95 +114,31 @@ impl LetPattern {
 				Message::error(REST_ONLY_ONCE_INSIDE_A_LIST, Label::new_pos(self.pos))
 			),
 			ast::Patt::Tuple(rng) => {
-				let fields: Vec<hir::TypeId> = match ctx.get(ty).kind {
-					hir::TypeKind::Tuple(fields) | hir::TypeKind::ItemTuple { fields, .. } => {
-						ctx.get_krate(ty.cid()).extra_get(fields).collect()
-					}
-					_ => return self.mismatch(ctx, sum, "a tuple", ty),
-				};
-				let subs: Vec<_> = ctx.src.extra_get(rng).collect();
-				let steps = self.spread(ctx, sum, &subs, fields.len(), ty)?;
-				for (sub, idx) in steps {
-					let inner = place.with(Step::Field(idx));
-					self.bind(ctx, sum, sub, &inner, fields[idx as usize])?;
-				}
-				Success(())
+				let list = List::tuple(ctx, sum, ty, self.pos)?;
+				self.bind_list(ctx, sum, rng, place, &list)
 			}
 			ast::Patt::Array(rng) => {
-				let hir::TypeKind::Array(elem, ext) = ctx.get(ty).kind else {
-					return self.mismatch(ctx, sum, "an array", ty);
-				};
-				let len = Evaluator::new(ctx.cre, ctx.ideps)
-					.eval(sum, ext)?
-					.get_u64(sum)?;
-				let subs: Vec<_> = ctx.src.extra_get(rng).collect();
-				let steps = self.spread(ctx, sum, &subs, len as usize, ty)?;
-				for (sub, idx) in steps {
-					let inner = place.with(Step::Elem(idx));
-					self.bind(ctx, sum, sub, &inner, elem)?;
-				}
-				Success(())
+				let list = List::array(ctx, sum, ty, self.pos)?;
+				self.bind_list(ctx, sum, rng, place, &list)
 			}
 		}
 	}
 
-	/// The index of each sub-pattern among `len` values; one `..` stands for the ones left out.
-	fn spread(
-		&self,
+	fn bind_list(
+		&mut self,
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		subs: &[ast::PattId],
-		len: usize,
-		ty: hir::TypeId,
-	) -> Status<Vec<(ast::PattId, u32)>> {
-		let rests: Vec<usize> = (0..subs.len())
-			.filter(|&i| matches!(ctx.src.get(subs[i]), ast::Patt::Rest))
-			.collect();
-		let fits = match rests[..] {
-			[] => subs.len() == len,
-			[_] => subs.len() - 1 <= len,
-			_ => ret_err!(
-				sum,
-				Message::error(REST_ONLY_ONCE_INSIDE_A_LIST, Label::new_pos(self.pos))
-			),
-		};
-		if !fits {
-			let name = ctx.type_name(sum, ty);
-			ret_err!(
-				sum,
-				Message::error(
-					X_HAS_X_VALUES_PATTERN_HAS_X.args(&[
-						&name,
-						&len.to_string(),
-						&(subs.len() - rests.len()).to_string()
-					]),
-					Label::new_pos(self.pos)
-				)
-			);
+		subs: ast::PattRng,
+		place: &Place,
+		list: &List,
+	) -> Status<()> {
+		let subs: Vec<_> = ctx.src.extra_get(subs).collect();
+		let is_rest = |&sub: &ast::PattId| matches!(ctx.src.get(sub), ast::Patt::Rest);
+		let rests: Vec<bool> = subs.iter().map(is_rest).collect();
+		for (sub, idx) in list.spread(ctx, sum, &rests, self.pos)? {
+			let (step, ty) = list.part(idx);
+			self.bind(ctx, sum, subs[sub], &place.with(step), ty)?;
 		}
-
-		let skipped = len + rests.len() - subs.len();
-		let mut out = vec![];
-		let mut idx = 0;
-		for (i, &sub) in subs.iter().enumerate() {
-			if rests.contains(&i) {
-				idx += skipped;
-			} else {
-				out.push((sub, idx as u32));
-				idx += 1;
-			}
-		}
-		Success(out)
-	}
-
-	fn mismatch(&self, ctx: &Ctx, sum: &mut Summary, what: &str, ty: hir::TypeId) -> Status<()> {
-		let name = ctx.type_name(sum, ty);
-		ret_err!(
-			sum,
-			Message::error(
-				X_PATTERN_CANNOT_DESTRUCTURE_X.args(&[what, &name]),
-				Label::new_pos(self.pos)
-			)
-		)
+		Success(())
 	}
 }

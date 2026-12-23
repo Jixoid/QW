@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Applicability, Label, Message, Span, Status, Suggestion, Summary,
 	msg::{
 		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
-		WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_SUPPORTED_YET,
+		REST_ONLY_ONCE_INSIDE_A_LIST, WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_SUPPORTED_YET,
 	},
 	ret_err,
 };
@@ -42,6 +42,7 @@ mod condition_p;
 mod const_p;
 mod helper;
 mod let_p;
+mod list_p;
 mod loop_p;
 mod match_p;
 mod named_p;
@@ -328,6 +329,10 @@ impl ExprLow {
 			Wildcard => ret_err!(
 				sum,
 				Message::error(WILDCARD_OUTSIDE_PATTERN, Label::new_pos(it.pos))
+			),
+			Rest => ret_err!(
+				sum,
+				Message::error(REST_ONLY_ONCE_INSIDE_A_LIST, Label::new_pos(it.pos))
 			),
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,

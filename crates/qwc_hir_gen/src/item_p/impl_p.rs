@@ -117,7 +117,9 @@ pub fn low_impl(
 							)
 						);
 					}
-					if trait_ty.is_some() && ctx.cre.get(method_item).vis == hir::ItemVis::Private {
+					if trait_ty.is_none() {
+						crate::Privacy::note(ctx, method_item.to_any(), fit.vis);
+					} else if ctx.cre.get(method_item).vis == hir::ItemVis::Private {
 						ctx.cre.get_mut(method_item).vis = hir::ItemVis::Public(hir::SymVis::Internal);
 					}
 

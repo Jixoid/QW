@@ -75,7 +75,11 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 
 
 	fn process_container(&mut self, container_id: AnyId, parent_scope: Option<AnyId>) {
-		let mut current_scope = Scope::new(parent_scope);
+		let parent = parent_scope.map(|id| (id, self.scp.get(&id).unwrap()));
+		let mut current_scope = match (self.cre.get(ItemId::from_any(container_id)).kind, parent) {
+			(ItemKind::Generic { .. }, Some((id, scope))) => Scope::inside(id, scope),
+			(_, parent) => Scope::of_module(container_id, parent),
+		};
 
 		// Otomatik prelude: her modüle `use core::types::*` ekle
 		let container_item = self.cre.get(ItemId::from_any(container_id));
@@ -160,7 +164,7 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 							_ => continue,
 						};
 						if let Some(child_name) = child.name {
-							current_scope.insert(child_name, child_kind, &mut self.sum);
+							current_scope.insert_item(child_name, child.vis, child_kind, &mut self.sum);
 						}
 					}
 					continue;
@@ -168,7 +172,7 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 
 				_ => todo!("{it:#?}"),
 			};
-			current_scope.insert(it.name.unwrap(), kind, &mut self.sum);
+			current_scope.insert_item(it.name.unwrap(), it.vis, kind, &mut self.sum);
 		}
 
 		// Generic parametreleri varsa onları da mevcut kapsama ekle
@@ -228,8 +232,12 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 	}
 
 
+	fn scope_inside(&self, parent: AnyId) -> Scope {
+		Scope::inside(parent, self.scp.get(&parent).unwrap())
+	}
+
 	fn process_trait(&mut self, trait_item: ItemId, rng: FieldRng, parent_container: AnyId) {
-		let mut trait_scope = Scope::new(Some(parent_container));
+		let mut trait_scope = self.scope_inside(parent_container);
 		let mut assoc_idx = 0;
 		for field_id in self.cre.extra_get(rng) {
 			let field = self.cre.get(field_id);
@@ -256,7 +264,7 @@ impl<'a, 'imod> ScopeCollector<'a, 'imod> {
 	}
 
 	fn process_impl(&mut self, impl_item: ItemId, ctn: FieldRng, parent_container: AnyId) {
-		let mut impl_scope = Scope::new(Some(parent_container));
+		let mut impl_scope = self.scope_inside(parent_container);
 		let mut assoc_idx = 0;
 		for field_id in self.cre.extra_get(ctn) {
 			let field = self.cre.get(field_id);

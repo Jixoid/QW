@@ -20,10 +20,12 @@ mod infer_lit;
 mod infer_p;
 mod item_p;
 mod lang_op;
+mod privacy;
 mod specialize;
 mod ty_interner;
 mod type_p;
 
+use privacy::Privacy;
 use specialize::{Count, OpenInst, Specialization};
 use hidden_space::HiddenSpace;
 use generic_impl::GenericImpl;

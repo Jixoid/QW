@@ -14,8 +14,8 @@ use qwc_string_interner::{Sid, StrInterner};
 use strsim::damerau_levenshtein;
 
 use crate::{
-	ExportKind, Imod, ImportDef, ImportSegment, ImportStatus, InsertResult, ScopeKind, ScopeKindAst,
-	ScopeKindHir, ScopeMap,
+	ExportKind, Imod, ImportDef, ImportSegment, ImportStatus, InsertResult, Scope, ScopeKind,
+	ScopeKindAst, ScopeKindHir, ScopeMap,
 };
 
 
@@ -154,7 +154,8 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 						span,
 					} => {
 						let scope = scp.get_mut(&scope_id).unwrap();
-						match scope.insert_import(name, kind, span) {
+						let vis = scope.import[import_idx].vis;
+						match scope.insert_import(name, vis, kind, span) {
 							InsertResult::Inserted => {
 								progress = true;
 								scope.import[import_idx].bound.push(name);
@@ -179,7 +180,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 						let scope = scp.get_mut(&scope_id).unwrap();
 						for (name, kind, span) in items {
 							if !scope.contains_key(&name) {
-								scope.insert_import(name, kind, span);
+								scope.insert_import(name, scope.import[import_idx].vis, kind, span);
 								scope.import[import_idx].bound.push(name);
 								progress = true;
 							}
@@ -198,8 +199,59 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 			for (idx, import) in scope.import.iter().enumerate() {
 				if !import.is_solved() {
 					self.report_unresolved_import(scp, scope_id, idx, sum);
+				} else {
+					self.report_private_import(scp, scope, scope_id, import, sum);
 				}
 			}
+		}
+	}
+
+	/// The first name on the way of `import` that cannot be used where it stands.
+	fn report_private_import(
+		&self,
+		scp: &ScopeMap,
+		from: &Scope,
+		from_id: AnyId,
+		import: &ImportDef,
+		sum: &mut Summary,
+	) {
+		let mut cur = from_id;
+		for (idx, seg) in import.segments.iter().enumerate() {
+			let kind = match *seg {
+				ImportSegment::Crate => {
+					cur = self.root_id;
+					continue;
+				}
+				ImportSegment::Super => {
+					let Some(parent) = scp.get(&cur).and_then(|scope| scope.parent) else {
+						return;
+					};
+					cur = parent;
+					continue;
+				}
+				ImportSegment::Name(name) if idx == 0 => {
+					self.find_in_scope_or_ancestors(scp, from_id, name.sid())
+				}
+				ImportSegment::Name(name) => {
+					let holder = scp.get(&cur).unwrap();
+					let found = holder.get(&name.sid()).copied();
+					if let Some((_, span)) = found
+						&& !scp.sees(from, holder, &name.sid())
+					{
+						let name_str = self.sin.str(name.sid());
+						sum.add(
+							Message::error(X_IS_PRIVATE.args(&[name_str]), Label::new_pos(name))
+								+ Label::new(span, X_DEFINED_HERE.args(&[name_str])),
+						);
+						return;
+					}
+					found
+				}
+			};
+			let Some((ScopeKind::Ast(ScopeKindAst::Module(module)), _)) = kind else {
+				return;
+			};
+			cur = module.to_any();
 		}
 	}
 
@@ -488,8 +540,11 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 			};
 
 			let mut items = Vec::new();
+			let from = scp.get(&importing_scope_id).unwrap();
 			for (&name_sid, &(item_kind, item_span)) in target_scope.iter() {
-				items.push((name_sid, item_kind, item_span));
+				if scp.sees(from, target_scope, &name_sid) {
+					items.push((name_sid, item_kind, item_span));
+				}
 			}
 
 			let is_fully_solved = target_scope.import.iter().all(|imp| imp.is_solved());

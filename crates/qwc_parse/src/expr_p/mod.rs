@@ -74,6 +74,7 @@ impl ExprParser {
 
 			WK::True | WK::False => literal_p::pre_bool(ctx)?,
 			WK::Underscore => literal_p::pre_wildcard(ctx)?,
+			WK::Dot2 => literal_p::pre_rest(ctx)?,
 			WK::Number => literal_p::pre_number(ctx)?,
 			WK::String => literal_p::pre_string(ctx)?,
 			WK::NumberPoint => literal_p::pre_number_point(ctx)?,

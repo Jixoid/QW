@@ -956,8 +956,12 @@ fn read_attrs(
 		ast::Visibility::Public => {
 			hir::ItemVis::Public(ivis.map(|v| v.1).unwrap_or(hir::SymVis::Internal))
 		}
-		ast::Visibility::Private => hir::ItemVis::Private,
-		_ => panic!(),
+		// Where in the crate it can be used is kept by the scopes.
+		ast::Visibility::Private
+		| ast::Visibility::Protected
+		| ast::Visibility::Crate
+		| ast::Visibility::Super
+		| ast::Visibility::Group => hir::ItemVis::Private,
 	};
 
 	Status::Success((vis, attr))

@@ -9927,3 +9927,548 @@ generic<T> { struct A { b: B<T>; } struct B { a: [A<T>; 2]; } }
 		env.check_err(src, code);
 	}
 }
+
+
+#[test]
+fn e2e_match_lists_and_coverage() {
+	let env = QwTestEnv::new("match_lists_and_coverage");
+	for (code, src) in [
+		(
+			23,
+			r#"
+![C] fun exit(code: i32);
+fun f(p: (i32, bool)) -> i32 { match p { (0, true) => 1, (n, false) => n, (_, true) => 20 } }
+![entry] pub fun main() { exit(f((0, true)) + f((2, false)) + f((9, true))); }
+"#,
+		),
+		(
+			15,
+			r#"
+![C] fun exit(code: i32);
+fun f(a: [i32; 4]) -> i32 { match a { [1, .., x] => x, [.., 2, _] => 5, [a, b, ..] => a + b } }
+![entry] pub fun main() { exit(f([1, 0, 0, 3]) + f([0, 0, 2, 9]) + f([3, 4, 0, 0])); }
+"#,
+		),
+		(
+			10,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+fun f(a: ?i32, b: ?i32) -> i32 { match (a, b) { (Some(x), Some(y)) => x + y, (Some(x), None) => x, (None, Some(y)) => y, (None, None) => 0 } }
+![entry] pub fun main() { exit(f(Option::<i32>::Some(1), Option::<i32>::Some(2)) + f(Option::<i32>::Some(3), Option::<i32>::None) + f(Option::<i32>::None, Option::<i32>::Some(4))); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+variant S { Rect(i32, i32, i32), Dot }
+fun f(s: S) -> i32 { match s { Rect(1, ..) => 1, Rect(.., z) => z, Dot => 4 } }
+![entry] pub fun main() { exit(f(S::Rect(1, 5, 5)) + f(S::Rect(0, 5, 2)) + f(S::Dot)); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+fun f(s: (i32, i32)) -> i32 { match s { (..) => 3 } }
+![entry] pub fun main() { exit(f((1, 2))); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+fun f(s: ()) -> i32 { match s { () => 3 } }
+![entry] pub fun main() { exit(f(())); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { fun f(a: (?T, bool), d: T) -> T { match a { (Some(x), true) => x, (_, _) => d } } }
+![entry] pub fun main() { exit(f::<i32>((Option::<i32>::Some(5), true), 0)); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+fun hit(v: i32) -> i32 { N = N + 1; v }
+![entry] pub fun main() { match (1, 2) { (3, _) => exit(9), (1, 2) => {}, _ => exit(8) }; let r = match hit(1) { 0 => 5, _ => 6 }; exit(N); }
+"#,
+		),
+		(
+			21,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+fun f(p: (D, D)) { match p { (a, _) => { let _x = a; } }; }
+![entry] pub fun main() { f((D { v: 2 }, D { v: 1 })); exit(N); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { N = N * 10 + self.v; } }
+fun mk(v: i32) -> D { D { v: v } }
+![entry] pub fun main() { let k = 1; match (mk(1), mk(2), k) { (a, _, 5) => { exit(99); }, (_, _, _) => {} }; exit(N); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0058",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+fun f(a: ?i32, b: ?i32) -> i32 { match (a, b) { (Some(x), Some(y)) => x + y, (Some(x), None) => x, (None, Some(y)) => y } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E0058",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: (bool, bool)) -> i32 { match a { (true, _) => 1, (_, true) => 2 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E005d",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: (bool, bool)) -> i32 { match a { (true, _, _) => 1, _ => 2 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E005e",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: [i32; 4]) -> i32 { match a { [.., 1, ..] => 1, _ => 2 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E005e",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: i32) -> i32 { match a { .. => 1 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E005e",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, ..]; exit(0); }
+"#,
+		),
+		(
+			"E0059",
+			r#"
+![C] fun exit(code: i32);
+variant S { Rect(i32, i32, i32), Dot }
+fun f(s: S) -> i32 { match s { Rect(.., 1, 2, 3, 4) => 1, _ => 4 } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+struct D { v: i32; }
+![entry] pub fun main() { let p = (D { v: 1 }, 2); match p { (a, _) => {} }; let q = p; exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_niches_in_bool_fields() {
+	let env = QwTestEnv::new("bool_fields_hold_no_niche");
+	for (code, src) in [
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+variant T { A(bool, bool), B }
+fun f(x: T) -> i32 { match x { A(true, _) => 1, A(false, true) => 2, A(false, false) => 3, B => 4 } }
+![entry] pub fun main() { exit(f(T::B)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+variant T { A(bool, bool), B }
+fun f(x: T) -> i32 { match x { A(_, _) => 1, B => 4 } }
+![entry] pub fun main() { exit(f(T::B)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+variant T { A(bool, bool), B }
+fun f(x: T) -> i32 { match x { A(true, _) => 1, A(_, _) => 2, B => 4 } }
+![entry] pub fun main() { exit(f(T::B)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+variant T { A(bool, i32), B }
+fun f(x: T) -> i32 { match x { A(true, _) => 1, A(_, _) => 2, B => 4 } }
+![entry] pub fun main() { exit(f(T::B)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+variant T { A([bool; 2]), B }
+fun f(x: T) -> i32 { match x { A(_) => 1, B => 4 } }
+![entry] pub fun main() { exit(f(T::B)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct P { a: bool; b: ?bool; }
+variant T { A(P), B }
+fun f(x: T) -> i32 { match x { A(p) => match p.b { Some(true) => 1, Some(_) => 2, None => 3 }, B => 4 } }
+![entry] pub fun main() { exit(f(T::B) + f(T::A(P { a: true, b: Option::<bool>::None })) + f(T::A(P { a: false, b: Option::<bool>::Some(false) }))); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_visibility() {
+	let env = QwTestEnv::new("visibility");
+	for (code, src) in [
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+fun one() -> i32 { 1 }
+struct P { n: i32; }
+impl P { fun get(&self) -> i32 { self.n } }
+mod a { mod b { pub fun f() -> i32 { let p = P { n: 2 }; one() + p.get() + up() } use super::up; use super::super::P; use super::super::one; } fun up() -> i32 { 3 } pub fun g() -> i32 { b::f() } }
+![entry] pub fun main() { exit(a::g()); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+mod a { mod b { pub fun f() -> i32 { 4 } } pub use b::f; }
+![entry] pub fun main() { exit(a::f()); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+mod a { crate fun c() -> i32 { 1 } pub mod b { super fun s() -> i32 { 2 } crate struct K { crate n: i32; } } pub fun t() -> i32 { b::s() } }
+![entry] pub fun main() { let k = a::b::K { n: 4 }; exit(a::c() + a::t() + k.n); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+mod a { pub: fun f() -> i32 { 1 } fun g() -> i32 { 1 } pub struct S { pub: a: i32; b: i32; } }
+![entry] pub fun main() { let s = a::S { a: 1, b: 0 }; exit(a::f() + a::g() + s.a + s.b); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct V { len: i32; } impl V { pub fun len(&self) -> i32 { self.len } } pub fun mk() -> V { V { len: 5 } } }
+![entry] pub fun main() { let v = a::mk(); exit(v.len()); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+mod a { pub trait T { fun t(&self) -> i32; } pub struct V { n: i32; } impl V: T { fun t(&self) -> i32 { self.n } } pub fun mk() -> V { V { n: 5 } } }
+use a::T;
+![entry] pub fun main() { let v = a::mk(); exit(v.t()); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { fun f() {} }
+![entry] pub fun main() { a::f(); exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct C { n: i32; } pub fun mk() -> C { C { n: 1 } } }
+![entry] pub fun main() { let c = a::mk(); exit(c.n); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct C { n: i32; } pub fun mk() -> C { C { n: 1 } } }
+![entry] pub fun main() { let c = a::mk(); let r = c.&; exit(r.n); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct C { n: i32; pub m: i32; } }
+![entry] pub fun main() { let c = a::C { n: 1, m: 2 }; exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct C { pub n: i32; } impl C { fun g(&self) -> i32 { self.n } } }
+![entry] pub fun main() { let c = a::C { n: 1 }; exit(c.g()); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct C { pub n: i32; } impl C { fun g() -> i32 { 1 } } }
+![entry] pub fun main() { exit(a::C::g()); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { generic<T> { pub struct C { pub n: T; } impl C<T> { fun g(&self) -> i32 { 1 } } } }
+![entry] pub fun main() { let c = a::C::<i32> { n: 1 }; exit(c.g()); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { generic<T> { pub struct C { n: T; } pub fun mk(t: T) -> C<T> { C::<T> { n: t } } } }
+![entry] pub fun main() { let c = a::mk::<i32>(3); exit(c.n); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { mod b { pub fun f() {} } }
+![entry] pub fun main() { a::b::f(); exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { struct C { pub n: i32; } }
+fun f(c: a::C) {}
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { fun f() {} }
+use a::f;
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E0006",
+			r#"
+![C] fun exit(code: i32);
+mod a { fun f() {} pub fun g() {} }
+use a::*;
+![entry] pub fun main() { g(); f(); exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub fun f() {} }
+mod b { use super::a::f; }
+![entry] pub fun main() { b::f(); exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub mod b { super fun s() -> i32 { 2 } } }
+![entry] pub fun main() { exit(a::b::s()); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub: fun f() -> i32 { 1 } priv: fun g() -> i32 { 1 } }
+![entry] pub fun main() { exit(a::f() + a::g()); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct V { n: i32; } impl V { prop p: i32 => { self.n } } pub fun mk() -> V { V { n: 5 } } }
+![entry] pub fun main() { let v = a::mk(); exit(v.:p); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+mod a { pub struct V { n: i32; } }
+impl a::V { fun f(&self) -> i32 { self.n } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_niches_in_nested_types() {
+	let env = QwTestEnv::new("niches_in_nested_types");
+	for (code, src) in [
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+fun f(x: ??i32) -> i32 { match x { Some(Some(_)) => 1, Some(None) => 2, None => 4 } }
+![entry] pub fun main() { exit(f(Option::<?i32>::None)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+fun f(x: ??i32) -> i32 { match x { Some(Some(n)) => n, Some(None) => 2, None => 4 } }
+![entry] pub fun main() { exit(f(Option::<?i32>::Some(Option::<i32>::None)) + f(Option::<?i32>::Some(Option::<i32>::Some(4)))); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { struct L { n: ?T; } }
+fun f(x: L<L<L<()>>>) -> i32 { match x.n { Some(a) => match a.n { Some(b) => match b.n { Some => 1, None => 2 }, None => 3 }, None => 4 } }
+![entry] pub fun main() { let a = L::<()> { n: Option::<()>::Some }; let b = L::<L<()>> { n: Option::<L<()>>::Some(a) }; exit(f(L::<L<L<()>>> { n: Option::<L<L<()>>>::Some(b) })); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { struct L { n: ?T; } }
+fun f(x: L<L<L<()>>>) -> i32 { match x.n { Some(a) => match a.n { Some(b) => match b.n { Some => 1, None => 2 }, None => 3 }, None => 4 } }
+![entry] pub fun main() { let b = L::<L<()>> { n: Option::<L<()>>::None }; exit(f(L::<L<L<()>>> { n: Option::<L<L<()>>>::Some(b) })); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+struct P { a: bool; n: i32; b: bool; }
+let K: P = P { a: true, n: 2, b: false };
+let A: [bool; 3] = [true, false, true];
+![entry] pub fun main() { let v = if K.a && !K.b { 2 } else { 0 }; exit(v + K.n + if A[0] && !A[1] && A[2] { 1 } else { 0 }); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+![entry] pub fun main() { let a: i32 = 2147483647; let b = match a.checked_add(1) { Some(_) => 9, None => 1 }; exit(b + match 1_i32.checked_add(1) { Some(n) => n, None => 9 }); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+struct P { a: bool; b: bool; }
+fun n(p: &uniq P) { p.a = !p.a; p.b = p.a; }
+![entry] pub fun main() { let c = 1; var p = P { a: c == 2, b: false }; n(p.&uniq); let q = [p.a, p.b, !p.b]; exit(if q[0] && q[1] && !q[2] { 1 } else { 0 }); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_private_fields_of_a_dependency() {
+	let env = QwTestEnv::new("private_fields_of_a_dependency");
+	for (code, src) in [
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+use core::num::NonZero;
+generic<T> { fun f(x: &NonZero<T>) { let y = x.value.&; } }
+fun g(x: NonZero<i32>) -> i32 { x.value }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E00a2",
+			r#"
+![C] fun exit(code: i32);
+use core::cell::UnsafeCell;
+![entry] pub fun main() { let c = UnsafeCell::<i32> { value: 1 }; exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}

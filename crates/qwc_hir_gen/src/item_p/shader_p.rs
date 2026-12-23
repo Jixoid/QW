@@ -58,7 +58,9 @@ impl ShaderIo {
 					)
 				),
 				(None, true) => {
-					let ast::ThingKind::NamedType(name, _) = ctx.src.get(thing).kind else {
+					let (ast::ThingKind::NamedType(name, ..) | ast::ThingKind::NamedTypeVis(name, ..)) =
+						ctx.src.get(thing).kind
+					else {
 						unreachable!()
 					};
 					ret_err!(

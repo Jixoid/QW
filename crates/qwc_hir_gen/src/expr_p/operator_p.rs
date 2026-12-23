@@ -23,7 +23,9 @@ use rustc_hash::FxHashMap;
 
 use super::helper;
 use super::named_p::NamedArgs;
-use crate::{Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer, OpUse};
+use crate::{
+	Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer, OpUse, Privacy,
+};
 
 
 // Binary
@@ -1288,6 +1290,7 @@ pub fn call_with(
 	} else {
 		callee = Infer::resolve_static_method(ctx, sum, callee, &user_args, pos)?;
 	}
+	Privacy::check_method(ctx, sum, callee, pos)?;
 	if let Some(this) = this
 		&& let Some(expr) = LangOp::literal_method(ctx, sum, callee, this, &user_args, pos)?
 	{
@@ -1679,7 +1682,7 @@ pub fn low_field_create(
 				unreachable!()
 			};
 
-			keys.insert(name, kind);
+			keys.insert(name, (sort.len() as u32, kind));
 			sort.push(name);
 		}
 
@@ -1699,7 +1702,11 @@ pub fn low_field_create(
 			let expr = ExprLow::low(ctx, fctx, sum, expr)?;
 			let expr_ty = ctx.cre.get(expr).ety;
 
-			if let Some(&kind) = keys.get(&name.sid()) {
+			if let Some(&(idx, field_ty)) = keys.get(&name.sid()) {
+				if !Privacy::sees_field(ctx, kind, idx) {
+					return Privacy::refuse(sum, name.str(ctx.far), name.into());
+				}
+				let kind = field_ty;
 				if kind != expr_ty {
 					TypeMatch::matches(ctx, sum, kind, expr_ty, ctx.cre.get(expr).pos, None)?;
 				}
@@ -1873,9 +1880,16 @@ fn low_member_chain(
 		}
 		.flatten();
 
+		// A method may have the name of a field that is private here.
+		let mut hidden = false;
 		if let Some(chain) = bsearch {
-			current_id = chain;
-			continue;
+			let base_ty = ctx.cre.get(field_base).ety;
+			hidden = matches!(ctx.cre.get(chain).kind, hir::ExprKind::Field { idx, .. }
+				if !Privacy::sees_field(ctx, base_ty, idx));
+			if !hidden {
+				current_id = chain;
+				continue;
+			}
 		}
 
 
@@ -1888,6 +1902,9 @@ fn low_member_chain(
 		}
 
 
+		if hidden {
+			return Privacy::refuse(sum, ident.str(ctx.far), ident.into());
+		}
 		ret_err!(
 			sum,
 			Message::error(

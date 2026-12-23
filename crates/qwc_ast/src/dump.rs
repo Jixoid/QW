@@ -1119,6 +1119,7 @@ impl DumpHandler for Expr {
 			}
 
 			ExprKind::Wildcard => write!(f, "{}", punct("_"))?,
+			ExprKind::Rest => write!(f, "{}", punct(".."))?,
 
 			ExprKind::Prop { target, name } => {
 				target.dump(cre, sin, far, f, indent)?;

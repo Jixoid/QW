@@ -14,7 +14,7 @@ use qwc_hir::{self as hir, PushOkApi, TypeAttr};
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
-use crate::{Ctx, TypeLow};
+use crate::{Ctx, Privacy, TypeLow};
 
 
 // Combinated
@@ -24,7 +24,7 @@ pub fn low_struct(ctx: &mut Ctx, sum: &mut Summary, vars: ast::ThingRng) -> Stat
 		let mut names: FxHashMap<Sid, Span> = FxHashMap::default();
 
 		for id in ctx.src.extra_get(vars) {
-			let ast::ThingKind::NamedType(name, kind) = ctx.src.get(id).kind else {
+			let ast::ThingKind::NamedTypeVis(name, vis, kind) = ctx.src.get(id).kind else {
 				send_err!(
 					sum,
 					Message::error(
@@ -69,6 +69,7 @@ pub fn low_struct(ctx: &mut Ctx, sum: &mut Summary, vars: ast::ThingRng) -> Stat
 
 			let id = ctx.cre.push(hir::Thing::NamedType(name.sid(), id));
 			ctx.cre.set_pos(id.to_any(), name.into());
+			Privacy::note(ctx, id.to_any(), vis);
 			ctn.push(id);
 		}
 

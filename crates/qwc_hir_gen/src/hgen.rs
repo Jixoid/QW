@@ -115,6 +115,8 @@ pub struct CacheMap {
 	/// a function return type, used to resolve and validate `@param` / `@(a, b)` lifetimes.
 	pub(crate) fn_ret_params: Vec<Vec<(Sid, hir::TypeId)>>,
 	pub(crate) lowering_types: FxHashSet<ast::TypeId>,
+	/// The module outside of which a field or method cannot be used.
+	pub(crate) seen_in: FxHashMap<hir::AnyId, ast::AnyId>,
 	/// The structs, tuples and variants whose parts are being lowered.
 	pub(crate) open_types: FxHashMap<ast::TypeId, hir::TypeId>,
 	/// The instances of a template that was open when they were made; they get their parts once it
@@ -725,6 +727,7 @@ impl<'ast, 'imod> HGen {
 			receivers: vec![],
 			fn_ret_params: vec![],
 			lowering_types: FxHashSet::default(),
+			seen_in: FxHashMap::default(),
 			open_types: FxHashMap::default(),
 			open_insts: vec![],
 			spec_depth: 0,

@@ -174,6 +174,15 @@ impl<'ast, 'loc, 'imod> Resolver<'ast, 'loc, 'imod> {
 						}
 					};
 
+					if !self.scp.sees(self.current, me_scope, &seg.sid()) {
+						let name = self.sin.str(seg.sid());
+						ret_err!(
+							sum,
+							Message::error(X_IS_PRIVATE.args(&[name]), Label::new_pos(seg))
+								+ Label::new(finded.1, X_DEFINED_HERE.args(&[name]))
+						);
+					}
+
 					current_target = LookupResult {
 						kind: finded.0,
 						span: finded.1,

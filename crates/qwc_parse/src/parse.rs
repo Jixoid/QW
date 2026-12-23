@@ -80,6 +80,7 @@ impl Parse {
 
 		let rng = {
 			let mut av = vec![];
+			let defvis = &mut Visibility::Inherited;
 
 			loop {
 				if lex.peek_safe().is_none() {
@@ -99,7 +100,7 @@ impl Parse {
 						side: &mut side,
 					},
 					base_path,
-					&mut Visibility::Inherited,
+					defvis,
 				) {
 					Success(aid) => {
 						av.push(aid);

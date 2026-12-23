@@ -1,5 +1,4 @@
 //@ from: tests/ui/privacy/private-item-simple.rs
-//@ known-bug: visibility of items is not checked
 
 mod a { fun f() {} }
 fun main() -> i32 {

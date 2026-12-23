@@ -8,6 +8,8 @@
 // Copyright Kadir Aydın
 
 
+use std::collections::BTreeMap;
+
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
@@ -19,21 +21,37 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast::{self as ast, Ident};
 use qwc_string_interner::Sid;
 
-use super::{helper, operator_p, variant_p::VariantLow};
+use super::{helper, list_p::List, operator_p, variant_p::VariantLow};
 use crate::{Ctx, ExprLow, FunCtx};
 
 
 enum Pat {
 	Any,
 	Bind(Ident),
-	Case { case: u32, subs: Vec<Pat> },
+	Case {
+		case: u32,
+		subs: Vec<Pat>,
+	},
+	/// The parts of a tuple or array that are looked at, by index.
+	Parts(Vec<Part>),
 	Value(hir::ExprId),
 }
 
 impl Pat {
 	fn is_irrefutable(&self) -> bool {
-		matches!(self, Pat::Any | Pat::Bind(_))
+		match self {
+			Pat::Any | Pat::Bind(_) => true,
+			Pat::Parts(parts) => parts.iter().all(|part| part.pat.is_irrefutable()),
+			Pat::Case { .. } | Pat::Value(_) => false,
+		}
 	}
+}
+
+struct Part {
+	idx: u32,
+	step: Step,
+	ty: hir::TypeId,
+	pat: Pat,
 }
 
 #[derive(Copy, Clone)]
@@ -98,7 +116,7 @@ impl MatchLow {
 		}
 
 		let pats: Vec<&Pat> = lowered.iter().map(|(pat, ..)| pat).collect();
-		if !Self::covers(ctx, &pats, scrut_ty) {
+		if !Cover::all(ctx, &pats, scrut_ty) {
 			let name = ctx.type_name(sum, scrut_ty);
 			ret_err!(
 				sum,
@@ -256,10 +274,48 @@ impl MatchLow {
 				}
 			}
 
+			ast::ExprKind::Unit if ctx.get(ty).kind == hir::TypeKind::Unit => {
+				return Success(Pat::Any);
+			}
+
+			ast::ExprKind::Tuple(subs) => {
+				let list = List::tuple(ctx, sum, ty, it.pos)?;
+				return Self::list_pat(ctx, fctx, sum, &list, subs, it.pos);
+			}
+
+			ast::ExprKind::Array(subs) => {
+				let list = List::array(ctx, sum, ty, it.pos)?;
+				return Self::list_pat(ctx, fctx, sum, &list, subs, it.pos);
+			}
+
 			_ => {}
 		}
 
 		Success(Pat::Value(ExprLow::low(ctx, fctx, sum, id)?))
+	}
+
+	fn list_pat(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		list: &List,
+		subs: ast::ExprRng,
+		pos: Span,
+	) -> Status<Pat> {
+		let subs: Vec<_> = ctx.src.extra_get(subs).collect();
+		let mut parts = vec![];
+		for (sub, idx) in list.spread(ctx, sum, &Self::rests(ctx, &subs), pos)? {
+			let (step, ty) = list.part(idx);
+			let ty = ctx.resolve_infer(ty);
+			let pat = Self::pat(ctx, fctx, sum, subs[sub], ty)?;
+			parts.push(Part { idx, step, ty, pat });
+		}
+		Success(Pat::Parts(parts))
+	}
+
+	fn rests(ctx: &Ctx, subs: &[ast::ExprId]) -> Vec<bool> {
+		let is_rest = |&sub: &ast::ExprId| matches!(ctx.src.get(sub).kind, ast::ExprKind::Rest);
+		subs.iter().map(is_rest).collect()
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -274,23 +330,25 @@ impl MatchLow {
 		pos: Span,
 	) -> Status<Pat> {
 		let fields = Self::fields(ctx, ty, case);
-		if fields.len() != args.len() {
+		let rests = Self::rests(ctx, args);
+		let Some(spread) = List::spread_over(sum, &rests, fields.len(), pos)? else {
 			ret_err!(
 				sum,
 				Message::error(
 					CASE_X_CARRIES_X_VALUES_PATTERN_HAS_X.args(&[
 						name.str(ctx.far),
 						&fields.len().to_string(),
-						&args.len().to_string()
+						&rests.iter().filter(|&&rest| !rest).count().to_string()
 					]),
 					Label::new_pos(pos)
 				)
 			);
-		}
+		};
 
-		let mut subs = vec![];
-		for (&arg, &(_, field_ty)) in args.iter().zip(&fields) {
-			subs.push(Self::pat(ctx, fctx, sum, arg, field_ty)?);
+		let mut subs: Vec<Pat> = fields.iter().map(|_| Pat::Any).collect();
+		for (arg, idx) in spread {
+			let field_ty = ctx.resolve_infer(fields[idx as usize].1);
+			subs[idx as usize] = Self::pat(ctx, fctx, sum, args[arg], field_ty)?;
 		}
 		Success(Pat::Case { case, subs })
 	}
@@ -367,27 +425,33 @@ impl MatchLow {
 				for (sub, (step, field_ty)) in subs.iter().zip(Self::fields(ctx, ty, case)) {
 					let inner = place.then(case, step);
 					if let Some(sub_test) = Self::test(ctx, sum, &inner, field_ty, sub, pos)? {
-						let no = Self::expr(
-							ctx,
-							hir::ExprKind::Const(hir::Const::Bool(false)),
-							pos,
-							ctx.prims.ty_bool,
-						);
-						test = Self::expr(
-							ctx,
-							hir::ExprKind::If {
-								cond: test,
-								then: sub_test,
-								elsb: Some(no),
-							},
-							pos,
-							ctx.prims.ty_bool,
-						);
+						test = Self::both(ctx, test, sub_test, pos);
 					}
 				}
 				Success(Some(test))
 			}
+			Pat::Parts(ref parts) => {
+				let mut test = None;
+				for part in parts {
+					let inner = place.with(part.step);
+					if let Some(sub) = Self::test(ctx, sum, &inner, part.ty, &part.pat, pos)? {
+						test = Some(match test {
+							Some(test) => Self::both(ctx, test, sub, pos),
+							None => sub,
+						});
+					}
+				}
+				Success(test)
+			}
 		}
+	}
+
+	/// `then`, looked at only if `cond` holds.
+	fn both(ctx: &mut Ctx, cond: hir::ExprId, then: hir::ExprId, pos: Span) -> hir::ExprId {
+		let ty_bool = ctx.prims.ty_bool;
+		let no = hir::ExprKind::Const(hir::Const::Bool(false));
+		let elsb = Some(Self::expr(ctx, no, pos, ty_bool));
+		Self::expr(ctx, hir::ExprKind::If { cond, then, elsb }, pos, ty_bool)
 	}
 
 	fn binds(
@@ -404,43 +468,12 @@ impl MatchLow {
 					Self::binds(ctx, &place.then(case, step), field_ty, sub, out);
 				}
 			}
+			Pat::Parts(ref parts) => {
+				for part in parts {
+					Self::binds(ctx, &place.with(part.step), part.ty, &part.pat, out);
+				}
+			}
 			Pat::Any | Pat::Value(_) => {}
-		}
-	}
-
-	/// Whether the patterns together match every value of `ty`.
-	fn covers(ctx: &Ctx, pats: &[&Pat], ty: hir::TypeId) -> bool {
-		if pats.iter().any(|pat| pat.is_irrefutable()) {
-			return true;
-		}
-
-		match ctx.get(ty).kind {
-			hir::TypeKind::ItemVariant { cases, .. } => (0..cases.count()).all(|case| {
-				let subs: Vec<&Vec<Pat>> = pats
-					.iter()
-					.filter_map(|pat| match pat {
-						Pat::Case { case: c, subs } if *c == case => Some(subs),
-						_ => None,
-					})
-					.collect();
-				if subs.iter().any(|subs| subs.iter().all(Pat::is_irrefutable)) {
-					return true;
-				}
-				match Self::fields(ctx, ty, case)[..] {
-					[(_, field_ty)] => {
-						let column: Vec<&Pat> = subs.iter().map(|subs| &subs[0]).collect();
-						Self::covers(ctx, &column, field_ty)
-					}
-					_ => false,
-				}
-			}),
-			hir::TypeKind::Bool => [true, false].iter().all(|&want| {
-				pats.iter().any(|pat| {
-					matches!(pat, Pat::Value(val)
-						if matches!(ctx.cre.get(*val).kind, hir::ExprKind::Const(hir::Const::Bool(b)) if b == want))
-				})
-			}),
-			_ => false,
 		}
 	}
 
@@ -527,5 +560,108 @@ impl Place {
 		let mut place = self.with(Step::Payload(case));
 		place.steps.extend(field);
 		place
+	}
+}
+
+
+/// Whether patterns together match every value. Each row holds one pattern per column; the first
+/// column is split by what its patterns look at, until none is left.
+struct Cover;
+
+static ANY: Pat = Pat::Any;
+
+impl Cover {
+	fn all(ctx: &Ctx, pats: &[&Pat], ty: hir::TypeId) -> bool {
+		Self::rows(ctx, pats.iter().map(|&pat| vec![pat]).collect(), &[ty])
+	}
+
+	fn rows(ctx: &Ctx, rows: Vec<Vec<&Pat>>, tys: &[hir::TypeId]) -> bool {
+		let Some((&ty, rest)) = tys.split_first() else {
+			return !rows.is_empty();
+		};
+		let ty = ctx.resolve_infer(ty);
+		let kind = ctx.get(ty).kind;
+		if let hir::TypeKind::ItemVariant { cases, .. } = kind
+			&& cases.count() == 0
+		{
+			return true;
+		}
+		if rows.is_empty() {
+			return false;
+		}
+
+		if rows.iter().any(|row| matches!(row[0], Pat::Case { .. })) {
+			let hir::TypeKind::ItemVariant { cases, .. } = kind else {
+				unreachable!()
+			};
+			return (0..cases.count()).all(|want| {
+				let mut tys: Vec<_> = MatchLow::fields(ctx, ty, want)
+					.into_iter()
+					.map(|(_, ty)| ty)
+					.collect();
+				let count = tys.len();
+				tys.extend(rest);
+				let split = Self::split(&rows, |pat| match pat {
+					&Pat::Case { case, ref subs } => (case == want).then(|| subs.iter().collect()),
+					_ => pat.is_irrefutable().then(|| vec![&ANY; count]),
+				});
+				Self::rows(ctx, split, &tys)
+			});
+		}
+
+		if rows.iter().any(|row| matches!(row[0], Pat::Parts(_))) {
+			// Only the parts some pattern looks at, since an array may be long.
+			let mut looked: BTreeMap<u32, hir::TypeId> = BTreeMap::new();
+			for row in &rows {
+				if let Pat::Parts(parts) = row[0] {
+					looked.extend(parts.iter().map(|part| (part.idx, part.ty)));
+				}
+			}
+			let tys: Vec<_> = looked.values().chain(rest).copied().collect();
+			let split = Self::split(&rows, |pat| match pat {
+				Pat::Parts(parts) => Some(
+					looked
+						.keys()
+						.map(|&idx| {
+							let part = parts.iter().find(|part| part.idx == idx);
+							part.map_or(&ANY, |part| &part.pat)
+						})
+						.collect(),
+				),
+				_ => pat.is_irrefutable().then(|| vec![&ANY; looked.len()]),
+			});
+			return Self::rows(ctx, split, &tys);
+		}
+
+		if kind == hir::TypeKind::Bool && rows.iter().any(|row| matches!(row[0], Pat::Value(_))) {
+			return [true, false].iter().all(|&want| {
+				let split = |pat: &Pat| match pat {
+					Pat::Value(val) => {
+						let is = hir::ExprKind::Const(hir::Const::Bool(want));
+						(ctx.cre.get(*val).kind == is).then(Vec::new)
+					}
+					_ => Some(vec![]),
+				};
+				Self::rows(ctx, Self::split(&rows, split), rest)
+			});
+		}
+
+		let split = |pat: &Pat| pat.is_irrefutable().then(Vec::new);
+		Self::rows(ctx, Self::split(&rows, split), rest)
+	}
+
+	/// The rows whose first pattern `split` keeps, with what it looks at in its place.
+	fn split<'p>(
+		rows: &[Vec<&'p Pat>],
+		split: impl Fn(&'p Pat) -> Option<Vec<&'p Pat>>,
+	) -> Vec<Vec<&'p Pat>> {
+		rows
+			.iter()
+			.filter_map(|row| {
+				let mut out = split(row[0])?;
+				out.extend(&row[1..]);
+				Some(out)
+			})
+			.collect()
 	}
 }

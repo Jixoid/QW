@@ -13,7 +13,7 @@ use qwc_serial_macro::Encode;
 
 use qwc_arena::Arena;
 use qwc_string_interner::Sid;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
 	AnyId, AnyRng, DefPath, DefPathId, Expr, ExprId, Item, ItemId, PrimTypes, Rng, Thing, ThingId,
@@ -96,13 +96,15 @@ pub trait LazyLoader: Send + Sync {
 	fn load_dpath(&self, idx: usize) -> DefPath;
 }
 
-/// The impls, language items, shader interfaces and template locals of a loaded crate.
+/// The impls, language items, shader interfaces, template locals and hidden nodes of a loaded
+/// crate.
 #[cfg(feature = "unit-internal")]
 pub type UnitTables = (
 	Vec<ItemId>,
 	Vec<(crate::LangKey, ItemId)>,
 	Vec<crate::ShaderMeta>,
 	Vec<(ItemId, crate::LocalTable)>,
+	Vec<AnyId>,
 );
 
 pub struct LazyKrateData {
@@ -118,6 +120,7 @@ pub struct LazyKrateData {
 	pub lang_items: Vec<(crate::LangKey, ItemId)>,
 	pub shader_meta: Vec<crate::ShaderMeta>,
 	pub template_locals: FxHashMap<ItemId, crate::LocalTable>,
+	pub hidden: FxHashSet<AnyId>,
 }
 
 #[derive(Clone)]
@@ -134,6 +137,7 @@ pub struct EagerData {
 	local_index: FxHashMap<ItemId, usize>,
 	positions: rustc_hash::FxHashMap<AnyId, qwc_diagnostic::Span>,
 	reexports: Vec<(ItemId, Sid, crate::ReExport)>,
+	hidden: Vec<AnyId>,
 }
 
 #[derive(Clone)]
@@ -172,6 +176,7 @@ impl Krate {
 				local_index: Default::default(),
 				positions: Default::default(),
 				reexports: Vec::new(),
+				hidden: Default::default(),
 			})),
 		}
 	}
@@ -186,7 +191,7 @@ impl Krate {
 		tables: UnitTables,
 	) -> Self {
 		let (t_cnt, e_cnt, i_cnt, th_cnt, d_cnt) = counts;
-		let (impl_items, lang_items, shader_meta, template_locals) = tables;
+		let (impl_items, lang_items, shader_meta, template_locals, hidden) = tables;
 		Self {
 			root,
 			cid,
@@ -203,6 +208,7 @@ impl Krate {
 				lang_items,
 				shader_meta,
 				template_locals: template_locals.into_iter().collect(),
+				hidden: hidden.into_iter().collect(),
 			})),
 		}
 	}
@@ -465,6 +471,29 @@ impl Krate {
 		match &mut self.data {
 			KrateData::Eager(eager) => eager.reexports.push((ns, name, kind)),
 			KrateData::Lazy(_) => panic!("cannot add a re-export to a loaded crate"),
+		}
+	}
+
+	/// Keeps a field or method to this crate.
+	pub fn hide(&mut self, id: AnyId) {
+		match &mut self.data {
+			KrateData::Eager(eager) => eager.hidden.push(id),
+			KrateData::Lazy(_) => panic!("cannot hide a node of a loaded crate"),
+		}
+	}
+
+	pub fn is_hidden(&self, id: AnyId) -> bool {
+		match &self.data {
+			KrateData::Eager(eager) => eager.hidden.contains(&id),
+			KrateData::Lazy(lazy) => lazy.hidden.contains(&id),
+		}
+	}
+
+	/// What `hide` kept to this crate; a loaded crate only answers `is_hidden`.
+	pub fn hidden(&self) -> &[AnyId] {
+		match &self.data {
+			KrateData::Eager(eager) => &eager.hidden,
+			KrateData::Lazy(_) => &[],
 		}
 	}
 

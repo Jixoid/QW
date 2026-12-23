@@ -1,5 +1,4 @@
 //@ from: tests/ui/privacy/private-struct-field.rs
-//@ known-bug: visibility of fields is not checked
 
 mod cat {
 	pub struct Cat { meows: usize; }

@@ -34,6 +34,7 @@ impl TypeParser {
 			let mut ctn = vec![];
 			let mut impin = vec![];
 			let mut hideimp = vec![];
+			let defvis = &mut Visibility::Inherited;
 
 			loop {
 				if lex.peek(sum)?.kind() == WK::BraceR {
@@ -41,16 +42,13 @@ impl TypeParser {
 					break;
 				}
 
-				let id = FieldParser::read_field(
-					ctx!(cre, sin, far, lex, sum, side),
-					&mut Visibility::Inherited,
-				)?;
+				let id = FieldParser::read_field(ctx!(cre, sin, far, lex, sum, side), defvis)?;
 				let it = cre.get(id);
 
 				match it.kind {
 					FieldKind::MemberVar { kind } => {
 						let thing = Thing {
-							kind: ThingKind::NamedType(it.name.unwrap(), kind),
+							kind: ThingKind::NamedTypeVis(it.name.unwrap(), it.vis, kind),
 							pos: it.name.unwrap().into(),
 						}
 						.push(cre);

@@ -1,6 +1,5 @@
 //@ from: tests/ui/structs-enums/record-pat.rs
 //@ run
-//@ known-bug: patterns inside a case are not counted as covering it
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

@@ -99,6 +99,18 @@ pub fn pre_wildcard(ctx: &mut Ctx) -> Status<ExprId> {
 	.push_ok(cre)
 }
 
+pub fn pre_rest(ctx: &mut Ctx) -> Status<ExprId> {
+	ctx!(ctx => cre, sin, far, lex, sum, side);
+	let start = lex.get(sum)?;
+
+	// Post
+	Expr {
+		pos: lex.pos_extend(start),
+		kind: ExprKind::Rest,
+	}
+	.push_ok(cre)
+}
+
 pub fn pre_bool(ctx: &mut Ctx) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
@@ -176,6 +188,16 @@ pub fn pre_tuple(ctx: &mut Ctx) -> Status<ExprId> {
 	let expr = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
 
 	match lex.get_k(sum)? {
+		// `(..)` is a list of its own.
+		(WK::ParenR, _) if matches!(cre.get(expr).kind, ExprKind::Rest) => {
+			let rng = cre.extra(&[expr]);
+			Expr {
+				pos: lex.pos_extend(start),
+				kind: ExprKind::Tuple(rng),
+			}
+			.push_ok(cre)
+		}
+
 		(WK::ParenR, _) => Success(expr), // (X)
 
 		(WK::Comma, _) => {

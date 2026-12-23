@@ -289,6 +289,8 @@ UseDecl       <- Use UsePath ';' Spacing
 UsePath       <- ( Crate / Super / Identifier ) ( "::" Spacing ( Identifier / '*' ) )*
 ```
 
+An item, field or method written without a visibility can be used in the module that declares it and in the modules inside it. `priv` says the same, `super` adds the module around it, `crate` the whole crate, and `pub` everything. Using it elsewhere is an error (`E00a2`), and `use m::*` leaves it out. A struct with a field that is private somewhere cannot be written there as `S { ... }`. `pub:` sets the visibility of the declarations after it.
+
 A `pub use` re-exports what it imports: the names it binds are part of the module's exports, also for crates that depend on it (`pub use linux::{IO, Mem};` in `sys` makes `sys::IO` usable from `std`). A name defined in the module wins over a re-exported one. Only `pub` items and `pub use` names are exported: a crate that depends on another cannot name its private items or modules (`E0006`), though a `pub use` can export a private item under the module's own path.
 
 ---
@@ -472,7 +474,9 @@ Pattern       <- Identifier                               # Variable Bind
 PatternList   <- Pattern ( ',' Spacing Pattern )* ','? Spacing
 ```
 
-A `let` or `var` pattern must take every value apart: a tuple pattern needs a tuple (`let (a, b) = (1, 2);`), an array pattern an array of known length (`let [first, .., last] = arr;`), otherwise `E005c`. The pattern needs one sub-pattern per value (`E005d`), unless one `..` stands for the ones left out; `..` is only allowed once, inside a list (`E005e`). `_` ignores a value, and with `var` every name is mutable. Case and value patterns are only for `match`.
+A `let` or `var` pattern must take every value apart: a tuple pattern needs a tuple (`let (a, b) = (1, 2);`), an array pattern an array of known length (`let [first, .., last] = arr;`), otherwise `E005c`. The pattern needs one sub-pattern per value (`E005d`), unless one `..` stands for the ones left out; `..` is only allowed once, inside a list (`E005e`). `_` ignores a value, and with `var` every name is mutable. Case and value patterns are only for `match`, where tuple and array patterns may hold any pattern: `match (a, b) { (Some(x), _) => x, (None, 0) => 1, (..) => 2 }`. `..` also stands for values of a case (`Rect(w, ..)`).
+
+The arms of a `match` must cover every value together (`E0058`); patterns inside cases, tuples and arrays count.
 
 In a `match` arm, a name that is a case of the matched variant is that case; any other name binds the value. A case pattern is written by its name alone (`Some(x)`) or with the variant's path (`Shape::Rect(w, h)`), and it must give a pattern for every value the case carries (`E0059`). Any other expression is a value pattern, compared with the type's `PartialEq`. `_` is only allowed in a pattern (`E0057`).
 
