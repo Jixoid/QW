@@ -83,6 +83,8 @@ pub(crate) struct Guide {
 	pub(crate) if_blocks: FxHashSet<usize>,
 	/// The commas between generic arguments, which are no brackets to the lexer.
 	pub(crate) angled: FxHashSet<usize>,
+	/// Where words like `>>=` are the end of generic arguments and a `=`.
+	pub(crate) glued: Vec<usize>,
 	/// The first word of the one item after `generic<..>`.
 	pub(crate) after_generic: FxHashSet<usize>,
 }
@@ -135,6 +137,11 @@ impl Guide {
 				WK::Lt if !infix => *depth += 1,
 				WK::Gt if !infix => *depth = depth.saturating_sub(1),
 				WK::Gt2 if !infix => *depth = depth.saturating_sub(2),
+				WK::GtEq | WK::Gt2Eq if *depth > 0 && !infix => {
+					let len = src.str(at).len() - 1;
+					*depth = depth.saturating_sub(len);
+					self.glued.push(src.tokens[at].rng.start + len);
+				}
 				WK::Comma if *depth > 0 => _ = self.angled.insert(at),
 				_ if Source::opens(kind) => depths.push(0),
 				_ if Source::closes(kind) && depths.len() > 1 => _ = depths.pop(),

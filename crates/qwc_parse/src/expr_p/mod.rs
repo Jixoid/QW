@@ -189,7 +189,8 @@ impl ExprParser {
 			let start = ctx.cre.get(lhs).pos;
 
 			let op_tok = ctx.lex.peek(ctx.sum)?;
-			if rest.contains(ExprRestriction::NO_GT) && matches!(op_tok.kind(), WK::Gt | WK::Gt2) {
+			let closes = matches!(op_tok.kind(), WK::Gt | WK::Gt2 | WK::GtEq | WK::Gt2Eq);
+			if closes && rest.contains(ExprRestriction::NO_GT) {
 				break;
 			}
 

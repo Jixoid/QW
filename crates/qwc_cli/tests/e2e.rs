@@ -11345,6 +11345,27 @@ generic<T> { struct V { x: ^T; n: i32; } impl V<T> { fun m(&self) -> i32 { let o
 
 
 #[test]
+fn e2e_generic_arguments_before_an_equals_sign() {
+	let env = QwTestEnv::new("generic_arguments_before_an_equals_sign");
+	let src = r#"
+![C] fun exit(code: i32);
+generic<T> { struct V { x: T; } }
+generic<T; N: usize> { struct A { x: [T; N]; } }
+![entry] pub fun main() {
+	let a: V<i32>= V::<i32> { x: 5 };
+	let b: V<V<i32>>= V::<V<i32>> { x: a };
+	let c: A<i32, 2>= A::<i32, 2> { x: [1, 2] };
+	let d: V<A<i32, 2>>= V::<A<i32, 2>> { x: c };
+	var n = 64;
+	n >>= 2;
+	if n >= 16 && b.x.x as i64 >= 5 { exit(n + b.x.x + d.x.x[1]); }
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 23);
+}
+
+
+#[test]
 fn e2e_dyn_supertraits() {
 	let env = QwTestEnv::new("dyn_supertraits");
 	for (code, src) in [

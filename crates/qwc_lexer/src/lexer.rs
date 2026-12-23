@@ -188,11 +188,12 @@ impl<'a> Lexer<'a> {
 	}
 
 
+	/// Leaves only the first sign of a word like `>>=`; the rest is read again.
 	pub fn split_token(&mut self, sum: &mut Summary) -> Status<()> {
 		let fk = match self.peek(sum)?.kind {
 			WK::Caret2 => WK::Caret,
 			WK::Amp2 => WK::Amp,
-			WK::Gt2 => WK::Gt,
+			WK::Gt2 | WK::GtEq | WK::Gt2Eq => WK::Gt,
 			WK::Lt2 => WK::Lt,
 
 			_ => return Success(()),
@@ -203,8 +204,8 @@ impl<'a> Lexer<'a> {
 		}; // because self.peek() cached word
 
 		cache.0.kind = fk;
+		cache.1 -= usize::from(cache.0.len.get()) - 1;
 		cache.0.len = NonZero::<u16>::MIN;
-		cache.1 -= 1;
 
 		Status::Success(())
 	}

@@ -185,7 +185,7 @@ fn signs_and_spaces() {
 			.replace("{ let g", "{\n\tlet g").replace("< b; h", "< b;\n\th").replace("1) }", "1)\n}").as_str(),
 	);
 	becomes(
-		"fun f() { let a = b>c||b<c&&b>=c; a = b>>c<<d; a>>=1; let v:Vec<Vec<T>> =x; }",
+		"fun f() { let a = b>c||b<c&&b>=c; a = b>>c<<d; a>>=1; let v:Vec<Vec<T>>=x; }",
 		"fun f() { let a = b > c || b < c && b >= c; a = b >> c << d; a >>= 1; let v: Vec<Vec<T>> = x; }\n",
 	);
 	becomes("let a : &.x T=b as^ mut U ;\n", "let a: &.x T = b as ^mut U;\n");
