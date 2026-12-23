@@ -143,6 +143,7 @@ impl QwTestEnv {
 	}
 
 	/// The part of `ir` that defines the function whose symbol contains `name`.
+	#[cfg(target_os = "linux")]
 	fn ir_fn<'a>(ir: &'a str, name: &str) -> &'a str {
 		ir.split("\ndefine ")
 			.skip(1)
@@ -5860,6 +5861,7 @@ pub fun main() {
 
 
 // Generics
+#[cfg(target_os = "linux")]
 impl QwTestEnv {
 	/// Runs each `(name, src)` and expects it to exit with 42.
 	fn run_all(&self, programs: &[(&str, &str)]) {
