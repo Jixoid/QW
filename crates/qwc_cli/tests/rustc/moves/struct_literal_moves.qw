@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrowck-loan-blocks-move.rs
+
+struct S { v: i32; }
+struct P { a: S; b: i32; }
+fun main() -> i32 {
+	let s = S { v: 1 };
+	let _p = P { a: s, b: s.v }; //~ E0071
+	0
+}

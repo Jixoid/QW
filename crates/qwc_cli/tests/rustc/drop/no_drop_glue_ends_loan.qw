@@ -1,0 +1,10 @@
+//@ from: tests/ui/nll/drop-no-may-dangle.rs
+//@ check
+
+struct Wrap { p: &uniq i32; }
+fun main() -> i32 {
+	var x = 1;
+	let _wrap = Wrap { p: x.&uniq };
+	x = 0;
+	x
+}

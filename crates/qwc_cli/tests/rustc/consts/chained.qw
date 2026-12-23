@@ -1,0 +1,12 @@
+//@ from: tests/ui/consts/chained-constants-stackoverflow.rs
+//@ run
+//@ known-bug: a global cannot be initialized from another one (compiler crash)
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+let A: i32 = 40;
+let B: i32 = A;
+![entry] pub fun main() {
+	check(1, B == 40);
+	exit(0);
+}

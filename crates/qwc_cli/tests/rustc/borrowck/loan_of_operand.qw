@@ -1,0 +1,16 @@
+//@ from: tests/ui/borrowck/borrowck-loan-rcvr-overloaded-op.rs
+
+use core::ops::*;
+struct P { x: i32; }
+impl P: Add(&self, i32) {
+	type Output = i32;
+	fun add(&self, z: i32) -> i32 { self.x + z }
+}
+fun main() -> i32 {
+	var p = P { x: 3 };
+	let _ok = p + 3;
+	let q = p.&uniq;
+	let _bad = p + 3; //~ E0075
+	q.x = 4;
+	0
+}

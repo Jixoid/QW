@@ -1,0 +1,17 @@
+//@ from: tests/ui/borrowck/mut-borrow-outside-loop.rs
+
+fun set(x: &uniq i32) {}
+fun main() -> i32 {
+	var void = 0;
+	let first = void.&uniq;
+	let second = void.&uniq; //~ E0075
+	set(first);
+	set(second);
+	loop {
+		var inner_void = 0;
+		let inner_first = inner_void.&uniq;
+		let inner_second = inner_void.&uniq; //~ E0075
+		set(inner_second);
+		set(inner_first);
+	}
+}

@@ -1,0 +1,13 @@
+//@ from: tests/ui/borrowck/borrowck-while.rs
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun main() -> i32 {
+	let s = S { v: 1 };
+	var i = 0;
+	while i < 3 {
+		i += 1;
+		take(s); //~ E0071
+	}
+	0
+}

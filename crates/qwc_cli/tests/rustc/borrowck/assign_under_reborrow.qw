@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrowck-imm-ref-to-mut-rec-field-issue-3162-c.rs
+
+fun main() -> i32 {
+	var a = 3;
+	let b = a.&uniq;
+	let c = b.^.&;
+	a = 4; //~ E0076
+	c.^
+}

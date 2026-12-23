@@ -1,0 +1,22 @@
+//@ from: tests/ui/binop/operator-multidispatch.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+struct Point { x: i32; y: i32; }
+impl Point: Add(self, Point) {
+	type Output = Point;
+	fun add(self, o: Point) -> Point { Point { x: self.x + o.x, y: self.y + o.y } }
+}
+impl Point: Add(self, i32) {
+	type Output = Point;
+	fun add(self, o: i32) -> Point { Point { x: self.x + o, y: self.y + o } }
+}
+![entry] pub fun main() {
+	let p = Point { x: 10, y: 20 } + Point { x: 101, y: 102 };
+	check(1, p.x == 111 && p.y == 122);
+	let q = p + 1;
+	check(2, q.x == 112 && q.y == 123);
+	exit(0);
+}

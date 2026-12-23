@@ -1,0 +1,13 @@
+//@ from: tests/ui/regions/regions-creating-enums2.rs
+//@ check
+//@ known-bug: a type cannot hold a reference to itself
+
+variant Ast { Num(usize), Add(&Ast, &Ast) }
+fun size(a: &Ast) -> usize {
+	match a.^ { Num(n) => n, Add(x, y) => size(x) + size(y) }
+}
+fun main() -> i32 {
+	let one = Ast::Num(1);
+	let two = Ast::Add(one.&, one.&);
+	size(two.&) as i32 - 2
+}

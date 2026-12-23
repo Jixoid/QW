@@ -1,0 +1,5 @@
+//@ from: tests/ui/drop/missing-drop-method.rs
+
+struct S { v: i32; }
+impl S: core::ops::Drop {} //~ E0014
+fun main() -> i32 { 0 }

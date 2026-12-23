@@ -1,0 +1,7 @@
+//@ from: tests/ui/match/issue-82866.rs
+
+fun main() -> i32 {
+	match x { //~ E0006
+		_ => 0,
+	}
+}

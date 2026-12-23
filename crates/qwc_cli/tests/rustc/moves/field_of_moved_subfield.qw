@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/borrowck-partial-reinit-3.rs
+
+struct Test { f: usize; }
+impl Test: core::ops::Drop { fun drop(self) {} }
+struct P { a: Test; b: Test; }
+fun take(t: Test) {}
+fun main() -> i32 {
+	var x = P { a: Test { f: 2 }, b: Test { f: 4 } };
+	take(x.a);
+	x.a.f = 3; //~ E0071
+	0
+}

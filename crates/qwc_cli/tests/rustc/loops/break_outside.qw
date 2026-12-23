@@ -1,0 +1,6 @@
+//@ from: tests/ui/loops/issue-43162.rs
+
+fun main() -> i32 {
+	break; //~ E0027
+	0
+}

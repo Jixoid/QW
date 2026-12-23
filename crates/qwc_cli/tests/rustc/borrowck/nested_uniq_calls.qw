@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/suggest-local-var-double-mut.rs
+
+struct Foo { v: i32; }
+impl Foo {
+	fun foo(&uniq self, x: i32) -> i32 { x }
+	fun bar(&uniq self) -> i32 { 1 }
+	fun baz(&uniq self) {
+		self.foo(self.bar()); //~ E0075
+	}
+}
+fun main() -> i32 { 0 }

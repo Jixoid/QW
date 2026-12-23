@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-univariant-enum.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+variant New { Var(i32) }
+impl New: core::marker::Copy {}
+![entry] pub fun main() {
+	var x = 5;
+	let y = New::Var(3);
+	let z = match y { Var(b) => { x = x + 1; x * b } };
+	check(1, z == 18);
+	exit(0);
+}

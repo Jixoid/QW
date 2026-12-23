@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/move-in-pattern-mut-in-loop.rs
+//@ known-bug: the error is given for every arm
+
+struct S { v: i32; }
+variant E { V(S), N }
+fun main() -> i32 {
+	let e = E::V(S { v: 1 });
+	var i = 0;
+	while i < 5 {
+		match e { V(_x) => {}, N => {} } //~ E0071
+		i += 1;
+	}
+	0
+}

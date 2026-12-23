@@ -1,0 +1,29 @@
+//@ from: tests/ui/overloaded/overloaded-deref-count.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+var READS: i32 = 0;
+var WRITES: i32 = 0;
+struct Counted { value: i32; }
+impl Counted: Deref(&self) {
+	type Output = &i32;
+	fun deref(&self) -> &i32 { READS += 1; self.value.& }
+}
+impl Counted: Deref(&uniq self) {
+	type Output = &uniq i32;
+	fun deref(&uniq self) -> &uniq i32 { WRITES += 1; self.value.&uniq }
+}
+![entry] pub fun main() {
+	var n = Counted { value: 0 };
+	let _v = n.^;
+	check(1, READS == 1 && WRITES == 0);
+	let _r = n.^.&;
+	check(2, READS == 2 && WRITES == 0);
+	n.^ = 5;
+	check(3, READS == 2 && WRITES == 1);
+	n.^ += 1;
+	check(4, READS == 2 && WRITES == 2 && n.value == 6);
+	exit(0);
+}

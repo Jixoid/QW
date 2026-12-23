@@ -1,0 +1,5 @@
+//@ from: tests/ui/pattern/usefulness/non-exhaustive-match.rs
+
+fun main() -> i32 {
+	match true { true => 0 } //~ E0058
+}

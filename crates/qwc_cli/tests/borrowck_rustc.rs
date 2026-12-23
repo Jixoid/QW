@@ -9,6 +9,7 @@
 
 //! Borrow-checker test suite adapted from rustc's UI tests
 //! (`tests/ui/{borrowck,moves,nll}/`).
+//! `rustc/LICENSE-MIT` holds their license.
 
 use std::{
 	fs,

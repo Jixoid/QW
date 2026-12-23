@@ -1,0 +1,9 @@
+//@ from: tests/ui/methods/issue-3707.rs
+
+struct Obj { member: i32; }
+impl Obj { pub fun boom() -> bool { true } }
+fun main() -> i32 {
+	let o = Obj { member: 0 };
+	o.boom(); //~ E001d
+	0
+}

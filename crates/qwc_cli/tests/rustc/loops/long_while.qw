@@ -1,0 +1,11 @@
+//@ from: tests/ui/for-loop-while/long-while.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var i = 0;
+	while i < 1000000 { i += 1; let _x = 3; }
+	check(1, i == 1000000);
+	exit(0);
+}

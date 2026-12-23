@@ -1,0 +1,7 @@
+//@ from: tests/ui/nll/polonius/subset-relations.rs
+//@ known-bug: the error points at the start of the function
+
+fun missing_subset(x: &i32, y: &i32) -> &@x i32 {
+	y //~ E0078
+}
+fun main() -> i32 { 0 }

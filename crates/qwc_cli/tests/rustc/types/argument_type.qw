@@ -1,0 +1,7 @@
+//@ from: tests/ui/error-codes/E0308.rs
+
+fun f(a: i32) {}
+fun main() -> i32 {
+	f(true); //~ E000c
+	0
+}

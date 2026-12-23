@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/borrowck-multiple-borrows-interior-boxes.rs
+
+struct S { v: i32; }
+fun main() -> i32 {
+	let s = S { v: 1 };
+	let _a = [s, s]; //~ E0071
+	0
+}

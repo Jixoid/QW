@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-if-with-else.rs
+//@ check
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun f(c: bool) -> i32 {
+	let s = S { v: 1 };
+	if c { take(s); ret 0; }
+	s.v
+}
+fun main() -> i32 { f(true) }

@@ -1,0 +1,18 @@
+//@ from: tests/ui/drop/drop-trait-generic.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+generic<T> {
+	struct S { x: T; }
+	impl S<T>: core::ops::Drop { fun drop(self) { LOG = LOG + 1; } }
+}
+![entry] pub fun main() {
+	{
+		let _x = S::<i32> { x: 1 };
+		let _y = S::<bool> { x: true };
+	}
+	check(1, LOG == 2);
+	exit(0);
+}

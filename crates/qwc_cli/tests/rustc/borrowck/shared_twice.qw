@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrowck-closures-two-imm.rs
+//@ check
+
+fun main() -> i32 {
+	let x = 1;
+	let a = x.&;
+	let b = x.&;
+	a.^ - b.^
+}

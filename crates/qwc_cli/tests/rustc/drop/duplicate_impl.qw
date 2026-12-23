@@ -1,0 +1,6 @@
+//@ from: tests/ui/drop/drop-conflicting-impls.rs
+
+struct MyStruct { v: i32; }
+impl MyStruct: core::ops::Drop { fun drop(self) {} }
+impl MyStruct: core::ops::Drop { fun drop(self) {} } //~ duplicate identifier
+fun main() -> i32 { 0 }

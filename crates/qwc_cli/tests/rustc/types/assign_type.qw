@@ -1,0 +1,7 @@
+//@ from: tests/ui/typeck/issue-13853-2.rs
+
+fun main() -> i32 {
+	var x: i32 = 1;
+	x = 1.5; //~ E000c
+	0
+}

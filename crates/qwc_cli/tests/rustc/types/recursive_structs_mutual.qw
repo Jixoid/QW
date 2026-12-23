@@ -1,0 +1,5 @@
+//@ from: tests/ui/structs-enums/struct-rec/issue-17431-2.rs
+
+struct Baz { q: ?Foo; } //~ cyclic type definition
+struct Foo { q: ?Baz; }
+fun main() -> i32 { 0 }

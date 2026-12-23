@@ -1,0 +1,10 @@
+//@ from: tests/ui/moves/move-into-dead-array-2.rs
+
+struct D { x: u8; }
+fun take(a: [D; 2]) {}
+fun foo(b: [D; 2], i: usize) {
+	var a = b;
+	take(a);
+	a[i] = D { x: 0 }; //~ E0071
+}
+fun main() -> i32 { 0 }

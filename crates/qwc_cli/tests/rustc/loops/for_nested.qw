@@ -1,0 +1,17 @@
+//@ from: tests/ui/for-loop-while/foreach-external-iterators-nested.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x = [1; 100];
+	let y = [2; 100];
+	var p = 0;
+	var q = 0;
+	for i in 0..100 {
+		for j in 0..100 { p += y[j as usize]; }
+		q += x[i as usize] + p;
+	}
+	check(1, q == 1010100);
+	exit(0);
+}

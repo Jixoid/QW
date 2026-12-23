@@ -1,0 +1,13 @@
+//@ from: tests/ui/numbers-arithmetic/floatlits.rs
+//@ run
+//@ known-bug: float literals cannot have an exponent
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let f = 4.999999999999_f64;
+	check(1, f > 4.90 && f < 5.0);
+	let g: f64 = 4.90000000001e-10;
+	check(2, g > 5e-11 && g < 5e-9);
+	exit(0);
+}

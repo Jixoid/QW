@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/drop-in-loop.rs
+
+struct Wrap { p: &uniq bool; }
+impl Wrap: core::ops::Drop { fun drop(self) {} }
+fun main() -> i32 {
+	var base = true;
+	var wrapper = Wrap { p: base.&uniq };
+	loop {
+		base = false; //~ E0076
+		wrapper = Wrap { p: base.&uniq }; //~ E0075
+	}
+}

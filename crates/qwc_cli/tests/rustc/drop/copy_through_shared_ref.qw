@@ -1,0 +1,6 @@
+//@ from: tests/ui/borrowck/issue-46095.rs
+//@ check
+
+struct A { v: i32; }
+fun f(a: &A) -> i32 { let v = a.v; v }
+fun main() -> i32 { f(A { v: 0 }.&) }

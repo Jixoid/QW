@@ -1,0 +1,6 @@
+//@ from: tests/ui/lint/lint-type-overflow.rs
+
+fun main() -> i32 {
+	let _x: u8 = 256; //~ E0004
+	0
+}

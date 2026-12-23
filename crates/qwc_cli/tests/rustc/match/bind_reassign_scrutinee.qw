@@ -1,0 +1,18 @@
+//@ from: tests/ui/match/issue-26996.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var c = (1, 5);
+	match c {
+		c2 => {
+			c = (2, 6);
+			let (a, _) = c2;
+			check(1, a == 1);
+		}
+	}
+	let (a, _) = c;
+	check(2, a == 2);
+	exit(0);
+}

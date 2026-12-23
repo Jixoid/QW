@@ -1,0 +1,8 @@
+//@ from: tests/ui/pattern/usefulness/non-exhaustive-match-nested.rs
+
+variant T { A(U), B }
+variant U { C, D }
+fun f(x: T) -> i32 {
+	match x { A(C) => 1, B => 2 } //~ E0058
+}
+fun main() -> i32 { 0 }

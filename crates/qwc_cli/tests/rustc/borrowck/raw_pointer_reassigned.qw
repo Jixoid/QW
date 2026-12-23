@@ -1,0 +1,17 @@
+//@ from: tests/ui/borrowck/pointer-reassignment-after-deref-78192.rs
+//@ run
+//@ known-bug: assigning to a pointer is refused while what it points at is borrowed
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let a: u32 = 1;
+	let b: u32 = 2;
+	var c = unsafe { a.& as ^u32 };
+	let x = unsafe { c.^.& };
+	c = unsafe { b.& as ^u32 };
+	let z = x.^;
+	check(1, z == 1);
+	check(2, unsafe { c.^ } == 2);
+	exit(0);
+}

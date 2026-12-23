@@ -1,0 +1,13 @@
+//@ from: tests/ui/match/issue-33498.rs
+//@ run
+//@ known-bug: tuple patterns do not work in a `match`
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun f(p: (i32, i32)) -> i32 { match p { (0, y) => y, (x, 0) => x, _ => 9 } }
+![entry] pub fun main() {
+	check(1, f((0, 2)) == 2);
+	check(2, f((3, 0)) == 3);
+	check(3, f((3, 4)) == 9);
+	exit(0);
+}

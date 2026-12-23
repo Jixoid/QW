@@ -1,0 +1,10 @@
+//@ from: tests/ui/binop/issue-3820.rs
+
+struct Thing { x: i32; }
+impl Thing { fun mul(&self, c: i32) -> Thing { Thing { x: self.x * c } } }
+fun main() -> i32 {
+	let u = Thing { x: 2 };
+	let _v = u.mul(3);
+	let _w = u * 3; //~ E0016
+	0
+}

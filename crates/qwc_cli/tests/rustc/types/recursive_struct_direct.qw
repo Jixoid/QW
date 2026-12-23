@@ -1,0 +1,4 @@
+//@ from: tests/ui/structs-enums/issue-3008-2.rs
+
+struct Bar { x: Bar; } //~ cyclic type definition
+fun main() -> i32 { 0 }

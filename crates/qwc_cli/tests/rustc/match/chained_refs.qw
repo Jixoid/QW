@@ -1,0 +1,22 @@
+//@ from: tests/ui/mir/issue-78496.rs
+//@ run
+//@ known-bug: a type cannot hold a reference to itself
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+variant E { Empty, Next(&E) }
+fun f(e: &E) -> i32 {
+	match e.^ {
+		Next(n) => match n.^ { Next(_) => 1, Empty => 2 },
+		Empty => 3,
+	}
+}
+![entry] pub fun main() {
+	let a = E::Empty;
+	let b = E::Next(a.&);
+	let c = E::Next(b.&);
+	check(1, f(a.&) == 3);
+	check(2, f(b.&) == 2);
+	check(3, f(c.&) == 1);
+	exit(0);
+}

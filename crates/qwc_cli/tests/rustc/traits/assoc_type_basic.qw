@@ -1,0 +1,13 @@
+//@ from: tests/ui/associated-types/associated-types-basic.rs
+//@ run
+//@ known-bug: `X::T` cannot be named in a signature
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait Foo { type T; fun get(&self) -> Self::T; }
+impl i32: Foo { type T = i64; fun get(&self) -> i64 { self.^ as i64 * 2 } }
+generic<X> reqs X: Foo { fun f(x: X) -> X::T { x.get() } }
+![entry] pub fun main() {
+	check(1, f::<i32>(22) == 44_i64);
+	exit(0);
+}

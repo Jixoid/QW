@@ -1,0 +1,6 @@
+//@ from: tests/ui/binop/binop-mul-bool.rs
+
+fun main() -> i32 {
+	let _x = true * false; //~ E0016
+	0
+}

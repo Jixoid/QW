@@ -1,0 +1,12 @@
+//@ from: tests/ui/match/match-float.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun f(x: f64) -> i32 { match x { 0.0 => 1, 1.5 => 2, _ => 3 } }
+![entry] pub fun main() {
+	check(1, f(0.0) == 1);
+	check(2, f(1.5) == 2);
+	check(3, f(2.0) == 3);
+	exit(0);
+}

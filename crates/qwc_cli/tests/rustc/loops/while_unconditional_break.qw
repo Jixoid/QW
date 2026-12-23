@@ -1,0 +1,12 @@
+//@ from: tests/ui/for-loop-while/while-with-break.rs
+//@ run
+//@ known-bug: a `while` whose body always breaks never ends
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var n = 0;
+	while n < 100 { n += 1; break; }
+	check(1, n == 1);
+	exit(0);
+}

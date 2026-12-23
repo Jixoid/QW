@@ -1,0 +1,17 @@
+//@ from: tests/ui/drop/struct-field-drop-order.rs
+//@ run
+//@ known-bug: the fields of a struct with a `Drop` impl are not dropped
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+struct HasDropImpl { one: D; }
+impl HasDropImpl: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + 7; } }
+![entry] pub fun main() {
+	{ let _n = HasDropImpl { one: D { v: 1 } }; }
+	check(1, LOG == 71);
+	exit(0);
+}

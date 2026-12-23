@@ -1,0 +1,20 @@
+//@ from: tests/ui/drop/drop-once-on-move.rs
+//@ run
+//@ known-bug: values taken out of a tuple by a pattern are dropped at once
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+![entry] pub fun main() {
+	{
+		let a = D { v: 1 };
+		let b = (a, 10);
+		let (c, _d) = b;
+		check(1, c.v == 1 && LOG == 0);
+	}
+	check(2, LOG == 1);
+	exit(0);
+}

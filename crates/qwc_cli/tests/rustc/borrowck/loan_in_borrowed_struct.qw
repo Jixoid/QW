@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/borrowck-assign-to-andmut-in-borrowed-loc.rs
+//@ known-bug: a loan held by a struct is lost when the struct is borrowed
+
+struct P { p: &uniq i32; }
+fun main() -> i32 {
+	var v = 1;
+	let m = P { p: v.&uniq };
+	let r = m.&;
+	let s = v.&uniq; //~ E0075
+	s.^ = 5;
+	r.p.^
+}

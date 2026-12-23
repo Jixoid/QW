@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/self-field-consume-with-drop-type.rs
+//@ check
+
+struct WithDrop { v: i32; }
+impl WithDrop: core::ops::Drop { fun drop(self) {} }
+struct MyStruct { field: &uniq i32; field2: WithDrop; }
+impl MyStruct {
+	fun consume(self) -> &@self uniq i32 { self.field }
+}
+fun main() -> i32 { 0 }

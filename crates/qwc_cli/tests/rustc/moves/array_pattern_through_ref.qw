@@ -1,0 +1,9 @@
+//@ from: tests/ui/moves/move-out-of-array-ref.rs
+
+struct D { x: u8; }
+impl D: core::ops::Drop { fun drop(self) {} }
+fun shared(a: &[D; 4]) -> D {
+	let [_, e, _, _] = a.^; //~ E007b
+	e
+}
+fun main() -> i32 { 0 }

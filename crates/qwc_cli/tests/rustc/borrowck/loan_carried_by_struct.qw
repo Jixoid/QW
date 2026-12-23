@@ -1,0 +1,10 @@
+//@ from: tests/ui/nll/reference-carried-through-struct-field.rs
+
+struct Wrap { w: &uniq u32; }
+fun main() -> i32 {
+	var x: u32 = 22;
+	let wrapper = Wrap { w: x.&uniq };
+	x += 1; //~ E0076 //~ E0076
+	wrapper.w.^ += 1;
+	0
+}

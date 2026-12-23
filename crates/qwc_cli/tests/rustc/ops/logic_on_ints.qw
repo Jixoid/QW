@@ -1,0 +1,6 @@
+//@ from: tests/ui/binop/binop-logic-int.rs
+
+fun main() -> i32 {
+	let _x = 1 && 2; //~ expected `bool`
+	0
+}

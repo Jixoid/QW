@@ -1,0 +1,7 @@
+//@ from: tests/ui/structs/struct-field-init-syntax.rs
+
+struct Foo { x: i32; }
+fun main() -> i32 {
+	let f = Foo { x: 0 };
+	f.y //~ E0012
+}

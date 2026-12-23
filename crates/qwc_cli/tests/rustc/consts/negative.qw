@@ -1,0 +1,11 @@
+//@ from: tests/ui/consts/const-negative.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+let TOP_TESTS: isize = -1;
+let F: f32 = -2.5;
+![entry] pub fun main() {
+	check(1, TOP_TESTS == -1 && F == -2.5);
+	exit(0);
+}

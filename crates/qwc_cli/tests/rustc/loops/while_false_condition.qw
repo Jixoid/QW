@@ -1,0 +1,10 @@
+//@ from: tests/ui/for-loop-while/while-flow-graph.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x = 10;
+	while x == 10 && x == 11 { exit(9); }
+	exit(0);
+}

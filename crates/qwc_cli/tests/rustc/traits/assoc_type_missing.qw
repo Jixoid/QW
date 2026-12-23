@@ -1,0 +1,7 @@
+//@ from: tests/ui/associated-types/associated-types-incomplete-object.rs
+
+trait Foo { type T; fun get(&self) -> Self::T; }
+impl i32: Foo { //~ E0014
+	fun get(&self) -> i64 { 1 }
+}
+fun main() -> i32 { 0 }

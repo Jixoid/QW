@@ -1,0 +1,16 @@
+//@ from: tests/ui/structs-enums/type-sizes.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct W { a: i32; b: (); }
+variant V { A(u8), B(u32), C }
+![entry] pub fun main() {
+	check(1, core::size_of::<u8>() == 1 && core::size_of::<u32>() == 4 && core::size_of::<u64>() == 8);
+	check(2, core::size_of::<W>() == 4);
+	check(3, core::size_of::<(u8, u8)>() == 2);
+	check(4, core::size_of::<[u8; 1]>() == 1 && core::size_of::<[u8; 3]>() == 3);
+	check(5, core::size_of::<V>() == 8);
+	check(6, core::size_of::<?bool>() == 1);
+	exit(0);
+}

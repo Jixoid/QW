@@ -1,0 +1,15 @@
+//@ from: tests/ui/moves/matching-partially-moved-value-17385.rs
+//@ known-bug: the error points at an arm, not at the matched value
+
+struct X { v: i32; }
+impl X: core::ops::Drop { fun drop(self) {} }
+fun take(x: X) {}
+
+fun main() -> i32 {
+	let foo = X { v: 1 };
+	take(foo);
+	match foo.v { //~ E0071
+		1 => 0,
+		_ => 1,
+	}
+}

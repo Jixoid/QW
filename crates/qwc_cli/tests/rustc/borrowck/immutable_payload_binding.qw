@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrowck-match-binding-is-assignment.rs
+
+variant E { Foo(i32) }
+fun main() -> i32 {
+	match E::Foo(1) {
+		Foo(x) => { x += 1; } //~ E0009
+	}
+	0
+}

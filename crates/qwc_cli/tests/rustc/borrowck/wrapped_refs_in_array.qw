@@ -1,0 +1,20 @@
+//@ from: tests/ui/borrowck/issue-46095.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct A { v: i32; }
+impl A { fun take(&uniq self) { self.v += 1; } }
+generic<T> { fun identity(t: T) -> T { t } }
+![entry] pub fun main() {
+	var a1 = A { v: 0 };
+	var a2 = A { v: 0 };
+	{
+		let wrapped = [a1.&uniq, a2.&uniq];
+		wrapped[0 + 1 - 1].take();
+		wrapped[identity::<usize>(1)].take();
+		wrapped[1].take();
+	}
+	check(1, a1.v == 1 && a2.v == 2);
+	exit(0);
+}

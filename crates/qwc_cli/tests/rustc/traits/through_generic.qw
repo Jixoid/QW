@@ -1,0 +1,13 @@
+//@ from: tests/ui/generics/issue-2936.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> { trait Bar { fun get_bar(&self) -> T; } }
+generic<T, U> reqs U: Bar<T> { fun foo(b: U) -> T { b.get_bar() } }
+struct Cbar { x: i32; }
+impl Cbar: Bar<i32> { fun get_bar(&self) -> i32 { self.x } }
+![entry] pub fun main() {
+	check(1, foo::<i32, Cbar>(Cbar { x: 5 }) == 5);
+	exit(0);
+}

@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-field-sensitivity-rpass.rs
+//@ check
+//@ known-bug: a second move out of a nested struct is rejected
+
+struct B { v: i32; }
+struct Q { a: B; b: B; }
+struct P { q: Q; }
+fun take(b: B) {}
+fun main() -> i32 {
+	let p = P { q: Q { a: B { v: 1 }, b: B { v: 2 } } };
+	take(p.q.a);
+	take(p.q.b);
+	0
+}

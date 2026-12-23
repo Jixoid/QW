@@ -1,0 +1,10 @@
+//@ from: tests/ui/drop/explicit-call-to-dtor.rs
+//@ known-bug: calling `drop` by hand is accepted
+
+struct Foo { x: i32; }
+impl Foo: core::ops::Drop { fun drop(self) {} }
+fun main() -> i32 {
+	let x = Foo { x: 3 };
+	x.drop(); //~ explicit
+	0
+}

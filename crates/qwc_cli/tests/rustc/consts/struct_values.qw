@@ -1,0 +1,13 @@
+//@ from: tests/ui/consts/const-struct.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct Foo { a: i32; b: i32; c: i32; }
+let X: Foo = Foo { a: 1, b: 2, c: 3 };
+let T: [i32; 3] = [4, 5, 6];
+![entry] pub fun main() {
+	check(1, X.a == 1 && X.b == 2 && X.c == 3);
+	check(2, T[0] == 4 && T[2] == 6);
+	exit(0);
+}

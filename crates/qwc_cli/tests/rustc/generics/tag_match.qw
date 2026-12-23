@@ -1,0 +1,12 @@
+//@ from: tests/ui/generics/generic-tag-match.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> { variant Foo { Arm(T), None } }
+generic<T> { fun altfoo(f: Foo<T>) -> bool { match f { Arm(_) => true, None => false } } }
+![entry] pub fun main() {
+	check(1, altfoo::<i32>(Foo::<i32>::Arm(10)));
+	check(2, !altfoo::<bool>(Foo::<bool>::None));
+	exit(0);
+}

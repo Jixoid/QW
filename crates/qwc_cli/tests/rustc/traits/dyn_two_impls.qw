@@ -1,0 +1,18 @@
+//@ from: tests/ui/traits/dynamic-dispatch-trait-objects-5666.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait Barks { fun bark(&self) -> i32; }
+struct Dog { name: i32; }
+struct Cat { name: i32; lives: i32; }
+impl Dog: Barks { fun bark(&self) -> i32 { self.name } }
+impl Cat: Barks { fun bark(&self) -> i32 { self.name * self.lives } }
+![entry] pub fun main() {
+	let snoopy = Dog { name: 3 };
+	let bubbles = Cat { name: 2, lives: 9 };
+	let barker = [snoopy.& as &dyn Barks, bubbles.& as &dyn Barks];
+	check(1, barker[0].bark() == 3);
+	check(2, barker[1].bark() == 18);
+	exit(0);
+}

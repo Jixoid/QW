@@ -1,0 +1,7 @@
+//@ from: tests/ui/error-codes/E0277.rs
+
+trait Foo { fun f(&self) -> i32; }
+trait Bar: Foo { fun g(&self) -> i32; }
+struct A { x: i32; }
+impl A: Bar { fun g(&self) -> i32 { 20 } } //~ E0016
+fun main() -> i32 { 0 }

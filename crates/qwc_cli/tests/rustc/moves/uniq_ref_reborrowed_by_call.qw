@@ -1,0 +1,13 @@
+//@ from: tests/ui/borrowck/borrowck-uniq-via-lend.rs
+//@ check
+
+fun borrow(v: &i32) {}
+fun set(v: &uniq i32) { v.^ = 1; }
+fun main() -> i32 {
+	var x = 3;
+	let r = x.&uniq;
+	set(r);
+	set(r);
+	borrow(r.^.&);
+	x - 1
+}

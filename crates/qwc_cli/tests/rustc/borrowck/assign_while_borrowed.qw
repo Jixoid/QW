@@ -1,0 +1,22 @@
+//@ from: tests/ui/borrowck/borrowck-assign-comp.rs
+
+struct Point { x: i32; y: i32; }
+fun a() -> i32 {
+	var p = Point { x: 3, y: 4 };
+	let q = p.&;
+	p.x = 5; //~ E0076
+	q.x
+}
+fun c() -> i32 {
+	var p = Point { x: 3, y: 4 };
+	let q = p.y.&;
+	p = Point { x: 5, y: 7 }; //~ E0076
+	q.^
+}
+fun d() -> i32 {
+	var p = Point { x: 3, y: 4 };
+	let q = p.y.&;
+	p.y = 5; //~ E0076
+	q.^
+}
+fun main() -> i32 { 0 }

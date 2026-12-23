@@ -1,0 +1,6 @@
+//@ from: tests/ui/typeck/issue-53712.rs
+
+fun main() -> i32 {
+	let _x = if true { 1 } else { true }; //~ E0008
+	0
+}

@@ -1,0 +1,11 @@
+//@ from: tests/ui/match/match-arm-resolving-to-never.rs
+//@ known-bug: the error points at the `match`, not at the arm
+
+variant E { A, B }
+fun main() -> i32 {
+	let _x = match E::B {
+		A => 1,
+		B => "", //~ E0008
+	};
+	0
+}

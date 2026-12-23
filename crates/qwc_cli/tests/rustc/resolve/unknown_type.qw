@@ -1,0 +1,4 @@
+//@ from: tests/ui/error-codes/E0412.rs
+
+fun f(x: Missing) {} //~ E0006
+fun main() -> i32 { 0 }

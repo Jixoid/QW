@@ -1,0 +1,6 @@
+//@ from: tests/ui/error-codes/E0308.rs
+//@ known-bug: only the first type error of a crate is reported
+
+fun f() { let _x: i32 = true; } //~ E000c
+fun g() { let _x: bool = 1; } //~ E000c
+fun main() -> i32 { 0 }

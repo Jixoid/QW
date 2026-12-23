@@ -1,0 +1,13 @@
+//@ from: tests/ui/associated-types/assoc-type-method-call-via-blanket-impl.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait Data { fun doit(&self) -> i32; }
+generic<T> { impl T: Data { fun doit(&self) -> i32 { 7 } } }
+generic<T> { fun crashes(t: T) -> i32 { t.doit() } }
+![entry] pub fun main() {
+	check(1, crashes::<i32>(0) == 7);
+	check(2, true.doit() == 7);
+	exit(0);
+}

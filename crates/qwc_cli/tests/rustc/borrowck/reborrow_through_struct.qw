@@ -1,0 +1,12 @@
+//@ from: tests/ui/nll/issue-46589.rs
+//@ check
+
+struct Foo { v: i32; }
+impl Foo {
+	fun new_self(&uniq self) -> &uniq Foo { self }
+	fun run(&uniq self) {
+		self.new_self().v = 1;
+		self.new_self().v = 2;
+	}
+}
+fun main() -> i32 { 0 }

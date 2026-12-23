@@ -1,0 +1,8 @@
+//@ from: tests/ui/generics/generic-function-item-where-type.rs
+//@ known-bug: the error points at the item, not at the argument
+
+generic<U> { fun foo() {} }
+fun main() -> i32 {
+	foo::<main>(); //~ expected `type`
+	0
+}

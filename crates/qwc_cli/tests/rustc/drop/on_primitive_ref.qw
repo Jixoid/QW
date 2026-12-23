@@ -1,0 +1,6 @@
+//@ from: tests/ui/dropck/drop-on-non-struct.rs
+
+impl &uniq i32: core::ops::Drop { //~ E0095
+	fun drop(self) {}
+}
+fun main() -> i32 { 0 }

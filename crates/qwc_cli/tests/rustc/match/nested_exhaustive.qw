@@ -1,0 +1,17 @@
+//@ from: tests/ui/pattern/usefulness/nested-exhaustive-match.rs
+//@ run
+//@ known-bug: patterns inside a case are not counted as covering it
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+variant T { A(bool, bool), B }
+fun f(x: T) -> i32 {
+	match x { A(true, _) => 1, A(false, true) => 2, A(false, false) => 3, B => 4 }
+}
+![entry] pub fun main() {
+	check(1, f(T::A(true, false)) == 1);
+	check(2, f(T::A(false, true)) == 2);
+	check(3, f(T::A(false, false)) == 3);
+	check(4, f(T::B) == 4);
+	exit(0);
+}

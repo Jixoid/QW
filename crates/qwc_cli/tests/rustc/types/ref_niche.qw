@@ -1,0 +1,13 @@
+//@ from: tests/ui/structs-enums/enum-null-pointer-opt.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct S { a: i32; r: &i32; }
+![entry] pub fun main() {
+	check(1, core::size_of::<&i32>() == core::size_of::<?&i32>());
+	check(2, core::size_of::<&uniq i32>() == core::size_of::<?&uniq i32>());
+	check(3, core::size_of::<&[i32]>() == core::size_of::<?&[i32]>());
+	check(4, core::size_of::<S>() == core::size_of::<?S>());
+	exit(0);
+}

@@ -1,0 +1,8 @@
+//@ from: tests/ui/binop/binop-typeck.rs
+
+fun main() -> i32 {
+	let x = true;
+	let y = 1;
+	let _z = x + y; //~ E0016
+	0
+}

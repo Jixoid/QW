@@ -1,0 +1,7 @@
+//@ from: tests/ui/borrowck/borrowck-assign-to-constants.rs
+
+let FOO: i32 = 5;
+fun main() -> i32 {
+	FOO = 6; //~ E0009
+	0
+}

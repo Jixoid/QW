@@ -1,0 +1,12 @@
+//@ from: tests/ui/consts/const-binops.rs
+//@ run
+//@ known-bug: arithmetic is not evaluated in a global's value
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+let A: i32 = -4 + 3;
+let B: i32 = 7 * 6;
+![entry] pub fun main() {
+	check(1, A == -1 && B == 42);
+	exit(0);
+}

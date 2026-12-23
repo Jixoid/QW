@@ -1,0 +1,13 @@
+//@ from: tests/ui/structs-enums/numeric-fields.rs
+//@ run
+//@ known-bug: the fields of a tuple cannot be named by number
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var s = (11, 10);
+	check(1, s.0 == 11 && s.1 == 10);
+	s.0 = 5;
+	check(2, s.0 == 5);
+	exit(0);
+}

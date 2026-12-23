@@ -1,0 +1,13 @@
+//@ from: tests/ui/generics/generic-recursive-tag.rs
+//@ run
+//@ known-bug: a type cannot hold a pointer to itself
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct List { v: i32; next: ^List; }
+![entry] pub fun main() {
+	let a = List { v: 1, next: unsafe { 0_u64 as ^List } };
+	let b = List { v: 2, next: unsafe { a.& as ^List } };
+	check(1, unsafe { b.next.^.v } == 1);
+	exit(0);
+}

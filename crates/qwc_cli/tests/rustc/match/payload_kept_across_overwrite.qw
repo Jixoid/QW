@@ -1,0 +1,23 @@
+//@ from: tests/ui/mir/gvn-loop-miscompile.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+variant Value { V0(i32), V1 }
+fun set(val: &uniq Value) -> Value {
+	let v = match val.^ { V0(v) => v, V1 => 0 };
+	var stop = false;
+	loop {
+		let r = Value::V0(v);
+		if stop { ret r; }
+		stop = true;
+		val.^ = Value::V1;
+	}
+}
+![entry] pub fun main() {
+	var v = Value::V0(1);
+	let w = set(v.&uniq);
+	check(1, match w { V0(n) => n == 1, V1 => false });
+	check(2, match v { V0(_) => false, V1 => true });
+	exit(0);
+}

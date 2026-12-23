@@ -1,0 +1,14 @@
+//@ from: tests/ui/moves/issue-22536-copy-mustnt-zero.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::marker::*;
+struct BufferHandle { raw: u32; }
+impl BufferHandle: Copy {}
+![entry] pub fun main() {
+	let b = BufferHandle { raw: 1 };
+	let c = b;
+	check(1, c.raw == b.raw);
+	exit(0);
+}

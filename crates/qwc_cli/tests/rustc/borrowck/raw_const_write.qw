@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/no-invalid-mut-suggestion-for-raw-pointer-issue-127562.rs
+
+fun main() -> i32 {
+	let val = 2;
+	let ptr = unsafe { val.& as ^i32 };
+	unsafe { ptr.^ = 3; } //~ E0009
+	0
+}

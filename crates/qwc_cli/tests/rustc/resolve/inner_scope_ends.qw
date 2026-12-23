@@ -1,0 +1,6 @@
+//@ from: tests/ui/resolve/issue-33876.rs
+
+fun main() -> i32 {
+	{ let inner = 1; }
+	inner //~ E0006
+}

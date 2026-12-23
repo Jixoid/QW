@@ -1,0 +1,19 @@
+//@ from: tests/ui/overloaded/overloaded-index-in-field.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+struct Foo { x: i32; y: i32; }
+struct Bar { foo: Foo; }
+impl Foo: Index(&self, i32) {
+	type Output = &i32;
+	fun index(&self, z: i32) -> &i32 { if z == 0 { self.x.& } else { self.y.& } }
+}
+trait Int { fun get(self) -> i32; }
+impl i32: Int { fun get(self) -> i32 { self } }
+![entry] pub fun main() {
+	let f = Bar { foo: Foo { x: 1, y: 2 } };
+	check(1, f.foo[1].get() == 2);
+	exit(0);
+}

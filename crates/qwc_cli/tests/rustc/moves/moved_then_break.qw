@@ -1,0 +1,13 @@
+//@ from: tests/ui/borrowck/borrowck-while-break.rs
+//@ check
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun main() -> i32 {
+	let s = S { v: 1 };
+	loop {
+		take(s);
+		break;
+	}
+	0
+}

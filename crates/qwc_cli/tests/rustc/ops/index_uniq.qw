@@ -1,0 +1,31 @@
+//@ from: tests/ui/overloaded/overloaded-index.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+struct Foo { x: i32; y: i32; }
+impl Foo: Index(&self, i32) {
+	type Output = &i32;
+	fun index(&self, z: i32) -> &i32 { if z == 0 { self.x.& } else { self.y.& } }
+}
+impl Foo: Index(&uniq self, i32) {
+	type Output = &uniq i32;
+	fun index(&uniq self, z: i32) -> &uniq i32 { if z == 0 { self.x.&uniq } else { self.y.&uniq } }
+}
+![entry] pub fun main() {
+	var f = Foo { x: 1, y: 2 };
+	f[1] = 5;
+	f[0] += 3;
+	check(1, f.x == 4 && f.y == 5);
+	let p = f[1].&uniq;
+	p.^ = 4;
+	check(2, f[1] == 4);
+	{
+		let p = f[1].&;
+		check(3, p.^ == 4);
+	}
+	let s = f.&;
+	check(4, s[1] == 4 && s[0] == 4);
+	exit(0);
+}

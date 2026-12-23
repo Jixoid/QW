@@ -1,0 +1,12 @@
+//@ from: tests/ui/nll/capture-ref-in-struct.rs
+
+struct Some { p: &uniq &i32; y: &i32; }
+fun main() -> i32 {
+	let x = 44;
+	var p = x.&;
+	{
+		let y = 22;
+		p = y.&; //~ E007e
+	}
+	p.^
+}

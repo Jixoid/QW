@@ -1,0 +1,8 @@
+//@ from: tests/ui/nll/issue-57989.rs
+
+fun f(x: &i32) -> i32 {
+	let g = x.&;
+	x.^ = 0; //~ E0009
+	g.^.^
+}
+fun main() -> i32 { 0 }

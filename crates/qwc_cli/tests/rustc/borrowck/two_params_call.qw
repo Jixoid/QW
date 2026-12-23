@@ -1,0 +1,13 @@
+//@ from: tests/ui/regions/regions-infer-call.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun takes_two(x: &isize, y: &isize) -> isize { x.^ + y.^ }
+fun has_two(x: &isize, y: &isize) -> isize { takes_two(x, y) }
+![entry] pub fun main() {
+	let a: isize = 20;
+	let b: isize = 2;
+	check(1, has_two(a.&, b.&) == 22);
+	exit(0);
+}

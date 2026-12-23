@@ -1,0 +1,7 @@
+//@ from: tests/ui/traits/copy-requires-all-fields-copy.rs
+//@ known-bug: `Copy` is accepted for a struct with a field that is not `Copy`
+
+struct CantCopyThis { v: i32; }
+struct IWant { but_i_cant: CantCopyThis; }
+impl IWant: core::marker::Copy {} //~ E0016
+fun main() -> i32 { 0 }

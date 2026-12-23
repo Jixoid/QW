@@ -1,0 +1,15 @@
+//@ from: tests/ui/borrowck/cannot-borrow-index-output-mutably.rs
+
+use core::ops::*;
+struct Test { v: i32; }
+struct Container { t: Test; }
+impl Test { fun test(&uniq self) {} }
+impl Container: Index(&self, usize) {
+	type Output = &Test;
+	fun index(&self, _i: usize) -> &Test { self.t.& }
+}
+fun main() -> i32 {
+	var c = Container { t: Test { v: 1 } };
+	c[0].test(); //~ E0009
+	0
+}

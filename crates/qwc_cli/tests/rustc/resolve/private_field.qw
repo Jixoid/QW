@@ -1,0 +1,11 @@
+//@ from: tests/ui/privacy/private-struct-field.rs
+//@ known-bug: visibility of fields is not checked
+
+mod cat {
+	pub struct Cat { meows: usize; }
+	pub fun new_cat() -> Cat { Cat { meows: 52 } }
+}
+fun main() -> i32 {
+	let nyan = cat::new_cat();
+	nyan.meows as i32 //~ private
+}

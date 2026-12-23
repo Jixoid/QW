@@ -1,0 +1,7 @@
+//@ from: tests/ui/structs/struct-missing-comma.rs
+
+struct S { a: i32; b: i32; }
+fun main() -> i32 {
+	let _s = S { a: 1 }; //~ E0013
+	0
+}

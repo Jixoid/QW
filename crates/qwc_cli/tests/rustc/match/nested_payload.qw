@@ -1,0 +1,19 @@
+//@ from: tests/ui/structs-enums/record-pat.rs
+//@ run
+//@ known-bug: patterns inside a case are not counted as covering it
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+variant T1 { A(i32), B(i32) }
+variant T3 { C(T1, i32, i32) }
+fun m(input: T3) -> i32 {
+	match input {
+		C(A(m), _, _) => m,
+		C(B(m), y, z) => m + z + y,
+	}
+}
+![entry] pub fun main() {
+	check(1, m(T3::C(T1::A(10), 5, 4)) == 10);
+	check(2, m(T3::C(T1::B(10), 5, 4)) == 19);
+	exit(0);
+}

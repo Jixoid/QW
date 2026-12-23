@@ -1,0 +1,8 @@
+//@ from: tests/ui/methods/duplicate-method-call-on-self.rs
+
+struct Foo { baz: i32; }
+impl Foo {
+	fun bar() {}
+	fun bar() {} //~ duplicate identifier
+}
+fun main() -> i32 { 0 }

@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-field-sensitivity.rs
+
+struct B { v: i32; }
+struct A { a: i32; b: B; }
+fun take(b: B) {}
+fun main() -> i32 {
+	let x = A { a: 1, b: B { v: 2 } };
+	take(x.b);
+	take(x.b); //~ E0071
+	0
+}

@@ -1,0 +1,12 @@
+//@ from: tests/ui/numbers-arithmetic/shift.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	check(1, 1_i8 << 1_i8 == 2 && 1_u8 << 1_u8 == 2);
+	check(2, 1_i64 << 40_i64 == 1099511627776);
+	check(3, -4_i32 >> 1_i32 == -2);
+	check(4, 0xF0_u8 >> 4_u8 == 15);
+	exit(0);
+}

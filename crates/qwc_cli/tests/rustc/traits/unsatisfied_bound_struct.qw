@@ -1,0 +1,10 @@
+//@ from: tests/ui/traits/bound/on-structs-and-enums-in-fns.rs
+
+trait Trait {}
+generic<T> reqs T: Trait {
+	struct Foo { x: T; }
+	variant Bar { A(i32), B(T) }
+}
+fun explode(x: Foo<u32>) {} //~ E0016
+fun kaboom(y: Bar<f32>) {} //~ E0016
+fun main() -> i32 { 0 }

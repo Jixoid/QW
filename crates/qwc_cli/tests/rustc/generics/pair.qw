@@ -1,0 +1,11 @@
+//@ from: tests/ui/generics/generic-type.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> { struct Pair { x: T; y: T; } }
+![entry] pub fun main() {
+	let x = Pair::<i32> { x: 10, y: 12 };
+	check(1, x.x == 10 && x.y == 12);
+	exit(0);
+}

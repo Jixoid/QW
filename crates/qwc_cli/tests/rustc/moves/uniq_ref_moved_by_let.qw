@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/borrowck-mut-uniq.rs
+
+fun main() -> i32 {
+	var x = 3;
+	let r = x.&uniq;
+	let q = r;
+	r.^ = 2; //~ E0076
+	q.^ = 1;
+	0
+}

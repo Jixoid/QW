@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-field-sensitivity-rpass.rs
+//@ check
+
+struct B { v: i32; }
+struct A { a: i32; b: B; }
+fun take(b: B) {}
+fun take_a(a: A) {}
+fun main() -> i32 {
+	var x = A { a: 1, b: B { v: 2 } };
+	take(x.b);
+	x = A { a: 3, b: B { v: 4 } };
+	take_a(x);
+	0
+}

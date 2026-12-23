@@ -1,0 +1,9 @@
+//@ from: tests/ui/moves/move-out-of-array-1.rs
+//@ known-bug: moving out of an array by a run-time index is accepted
+
+struct D { x: u8; }
+impl D: core::ops::Drop { fun drop(self) {} }
+fun foo(a: [D; 4], i: usize) -> D {
+	a[i] //~ E007b
+}
+fun main() -> i32 { 0 }

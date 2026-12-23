@@ -1,0 +1,10 @@
+//@ from: tests/ui/for-loop-while/break-value.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun int_id(x: i32) -> i32 { x }
+![entry] pub fun main() {
+	loop { int_id({ break; 1 }); }
+	exit(0);
+}

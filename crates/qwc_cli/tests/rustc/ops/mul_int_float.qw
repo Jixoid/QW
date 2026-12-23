@@ -1,0 +1,6 @@
+//@ from: tests/ui/binop/binop-mul-i32-f32.rs
+
+fun foo(x: i32, y: f32) -> f32 {
+	x * y //~ E0016
+}
+fun main() -> i32 { 0 }

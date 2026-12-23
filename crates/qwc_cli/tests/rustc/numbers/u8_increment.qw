@@ -1,0 +1,13 @@
+//@ from: tests/ui/numbers-arithmetic/u8-incr-decr.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var x: u8 = 12;
+	let y: u8 = 12;
+	x = x + 1;
+	x = x - 1;
+	check(1, x == y);
+	exit(0);
+}

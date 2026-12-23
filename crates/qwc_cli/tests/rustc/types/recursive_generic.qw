@@ -1,0 +1,5 @@
+//@ from: tests/ui/structs-enums/struct-rec/issue-74224.rs
+
+generic<T> { struct A { x: T; y: A<A<T>>; } } //~ cyclic type definition
+struct B { z: A<usize>; }
+fun main() -> i32 { 0 }

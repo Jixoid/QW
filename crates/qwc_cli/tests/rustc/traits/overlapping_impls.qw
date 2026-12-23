@@ -1,0 +1,8 @@
+//@ from: tests/ui/coherence/coherence-blanket-conflicts-with-specific.rs
+//@ known-bug: a blanket impl and an impl for one type may overlap
+
+trait A { fun a(&self) -> i32; }
+struct S { v: i32; }
+generic<T> { impl T: A { fun a(&self) -> i32 { 1 } } }
+impl S: A { fun a(&self) -> i32 { 2 } } //~ E0001
+fun main() -> i32 { 0 }

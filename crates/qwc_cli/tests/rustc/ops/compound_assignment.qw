@@ -1,0 +1,16 @@
+//@ from: tests/ui/mir/mir_augmented_assignments.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var x = 1;
+	x += 3; check(1, x == 4);
+	x -= 1; check(2, x == 3);
+	x *= 6; check(3, x == 18);
+	x /= 4; check(4, x == 4);
+	x %= 3; check(5, x == 1);
+	x <<= 4; check(6, x == 16);
+	x >>= 2; check(7, x == 4);
+	exit(0);
+}

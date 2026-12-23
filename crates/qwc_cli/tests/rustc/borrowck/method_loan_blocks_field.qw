@@ -1,0 +1,17 @@
+//@ from: tests/ui/borrowck/issue-81365-5.rs
+
+struct Container { target: i32; container_field: bool; }
+impl Container {
+	fun get(&self) -> &i32 { self.target.& }
+	fun bad_borrow(&uniq self) -> i32 {
+		let first = self.get();
+		self.container_field = true; //~ E0076
+		first.^
+	}
+	fun ok(&uniq self) -> i32 {
+		let first = self.target.&;
+		self.container_field = true;
+		first.^
+	}
+}
+fun main() -> i32 { 0 }

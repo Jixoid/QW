@@ -1,0 +1,13 @@
+//@ from: tests/ui/for-loop-while/foreach-external-iterators.rs
+//@ run
+//@ known-bug: `for` does not walk a reference to an array
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x = [1; 100];
+	var y = 0;
+	for i in x.& { y += i.^; }
+	check(1, y == 100);
+	exit(0);
+}

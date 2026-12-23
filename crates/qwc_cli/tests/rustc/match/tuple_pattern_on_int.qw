@@ -1,0 +1,8 @@
+//@ from: tests/ui/match/match-const-tuple-type-mismatch.rs
+//@ known-bug: tuple patterns do not work in a `match`
+
+fun main() -> i32 {
+	match 42 {
+		(_, _) => 0, //~ E005c
+	}
+}

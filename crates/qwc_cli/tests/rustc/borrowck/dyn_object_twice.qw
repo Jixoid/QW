@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/borrowck-borrow-mut-object-twice.rs
+
+trait Foo {
+	fun f1(&uniq self) -> &i32;
+	fun f2(&uniq self);
+}
+fun test(x: &uniq dyn Foo) -> i32 {
+	let y = x.f1();
+	x.f2(); //~ E0075
+	y.^
+}
+fun main() -> i32 { 0 }

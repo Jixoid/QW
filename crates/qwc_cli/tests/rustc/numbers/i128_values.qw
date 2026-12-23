@@ -1,0 +1,14 @@
+//@ from: tests/ui/numbers-arithmetic/i128.rs
+//@ run
+//@ known-bug(linux): 128-bit division needs a runtime function that is not linked
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x: i128 = -1;
+	check(1, x >> 1 == -1);
+	check(2, x * x == 1);
+	let big: i128 = 1 << 100;
+	check(3, -big < 0 && big / (1 << 99) == 2);
+	exit(0);
+}

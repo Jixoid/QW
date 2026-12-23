@@ -1,0 +1,12 @@
+//@ from: tests/ui/generics/generic-extern-mangle.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+generic<T> reqs T: Add(self, T) -> T { fun foo(a: T, b: T) -> T { a + b } }
+![entry] pub fun main() {
+	check(1, foo::<u8>(0, 100) == 100);
+	check(2, foo::<u16>(0, 1000) == 1000);
+	exit(0);
+}

@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/borrow-raw-address-of-deref-mutability.rs
+
+fun main() -> i32 {
+	let v = 0;
+	let x = v.&;
+	let _q = x.^.&uniq; //~ E0009
+	0
+}

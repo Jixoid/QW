@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-if-no-else.rs
+//@ known-bug: an error in the last expression points at the start of the function
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun f(c: bool) -> i32 {
+	let s = S { v: 1 };
+	if c { take(s); }
+	s.v //~ E0071
+}
+fun main() -> i32 { 0 }

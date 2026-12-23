@@ -1,0 +1,24 @@
+//@ from: tests/ui/borrowck/borrowck-rvalues-mutable.rs
+//@ run
+//@ known-bug: a temporary cannot be borrowed as `&uniq`
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct Counter { value: usize; }
+impl Counter {
+	fun new(v: usize) -> Counter { Counter { value: v } }
+	fun inc(&uniq self) -> &uniq Counter { self.value += 1; self }
+	fun get(&self) -> usize { self.value }
+	fun get_and_inc(&uniq self) -> usize {
+		let v = self.value;
+		self.value += 1;
+		v
+	}
+}
+![entry] pub fun main() {
+	let v = Counter::new(22).get_and_inc();
+	check(1, v == 22);
+	let v = Counter::new(22).inc().inc().get();
+	check(2, v == 24);
+	exit(0);
+}

@@ -1,0 +1,18 @@
+//@ from: tests/ui/drop/generic-drop-trait-bound-15858.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var RAN: bool = false;
+trait Bar { fun do_something(&uniq self); }
+struct BarImpl { v: i32; }
+impl BarImpl: Bar { fun do_something(&uniq self) {} }
+generic<B> reqs B: Bar {
+	struct Foo { b: B; }
+	impl Foo<B>: core::ops::Drop { fun drop(self) { RAN = true; } }
+}
+![entry] pub fun main() {
+	{ let _x = Foo::<BarImpl> { b: BarImpl { v: 0 } }; }
+	check(1, RAN);
+	exit(0);
+}

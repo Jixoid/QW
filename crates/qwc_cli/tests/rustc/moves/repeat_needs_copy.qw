@@ -1,0 +1,8 @@
+//@ from: tests/ui/drop/repeat-drop-2.rs
+
+struct S { v: i32; }
+fun main() -> i32 {
+	let foo = S { v: 1 };
+	let _bar = [foo; 2]; //~ E0094
+	0
+}

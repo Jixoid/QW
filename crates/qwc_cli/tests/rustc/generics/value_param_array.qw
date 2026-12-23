@@ -1,0 +1,10 @@
+//@ from: tests/ui/const-generics/early/const-expression-parameter.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<N: usize> { fun f() -> usize { N + 1 } }
+![entry] pub fun main() {
+	check(1, f::<3>() == 4);
+	exit(0);
+}

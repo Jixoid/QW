@@ -1,0 +1,6 @@
+//@ from: tests/ui/loops/loop-labeled-break-value.rs
+
+fun main() -> i32 {
+	let _a: i32 = loop { break; }; //~ E000c
+	0
+}

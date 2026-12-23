@@ -1,0 +1,20 @@
+//@ from: tests/ui/for-loop-while/loop-no-reinit-needed-post-bot.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+![entry] pub fun main() {
+	var i = 0;
+	while i < 3 {
+		i += 1;
+		let _a = D { v: i };
+		if i == 2 { continue; }
+		LOG = LOG * 10 + 5;
+	}
+	check(1, LOG == 51253);
+	exit(0);
+}

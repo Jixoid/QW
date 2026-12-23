@@ -1,0 +1,15 @@
+//@ from: tests/ui/borrowck/issue-81365-1.rs
+
+use core::ops::*;
+struct Target { target_field: i32; }
+struct Container { target: Target; container_field: bool; }
+impl Container: Deref(&self) {
+	type Output = &Target;
+	fun deref(&self) -> &Target { self.target.& }
+}
+fun bad_borrow(c: &uniq Container) -> i32 {
+	let first = c.^.^.target_field.&;
+	c.container_field = true; //~ E0076
+	first.^
+}
+fun main() -> i32 { 0 }

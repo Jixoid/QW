@@ -1,0 +1,13 @@
+//@ from: tests/ui/nll/maybe-initialized-drop-uninitialized.rs
+//@ check
+
+struct Wrap { p: &uniq i32; }
+impl Wrap: core::ops::Drop { fun drop(self) { self.p.^ += 1; } }
+fun take(w: Wrap) {}
+fun main() -> i32 {
+	var x = 0;
+	let wrap = Wrap { p: x.&uniq };
+	take(wrap);
+	x = 0;
+	x
+}

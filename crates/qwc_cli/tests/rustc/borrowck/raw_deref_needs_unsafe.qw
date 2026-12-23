@@ -1,0 +1,6 @@
+//@ from: tests/ui/unsafe/unsafe-unstable-const-fn.rs
+
+fun f(p: ^i32) -> i32 {
+	p.^ //~ E002a
+}
+fun main() -> i32 { 0 }

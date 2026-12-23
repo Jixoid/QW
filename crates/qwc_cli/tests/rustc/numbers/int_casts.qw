@@ -1,0 +1,14 @@
+//@ from: tests/ui/numbers-arithmetic/num-wrapping.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let a: i32 = -1;
+	check(1, a as u8 == 255 && a as u32 == 4294967295);
+	let b: u8 = 200;
+	check(2, b as i8 == -56 && b as i32 == 200);
+	let c: i8 = -56;
+	check(3, c as i32 == -56 && c as u16 == 65480);
+	exit(0);
+}

@@ -1,0 +1,13 @@
+//@ from: tests/ui/expr/if/if-cond-bot.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+fun t(x: bool) -> bool { LOG += 1; x }
+![entry] pub fun main() {
+	check(1, !(t(false) && t(true)) && LOG == 1);
+	check(2, (t(true) || t(false)) && LOG == 2);
+	check(3, (t(true) ^^ t(false)) && LOG == 4);
+	exit(0);
+}

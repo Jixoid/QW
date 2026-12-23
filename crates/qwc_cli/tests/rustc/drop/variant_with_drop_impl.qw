@@ -1,0 +1,13 @@
+//@ from: tests/ui/drop/enum-drop-impl-15063.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+variant Two { A, B }
+impl Two: core::ops::Drop { fun drop(self) { LOG = LOG + 1; } }
+![entry] pub fun main() {
+	{ let _k = Two::A; }
+	check(1, LOG == 1);
+	exit(0);
+}

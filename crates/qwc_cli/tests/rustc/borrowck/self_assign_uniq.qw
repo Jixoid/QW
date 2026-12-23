@@ -1,0 +1,12 @@
+//@ from: tests/ui/nll/self-assign-ref-mut.rs
+//@ check
+
+fun main() -> i32 {
+	var x = 1;
+	{
+		var y = x.&uniq;
+		y = y;
+		y.^ = 0;
+	}
+	x
+}

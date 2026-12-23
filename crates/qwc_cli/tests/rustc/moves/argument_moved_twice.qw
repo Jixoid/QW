@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrowck-lend-args.rs
+
+struct S { v: i32; }
+fun two(a: S, b: S) {}
+fun main() -> i32 {
+	let s = S { v: 1 };
+	two(s, s); //~ E0071
+	0
+}

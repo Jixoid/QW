@@ -1,0 +1,5 @@
+//@ from: tests/ui/error-codes/E0425.rs
+
+fun main() -> i32 {
+	foo //~ E0006
+}

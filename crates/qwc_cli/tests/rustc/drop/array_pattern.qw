@@ -1,0 +1,19 @@
+//@ from: tests/ui/drop/array-partial-move-drop-order.rs
+//@ run
+//@ known-bug: an array pattern cannot take values that are not `Copy`
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+![entry] pub fun main() {
+	{
+		let a = [D { v: 1 }, D { v: 2 }];
+		let [x, y] = a;
+		check(1, LOG == 0 && x.v == 1 && y.v == 2);
+	}
+	check(2, LOG == 21);
+	exit(0);
+}

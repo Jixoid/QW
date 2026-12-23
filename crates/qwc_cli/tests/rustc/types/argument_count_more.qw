@@ -1,0 +1,7 @@
+//@ from: tests/ui/argument-suggestions/basic.rs
+
+fun two(a: i32, b: i32) -> i32 { a }
+fun main() -> i32 {
+	two(1, 2, 3); //~ E000f
+	0
+}

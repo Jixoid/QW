@@ -1,0 +1,13 @@
+//@ from: tests/ui/traits/impl-inherent-prefer-over-trait.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct Foo { v: i32; }
+trait Bar { fun bar(&self) -> i32; }
+impl Foo { fun bar(&self) -> i32 { 1 } }
+impl Foo: Bar { fun bar(&self) -> i32 { 2 } }
+![entry] pub fun main() {
+	check(1, Foo { v: 0 }.bar() == 1);
+	exit(0);
+}

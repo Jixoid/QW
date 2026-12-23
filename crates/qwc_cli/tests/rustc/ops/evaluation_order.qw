@@ -1,0 +1,13 @@
+//@ from: tests/ui/binop/binop-evaluation-order-primitive.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+fun id(x: i32) -> i32 { LOG = LOG * 10 + x; x }
+![entry] pub fun main() {
+	let r = id(1) + id(2) * id(3);
+	check(1, r == 7);
+	check(2, LOG == 123);
+	exit(0);
+}

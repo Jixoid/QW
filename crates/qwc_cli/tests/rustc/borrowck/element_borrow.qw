@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-fixed-length-vecs.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x = [22];
+	let y = x[0].&;
+	check(1, y.^ == 22);
+	exit(0);
+}

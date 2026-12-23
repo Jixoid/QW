@@ -1,0 +1,15 @@
+//@ from: tests/ui/structs-enums/enum-discr.rs
+//@ run
+//@ known-bug: a negative enum value is not sign-extended by a cast to a wider integer
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+enum Animal { Cat = 0, Dog = 1, Horse = 2, Snake = 3 }
+enum Hero: i8 { Batman = -1, Superman = -2, Ironman = -3 }
+![entry] pub fun main() {
+	let pet = Animal::Snake;
+	let hero = Hero::Superman;
+	check(1, pet as usize == 3);
+	check(2, hero as isize == -2);
+	exit(0);
+}

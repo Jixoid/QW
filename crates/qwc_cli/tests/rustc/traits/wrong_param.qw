@@ -1,0 +1,8 @@
+//@ from: tests/ui/compare-method/bad-self-type.rs
+
+trait Hello { fun example(&self, v: i32); }
+struct Test1 { v: i32; }
+impl Test1: Hello {
+	fun example(&self, v: u32) {} //~ E000c
+}
+fun main() -> i32 { 0 }

@@ -1,0 +1,18 @@
+//@ from: tests/ui/binop/binops-issue-22743.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+struct Foo { x: f64; }
+impl f64: Mul(self, Foo) {
+	type Output = Foo;
+	fun mul(self, rhs: Foo) -> Foo { Foo { x: self + rhs.x } }
+}
+![entry] pub fun main() {
+	let f = Foo { x: 5.0 };
+	let val: f64 = 3.0;
+	let f2 = val * f;
+	check(1, f2.x == 8.0);
+	exit(0);
+}

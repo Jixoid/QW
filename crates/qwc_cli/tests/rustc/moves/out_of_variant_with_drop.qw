@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/borrowck-move-out-of-tuple-struct-with-dtor.rs
+
+struct F { v: i32; }
+variant S { A(F), B }
+impl S: core::ops::Drop { fun drop(self) {} }
+fun main() -> i32 {
+	let s = S::A(F { v: 1 });
+	match s {
+		A(f) => f.v, //~ E007c
+		B => 0,
+	}
+}

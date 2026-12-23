@@ -1,0 +1,9 @@
+//@ from: tests/ui/borrowck/borrow-raw-address-of-borrowed.rs
+
+fun main() -> i32 {
+	var x = 0;
+	let y = x.&uniq;
+	let _p = x.&; //~ E0075
+	y.^ = 1;
+	0
+}

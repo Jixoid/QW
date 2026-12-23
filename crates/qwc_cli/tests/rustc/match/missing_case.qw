@@ -1,0 +1,7 @@
+//@ from: tests/ui/pattern/usefulness/non-exhaustive-match.rs
+
+variant T { A, B }
+fun main() -> i32 {
+	let x = T::A;
+	match x { B => 0 } //~ E0058
+}

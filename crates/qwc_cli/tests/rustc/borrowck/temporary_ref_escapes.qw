@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/non-promotable-static-ref.rs
+
+struct T { v: i32; }
+fun mk() -> T { T { v: 1 } }
+fun main() -> i32 {
+	let t = mk();
+	var p = t.&;
+	{ p = mk().&; } //~ E007e
+	p.v
+}

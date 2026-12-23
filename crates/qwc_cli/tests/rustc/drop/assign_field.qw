@@ -1,0 +1,21 @@
+//@ from: tests/ui/drop/dynamic-drop.rs
+//@ run
+//@ known-bug: assigning to a field does not drop the old value
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+struct P { a: D; }
+fun f() {
+	var p = P { a: D { v: 1 } };
+	p.a = D { v: 2 };
+	check(1, LOG == 1);
+}
+![entry] pub fun main() {
+	f();
+	check(2, LOG == 12);
+	exit(0);
+}

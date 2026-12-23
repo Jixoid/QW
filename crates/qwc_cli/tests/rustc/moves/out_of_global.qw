@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/issue-17718-static-move.rs
+//@ known-bug: moving a value out of a global is accepted
+
+struct Foo { v: i32; }
+let FOO: Foo = Foo { v: 1 };
+fun take(f: Foo) {}
+fun main() -> i32 {
+	take(FOO); //~ E007b
+	0
+}

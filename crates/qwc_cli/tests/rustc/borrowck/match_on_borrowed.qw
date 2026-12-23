@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-match-already-borrowed.rs
+//@ known-bug: the error is given for every arm, not for the matched value
+
+variant Foo { A(i32), B }
+fun main() -> i32 {
+	var foo = Foo::B;
+	let p = foo.&uniq;
+	let r = match foo { //~ E0076
+		B => 1,
+		A(x) => x,
+	};
+	p.^ = Foo::A(1);
+	r
+}

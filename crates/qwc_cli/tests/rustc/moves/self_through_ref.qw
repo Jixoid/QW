@@ -1,0 +1,10 @@
+//@ from: tests/ui/moves/suggest-clone.rs
+
+struct Foo { v: i32; }
+impl Foo { fun foo(self) {} }
+fun main() -> i32 {
+	let v = Foo { v: 1 };
+	let foo = v.&;
+	foo.foo(); //~ E000c
+	0
+}

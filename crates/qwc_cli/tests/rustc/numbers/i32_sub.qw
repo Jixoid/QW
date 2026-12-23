@@ -1,0 +1,11 @@
+//@ from: tests/ui/numbers-arithmetic/i32-sub.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var x: i32 = -400;
+	x = 0 - x;
+	check(1, x == 400);
+	exit(0);
+}

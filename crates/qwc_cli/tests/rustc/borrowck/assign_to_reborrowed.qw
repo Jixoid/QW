@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-assign-to-andmut-in-borrowed-loc.rs
+
+struct S { pointer: &uniq i32; }
+fun copy_borrowed_ptr(p: &uniq S) -> S {
+	S { pointer: p.pointer.^.&uniq }
+}
+fun main() -> i32 {
+	var x = 1;
+	var y = S { pointer: x.&uniq };
+	let z = copy_borrowed_ptr(y.&uniq);
+	y.pointer.^ += 1; //~ E0076 //~ E0076
+	z.pointer.^ += 1;
+	0
+}

@@ -1,0 +1,24 @@
+//@ from: tests/ui/drop/dynamic-drop.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+fun f(c0: bool, c1: bool) {
+	var v = D { v: 1 };
+	var w = D { v: 2 };
+	if c0 { take(v); }
+	v = w;
+	if c1 { w = D { v: 3 }; }
+}
+fun run(c0: bool, c1: bool) -> i32 { LOG = 0; f(c0, c1); LOG }
+![entry] pub fun main() {
+	check(1, run(false, false) == 12);
+	check(2, run(true, false) == 12);
+	check(3, run(false, true) == 132);
+	check(4, run(true, true) == 132);
+	exit(0);
+}

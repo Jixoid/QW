@@ -1,0 +1,17 @@
+//@ from: tests/ui/borrowck/borrowck-borrow-of-mut-base-ptr-safe.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun foo(t0: &uniq i32) -> i32 {
+	let p: &i32 = t0.^.&;
+	let t2 = t0.&;
+	let q: &i32 = t2.^.^.&;
+	let r: &i32 = t0.^.&;
+	p.^ + q.^ + r.^
+}
+![entry] pub fun main() {
+	var x = 2;
+	check(1, foo(x.&uniq) == 6);
+	exit(0);
+}

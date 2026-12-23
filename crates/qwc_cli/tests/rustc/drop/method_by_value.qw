@@ -1,0 +1,16 @@
+//@ from: tests/ui/drop/drop-value-by-method.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+impl D { fun f(self) {} }
+![entry] pub fun main() {
+	let z = D { v: 1 };
+	z.f();
+	check(1, LOG == 1);
+	exit(0);
+}

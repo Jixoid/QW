@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-move-out-of-struct-with-dtor.rs
+
+struct F { v: i32; }
+struct S { f: F; }
+impl S: core::ops::Drop { fun drop(self) {} }
+fun take(f: F) {}
+fun main() -> i32 {
+	let s = S { f: F { v: 1 } };
+	take(s.f); //~ E007c
+	0
+}

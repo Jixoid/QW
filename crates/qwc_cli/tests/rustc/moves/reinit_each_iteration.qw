@@ -1,0 +1,15 @@
+//@ from: tests/ui/moves/moves-based-on-type-cyclic-types-issue-4821.rs
+//@ check
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun main() -> i32 {
+	var s = S { v: 0 };
+	var i = 0;
+	while i < 3 {
+		take(s);
+		s = S { v: i };
+		i += 1;
+	}
+	s.v
+}

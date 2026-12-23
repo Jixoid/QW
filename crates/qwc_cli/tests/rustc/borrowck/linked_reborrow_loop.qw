@@ -1,0 +1,17 @@
+//@ from: tests/ui/nll/polonius/call-kills-loans.rs
+//@ check
+//@ known-bug: assigning to a reference is refused while what it points at is borrowed
+
+struct Thing { v: i32; }
+impl Thing { fun next(&uniq self) -> &uniq Thing { self } }
+fun main() -> i32 {
+	var t = Thing { v: 0 };
+	var temp = t.&uniq;
+	var i = 0;
+	while i < 3 {
+		let v = temp.next();
+		temp = v;
+		i += 1;
+	}
+	temp.v
+}

@@ -1,0 +1,20 @@
+//@ from: tests/ui/drop/dropflag-reinit-in-loop.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+![entry] pub fun main() {
+	loop {
+		let _a = D { v: 1 };
+		{
+			let _b = D { v: 2 };
+			if true { break; }
+		}
+	}
+	check(1, LOG == 21);
+	exit(0);
+}

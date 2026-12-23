@@ -1,0 +1,13 @@
+//@ from: tests/ui/drop/no-drop-flag-size.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> {
+	struct Test { a: T; }
+	impl Test<T>: core::ops::Drop { fun drop(self) {} }
+}
+![entry] pub fun main() {
+	check(1, core::size_of::<isize>() == core::size_of::<Test<isize>>());
+	exit(0);
+}

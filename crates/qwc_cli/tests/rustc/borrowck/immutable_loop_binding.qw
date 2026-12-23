@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/borrowck_for_loop_pattern_assignment.rs
+
+fun main() -> i32 {
+	for x in 0..3 {
+		x += 1; //~ E0009
+	}
+	0
+}

@@ -1,0 +1,10 @@
+//@ from: tests/ui/traits/bound/on-structs-and-enums-rpass.rs
+//@ check
+
+trait Trait { fun dummy(&self); }
+generic<T> reqs T: Trait { struct Foo { x: T; } }
+impl i32: Trait { fun dummy(&self) {} }
+fun main() -> i32 {
+	let f = Foo::<i32> { x: 0 };
+	f.x
+}

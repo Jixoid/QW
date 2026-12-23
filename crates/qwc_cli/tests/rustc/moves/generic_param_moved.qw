@@ -1,0 +1,13 @@
+//@ from: tests/ui/moves/issue-34721.rs
+
+trait Foo { fun zero(self) -> Self; }
+impl i32: Foo { fun zero(self) -> i32 { 0 } }
+
+generic<T> reqs T: Foo {
+	fun baz(x: T) -> T {
+		x.zero();
+		x.zero() //~ E0071
+	}
+}
+
+fun main() -> i32 { baz::<i32>(3) }

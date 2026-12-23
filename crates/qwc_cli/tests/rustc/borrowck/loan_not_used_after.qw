@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/borrowck-lend-flow.rs
+//@ check
+
+fun main() -> i32 {
+	var v = 3;
+	let r = v.&uniq;
+	r.^ = 1;
+	v = 0;
+	v
+}

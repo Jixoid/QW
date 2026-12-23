@@ -1,0 +1,11 @@
+//@ from: tests/ui/methods/method-ambig-two-traits-from-impls.rs
+
+trait A { fun foo(self); }
+trait B { fun foo(self); }
+struct AB { v: i32; }
+impl AB: A { fun foo(self) {} }
+impl AB: B { fun foo(self) {} }
+fun main() -> i32 {
+	AB { v: 1 }.foo(); //~ E0021
+	0
+}

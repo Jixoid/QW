@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/borrowck-match-binding-is-assignment.rs
+
+fun main() -> i32 {
+	match 1 {
+		x => { x += 1; } //~ E0009
+	}
+	0
+}

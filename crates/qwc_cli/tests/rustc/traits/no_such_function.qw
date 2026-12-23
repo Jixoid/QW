@@ -1,0 +1,7 @@
+//@ from: tests/ui/methods/issue-7950.rs
+
+struct Foo { v: i32; }
+fun main() -> i32 {
+	Foo::bar(); //~ E0012
+	0
+}

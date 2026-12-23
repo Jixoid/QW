@@ -1,0 +1,5 @@
+//@ from: tests/ui/structs-enums/enum-export-inheritance.rs
+//@ check
+
+mod a { pub enum Foo { Bar, Baz, Boo } }
+fun main() -> i32 { a::Foo::Bar as i32 }

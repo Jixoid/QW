@@ -1,0 +1,13 @@
+//@ from: tests/ui/numbers-arithmetic/div-mod.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let x = 15;
+	let y = 5;
+	check(1, x / 5 == 3 && x / 4 == 3 && x / 3 == 5 && x / y == 3 && 15 / y == 3);
+	check(2, x % 5 == 0 && x % 4 == 3 && x % 3 == 0 && x % y == 0 && 15 % y == 0);
+	check(3, -15 / 4 == -3 && -15 % 4 == -3 && 15 % -4 == 3);
+	exit(0);
+}

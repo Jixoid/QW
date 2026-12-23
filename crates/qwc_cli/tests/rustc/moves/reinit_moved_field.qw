@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-field-sensitivity-rpass.rs
+//@ check
+//@ known-bug: assigning to a field that was moved out of is rejected
+
+struct B { v: i32; }
+struct A { a: i32; b: B; }
+fun take(b: B) {}
+fun main() -> i32 {
+	var x = A { a: 1, b: B { v: 2 } };
+	take(x.b);
+	x.b = B { v: 3 };
+	take(x.b);
+	0
+}

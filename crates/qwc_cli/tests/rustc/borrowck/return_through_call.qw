@@ -1,0 +1,10 @@
+//@ from: tests/ui/nll/borrowed-universal-error.rs
+//@ known-bug: E0077 is reported as well, at the start of the function
+
+struct U { v: i32; }
+fun gimme(x: &U) -> &i32 { x.v.& }
+fun foo(x: &U) -> &@x i32 {
+	let v = U { v: 22 };
+	gimme(v.&) //~ E007e
+}
+fun main() -> i32 { 0 }

@@ -1,0 +1,7 @@
+//@ from: tests/ui/borrowck/assign-imm-local-twice.rs
+
+fun main() -> i32 {
+	let v = 1;
+	v += 1; //~ E0009
+	0
+}

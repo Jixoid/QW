@@ -1,0 +1,7 @@
+//@ from: tests/ui/nll/closure-requirements/region-lbr1-does-not-outlive-ebr2.rs
+//@ known-bug: the error points at the start of the function
+
+fun foo(x: &i32, y: &i32) -> &@y i32 {
+	x.^.& //~ E0078
+}
+fun main() -> i32 { 0 }

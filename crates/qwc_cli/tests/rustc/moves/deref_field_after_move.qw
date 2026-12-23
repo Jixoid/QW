@@ -1,0 +1,14 @@
+//@ from: tests/ui/moves/move-deref-coercion.rs
+
+use core::ops::*;
+struct NotCopy { inner: bool; }
+struct Foo { first: NotCopy; second: NotCopy; }
+impl Foo: Deref(&self) {
+	type Output = &NotCopy;
+	fun deref(&self) -> &NotCopy { self.second.& }
+}
+fun use_field(val: Foo) -> bool {
+	let _val = val.first;
+	val.^.inner //~ E0071
+}
+fun main() -> i32 { 0 }

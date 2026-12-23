@@ -1,0 +1,13 @@
+//@ from: tests/ui/numbers-arithmetic/saturating-float-casts.rs
+//@ run
+//@ known-bug: a float out of the integer's range is not saturated
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun big() -> f32 { 1000.0 }
+![entry] pub fun main() {
+	check(1, big() as u8 == 255);
+	check(2, (-big()) as u8 == 0);
+	check(3, big() as i8 == 127);
+	exit(0);
+}

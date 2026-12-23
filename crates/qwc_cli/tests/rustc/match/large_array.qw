@@ -1,0 +1,12 @@
+//@ from: tests/ui/match/match-large-array.rs
+//@ run
+//@ known-bug: array patterns do not work in a `match`
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	let a = [0_u8; 1024];
+	let r = match a { [1, ..] => 0, [0, ..] => 1, _ => 2 };
+	check(1, r == 1);
+	exit(0);
+}

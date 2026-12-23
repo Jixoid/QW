@@ -1,0 +1,27 @@
+//@ from: tests/ui/drop/dynamic-drop.rs
+//@ run
+
+use core::option::*;
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct D { v: i32; }
+impl D: core::ops::Drop { fun drop(self) { LOG = LOG * 10 + self.v; } }
+fun take(d: D) {}
+fun f(o: ?D, c: bool) {
+	match o {
+		Some(d) => { if c { take(d); LOG = LOG * 10 + 5; } },
+		None => { LOG = LOG * 10 + 9; }
+	}
+}
+![entry] pub fun main() {
+	f(Option::<D>::Some(D { v: 1 }), true);
+	check(1, LOG == 15);
+	LOG = 0;
+	f(Option::<D>::Some(D { v: 1 }), false);
+	check(2, LOG == 1);
+	LOG = 0;
+	f(Option::<D>::None, true);
+	check(3, LOG == 9);
+	exit(0);
+}

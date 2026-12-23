@@ -1,0 +1,15 @@
+//@ from: tests/ui/nll/lint-no-err.rs
+//@ check
+
+struct Repro { v: i32; }
+impl Repro {
+	fun get(&self) -> &i32 { self.v.& }
+	fun insert(&uniq self, x: i32) {}
+}
+fun main() -> i32 {
+	let x = 0;
+	var conflict = Repro { v: 3 };
+	let prev = conflict.get();
+	conflict.insert(prev.^ + x);
+	0
+}

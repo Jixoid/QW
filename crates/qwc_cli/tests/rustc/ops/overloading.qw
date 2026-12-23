@@ -1,0 +1,35 @@
+//@ from: tests/ui/binop/operator-overloading.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+use core::ops::*;
+struct Point { x: i32; y: i32; }
+impl Point: core::marker::Copy {}
+impl Point: Sub(self, Point) {
+	type Output = Point;
+	fun sub(self, o: Point) -> Point { Point { x: self.x - o.x, y: self.y - o.y } }
+}
+impl Point: Neg(self) {
+	type Output = Point;
+	fun neg(self) -> Point { Point { x: -self.x, y: -self.y } }
+}
+impl Point: Not(self) {
+	type Output = Point;
+	fun not(self) -> Point { Point { x: !self.x, y: !self.y } }
+}
+impl Point: Index(&self, bool) {
+	type Output = &i32;
+	fun index(&self, x: bool) -> &i32 { if x { self.x.& } else { self.y.& } }
+}
+![entry] pub fun main() {
+	let p = Point { x: 10, y: 20 };
+	let q = p - Point { x: 1, y: 2 };
+	check(1, q.x == 9 && q.y == 18);
+	let n = -p;
+	check(2, n.x == -10 && n.y == -20);
+	let m = !p;
+	check(3, m.x == !10 && m.y == !20);
+	check(4, p[true] == 10 && p[false] == 20);
+	exit(0);
+}

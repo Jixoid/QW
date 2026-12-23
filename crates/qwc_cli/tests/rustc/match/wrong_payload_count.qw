@@ -1,0 +1,9 @@
+//@ from: tests/ui/pattern/pattern-error-continue.rs
+
+variant A { B(i32, i32), C(i32) }
+fun main() -> i32 {
+	match A::B(1, 1) {
+		B(_, _, _) => 0, //~ E0059
+		C(_) => 1,
+	}
+}

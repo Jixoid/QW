@@ -1,0 +1,6 @@
+//@ from: tests/ui/typeck/while-loop-block-cond.rs
+
+fun main() -> i32 {
+	if 1 { ret 1; } //~ expected `bool`
+	0
+}

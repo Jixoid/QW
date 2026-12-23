@@ -1,0 +1,12 @@
+//@ from: tests/ui/methods/by-value-self-method-on-int.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait U { fun f(self) -> i32; }
+impl i32: U { fun f(self) -> i32 { self + 1 } }
+![entry] pub fun main() {
+	let x: i32 = 4;
+	check(1, x.f() == 5);
+	exit(0);
+}

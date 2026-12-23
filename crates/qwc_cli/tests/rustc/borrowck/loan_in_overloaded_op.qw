@@ -1,0 +1,13 @@
+//@ from: tests/ui/borrowck/borrowck-loan-in-overloaded-op.rs
+
+use core::ops::*;
+struct Foo { v: i32; }
+impl Foo: Add(self, Foo) {
+	type Output = Foo;
+	fun add(self, f: Foo) -> Foo { Foo { v: self.v + f.v } }
+}
+fun main() -> i32 {
+	let x = Foo { v: 3 };
+	let y = x + x; //~ E0071
+	y.v
+}

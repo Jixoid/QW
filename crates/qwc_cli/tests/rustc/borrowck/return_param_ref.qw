@@ -1,0 +1,7 @@
+//@ from: tests/ui/borrowck/borrowck-local-borrow-outlives-fn.rs
+//@ known-bug: E0077 is reported as well, at the start of the function
+
+fun f(x: i32) -> &i32 {
+	x.& //~ E007e
+}
+fun main() -> i32 { 0 }

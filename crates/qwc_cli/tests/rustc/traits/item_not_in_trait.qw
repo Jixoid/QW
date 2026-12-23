@@ -1,0 +1,9 @@
+//@ from: tests/ui/span/impl-wrong-item-for-trait.rs
+
+trait Foo { fun bar(&self); }
+struct S { v: i32; }
+impl S: Foo {
+	fun bar(&self) {}
+	fun baz(&self) {} //~ E0015
+}
+fun main() -> i32 { 0 }

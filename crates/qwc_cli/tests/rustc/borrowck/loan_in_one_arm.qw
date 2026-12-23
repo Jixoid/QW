@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/borrowck-lend-flow-if.rs
+
+fun main() -> i32 {
+	var v = 3;
+	let w = 4;
+	var x = w.&;
+	if w == 4 { x = v.&; }
+	v = 5; //~ E0076
+	x.^
+}

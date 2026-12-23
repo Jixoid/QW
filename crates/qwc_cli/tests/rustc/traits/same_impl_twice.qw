@@ -1,0 +1,7 @@
+//@ from: tests/ui/wf/conflicting-impls.rs
+
+trait A { fun a(&self) -> i32; }
+struct S { v: i32; }
+impl S: A { fun a(&self) -> i32 { 1 } }
+impl S: A { fun a(&self) -> i32 { 2 } } //~ duplicate identifier
+fun main() -> i32 { 0 }

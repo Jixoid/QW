@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/borrowck-assign-to-subfield.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+struct B { a: i32; }
+struct A { a: i32; w: B; }
+![entry] pub fun main() {
+	var p = A { a: 1, w: B { a: 1 } };
+	p.a = 2;
+	p.w.a = 3;
+	check(1, p.a == 2 && p.w.a == 3);
+	exit(0);
+}

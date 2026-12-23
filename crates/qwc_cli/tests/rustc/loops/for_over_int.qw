@@ -1,0 +1,8 @@
+//@ from: tests/ui/for-loop-while/for-loop-bogosity.rs
+
+struct MyStruct { x: i32; }
+fun main() -> i32 {
+	let bogus = MyStruct { x: 1 };
+	for _x in bogus {} //~ E0016
+	0
+}

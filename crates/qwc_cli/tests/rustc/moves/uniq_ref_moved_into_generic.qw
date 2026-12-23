@@ -1,0 +1,12 @@
+//@ from: tests/ui/borrowck/moved-value-suggest-reborrow-issue-127285.rs
+//@ check
+
+generic<T> { fun take(_x: T) {} }
+struct X { v: u32; }
+impl X {
+	fun f(&uniq self) {
+		take::<&uniq X>(self);
+		self.v += 1;
+	}
+}
+fun main() -> i32 { 0 }

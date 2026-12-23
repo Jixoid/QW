@@ -1,0 +1,8 @@
+//@ from: tests/ui/binop/eq-arr.rs
+
+struct X { v: i32; }
+fun main() -> i32 {
+	let a = X { v: 1 };
+	let _eq = a == X { v: 1 }; //~ E0016
+	0
+}

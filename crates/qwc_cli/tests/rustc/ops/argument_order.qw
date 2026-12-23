@@ -1,0 +1,18 @@
+//@ from: tests/ui/mir/mir_assign_eval_order.rs
+//@ run
+//@ known-bug: the fields of a struct literal are evaluated in declaration order
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+var LOG: i32 = 0;
+struct S { a: i32; b: i32; }
+fun id(x: i32) -> i32 { LOG = LOG * 10 + x; x }
+fun three(a: i32, b: i32, c: i32) -> i32 { a * 100 + b * 10 + c }
+![entry] pub fun main() {
+	check(1, three(id(1), id(2), id(3)) == 123);
+	check(2, LOG == 123);
+	LOG = 0;
+	let s = S { b: id(4), a: id(5) };
+	check(3, LOG == 45 && s.a == 5 && s.b == 4);
+	exit(0);
+}

@@ -1,0 +1,14 @@
+//@ from: tests/ui/for-loop-while/while-label.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+![entry] pub fun main() {
+	var i = 100;
+	while 1 + 1 == 2 `w: {
+		i -= 1;
+		if i == 95 { break `w; exit(9); }
+	}
+	check(1, i == 95);
+	exit(0);
+}

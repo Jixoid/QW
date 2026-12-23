@@ -1,0 +1,5 @@
+//@ from: tests/ui/error-codes/E0428.rs
+
+fun a(x: i32) {}
+fun a(x: i32) {} //~ duplicate identifier
+fun main() -> i32 { 0 }

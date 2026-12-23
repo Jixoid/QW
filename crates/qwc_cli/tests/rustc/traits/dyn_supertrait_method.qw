@@ -1,0 +1,17 @@
+//@ from: tests/ui/traits/inheritance/cast.rs
+//@ run
+//@ known-bug: a method of a supertrait cannot be called through `dyn`
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait Foo { fun f(&self) -> i32; }
+trait Bar: Foo { fun g(&self) -> i32; }
+struct A { x: i32; }
+impl A: Foo { fun f(&self) -> i32 { 10 } }
+impl A: Bar { fun g(&self) -> i32 { 20 } }
+![entry] pub fun main() {
+	let a = A { x: 3 };
+	let afoo = a.& as &dyn Bar;
+	check(1, afoo.f() == 10 && afoo.g() == 20);
+	exit(0);
+}

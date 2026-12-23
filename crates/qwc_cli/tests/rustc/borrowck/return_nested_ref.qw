@@ -1,0 +1,5 @@
+//@ from: tests/ui/nll/closure-requirements/region-lbr1-does-outlive-lbr2-because-implied-bound.rs
+//@ check
+
+fun foo(x: &&i32) -> &@x i32 { x.^.^.& }
+fun main() -> i32 { 0 }

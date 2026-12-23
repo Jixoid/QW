@@ -1,0 +1,17 @@
+//@ from: tests/ui/borrowck/borrowck-pat-enum.rs
+//@ run
+
+use core::option::*;
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+fun by_value(v: ?i32) -> i32 { match v { Some(i) => i, None => 0 } }
+fun unused(v: ?i32) -> i32 { match v { Some(_) => 1, None => 2 } }
+fun by_ref(v: &?i32) -> i32 { match v.^ { Some(i) => i, None => 0 } }
+![entry] pub fun main() {
+	let s = Option::<i32>::Some(5);
+	check(1, by_value(s) == 5);
+	check(2, unused(s) == 1);
+	check(3, by_ref(s.&) == 5);
+	check(4, by_value(Option::<i32>::None) == 0);
+	exit(0);
+}

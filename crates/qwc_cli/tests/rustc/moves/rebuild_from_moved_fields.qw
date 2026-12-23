@@ -1,0 +1,10 @@
+//@ from: tests/ui/borrowck/struct-field-move-with-drop-borrow.rs
+//@ check
+
+struct Guard { v: i32; }
+impl Guard: core::ops::Drop { fun drop(self) {} }
+struct RefMut { value: &uniq i32; borrow: Guard; }
+fun map(orig: RefMut) -> RefMut {
+	RefMut { value: orig.value, borrow: orig.borrow }
+}
+fun main() -> i32 { 0 }

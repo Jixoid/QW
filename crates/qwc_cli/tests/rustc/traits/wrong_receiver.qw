@@ -1,0 +1,8 @@
+//@ from: tests/ui/borrowck/argument_number_mismatch_ice.rs
+
+trait Hello { fun example(&uniq self); }
+struct Test1 { v: i32; }
+impl Test1: Hello {
+	fun example(&self) {} //~ E000c
+}
+fun main() -> i32 { 0 }

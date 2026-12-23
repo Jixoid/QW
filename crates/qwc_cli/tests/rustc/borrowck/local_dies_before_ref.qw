@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-local-borrow.rs
+
+fun main() -> i32 {
+	let z = 1;
+	var p = z.&;
+	{
+		let x = 3;
+		p = x.&; //~ E007e
+	}
+	p.^
+}

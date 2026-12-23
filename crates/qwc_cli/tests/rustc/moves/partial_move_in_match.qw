@@ -1,0 +1,14 @@
+//@ from: tests/ui/borrowck/move-in-pattern.rs
+
+struct S { v: i32; }
+variant E { V(S), N }
+fun bar(e: E) {}
+fun main() -> i32 {
+	let e = E::V(S { v: 1 });
+	match e {
+		V(x) => { let _y = x; },
+		N => {}
+	}
+	bar(e); //~ E0071
+	0
+}

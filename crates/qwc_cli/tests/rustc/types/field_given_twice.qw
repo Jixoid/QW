@@ -1,0 +1,7 @@
+//@ from: tests/ui/error-codes/E0062.rs
+
+struct Foo { x: i32; }
+fun main() -> i32 {
+	let _x = Foo { x: 0, x: 0 }; //~ E0011
+	0
+}

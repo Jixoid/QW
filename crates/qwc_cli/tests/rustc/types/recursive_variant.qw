@@ -1,0 +1,4 @@
+//@ from: tests/ui/structs-enums/issue-3008-1.rs
+
+variant Bar { BarNone, BarSome(Bar) } //~ cyclic type definition
+fun main() -> i32 { 0 }

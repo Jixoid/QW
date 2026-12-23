@@ -1,0 +1,10 @@
+//@ from: tests/ui/generics/issue-32498.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> { struct L { n: ?T; } }
+![entry] pub fun main() {
+	check(1, core::size_of::<L<L<L<L<L<L<L<L<()>>>>>>>>>() == 1);
+	exit(0);
+}

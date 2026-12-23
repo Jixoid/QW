@@ -1,0 +1,15 @@
+//@ from: tests/ui/traits/inheritance/call-bound-inherited.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+trait Foo { fun f(&self) -> i32; }
+trait Bar: Foo { fun g(&self) -> i32; }
+struct A { x: i32; }
+impl A: Foo { fun f(&self) -> i32 { 10 } }
+impl A: Bar { fun g(&self) -> i32 { 20 } }
+generic<T> reqs T: Bar { fun gg(a: &T) -> i32 { a.f() + a.g() } }
+![entry] pub fun main() {
+	check(1, gg::<A>(A { x: 3 }.&) == 30);
+	exit(0);
+}

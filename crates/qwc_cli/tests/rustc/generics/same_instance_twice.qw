@@ -1,0 +1,5 @@
+//@ from: tests/ui/generics/generic-fn-twice.rs
+//@ check
+
+mod foomod { generic<T> { pub fun foo() {} } }
+fun main() -> i32 { foomod::foo::<isize>(); foomod::foo::<isize>(); 0 }

@@ -1,0 +1,6 @@
+//@ from: tests/ui/error-codes/E0268.rs
+
+fun main() -> i32 {
+	continue; //~ E0026
+	0
+}

@@ -1,0 +1,11 @@
+//@ from: tests/ui/borrowck/borrowck-move-from-subpath-of-borrowed-path.rs
+
+struct S { v: i32; }
+struct P { s: S; }
+fun take(s: S) {}
+fun main() -> i32 {
+	let a = P { s: S { v: 2 } };
+	let b = a.&;
+	take(a.s); //~ E0076
+	b.s.v
+}

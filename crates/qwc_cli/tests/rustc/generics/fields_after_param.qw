@@ -1,0 +1,16 @@
+//@ from: tests/ui/generics/issue-1112.rs
+//@ run
+
+![C] fun exit(code: i32);
+fun check(n: i32, ok: bool) { if !ok { exit(n); } }
+generic<T> { struct X { a: T; b: u8; c: bool; d: u8; e: u16; f: u8; g: u8; } }
+generic<T> {
+	fun bar(x: X<T>) {
+		check(1, x.b == 9 && x.c && x.d == 10 && x.e == 11 && x.f == 12 && x.g == 13);
+	}
+}
+![entry] pub fun main() {
+	bar::<isize>(X::<isize> { a: 12345678, b: 9, c: true, d: 10, e: 11, f: 12, g: 13 });
+	bar::<u8>(X::<u8> { a: 1, b: 9, c: true, d: 10, e: 11, f: 12, g: 13 });
+	exit(0);
+}

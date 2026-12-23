@@ -1,0 +1,11 @@
+//@ from: tests/ui/shadowed/shadowed-lifetime.rs
+//@ check
+
+struct S { v: i32; }
+fun take(s: S) {}
+fun main() -> i32 {
+	let s = S { v: 1 };
+	take(s);
+	let s = S { v: 0 };
+	s.v
+}

@@ -1,0 +1,10 @@
+//@ from: tests/ui/match/match-ill-type2.rs
+
+fun main() -> i32 {
+	let x: i32 = 1;
+	match x {
+		1_i32 => 1,
+		2_u32 => 1, //~ E0016
+		_ => 2,
+	}
+}
