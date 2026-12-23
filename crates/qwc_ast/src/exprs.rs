@@ -193,6 +193,14 @@ pub enum ExprKind {
 		callee: ExprId,
 		args: ExprRng,
 	},
+	/// `|a, b: T| -> R { .. }`; the parameters are `Let`s without a value.
+	Closure {
+		params: ExprRng,
+		ret: Option<TypeId>,
+		body: ExprId,
+		/// `move`: it holds what it uses itself, not references to it.
+		by_move: bool,
+	},
 
 	// Variable
 	Let {

@@ -107,7 +107,7 @@ impl<'a> ExportCollector<'a> {
 
 			let (name_sid, kind) = match it.kind {
 				// Modüller / İsim Alanları
-				ItemKind::NameSpace { .. } => (it.name.unwrap(), ExportKind::NameSpace(id)),
+				ItemKind::NameSpace { .. } => (it.name, ExportKind::NameSpace(id)),
 				ItemKind::GenericNS { rng, .. } => {
 					for sub_id in self.cre.extra_get(rng) {
 						let sub = self.cre.get(sub_id);
@@ -134,7 +134,7 @@ impl<'a> ExportCollector<'a> {
 				}
 
 				ItemKind::Using { kind } => (
-					it.name.unwrap(),
+					it.name,
 					if let Some(generic) = generic {
 						ExportKind::GenericType(generic, kind)
 					} else {
@@ -144,7 +144,7 @@ impl<'a> ExportCollector<'a> {
 
 				ItemKind::Variable { kind, .. } | ItemKind::Function { kind, .. } => {
 					self.add_symbol(id);
-					(it.name.unwrap(), ExportKind::Expr(id, kind))
+					(it.name, ExportKind::Expr(id, kind))
 				}
 
 				ItemKind::Impl { methods, .. } => {
@@ -162,6 +162,10 @@ impl<'a> ExportCollector<'a> {
 			if matches!(it.vis, ItemVis::Private) {
 				continue;
 			}
+			// A closure has no name.
+			let Some(name_sid) = name_sid else {
+				continue;
+			};
 			let name = self.sin.str(name_sid).to_string();
 			current_exports.insert(name, kind);
 		}

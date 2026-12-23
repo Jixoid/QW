@@ -241,7 +241,31 @@ impl<'a> Specialization<'a> {
 		pos: Span,
 	) -> Option<Vec<hir::AnyId>> {
 		let params = Self::params(ctx, generic);
-		let mut binds = vec![None; params.len()];
+		let binds = Self::infer_binds(ctx, sum, generic, values);
+
+		let mut args = vec![];
+		for (param, bind) in izip!(params, binds) {
+			let arg = match (bind, param) {
+				(Some(arg), _) => arg,
+				(None, hir::Thing::DefaultType(_, default)) => {
+					Self::spec_type(ctx, sum, generic, &args, default).to_any()
+				}
+				_ => return None,
+			};
+			args.push(arg);
+		}
+		Self::check_later(ctx, generic, &args, pos);
+		Some(args)
+	}
+
+	/// The arguments of `generic` that the values fix, each given with its parameter type.
+	pub fn infer_binds(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		values: &[(hir::TypeId, hir::ExprId)],
+	) -> Vec<Option<hir::AnyId>> {
+		let mut binds = vec![None; Self::params(ctx, generic).len()];
 
 		// A number takes the type of the other arguments: `max(x, 5)`.
 		let (open, known): (Vec<_>, Vec<_>) = values
@@ -264,20 +288,7 @@ impl<'a> Specialization<'a> {
 		}
 
 		GenericImpl::bind_reqs(ctx, sum, generic, &mut binds);
-
-		let mut args = vec![];
-		for (param, bind) in izip!(params, binds) {
-			let arg = match (bind, param) {
-				(Some(arg), _) => arg,
-				(None, hir::Thing::DefaultType(_, default)) => {
-					Self::spec_type(ctx, sum, generic, &args, default).to_any()
-				}
-				_ => return None,
-			};
-			args.push(arg);
-		}
-		Self::check_later(ctx, generic, &args, pos);
-		Some(args)
+		binds
 	}
 
 	pub fn spec_type(

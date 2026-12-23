@@ -1464,6 +1464,11 @@ impl DumpHandler for DefPath {
 				write!(f, "{}", punct(&format!("<#{key:016x}>")))?;
 			}
 
+			DefPath::Closure { base, idx } => {
+				base.dump(ctx, f, indent)?;
+				write!(f, "{}", punct(&format!("::closure#{idx}")))?;
+			}
+
 			DefPath::AnonymousTuple(rng) => {
 				write!(f, "{}", punct("("))?;
 				let mut first = true;

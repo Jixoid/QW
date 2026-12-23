@@ -1855,3 +1855,28 @@ pub fun cs_main() {
 	);
 	assert!(disasm.contains("OpFAdd"), "{disasm}");
 }
+
+#[test]
+fn spirv_closures() {
+	let env = ShaderTestEnv::new("closures");
+	env.compile_and_validate(
+		r#"
+![compute]
+pub fun cs_main() {
+	let f: fun(i32) -> i32 = |x| x + 1;
+	let _r = f(3);
+}
+"#,
+	);
+	env.compile_err(
+		r#"
+![compute]
+pub fun cs_main() {
+	let n = 3;
+	let f = |x: i32| x + n;
+	let _r = f(3);
+}
+"#,
+		"E0069",
+	);
+}

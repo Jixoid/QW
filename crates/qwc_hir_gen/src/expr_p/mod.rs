@@ -39,6 +39,7 @@ macro_rules! err_bypass {
 
 mod block_p;
 mod cast_p;
+mod closure_p;
 mod coerce_p;
 mod condition_p;
 mod const_p;
@@ -59,6 +60,7 @@ mod try_p;
 mod variant_p;
 
 pub use coerce_p::Coerce;
+pub use closure_p::{ClosureLow, Want};
 pub use variant_p::VariantLow;
 
 
@@ -191,6 +193,22 @@ impl ExprLow {
 			);
 		}
 		Status::Success(())
+	}
+
+	/// `id` as a value of the type `want`: a closure takes its parameters from it.
+	pub fn low_as(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+		want: Option<hir::TypeId>,
+	) -> Status<hir::ExprId> {
+		if ClosureLow::params(ctx, id).is_some()
+			&& let Some(want) = want.and_then(|want| Want::of_fun(ctx, want))
+		{
+			return ClosureLow::low(ctx, fctx, sum, id, Some(want));
+		}
+		Self::low(ctx, fctx, sum, id)
 	}
 
 	/// `id`, which may be a generic function whose arguments are not given.
@@ -384,6 +402,7 @@ impl ExprLow {
 			),
 
 			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
+			Closure { .. } => ClosureLow::low(ctx, fctx, sum, id, None)?,
 			NamedArg { .. } => unreachable!("the parser makes these only among call arguments"),
 			Index { callee, args } => operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?,
 

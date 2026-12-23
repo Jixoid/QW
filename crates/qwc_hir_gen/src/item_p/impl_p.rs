@@ -259,7 +259,7 @@ pub fn low_impl(
 		let ctx = ctx!(lscp, impl_path -> ctx);
 		for (fit, expr, method_item, hir_kind, loc, fctx) in prep_methods {
 			ctx.cmap.self_ty.push(type_ty);
-			let res = ItemLow::finish_fun_field(ctx, sum, fit, expr, method_item, hir_kind, loc, &fctx);
+			let res = ItemLow::finish_fun_field(ctx, sum, fit, expr, method_item, hir_kind, loc, fctx);
 			ctx.cmap.self_ty.pop();
 			res?;
 		}

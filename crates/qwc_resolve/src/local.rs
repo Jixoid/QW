@@ -101,6 +101,20 @@ impl LocalScopeManager {
 		None
 	}
 
+	/// The names that can be used here, each with the local it is.
+	pub fn visible(&self) -> Vec<(Sid, u32)> {
+		let mut found: Vec<(Sid, u32)> = vec![];
+		for (_, scope) in self.scopes.iter().rev() {
+			for (&name, &id) in scope {
+				if !found.iter().any(|&(known, _)| known == name) {
+					found.push((name, id));
+				}
+			}
+		}
+		found.sort_by_key(|&(_, id)| id);
+		found
+	}
+
 	pub fn get_local(&self, id: u32) -> &hir::LocalVar {
 		&self.table.vars[id as usize]
 	}

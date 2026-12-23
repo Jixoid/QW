@@ -13,7 +13,9 @@ use qwc_diagnostic::{
 	CollectOrErrors, Label, Message,
 	Status::{self, Success},
 	Summary,
-	msg::{GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS, RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS},
+	msg::{
+		GENERIC_PARAMETER_X_WITHOUT_DEFAULT_AFTER_DEFAULTS, RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS,
+	},
 	ret_err, send_err,
 };
 use qwc_ast as ast;
@@ -213,7 +215,10 @@ pub fn low_generic(
 			if !is_trait {
 				ret_err!(
 					sum,
-					Message::error(RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS, Label::new_pos(it.pos))
+					Message::error(
+						RECEIVER_PARAMETER_IS_ONLY_FOR_TRAITS,
+						Label::new_pos(it.pos)
+					)
 				);
 			}
 		}
@@ -226,7 +231,11 @@ pub fn low_generic(
 		.extra_get(rng)
 		.filter_map(|id| ItemLow::low(ctx!(lscp -> ctx), sum, id).transpose())
 		.collect_or_errors()?;
-	ids.extend_from_slice(&ctx.cmap.derived_impls[derived..]);
+	ids.extend(
+		ctx.cmap.derived_impls[derived..]
+			.iter()
+			.filter(|id| !ctx.cmap.closures.contains(id)),
+	);
 
 	let rng = ctx.cre.extra(&ids);
 

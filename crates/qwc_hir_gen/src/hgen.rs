@@ -70,6 +70,9 @@ pub struct FunCtx {
 	#[allow(unused)]
 	pub sign_pos: Span,
 	pub loops: RefCell<Vec<LoopCtx>>,
+	/// The generic block the function is written in.
+	pub generic: Option<hir::ItemId>,
+	pub is_closure: bool,
 }
 
 impl FunCtx {
@@ -78,6 +81,8 @@ impl FunCtx {
 			ret_ty: Some(ret_ty),
 			sign_pos,
 			loops: RefCell::new(vec![]),
+			generic: None,
+			is_closure: false,
 		}
 	}
 
@@ -86,6 +91,8 @@ impl FunCtx {
 			ret_ty: None,
 			sign_pos: pos,
 			loops: RefCell::new(vec![]),
+			generic: None,
+			is_closure: false,
 		}
 	}
 }
@@ -164,6 +171,10 @@ pub struct CacheMap {
 	pub(crate) own_args: FxHashMap<hir::ItemId, Vec<hir::AnyId>>,
 	/// Impls built by `![derive]`; they have no source, so `type_impls` does not list them.
 	pub(crate) derived_impls: Vec<hir::ItemId>,
+	/// The impls of the closures among them.
+	pub(crate) closures: FxHashSet<hir::ItemId>,
+	/// The items of the closures written in each generic block and outside of one.
+	pub(crate) closure_items: FxHashMap<Option<hir::ItemId>, Vec<hir::ItemId>>,
 	/// The generic and the template of the generic types bound to `type::` keys.
 	pub(crate) lang_generic: FxHashMap<hir::LangKey, (hir::ItemId, hir::TypeId)>,
 	/// Places read through `Index` or `Deref`, to build again through `IndexMut` or `DerefMut`
@@ -800,6 +811,8 @@ impl<'ast, 'imod> HGen {
 			lang_generic: FxHashMap::default(),
 			imm_places: FxHashMap::default(),
 			generic_headers: FxHashMap::default(),
+			closures: FxHashSet::default(),
+			closure_items: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),
 			item_scopes: FxHashMap::default(),
@@ -872,8 +885,9 @@ impl<'ast, 'imod> HGen {
 			crate::DefaultMethods::low_bodies(ctx, &mut sum);
 			if let Success(Some(root)) = ItemLow::low(ctx, &mut sum, root) {
 				ctx.cre.set_root(root);
+				crate::DefaultMethods::low_bodies(ctx, &mut sum);
+				crate::ClosureLow::attach(ctx, root);
 			}
-			crate::DefaultMethods::low_bodies(ctx, &mut sum);
 		}
 
 		Self::reexports(&mut cre, &cmap, scp);

@@ -256,7 +256,7 @@ impl GenericImpl {
 	}
 
 	/// `ty` with the parameters of `generic` that are known; none if it names another of them.
-	fn with_binds(
+	pub fn with_binds(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		generic: hir::ItemId,

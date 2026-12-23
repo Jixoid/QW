@@ -1199,7 +1199,7 @@ pub fn low_call(
 	args: ast::ExprRng,
 ) -> Status<hir::ExprId> {
 	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee)?;
-	let named = NamedArgs::low(ctx, fctx, sum, args)?;
+	let named = NamedArgs::low(ctx, fctx, sum, callee, args)?;
 	if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind {
 		for id in named.exprs() {
 			err_bypass!(ctx, it.pos, id);
@@ -1798,7 +1798,8 @@ pub fn low_field_create(
 				unreachable!()
 			};
 
-			let mut expr = ExprLow::low(ctx, fctx, sum, expr)?;
+			let want = keys.get(&name.sid()).map(|&(_, ty)| ty);
+			let mut expr = ExprLow::low_as(ctx, fctx, sum, expr, want)?;
 			let expr_ty = ctx.cre.get(expr).ety;
 
 			if let Some(&(idx, field_ty)) = keys.get(&name.sid()) {

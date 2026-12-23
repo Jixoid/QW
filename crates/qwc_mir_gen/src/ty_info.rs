@@ -204,14 +204,24 @@ impl TypeInfo {
 				.extra_get(elems)
 				.all(|e| self.is_copy_inner(cre, deps, e, visiting)),
 
-			TypeKind::Struct(fields) => owner.extra_get(fields).all(|fid| {
-				let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid) else {
-					return true;
-				};
-				self.is_copy_inner(cre, deps, fty, visiting)
-			}),
+			TypeKind::ItemStruct { path, .. }
+				if !krate_of(cre, deps, path.cid())
+					.get(path)
+					.is_closure(|cid| krate_of(cre, deps, cid)) =>
+			{
+				self.copy_paths.contains(&path) && !self.drop_paths.contains(&path)
+			}
 
-			TypeKind::ItemStruct { path, .. } | TypeKind::ItemVariant { path, .. } => {
+			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
+				owner.extra_get(fields).all(|fid| {
+					let hir::Thing::NamedType(_, fty) = *krate_of(cre, deps, fid.cid()).get(fid) else {
+						return true;
+					};
+					self.is_copy_inner(cre, deps, fty, visiting)
+				})
+			}
+
+			TypeKind::ItemVariant { path, .. } => {
 				self.copy_paths.contains(&path) && !self.drop_paths.contains(&path)
 			}
 		}

@@ -94,7 +94,8 @@ impl DefaultMethods {
 			Self::enter(ctx, trait_ty, self_ty);
 			let made = ItemLow::prep_fun_field(ctx, sum, field, it, kind, blok);
 			Self::leave(ctx);
-			let (item, _, loc, fctx) = made?;
+			let (item, _, loc, mut fctx) = made?;
+			fctx.generic = block.or(Some(generic));
 
 			items.push(match block {
 				Some(block) => {
@@ -273,7 +274,7 @@ impl DefaultMethods {
 				body.item,
 				kind,
 				body.loc,
-				&body.fctx,
+				body.fctx,
 			);
 			Self::leave(ctx);
 			traits.push(body.trait_ty);

@@ -312,7 +312,7 @@ impl ItemLow {
 		}
 		ctx.cmap.open_lets.push(id);
 		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
-		let expr = ExprLow::low(ctx, &fctx, sum, expr);
+		let expr = ExprLow::low_as(ctx, &fctx, sum, expr, kind);
 		ctx.cmap.open_lets.pop();
 		let mut expr = expr?;
 
@@ -497,7 +497,10 @@ impl ItemLow {
 				loc.insert(name, kind, false, name_pos);
 			}
 
-			let fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
+			let mut fctx = FunCtx::new_fun(ret, ctx.src.get(kind).pos);
+			if let Some(&around) = ctx.cmap.generic_blocks.get(&id) {
+				fctx.generic = Some(Self::generic_header(ctx, sum, around)?);
+			}
 
 			let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr);
 			ctx.cre.set_locals(item_id, loc.finish());
@@ -678,9 +681,12 @@ impl ItemLow {
 		method_item: hir::ItemId,
 		hir_kind: hir::TypeId,
 		mut loc: qwc_resolve::LocalScopeManager,
-		fctx: &FunCtx,
+		mut fctx: FunCtx,
 	) -> Status<()> {
-		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), fctx, sum, expr);
+		if fctx.generic.is_none() {
+			fctx.generic = ctx.cmap.generic_items.get(&method_item).copied();
+		}
+		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr);
 		ctx.cre.set_locals(method_item, loc.finish());
 		let expr_hir = expr_hir?;
 		let expr_ty = ctx.cre.get(expr_hir).ety;

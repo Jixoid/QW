@@ -842,3 +842,12 @@ async fn deeply_nested_code() {
 		assert!(fx.covers("src/main.qw").await, "{name}");
 	}
 }
+
+#[tokio::test]
+async fn the_variables_around_a_closure() {
+	let src = "fun main() -> i32 { let used = 1; let idle = 2; let f = |arg: i32| { $0 arg + used }; f(1) }\n";
+	let got = complete_in(src, None, 0, "").await.unwrap();
+	for name in ["arg", "used", "idle"] {
+		assert!(got.contains(name), "{name}");
+	}
+}

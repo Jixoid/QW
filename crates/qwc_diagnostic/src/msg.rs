@@ -452,6 +452,22 @@ pub const X_IS_NOT_A_VALUE_HERE: CodedMsg = CodedMsg::new(
 	0x00a9,
 	"the function `{}` can only be called: it is built in, or the target has no function pointers",
 );
+pub const TYPE_OF_CLOSURE_PARAMETER_IS_NOT_KNOWN: CodedMsg = CodedMsg::new(
+	0x00aa,
+	"the type of this parameter is not known here; write it, `|x: T|`",
+);
+pub const CLOSURE_WITH_RET_NEEDS_ITS_TYPE: CodedMsg = CodedMsg::new(
+	0x00ab,
+	"a closure with `ret` has to say what it returns, `|x| -> T { .. }`",
+);
+pub const CLOSURE_USING_X_IS_NOT_A_FUN: CodedMsg = CodedMsg::new(
+	0x00ac,
+	"a closure that uses `{}` of the function around it is not a `fun` value",
+);
+pub const CLOSURE_CANNOT_USE_SELF_HERE: CodedMsg = CodedMsg::new(
+	0x00ad,
+	"a closure in a default method of a generic trait cannot use a value of the type `Self`",
+);
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(

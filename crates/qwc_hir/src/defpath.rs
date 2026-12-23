@@ -11,7 +11,7 @@
 use qwc_serial_macro::{Decode, Encode};
 use qwc_string_interner::Sid;
 
-use crate::{AnyRng, DefPathId, DefPathRng, ItemId, TypeId};
+use crate::{AnyRng, CID, DefPathId, DefPathRng, ItemId, Krate, TypeId};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
@@ -40,4 +40,19 @@ pub enum DefPath {
 		key: u64,
 	},
 	AnonymousTuple(DefPathRng),
+	/// The closure number `idx` of its crate.
+	Closure {
+		base: DefPathId,
+		idx: u32,
+	},
+}
+
+impl DefPath {
+	/// Whether this is the path of a closure or of an instance of one.
+	pub fn is_closure<'a>(mut self, krate: impl Fn(CID) -> &'a Krate) -> bool {
+		while let DefPath::Spec { base, .. } = self {
+			self = *krate(base.cid()).get(base);
+		}
+		matches!(self, DefPath::Closure { .. })
+	}
 }

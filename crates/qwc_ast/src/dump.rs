@@ -1126,6 +1126,31 @@ impl DumpHandler for Expr {
 				write!(f, "{}{}", punct(".:"), ident(name.str(far)))?;
 			}
 
+			ExprKind::Closure {
+				params,
+				ret,
+				body,
+				by_move,
+			} => {
+				if by_move {
+					write!(f, "{} ", "move".red())?;
+				}
+				write!(f, "{}", punct("|"))?;
+				for (at, id) in cre.extra_get(params).enumerate() {
+					if at > 0 {
+						write!(f, ", ")?;
+					}
+					id.dump(cre, sin, far, f, indent)?;
+				}
+				write!(f, "{} ", punct("|"))?;
+				if let Some(ret) = ret {
+					write!(f, "{} ", punct("->"))?;
+					ret.dump(cre, sin, far, f, indent)?;
+					write!(f, " ")?;
+				}
+				body.dump(cre, sin, far, f, indent)?;
+			}
+
 			ExprKind::NamedArg { name, value } => {
 				write!(f, "{}{} ", ident(name.str(far)), punct(":"))?;
 				value.dump(cre, sin, far, f, indent)?;

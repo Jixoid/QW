@@ -35,14 +35,15 @@ pub fn low_return(
 		ret_err!(sum, unknown_label(ctx, label));
 	}
 	let ret_ty = fctx.ret_ty.status().map_err(|| {
-		send_err!(
-			sum,
-			Message::error(RETURN_OUTSIDE_OF_FUNCTION, Label::new_pos(it.pos))
-		)
+		let msg = match fctx.is_closure {
+			true => CLOSURE_WITH_RET_NEEDS_ITS_TYPE,
+			false => RETURN_OUTSIDE_OF_FUNCTION,
+		};
+		send_err!(sum, Message::error(msg, Label::new_pos(it.pos)))
 	})?;
 
 	let val_hir = val
-		.map(|id| ExprLow::low(ctx, fctx, sum, id))
+		.map(|id| ExprLow::low_as(ctx, fctx, sum, id, Some(ret_ty)))
 		.unwrap_or_else(|| const_p::low_unit(ctx, it))?;
 	let val_hir = Coerce::to(ctx, sum, ret_ty, val_hir, ctx.get(val_hir).pos)?;
 	//.add(Label::new(fctx.sign_pos, DEFINED_HERE))

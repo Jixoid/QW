@@ -474,6 +474,11 @@ impl Bounds {
 			| K::Ref { ism: false, .. } => true,
 
 			K::Array(elem, _) | K::Range(elem) => Self::implements(ctx, sum, elem, copy),
+			K::ItemStruct { path, .. } if ctx.get(path).is_closure(|cid| ctx.get_krate(cid)) => {
+				Self::parts(ctx, ty)
+					.into_iter()
+					.all(|part| Self::implements(ctx, sum, part, copy))
+			}
 			K::Struct(..) => Self::parts(ctx, ty)
 				.into_iter()
 				.all(|part| Self::implements(ctx, sum, part, copy)),
@@ -1205,6 +1210,17 @@ impl Bounds {
 			_ => true,
 		};
 		traits.iter().all(same).then_some(first)
+	}
+
+	/// The generic block of the trait `trait_ty`, from the parameters its methods name.
+	pub fn block_of(ctx: &Ctx, trait_ty: hir::TypeId) -> Option<hir::ItemId> {
+		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+			return None;
+		};
+		ctx.extra_get(methods).find_map(|id| match *ctx.get(id) {
+			hir::Thing::NamedType(_, fun) => GenericImpl::generic_in(ctx, fun),
+			_ => None,
+		})
 	}
 
 	/// What `ty` is called with, when all its impls of `Call` agree on it.

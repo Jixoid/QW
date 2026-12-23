@@ -84,6 +84,7 @@ As          <- "as" Spacing
 Unsafe      <- "unsafe" Spacing
 Relaxed     <- "relaxed" Spacing
 Volatile    <- "volatile" Spacing
+Move        <- "move" Spacing
 True        <- "true" Spacing
 False       <- "false" Spacing
 Undef       <- "undef" Spacing
@@ -409,6 +410,11 @@ PrimaryExpr   <- IntegerLiteral
                / '(' Spacing Expression ')' Spacing
                / CodeBlock
                / ControlExpr
+               / Closure
+
+Closure       <- Move? ( "||" / '|' ( ClosureParam ( ',' ClosureParam )* ','? )? '|' ) Spacing
+                 ( "->" Spacing Type CodeBlock / Expression )
+ClosureParam  <- Pattern ( ':' Spacing Type )?
 
 Args          <- Expression ( ',' Spacing Expression )*
 CallArgs      <- CallArg ( ',' Spacing CallArg )*
@@ -417,6 +423,8 @@ NamedArg      <- Identifier ':' Spacing Expression
 ```
 
 Operands, arguments and field initializers are evaluated from left to right, in the order they are written.
+
+A closure reaches as far as its expression does: `|x| x + 1` is one closure. What it is and what it holds is in [`type-system.md`](type-system.md).
 
 A function call takes `CallArgs`: positional arguments first, then `name: value` for named parameters.
 

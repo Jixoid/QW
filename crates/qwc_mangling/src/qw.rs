@@ -57,6 +57,8 @@ fn read(cre: &Krate, deps: &Deps, sin: &StrInterner, id: DefPathId) -> String {
 			format!("_spec_{}_{key:016x}", read(cre, deps, sin, base))
 		}
 
+		DefPath::Closure { base, idx } => format!("{}_closure_{idx}", read(cre, deps, sin, base)),
+
 		DefPath::AnonymousTuple(rng) => {
 			let parts = target_cre
 				.extra_get(rng)

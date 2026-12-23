@@ -191,6 +191,29 @@ let n = apply(add);
 
 Functions of up to eight parameters implement `Call`. What implements it for `&self` also does for `&uniq self` and `self`, and what does for `&uniq self` also for `self`, so a function asks for the least it needs: `self` to call once, `&uniq self` to call something that changes, `&self` otherwise.
 
+### Closures (`|x| x + n`)
+
+A closure is a function written in place that uses the variables around it. Each has a type of its own that implements `Call`.
+
+```qw
+let n = 5;
+let add = |x: i32| x + n;
+let m = add(2);                            // 7
+
+var sum = 0;
+each(items, |x| { sum += x; });            // `x` as `each` calls it
+let neg = |x: i32| -> i32 { if x < 0 { ret x; } -x };
+```
+
+- **Parameters** without a type take it from where the closure is given: a parameter `F: Call(&self, T) -> R` of the called function, once the other arguments fix `T`, or a type `fun(A) -> R`. Elsewhere the type has to be written (`E00aa`). With another number of parameters than it is called with, it is an error (`E000f`).
+- **`ret`** leaves the closure, which then has to say what it returns (`E00ab`).
+- **What it holds** depends on what it does with a variable. One that it reads is borrowed with `&`, or copied if it is a `Copy` value in a `let`; one that it changes is borrowed with `&uniq`; one whose value it takes is moved in. The borrow lasts as long as the closure (`E0075`, `E0076`).
+- **`move |x| ...`** holds every variable it uses itself, so it can outlive them.
+- **Calls:** a closure that only reads implements `Call(&self, ..)`, one that changes something `Call(&uniq self, ..)`, so it has to be in a `var`, and one that gives a value away `Call(self, ..)`: it can be called once.
+- A closure is `Copy` if all it holds is, and drops what it holds.
+- Where a `fun(..)` value is expected, a closure that uses no variables is one; one that does is an error (`E00ac`).
+- In a default method of a generic trait a closure cannot use values of the type `Self` (`E00ad`). In SPIR-V shaders only closures that are `fun(..)` values are available (`E0069`).
+
 ---
 
 ## 4. Pointers & References

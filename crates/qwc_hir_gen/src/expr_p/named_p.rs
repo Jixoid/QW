@@ -19,7 +19,7 @@ use qwc_hir::{self as hir};
 use qwc_ast::{self as ast, Ident};
 
 use super::variant_p::VariantLow;
-use crate::{Ctx, ExprLow, FunCtx, expr_p::Coerce};
+use crate::{ClosureLow, Ctx, ExprLow, FunCtx, Want, expr_p::Coerce};
 
 
 /// The arguments of a call, positional first, then `name: value`.
@@ -28,28 +28,66 @@ pub struct NamedArgs {
 }
 
 impl NamedArgs {
-	pub fn low(ctx: &mut Ctx, fctx: &FunCtx, sum: &mut Summary, args: ast::ExprRng) -> Status<Self> {
+	/// The arguments given to `callee`; its closures come after the others, which may tell what they
+	/// are called with.
+	pub fn low(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		callee: hir::ExprId,
+		args: ast::ExprRng,
+	) -> Status<Self> {
 		let mut out: Vec<(Option<Ident>, hir::ExprId)> = Vec::with_capacity(args.count() as usize);
+		let mut closures = vec![];
 		for id in ctx.src.extra_get(args) {
 			let it = ctx.src.get(id);
-			let arg = match it.kind {
-				ast::ExprKind::NamedArg { name, value } => {
-					(Some(name), ExprLow::low(ctx, fctx, sum, value)?)
-				}
-				_ => {
-					if out.iter().any(|(name, _)| name.is_some()) {
-						ret_err!(
-							sum,
-							Message::error(POSITIONAL_ARGUMENT_AFTER_NAMED, Label::new_pos(it.pos))
-						);
-					}
-					(None, ExprLow::low(ctx, fctx, sum, id)?)
-				}
+			let (name, value) = match it.kind {
+				ast::ExprKind::NamedArg { name, value } => (Some(name), value),
+				_ => (None, id),
 			};
-			out.push(arg);
+			if name.is_none() && out.iter().any(|(name, _)| name.is_some()) {
+				ret_err!(
+					sum,
+					Message::error(POSITIONAL_ARGUMENT_AFTER_NAMED, Label::new_pos(it.pos))
+				);
+			}
+			if ClosureLow::params(ctx, value).is_some() {
+				closures.push((out.len(), value));
+				out.push((name, callee));
+				continue;
+			}
+			out.push((name, ExprLow::low(ctx, fctx, sum, value)?));
 		}
 
-		Success(Self { args: out })
+		let mut this = Self { args: out };
+		let (generic, fn_ty) = match ctx.cre.get(callee).kind {
+			hir::ExprKind::GenericRaw { generic, kind } => (Some(generic), ctx.cre.get(kind).ety),
+			hir::ExprKind::BoundSelfMethod { callee, .. } => (None, ctx.cre.get(callee).ety),
+			hir::ExprKind::BoundIfaceMethod { fn_ty, .. } => (None, fn_ty),
+			_ => (None, ctx.cre.get(callee).ety),
+		};
+		for (nth, &(at, id)) in closures.iter().enumerate() {
+			let param = this.slots(ctx, fn_ty)[at];
+			let param = param.map(|ty| VariantLow::option_inner(ctx, ty).unwrap_or(ty));
+			let want = match (generic, param) {
+				(Some(generic), Some(param)) => {
+					let known: Vec<_> = this
+						.slots(ctx, fn_ty)
+						.into_iter()
+						.enumerate()
+						.filter(|(at, _)| closures[nth..].iter().all(|(late, _)| late != at))
+						.filter_map(|(at, ty)| Some((this.value_param(ctx, at, ty?), this.args[at].1)))
+						.collect();
+					let count = ClosureLow::params(ctx, id).unwrap_or(0);
+					Want::of_param(ctx, generic, param, &known, count)
+				}
+				(None, Some(param)) => Want::of_fun(ctx, param),
+				_ => None,
+			};
+			this.args[at].1 = ClosureLow::low(ctx, fctx, sum, id, want)?;
+		}
+
+		Success(this)
 	}
 
 	pub fn positional(args: Vec<hir::ExprId>) -> Self {
@@ -65,19 +103,34 @@ impl NamedArgs {
 	/// Each argument with the type of its parameter in `fn_ty`; the value of a `?T` parameter with
 	/// `T`.
 	pub fn pairs(&self, ctx: &Ctx, fn_ty: hir::TypeId) -> Vec<(hir::TypeId, hir::ExprId)> {
-		let Some((params, _)) = Self::params(ctx, fn_ty) else {
-			return vec![];
+		self
+			.slots(ctx, fn_ty)
+			.into_iter()
+			.enumerate()
+			.filter_map(|(at, ty)| Some((self.value_param(ctx, at, ty?), self.args[at].1)))
+			.collect()
+	}
+
+	/// The type of the parameter in `fn_ty` that each argument is for.
+	fn slots(&self, ctx: &Ctx, fn_ty: hir::TypeId) -> Vec<Option<hir::TypeId>> {
+		let params = Self::params(ctx, fn_ty).map_or(vec![], |(params, _)| params);
+		let slot = |(at, (name, _)): (usize, &(Option<Ident>, hir::ExprId))| match name {
+			None => params.get(at).map(|&(_, ty)| ty),
+			Some(name) => params
+				.iter()
+				.find(|(param, _)| *param == name.sid())
+				.map(|&(_, ty)| ty),
 		};
-		let param = |(at, &(name, id)): (usize, &(Option<Ident>, hir::ExprId))| {
-			let Some(name) = name else {
-				return Some((params.get(at)?.1, id));
-			};
-			let &(_, ty) = params.iter().find(|(p, _)| *p == name.sid())?;
-			let optional = VariantLow::option_inner(ctx, ctx.cre.get(id).ety).is_some();
-			let inner = VariantLow::option_inner(ctx, ty).filter(|_| !optional);
-			Some((inner.unwrap_or(ty), id))
-		};
-		self.args.iter().enumerate().filter_map(param).collect()
+		self.args.iter().enumerate().map(slot).collect()
+	}
+
+	/// What the argument `at` is a value of, given for a parameter of the type `ty`.
+	fn value_param(&self, ctx: &Ctx, at: usize, ty: hir::TypeId) -> hir::TypeId {
+		let (name, id) = self.args[at];
+		if name.is_none() || VariantLow::option_inner(ctx, ctx.cre.get(id).ety).is_some() {
+			return ty;
+		}
+		VariantLow::option_inner(ctx, ty).unwrap_or(ty)
 	}
 
 	/// The arguments in the order of `fn_ty`'s parameters: a missing `?T` parameter gets `()`, and

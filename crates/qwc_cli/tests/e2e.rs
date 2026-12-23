@@ -12521,3 +12521,668 @@ fun add(x: i32, y: i32) -> i32 { x + y }
 		assert_eq!(env.compile_and_run(src), code, "{src}");
 	}
 }
+
+
+#[test]
+fn e2e_closures() {
+	let env = QwTestEnv::new("closures");
+	for (code, src) in [
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x: i32| x + 1; exit(f(4)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = || 7; exit(f()); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x: i32, y: i32| -> i32 { let z = x * y; z + 1 }; exit(f(4, 2)); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let n = 5; let f = |x: i32| x + n; exit(f(7)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var n = 0; var f = |x: i32| { n += x; }; f(2); f(4); exit(n); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x: i32| -> i32 { if x > 2 { ret 3; } x }; exit(f(8)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+fun ap(f: fun(i32) -> i32) -> i32 { f(5) }
+![entry] pub fun main() { exit(ap(|x| x + 1)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f: fun(i32, i32) -> i32 = |a, b| a * b; exit(f(3, 3)); }
+"#,
+		),
+		(
+			10,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let n = 1; let f = |x: i32| { let g = |y: i32| y + n + x; g(2) }; exit(f(7)); }
+"#,
+		),
+		(
+			10,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var n = 1; { var f = |x: i32| { var g = |y: i32| { n += y + x; }; g(2); }; f(7); } exit(n); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |(a, b): (i32, i32), c: i32| a * b + c; exit(f((2, 3), 1)); }
+"#,
+		),
+		(
+			15,
+			r#"
+![C] fun exit(code: i32);
+fun ap(f: &dyn core::ops::Call(&self, i32) -> i32) -> i32 { f(5) }
+![entry] pub fun main() { let n = 10; let f = |x: i32| x + n; exit(ap(f.& as &dyn core::ops::Call(&self, i32) -> i32)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+struct A { pub v: i32; }
+impl A { fun go(&self) -> i32 { let f = |x: i32| self.v + x; f(4) } }
+![entry] pub fun main() { let a = A { v: 5 }; exit(a.go()); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+struct A { pub v: i32; }
+![entry] pub fun main() { var a = A { v: 5 }; { var f = || { a.v += 1; }; f(); } exit(a.v); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+fun go(v: &uniq i32) { var f = |x: i32| { v.^ += x; }; f(4); f(4); }
+![entry] pub fun main() { var a = 1; go(a.&uniq); exit(a); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let n = 2; let f = |x: i32| match x { 0 => 1, 3 => { n + 3 }, _ => 9 }; exit(f(3)); }
+"#,
+		),
+		(
+			10,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x: i32| { var s = 0; for i in 0..5 { if i > x { break; } s += i; } s }; exit(f(9)); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { exit((|x: i32| x + 1)(2)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |_: i32| 4; exit(f(5)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let x = 1; let f = |x: i32| x + 1; exit(f(5)); }
+"#,
+		),
+		(
+			1,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let n = 3; if (|| n > 2)() { exit(1); } exit(0); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+let F: fun(i32) -> i32 = |x| x + 1;
+![entry] pub fun main() { exit(F(4)); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+struct P { pub a: i32; pub b: i32; }
+![entry] pub fun main() { var p = P { a: 3, b: 4 }; { var f = |x: i32| { p.a = x; p.b += x; }; f(4); } exit(p.a + p.b); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let f = |i: usize| a[i]; exit(f(0) + f(1) + f(2)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var a = [1, 2, 3]; { var f = |i: usize| { a[i] = 4; }; f(0); f(1); } exit(a[0] + a[1] + a[2] - 2); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+struct S { pub a: i32; } impl S { fun get(&self) -> i32 { self.a } fun set(&uniq self, v: i32) { self.a = v; } }
+![entry] pub fun main() { var s = S { a: 1 }; { var f = |v: i32| s.set(v); f(5); } let g = || s.get(); exit(g()); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+fun put(a: &uniq [i32]) { var f = |i: usize, v: i32| { a[i] = v; }; f(0, 3); f(1, 4); }
+![entry] pub fun main() { var a = [0, 0]; put(a.&uniq); exit(a[0] + a[1]); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var n = 0; let f = |x: i32| { n += x; }; f(2); exit(n); }
+"#,
+		),
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var n = 1; let f = || n; n = 5; exit(f()); }
+"#,
+		),
+		(
+			"E00ab",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x: i32| { if x > 2 { ret 3; } x }; exit(f(8)); }
+"#,
+		),
+		(
+			"E00aa",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = |x| x; exit(f(8)); }
+"#,
+		),
+		(
+			"E00ac",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let n = 2; let f: fun(i32) -> i32 = |a| a * n; exit(f(3)); }
+"#,
+		),
+		(
+			"E0027",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { loop { let f = || { break; }; f(); } exit(1); }
+"#,
+		),
+		(
+			"E0075",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var n = 0; var f = || { n += 1; }; var g = || { n += 1; }; f(); g(); exit(n); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_closures_as_arguments() {
+	let env = QwTestEnv::new("closures_as_arguments");
+	for (code, src) in [
+		(
+			11,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun apply(f: F, x: i32) -> i32 { f(x) } }
+![entry] pub fun main() { let n = 1; exit(apply(|x| x + n, 10)); }
+"#,
+		),
+		(
+			20,
+			r#"
+![C] fun exit(code: i32);
+generic<T, U, F> reqs F: core::ops::Call(&self, T) -> U { fun map(x: T, f: F) -> U { f(x) } }
+![entry] pub fun main() { let b = map(10_u8, |x| x as i32 * 2); exit(b); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+generic<T, F> reqs F: core::ops::Call(&self, (T, T)) -> T { fun red(a: T, b: T, f: F) -> T { f(a, b) } }
+![entry] pub fun main() { exit(red(3, 4, |a, b| a + b)); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&uniq self, i32) -> () { fun each(f: F) { var f = f; f(3); f(5); } }
+![entry] pub fun main() { var n = 0; each(|x| { n += x; }); exit(n); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(3) } }
+![entry] pub fun main() { let n = 1; let f = |x: i32| x + n; exit(ap(f) + ap(f)); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+generic<T, F> reqs F: core::ops::Call(&self, T) -> T { fun it(n: i32, x: T, f: F) -> T { var a = x; for i in 0..n { a = f(a); } a } }
+![entry] pub fun main() { exit(it(2, 1, |x| x * 2)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+generic<F> { struct H { pub f: F; } fun mk(f: F) -> H<F> { H::<F> { f: f } } }
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun go(h: H<F>) -> i32 { (h.f)(3) } }
+![entry] pub fun main() { let n = 4; exit(go(mk(|x: i32| x + n))); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, &i32) -> i32 { fun ap(f: F) -> i32 { let v = 5; f(v.&) } }
+![entry] pub fun main() { exit(ap(|x| x.^ + 1)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+generic<T, U, F> reqs F: core::ops::Call(self, T) -> U { fun omap(o: ?T, f: F) -> ?U { match o { core::option::Option::Some(v) => core::option::Option::<U>::Some(f(v)), _ => core::option::Option::<U>::None } } }
+![entry] pub fun main() { let n = 1; let r = omap(core::option::Option::<i32>::Some(5), |x| x + n); match r { core::option::Option::Some(v) => exit(v), _ => exit(0) } }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+generic<F, A, R> reqs F: core::ops::Call(&self, A) -> R { fun ap(a: A, f: F) -> R { f(a) } }
+![entry] pub fun main() { exit(ap((3, 4), |a, b| a + b)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+generic<F, A, R> reqs F: core::ops::Call(&self, A) -> R { fun ap(a: A, f: F) -> R { f(a) } }
+![entry] pub fun main() { exit(ap((3, 4), |t| t.0 + t.1)); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(n: i32, ?f: ?F) -> i32 { match f { core::option::Option::Some(f) => f(n), _ => 0 } } }
+![entry] pub fun main() { exit(ap(4, f: |x| x + 1)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(3) } }
+![entry] pub fun main() { exit(ap(|x| true)); }
+"#,
+		),
+		(
+			"E000f",
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(3) } }
+![entry] pub fun main() { exit(ap(|x, y| x)); }
+"#,
+		),
+		(
+			"E000f",
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(3) } }
+![entry] pub fun main() { exit(ap(|| 1)); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_closures_in_generics() {
+	let env = QwTestEnv::new("closures_in_generics");
+	for (code, src) in [
+		(
+			13,
+			r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: core::ops::Add(self, T) -> T + core::marker::Copy { fun tw(x: T, y: T) -> T { let f = |a: T| a + y; f(x) } }
+![entry] pub fun main() { let a = tw(3_u8, 4_u8); exit(tw(2, 4) + a as i32); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun id(x: T) -> T { let f: fun(T) -> T = |a| a; f(x) } }
+![entry] pub fun main() { exit(id(4)); }
+"#,
+		),
+		(
+			14,
+			r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: core::marker::Copy + core::ops::Add(self, T) -> T { struct Bx { pub v: T; } impl Bx<T> { fun twice(&self) -> T { let f = |x: T| self.v + x; f(self.v) } } }
+![entry] pub fun main() { let b = Bx::<i32> { v: 7 }; exit(b.twice()); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: core::marker::Copy + core::ops::Add(self, T) -> T { fun acc(a: T, b: T) -> T { var s = a; { var f = |x: T| { s = s + x; }; f(b); f(b); } s } }
+![entry] pub fun main() { exit(acc(2, 2)); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(5) } }
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap2(f: F) -> i32 { ap(|x| f(x) + 1) } }
+![entry] pub fun main() { let n = 6; exit(ap2(|x| x + n)); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+trait Tr { fun v(&self) -> i32; fun w(&self) -> i32 { let f = |x: i32| x + self.v(); f(3) } }
+struct A { pub a: i32; } impl A: Tr { fun v(&self) -> i32 { self.a } }
+![entry] pub fun main() { let a = A { a: 5 }; exit(a.w()); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: core::marker::Copy { trait Tr { fun v(&self) -> T; fun w(&self, k: T) -> T { let f = |x: T| k; f(k) } } }
+struct A { pub a: i32; } impl A: Tr<i32> { fun v(&self) -> i32 { self.a } }
+![entry] pub fun main() { let a = A { a: 5 }; exit(a.w(8)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&self, i32) -> i32 { fun ap(f: F) -> i32 { f(3) } }
+generic<T> reqs T: core::marker::Copy { fun g(x: T, f: fun(T) -> i32) -> i32 { ap(|n| f(x) + n) } }
+![entry] pub fun main() { exit(g(5_u8, |v| v as i32 + 1)); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { fun k(x: T) -> i32 { let f = || 4; f() + f() } }
+![entry] pub fun main() { exit(k(5_u8)); }
+"#,
+		),
+		(
+			11,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { pub v: i32; } impl D: core::ops::Drop { fun drop(self) { unsafe { N += self.v; } } }
+generic<T> { fun hold(x: T) { let f = move || { let r = x.&; 1 }; f(); f(); } }
+![entry] pub fun main() { hold(D { v: 11 }); exit(unsafe { N }); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	let src = r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: core::marker::Copy { trait Tr { fun v(&self) -> T; fun w(&self, k: T) -> T { let f = |x: T| self.v(); f(k) } } }
+struct A { pub a: i32; } impl A: Tr<i32> { fun v(&self) -> i32 { self.a } }
+![entry] pub fun main() { let a = A { a: 5 }; exit(a.w(8)); }
+"#;
+	env.check_err(src, "E00ad");
+}
+
+
+#[test]
+fn e2e_what_closures_own() {
+	let env = QwTestEnv::new("what_closures_own");
+	for (code, src) in [
+		(
+			13,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { pub v: i32; } impl D: core::ops::Drop { fun drop(self) { unsafe { N += self.v; } } }
+fun take(d: D) -> i32 { d.v }
+![entry] pub fun main() { let d = D { v: 5 }; let r = { let f = || take(d); f() + 3 }; exit(unsafe { N } + r); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+var N: i32 = 0;
+struct D { pub v: i32; } impl D: core::ops::Drop { fun drop(self) { unsafe { N += self.v; } } }
+fun take(d: D) -> i32 { d.v }
+![entry] pub fun main() { { let d = D { v: 5 }; let f = || take(d); } exit(unsafe { N }); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&uniq self, ()) -> i32 { fun twice(f: F) -> i32 { var f = f; f(); f() } }
+![entry] pub fun main() { var n = 5; let r = twice(move || { n += 2; n }); exit(r); }
+"#,
+		),
+		(
+			14,
+			r#"
+![C] fun exit(code: i32);
+generic<F> reqs F: core::ops::Call(&uniq self, ()) -> i32 { fun twice(f: F) -> i32 { var f = f; f(); f() } }
+![entry] pub fun main() { var n = 5; let r = twice(move || { n += 2; n }); exit(r + n); }
+"#,
+		),
+		(
+			10,
+			r#"
+![C] fun exit(code: i32);
+struct D { pub v: i32; }
+![entry] pub fun main() { let d = D { v: 5 }; let f = move || d.v; exit(f() + f()); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = { var k = 3; k += 1; move || k }; exit(f()); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+fun go(v: &uniq i32) { var f = move |x: i32| { v.^ += x; }; f(3); f(3); }
+![entry] pub fun main() { var a = 1; go(a.&uniq); exit(a); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = move || 3; exit(f()); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+struct D { pub v: i32; }
+fun take(d: D) -> i32 { d.v }
+![entry] pub fun main() { let d = D { v: 5 }; let f = || take(d); f(); exit(f()); }
+"#,
+		),
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+struct D { pub v: i32; }
+fun take(d: D) -> i32 { d.v }
+![entry] pub fun main() { let d = D { v: 5 }; let f = || take(d); exit(f() + d.v); }
+"#,
+		),
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+struct D { pub v: i32; }
+fun take(d: D) -> i32 { d.v }
+generic<F> reqs F: core::ops::Call(&self, ()) -> i32 { fun ap(f: F) -> i32 { f() } }
+![entry] pub fun main() { let d = D { v: 5 }; exit(ap(|| take(d))); }
+"#,
+		),
+		(
+			"E007e",
+			r#"
+![C] fun exit(code: i32);
+struct R { pub r: &i32; }
+![entry] pub fun main() { let v = 0; var f = || 1; let g = { let k = 3; let r = k.&; || r.^ }; exit(g()); }
+"#,
+		),
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+struct D { pub v: i32; }
+![entry] pub fun main() { let d = D { v: 5 }; let f = move || d.v; exit(f() + d.v); }
+"#,
+		),
+		(
+			"E007e",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let f = { var k = 3; k += 1; || k }; exit(f()); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_closures_cross_crate() {
+	let env = QwTestEnv::new("closures_cross_crate");
+	let lib = r#"
+use core::ops::*;
+use core::marker::Copy;
+generic<T, F> reqs T: Copy, F: Call(&self, T) -> T {
+	pub fun twice(x: T, f: F) -> T { let g = |y: T| f(f(y)); g(x) }
+}
+generic<T> reqs T: Copy + Add(self, T) -> T {
+	pub struct Acc { pub sum: T; }
+	impl Acc<T> { pub fun put(&uniq self, x: T) { var add = |y: T| { self.sum = self.sum + y; }; add(x); add(x); } }
+	pub fun double(x: T) -> T { let f: fun(T) -> T = |y| y + y; f(x) }
+}
+pub fun seven() -> i32 { let n = 3; let f = |x: i32| x + n; f(4) }
+"#;
+	let app = r#"
+use lib::*;
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	let n = 2;
+	var a = Acc::<i32> { sum: 1 };
+	a.put(3);
+	if a.sum != 7 { exit(1); }
+	if twice(1, |x| x * 10 + n) != 122 { exit(2); }
+	if double(4_u8) != 8 { exit(3); }
+	if seven() != 7 { exit(4); }
+	exit(42);
+}
+"#;
+	assert_eq!(env.run_with_lib(lib, app), 42);
+}

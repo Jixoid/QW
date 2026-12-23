@@ -32,6 +32,7 @@ impl Mangler for ManglerBare {
 			DefPath::Spec { base, key, .. } => {
 				format!("{}_{key:016x}", Self::generate(cre, deps, sin, base))
 			}
+			DefPath::Closure { idx, .. } => format!("closure_{idx}"),
 			DefPath::AnonymousTuple(..) => String::from("tuple"),
 		}
 	}

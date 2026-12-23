@@ -20,6 +20,7 @@ use qwc_lexer::WK;
 use crate::{expr_p::helper::BinOp, parse::Ctx};
 
 mod block_p;
+mod closure_p;
 mod condition_p;
 mod helper;
 mod literal_p;
@@ -107,6 +108,9 @@ impl ExprParser {
 			// Condition
 			WK::If => condition_p::pre_if(ctx)?,
 			WK::Match => condition_p::pre_match(ctx)?,
+
+			// Closure
+			WK::Pipe | WK::Pipe2 | WK::Move => closure_p::pre_closure(ctx, rest)?,
 
 			// Operator
 			WK::Sub | WK::Add | WK::Bang => operator_p::pre_unary(ctx, rest)?,

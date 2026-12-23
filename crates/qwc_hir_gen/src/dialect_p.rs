@@ -147,6 +147,7 @@ impl DialectCheck<'_> {
 		match *self.krate(path.cid()).get(path) {
 			hir::DefPath::Root(name) | hir::DefPath::Path { name, .. } => self.sin.str(name).to_string(),
 			hir::DefPath::Spec { base, .. } | hir::DefPath::Impl { base, .. } => self.path_name(base),
+			hir::DefPath::Closure { .. } => "<closure>".to_string(),
 			hir::DefPath::AnonymousTuple(..) => "<tuple>".to_string(),
 		}
 	}

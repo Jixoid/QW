@@ -223,6 +223,7 @@ pub enum WK {
 	Unsafe,
 	Relaxed,
 	Volatile,
+	Move,
 	True,
 	False,
 	Undef,

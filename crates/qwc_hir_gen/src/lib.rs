@@ -36,7 +36,7 @@ use bounds::{Bounds, ReqCheck};
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{LangVariant, TypeLow, TypeMatch},
-	expr_p::{ExprLow, VariantLow},
+	expr_p::{ClosureLow, ExprLow, VariantLow, Want},
 	item_p::{DefaultBody, DefaultMethods, Derive, ItemLow},
 	infer_p::{Infer, OpUse},
 };

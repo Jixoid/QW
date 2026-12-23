@@ -66,6 +66,7 @@ impl AnalysisState {
 					path = base;
 				}
 				hir::DefPath::Impl { base, .. } | hir::DefPath::Spec { base, .. } => path = base,
+				hir::DefPath::Closure { base, .. } => path = base,
 				hir::DefPath::AnonymousTuple(_) => break,
 			}
 		}
