@@ -212,7 +212,11 @@ fn lower_fn(
 			..
 		} => (
 			(self_kind.is_some() as u32) + (fn_ty_owner.extra_get(args).count() as u32),
-			extract_return_lifetime(cre, deps, ret),
+			if cre.get(item_id).attr.contains(ItemAttr::ReturnsHeld) {
+				hir::Lifetime::Held
+			} else {
+				extract_return_lifetime(cre, deps, ret)
+			},
 		),
 		_ => (0, hir::Lifetime::Elided),
 	};
@@ -599,14 +603,22 @@ fn extract_return_lifetime(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) 
 }
 
 fn callee_ret_lifetime(cre: &hir::Krate, deps: &hir::Deps, callee: ExprId) -> hir::Lifetime {
-	let fn_ty = match cre.get(callee).kind {
-		ExprKind::BoundSelfMethod {
-			callee: inner_callee,
-			..
-		} => cre.get(inner_callee).ety,
-		_ => cre.get(callee).ety,
+	let callee = match cre.get(callee).kind {
+		ExprKind::BoundSelfMethod { callee, .. } => callee,
+		_ => callee,
 	};
-	match ty_kind(cre, deps, fn_ty) {
+	let held = match cre.get(callee).kind {
+		ExprKind::GlobalRef(item) => krate_of(cre, deps, item.cid())
+			.get(item)
+			.attr
+			.contains(ItemAttr::ReturnsHeld),
+		ExprKind::TraitMethod { held, .. } => held,
+		_ => false,
+	};
+	if held {
+		return hir::Lifetime::Held;
+	}
+	match ty_kind(cre, deps, cre.get(callee).ety) {
 		TypeKind::Fun { ret, .. } => extract_return_lifetime(cre, deps, ret),
 		_ => hir::Lifetime::Elided,
 	}
@@ -1368,6 +1380,7 @@ fn lower_expr(
 		| ExprKind::IntToFloatCast(x)
 		| ExprKind::FloatToIntCast(x)
 		| ExprKind::CastToIfaceRef { ref_of_expr: x, .. }
+		| ExprKind::CastToSlice(x)
 		| ExprKind::CastToTrait { expr: x, .. }
 		| ExprKind::CastToPtr { expr: x } => {
 			let op = lower_expr(cre, deps, ty_info, bld, x);

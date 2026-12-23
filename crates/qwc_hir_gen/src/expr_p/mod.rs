@@ -38,6 +38,7 @@ macro_rules! err_bypass {
 
 mod block_p;
 mod cast_p;
+mod coerce_p;
 mod condition_p;
 mod const_p;
 mod helper;
@@ -56,6 +57,7 @@ mod spec_p;
 mod try_p;
 mod variant_p;
 
+pub use coerce_p::Coerce;
 pub use variant_p::VariantLow;
 
 

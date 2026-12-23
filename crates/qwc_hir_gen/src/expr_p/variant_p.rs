@@ -12,7 +12,7 @@ use qwc_diagnostic::{Label, Message, Span, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 
 use super::named_p::NamedArgs;
-use crate::{Ctx, TypeMatch};
+use crate::{Ctx, expr_p::Coerce};
 
 
 /// Values of variant types.
@@ -133,7 +133,7 @@ impl VariantLow {
 	) -> Status<hir::ExprId> {
 		let ty = ctx.cre.get(ctor).ety;
 		let payload_ty = Self::payload(ctx, ty, case);
-		let args = named.order(ctx, sum, ty, pos)?;
+		let mut args = named.order(ctx, sum, ty, pos)?;
 
 		let fields: Vec<hir::TypeId> = match ctx.get(payload_ty).kind {
 			hir::TypeKind::Tuple(rng) => ctx.get_krate(payload_ty.cid()).extra_get(rng).collect(),
@@ -149,9 +149,8 @@ impl VariantLow {
 				)
 			);
 		}
-		for (&field, &arg) in fields.iter().zip(&args) {
-			let (arg_ty, arg_pos) = (ctx.cre.get(arg).ety, ctx.cre.get(arg).pos);
-			TypeMatch::matches(ctx, sum, field, arg_ty, arg_pos, None)?;
+		for (&field, arg) in fields.iter().zip(&mut args) {
+			*arg = Coerce::to(ctx, sum, field, *arg, ctx.cre.get(*arg).pos)?;
 		}
 
 		let payload = if let [arg] = args[..]

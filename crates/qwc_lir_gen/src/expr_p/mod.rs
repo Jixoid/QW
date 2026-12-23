@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use qwc_comptime::{Evaluator, GetConst};
 use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
@@ -32,6 +33,47 @@ mod route_p;
 pub struct ExprLow;
 
 impl ExprLow {
+	/// A reference to the `len` elements from `ptr` on.
+	pub fn slice(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		ptr: Value,
+		len: Value,
+	) -> Status<Value> {
+		let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
+		let fields = [
+			(ctx.tin.ty_ptr(ctx.cre, sum, 0)?, ptr),
+			(ctx.tin.ty_arch_uint(), len),
+		];
+		let slot = bbld.build_alloca(fatptr);
+		for (idx, (kind, val)) in fields.into_iter().enumerate() {
+			let field = bbld
+				.emit(mir::Expr::Gep {
+					target: slot,
+					kind: fatptr,
+					idx: idx as u32,
+				})
+				.unwrap();
+			bbld.build_store(field.into(), kind, val);
+		}
+		Success(bbld.build_load(slot, fatptr))
+	}
+
+	/// The length of the array the reference type `ty` refers to.
+	pub fn array_len(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Value> {
+		let hir::TypeKind::Ref { kind, .. } = ctx.get(ty).kind else {
+			unreachable!()
+		};
+		let hir::TypeKind::Array(_, len) = ctx.get(kind).kind else {
+			unreachable!()
+		};
+		let len = Evaluator::new(ctx.src, ctx.deps)
+			.eval(sum, len)?
+			.get_u64(sum)?;
+		Success(crate::mir_body::arch_uint_const(ctx, len))
+	}
+
 	pub fn low(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -218,27 +260,7 @@ impl ExprLow {
 			SliceFromRaw { ptr, len } => {
 				let ptr_val = ExprLow::low(ctx, sum, bbld, ptr)?.unwrap();
 				let len_val = ExprLow::low(ctx, sum, bbld, len)?.unwrap();
-				let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
-				let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-				let arch_uint = ctx.tin.ty_arch_uint();
-				let slot = bbld.build_alloca(fatptr);
-				let f0 = bbld
-					.emit(mir::Expr::Gep {
-						target: slot,
-						kind: fatptr,
-						idx: 0,
-					})
-					.unwrap();
-				bbld.build_store(f0.into(), ptr_ty, ptr_val);
-				let f1 = bbld
-					.emit(mir::Expr::Gep {
-						target: slot,
-						kind: fatptr,
-						idx: 1,
-					})
-					.unwrap();
-				bbld.build_store(f1.into(), arch_uint, len_val);
-				Some(bbld.build_load(slot, fatptr))
+				Some(Self::slice(ctx, sum, bbld, ptr_val, len_val)?)
 			}
 
 			// Field
@@ -452,6 +474,11 @@ impl ExprLow {
 				ref_of_type,
 				target_iface,
 			)?),
+			CastToSlice(expr) => {
+				let ptr = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
+				let len = Self::array_len(ctx, sum, ctx.src.get(expr).ety)?;
+				Some(Self::slice(ctx, sum, bbld, ptr, len)?)
+			}
 			CastToTrait { expr, target_trait } => {
 				cast_p::low_cast_to_trait(ctx, sum, bbld, expr, target_trait)?
 			}
@@ -692,7 +719,11 @@ impl ExprLow {
 	}
 
 	// MemRef
-	pub(crate) fn low_global_ref(ctx: &mut Ctx, sum: &mut Summary, item: hir::ItemId) -> Status<Value> {
+	pub(crate) fn low_global_ref(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		item: hir::ItemId,
+	) -> Status<Value> {
 		let item = SymbLow::low(ctx, sum, item)?.unwrap();
 
 
@@ -937,9 +968,7 @@ impl ExprLow {
 			id = match it.kind {
 				hir::ExprKind::Deref(_, true) => return true,
 				hir::ExprKind::Deref(inner, false) => inner,
-				hir::ExprKind::Index {
-					volatile: true, ..
-				} => return true,
+				hir::ExprKind::Index { volatile: true, .. } => return true,
 				hir::ExprKind::Field { target, .. } | hir::ExprKind::Index { target, .. } => target,
 				_ => return false,
 			};

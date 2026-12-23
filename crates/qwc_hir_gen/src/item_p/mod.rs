@@ -12,7 +12,7 @@ use qwc_diagnostic::{Label, Message, Status, StatusApi, Summary, msg::*, ret_err
 use qwc_ast::{self as ast, Attribute};
 use qwc_hir::{self as hir, ItemAttr, PushOkApi};
 
-use crate::{Ctx, ExprLow, HiddenSpace, TypeLow, TypeMatch, ctx, FunCtx};
+use crate::{Ctx, ExprLow, HiddenSpace, TypeLow, ctx, FunCtx, expr_p::Coerce};
 
 mod derive_p;
 mod impl_p;
@@ -298,13 +298,13 @@ impl ItemLow {
 		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
 		let expr = ExprLow::low(ctx, &fctx, sum, expr);
 		ctx.cmap.open_lets.pop();
-		let expr = expr?;
+		let mut expr = expr?;
 
 		let expr_ty = ctx.cre.get(expr).ety;
 
 
 		let kind = if let Some(kind) = kind {
-			TypeMatch::matches(ctx, sum, kind, expr_ty, it.pos, None)?;
+			expr = Coerce::to(ctx, sum, kind, expr, it.pos)?;
 			kind
 		} else {
 			expr_ty
@@ -511,7 +511,7 @@ impl ItemLow {
 				ret
 			};
 
-			TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
+			let expr_hir = Coerce::to(ctx, sum, ret, expr_hir, it.pos)?;
 
 			// Post
 			ctx.cre.get_mut(item_id).kind = hir::ItemKind::Function {
@@ -694,7 +694,7 @@ impl ItemLow {
 			ret
 		};
 
-		TypeMatch::matches(ctx, sum, ret, expr_ty, it.pos, None)?;
+		let expr_hir = Coerce::to(ctx, sum, ret, expr_hir, it.pos)?;
 
 		if let hir::ItemKind::Function {
 			expr: ref mut e, ..

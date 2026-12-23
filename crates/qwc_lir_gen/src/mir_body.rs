@@ -605,7 +605,7 @@ fn emit_drop_place(
 	Success(())
 }
 
-fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
+pub(crate) fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
 	let bits = match ctx.cre.get(ctx.tin.ty_arch_uint()).layout.size() {
 		Some(4) => 32,
 		_ => 64,
@@ -947,6 +947,18 @@ fn eval_rvalue(
 		hmir::Rvalue::Use(op) => eval_operand(ctx, sum, fbld, local_hir_tys, op),
 
 		hmir::Rvalue::Ref { place, .. } => {
+			// `&s.^` of a slice is `s`, with its length.
+			if let [base @ .., hmir::Projection::Deref] = &place.proj[..]
+				&& let ty = place_hir_ty(ctx, local_hir_tys, place)
+				&& matches!(
+					ctx.get(ty).kind,
+					hir::TypeKind::Slice(_) | hir::TypeKind::Str
+				) {
+				let mut whole = place.clone();
+				whole.proj.truncate(base.len());
+				let op = hmir::Operand::Copy(whole);
+				return eval_operand(ctx, sum, fbld, local_hir_tys, &op);
+			}
 			let (ptr, _) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
 			Success(Some(ptr))
 		}
@@ -1452,29 +1464,7 @@ fn eval_binary(
 			.unwrap();
 			Success(Some(res.into()))
 		}
-		hir::ExprKind::SliceFromRaw { .. } => {
-			let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
-			let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-			let arch_uint = ctx.tin.ty_arch_uint();
-			let slot = fbld.build_alloca(fatptr);
-			let f0 = fbld
-				.emit(lir::Expr::Gep {
-					target: slot,
-					kind: fatptr,
-					idx: 0,
-				})
-				.unwrap();
-			fbld.build_store(f0.into(), ptr_ty, lhs);
-			let f1 = fbld
-				.emit(lir::Expr::Gep {
-					target: slot,
-					kind: fatptr,
-					idx: 1,
-				})
-				.unwrap();
-			fbld.build_store(f1.into(), arch_uint, rhs);
-			Success(Some(fbld.build_load(slot, fatptr)))
-		}
+		hir::ExprKind::SliceFromRaw { .. } => Success(Some(ExprLow::slice(ctx, sum, fbld, lhs, rhs)?)),
 		other => unreachable!("unexpected MIR Binary expr: {other:?}"),
 	}
 }
@@ -1584,6 +1574,10 @@ fn eval_cast(
 				.unwrap();
 			fbld.build_store(f1.into(), ptr_ty, vmt);
 			Success(Some(fbld.build_load(slot, fatptr)))
+		}
+		hir::ExprKind::CastToSlice(_) => {
+			let len = ExprLow::array_len(ctx, sum, src_hir_ty)?;
+			Success(Some(ExprLow::slice(ctx, sum, fbld, val.unwrap(), len)?))
 		}
 		hir::ExprKind::CastToTrait { .. } => Success(val),
 		hir::ExprKind::CastToPtr { .. } => {

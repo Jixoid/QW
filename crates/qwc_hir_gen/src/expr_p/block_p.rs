@@ -13,7 +13,7 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
 use super::let_p::LetPattern;
-use crate::{Ctx, ExprLow, TypeLow, TypeMatch, FunCtx};
+use crate::{Ctx, ExprLow, TypeLow, FunCtx, expr_p::Coerce};
 
 
 // Block
@@ -148,7 +148,7 @@ pub fn low_let(
 			)
 		);
 	};
-	let init_hir = ExprLow::low(ctx, fctx, sum, init)?;
+	let mut init_hir = ExprLow::low(ctx, fctx, sum, init)?;
 	let init_ty = ctx.cre.get(init_hir).ety;
 
 	let (kind, pos) = if let Some(kind) = kind {
@@ -157,7 +157,7 @@ pub fn low_let(
 		let kind_ty = TypeLow::low(ctx, sum, kind)?;
 
 		if init_ty != kind_ty {
-			TypeMatch::matches(ctx, sum, kind_ty, init_ty, ctx.get(init_hir).pos, None)?;
+			init_hir = Coerce::to(ctx, sum, kind_ty, init_hir, ctx.get(init_hir).pos)?;
 		}
 
 		(kind_ty, kind_pos)

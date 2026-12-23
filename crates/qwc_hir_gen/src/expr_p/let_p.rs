@@ -86,6 +86,24 @@ impl LetPattern {
 		Success(this.lets)
 	}
 
+	/// The statements that bind the names to the parts of what is at `place`.
+	pub fn of_place(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		patt: ast::PattId,
+		place: &Place,
+		ty: hir::TypeId,
+		pos: Span,
+	) -> Status<Vec<hir::ExprId>> {
+		let mut this = Self {
+			ism: false,
+			pos,
+			lets: vec![],
+		};
+		this.bind(ctx, sum, patt, place, ty)?;
+		Success(this.lets)
+	}
+
 	fn bind(
 		&mut self,
 		ctx: &mut Ctx,

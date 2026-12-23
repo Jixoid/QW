@@ -10667,3 +10667,437 @@ fun u(q: Q) -> i32 { q.a.v }
 		assert_eq!(env.compile_and_run(src), code, "{src}");
 	}
 }
+
+
+#[test]
+fn e2e_slices_of_arrays() {
+	let env = QwTestEnv::new("slices_of_arrays");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+fun sum(a: &[i32]) -> i32 { var n = 0; for x in a { n += x.^; } n }
+![entry] pub fun main() { let a = [1, 2, 3]; exit(sum(a.&) - 6 + sum([4, 5].&) - 9); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+fun whole(a: &[u8; 4]) -> &[u8] { a }
+fun early(a: &[u8; 4], b: bool) -> &[u8] { if b { ret a; } a[1..3].& }
+![entry] pub fun main() { let a: [u8; 4] = [1, 2, 3, 4]; let s: &[u8] = a.&; exit((whole(a.&).len() + s.len() + early(a.&, false).len() + early(a.&, true).len()) as i32 - 14); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+fun inc(a: &uniq [i32]) { for x in a { x.^ += 1; } }
+![entry] pub fun main() { var a = [1, 2, 3]; inc(a.&uniq); let r = a.&uniq; inc(r); exit(a[0] + a[1] + a[2] - 3); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	var a = [1, 2, 3, 4, 5];
+	let s = a[1..4].&;
+	if s.len() != 3 || s[0] != 2 || s[2] != 4 { exit(1); }
+	let t = s[1..3].&;
+	if t.len() != 2 || t[0] != 3 { exit(2); }
+	if a[5..5].&.len() != 0 { exit(3); }
+	a[1..3].&uniq[0] = 9;
+	if a[1] != 9 { exit(4); }
+	let n = 2 as usize;
+	exit(a[n..a.len()].&.len() as i32 - 3);
+}
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; if a.len() != 3 { exit(1); } let r = a.&; if r.slice_from(1).len() != 2 { exit(2); } exit(a.slice_from(2)[0] - 3); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::marker::Copy;
+generic<T> reqs T: Copy { fun first(a: &[T]) -> T { a[0] } }
+generic<T; N: usize> reqs T: Copy { fun f2(a: &[T; N]) -> T { first::<T>(a) } }
+![entry] pub fun main() { let a = [7, 8]; exit(first::<i32>(a.&) + f2::<i32, 2>(a.&) - 14); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+struct S { a: &[i32]; }
+![entry] pub fun main() { let a = [7, 8]; let s = S { a: a.& }; var t: &[i32] = a.&; let l = [1, 2, 3]; t = l.&; exit(s.a.len() as i32 + t.len() as i32 - 5); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+fun f(a: ?&[i32]) -> i32 { match a { Some(a) => a[1], None => 0 } }
+![entry] pub fun main() { let a = [7, 8]; exit(f(Option::<&[i32]>::Some(a.&)) - 8); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a: [i32; 0] = []; var n = 0; for x in a.& { n += 1; } exit(n); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for src in [
+		r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let n = 4 as usize; exit(a[1..n].&.len() as i32); }
+"#,
+		r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let n = 2 as usize; exit(a[n..1].&.len() as i32); }
+"#,
+	] {
+		let code = env.compile_and_status(src).code();
+		assert!(code.is_none_or(|code| code < 0), "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var a = [1, 2, 3]; let s: &[i32] = a.&; a[0] = 2; exit(s[0]); }
+"#,
+		),
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var a = [1, 2, 3]; let s = a[0..2].&; a[0] = 2; exit(s[0]); }
+"#,
+		),
+		(
+			"E0077",
+			r#"
+![C] fun exit(code: i32);
+fun f() -> &[i32] { let a = [1, 2, 3]; a.& }
+![entry] pub fun main() { exit(f()[0]); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: &uniq [i32]) {}
+![entry] pub fun main() { let a = [1, 2, 3]; f(a.&); exit(0); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+fun f(a: &[u8]) {}
+![entry] pub fun main() { let a: [i32; 2] = [1, 2]; f(a.&); exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_slices_of_places() {
+	let env = QwTestEnv::new("slices_of_places");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let z = [[1, 2, 3], [3, 4, 5]]; exit(z[1][1..3].&[0] - 4); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+fun put(a: &uniq [u8], at: usize, b: u8) { a[at] = b; }
+![entry] pub fun main() { var a: [u8; 4] = [0; 4]; put(a.&uniq, 2, 7); put(a[1..4].&uniq, 2, 8); exit(a[2] as i32 + a[3] as i32 - 15); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+fun f(s: &str) -> i32 { match s { "one" => 1, "two" => 2, _ => 0 } }
+![entry] pub fun main() { exit(f("one") + f("two") * 10 + f("x") - 21); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+struct B { d: [i32; 3]; }
+impl B { fun all(&self) -> &[i32] { self.d.& } fun part(&self) -> &[i32] { self.d[1..3].& } fun m(&uniq self) -> &uniq [i32] { self.d.&uniq } }
+![entry] pub fun main() { var b = B { d: [1, 2, 3] }; b.m()[0] = 5; exit(b.all()[0] + b.part()[1] - 8); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let r = 0..2; let b = a[r].&; exit(0); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let b = a["x"]; exit(0); }
+"#,
+		),
+		(
+			"E0009",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let b = a[0..1].&uniq; exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_equal_strings_and_slices() {
+	let env = QwTestEnv::new("equal_strings_and_slices");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	let a = "abc"; let b = "abd";
+	if a == b { exit(1); }
+	if a != "abc" { exit(2); }
+	if "ab" == "abc" { exit(3); }
+	if "" != "" { exit(4); }
+	exit(0);
+}
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3, 1, 2]; if a[0..2].& != a[3..5].& { exit(1); } if a[0..2].& == a[1..3].& { exit(2); } exit(0); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_for_over_references() {
+	let env = QwTestEnv::new("for_over_references");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	var a = [1, 2, 3]; var n = 0;
+	for x in a.& { n += x.^; }
+	for x in a.&uniq { x.^ *= 2; }
+	for x in a[0..2].& { n += x.^; }
+	exit(n - 12);
+}
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+struct D { n: &uniq i32; }
+impl D: core::ops::Drop { fun drop(self) { self.n.^ += 1; } }
+![entry] pub fun main() { var n = 0; var m = 0; { let a = [D { n: n.&uniq }, D { n: m.&uniq }]; for d in a.& { } } exit(n + m - 2); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; for x in a { exit(x); } exit(0); }
+"#,
+		),
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { var a = [1, 2, 3]; for x in a.& { a[0] = x.^; } exit(0); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_iterators_and_borrows() {
+	let env = QwTestEnv::new("iterators_and_borrows");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct D { n: ^mut i32; }
+impl D: core::ops::Drop { fun drop(self) { unsafe { self.n.^ += 1; } } }
+struct It { n: ^mut i32; k: i32; }
+impl It: core::iter::Iterator { type Item = (D, D); fun next(&uniq self) -> ?(D, D) { self.k += 1; if self.k > 2 { ret Option::<(D, D)>::None; } Option::<(D, D)>::Some(D { n: self.n }, D { n: self.n }) } }
+![entry] pub fun main() { var n = 0; let p = unsafe { n.&uniq as ^mut i32 };
+	let a = It { n: p, k: 0 }; for _ in a {} if n != 4 { exit(1); }
+	let b = It { n: p, k: 0 }; for x in b {} if n != 8 { exit(2); }
+	let c = It { n: p, k: 0 }; for (x, _) in c {} if n != 12 { exit(3); }
+	let d = It { n: p, k: 0 }; for (x, y) in d { break; } if n != 14 { exit(4); }
+	exit(0); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1.5, 2.5]; var s = 0.0; for x in a.& { s += x.^; } if s != 4.0 { exit(1); } let z = [[1, 2], [3, 4]]; var n = 0; for r in z.& { for x in r { n += x.^; } } exit(n - 10); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let z = [[1, 2], [3, 4]]; var n = 0; for r in z.& { let s: &[i32; 2] = r; for x in s { n += x.^; } } exit(n - 10); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+![entry] pub fun main() { let z = [[1, 2], [3, 4]]; var n = 0; var it = z.&.into_iter(); loop { match it.next() { Some(r) => { for x in r { n += x.^; } }, None => { break; } } } exit(n - 10); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+![entry] pub fun main() { let z = [1, 2, 3]; var it = z.&.into_iter(); let a = it.next(); let b = it.next(); match a { Some(x) => match b { Some(y) => exit(x.^ + y.^ - 3), None => exit(1) }, None => exit(2) } }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*; use core::iter::*;
+struct It { v: &i32; k: i32; }
+impl It: Iterator { type Item = &i32; fun next(&uniq self) -> ?&i32 { self.k += 1; if self.k > 2 { ret Option::<&i32>::None; } Option::<&i32>::Some(self.v.^.&) } }
+generic<I> reqs I: Iterator { fun count(it: &uniq I) -> i32 { var n = 0; loop { match it.next() { Some(_) => { n += 1; }, None => { break; } } } n } }
+![entry] pub fun main() { let v = 4; var it = It { v: v.&, k: 0 }; exit(count::<It>(it.&uniq) - 2); }
+"#,
+		),
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+struct N { v: i32; kids: &[N]; }
+fun sum(n: &N) -> i32 { var s = n.v; for k in n.kids { s += sum(k); for j in k.kids { s += j.v; } } s }
+![entry] pub fun main() { let l = [N { v: 3, kids: [].& }]; let m = [N { v: 2, kids: l.& }]; let r = N { v: 1, kids: m.& }; exit(sum(r.&) - 9); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E00a4",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct It { v: i32; }
+impl It: core::iter::Iterator { type Item = &i32; fun next(&uniq self) -> ?&i32 { Option::<&i32>::Some(self.v.&) } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E00a4",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct It { p: &uniq i32; }
+impl It: core::iter::Iterator { type Item = &uniq i32; fun next(&uniq self) -> ?&uniq i32 { Option::<&uniq i32>::Some(self.p.^.&uniq) } }
+![entry] pub fun main() { exit(0); }
+"#,
+		),
+		(
+			"E0076",
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+![entry] pub fun main() { var z = [1, 2, 3]; var it = z.&.into_iter(); let a = it.next(); z[0] = 5; match a { Some(x) => exit(x.^), None => exit(2) } }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_numbers_written_through_references() {
+	let env = QwTestEnv::new("numbers_written_through_references");
+	for (code, src) in [
+		(
+			0,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+struct It { p: &uniq i32; k: i32; }
+impl It { fun next(&uniq self) -> ?&uniq i32 { self.k += 1; if self.k > 3 { ret Option::<&uniq i32>::None; } Option::<&uniq i32>::Some(self.p.^.&uniq) } }
+![entry] pub fun main() { var n = 0; var it = It { p: n.&uniq, k: 0 };
+	loop { match it.next() { Some(x) => { x.^ += 1; }, None => { break; } } } exit(n - 3); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() { let a = [1, 2, 3]; let s: &[i32] = a.&; exit(s.^.&.len() as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}

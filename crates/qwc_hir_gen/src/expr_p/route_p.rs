@@ -14,7 +14,12 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
-use crate::{ExprLow, FunCtx, LoopCtx, expr_p::const_p, hgen::Ctx, TypeMatch};
+use crate::{
+	ExprLow, FunCtx, LoopCtx,
+	expr_p::{Coerce, const_p},
+	hgen::Ctx,
+	TypeMatch,
+};
 
 
 // Route
@@ -39,9 +44,7 @@ pub fn low_return(
 	let val_hir = val
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
 		.unwrap_or_else(|| const_p::low_unit(ctx, it))?;
-	let val_ty = ctx.cre.get(val_hir).ety;
-
-	TypeMatch::matches(ctx, sum, ret_ty, val_ty, ctx.get(val_hir).pos, None)?;
+	let val_hir = Coerce::to(ctx, sum, ret_ty, val_hir, ctx.get(val_hir).pos)?;
 	//.add(Label::new(fctx.sign_pos, DEFINED_HERE))
 
 

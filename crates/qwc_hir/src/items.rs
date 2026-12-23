@@ -89,6 +89,8 @@ bitflags! {
 		const Workgroup = 1 << 8;
 		/// x86_64 automatic SIMD multiversioning (`![simd_dispatch]`).
 		const SimdDispatch = 1 << 9;
+		/// What the method returns borrows nothing of `self` itself (`Lifetime::Held`).
+		const ReturnsHeld = 1 << 10;
 	}
 }
 

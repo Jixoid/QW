@@ -43,6 +43,12 @@ generic<T> {
 }
 
 
+/// Stops the program.
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+![lang = "fn::trap"]
+pub fun trap() -> !;
+
+
 // Direct system calls; `nr` is the call number.
 ![cfg(not(arch = "circt"))]
 ![lang = "fn::syscall0"]

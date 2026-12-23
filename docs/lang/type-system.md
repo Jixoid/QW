@@ -267,6 +267,10 @@ let w: [f32 * 8] = [1.0; 8];
 
 An index past the end of an array or slice stops the program. If the index is a constant and the length is known, it is an error (`E00a1`) instead. Inside `unsafe`, behind a raw pointer and in shaders there is no run-time check.
 
+A reference to an array becomes one to a slice where a slice is expected: `&[T; N]` is taken for `&[T]`, `&uniq [T; N]` for `&uniq [T]`. An array also has the methods of its slice (`a.len()`).
+
+`a[1..3]` is the part of an array or slice from index 1 up to but not including 3, a place of type `[T]`: `a[1..3].&` is a `&[T]`, `a[1..3].&uniq` a `&uniq [T]`. A part that does not lie inside stops the program. Two literals there are of type `usize`.
+
 A `[...]` literal takes its type from its target: a variable's type, a parameter, a field, a return type, an operand. It is a `[T * N]` vector if the target is one, otherwise a `[T; N]` array. This holds for the literal only: `let a = [1, 2];` is an array, and an array is never converted to a vector (`E000c`; use `[T * N]::from_array`).
 
 ### GPU vectors and matrices (`core::gpu`)
@@ -432,6 +436,7 @@ generic<T> reqs T: Add(self, T) -> T {
 - **In the body:** the methods, static functions (`T::make()`) and operators of the required traits and of their super-traits. A method two required traits have is ambiguous (`E0021`).
 - **Associated types:** `T: Add<T>` says nothing of what `a + b` is, which is then `T::Output`, a type of its own. `T: Add(self, T) -> T` also requires `Output` to be `T`.
 - **Naming one:** `T::Out` is the associated type `Out` of the trait `T` is required to implement, and `Point::Out` that of the type `Point`. If more than one of the traits has the name, it is an error (`E00a3`).
+- **Borrows:** an associated type is the same for every borrow of `self`, so what `next(&uniq self) -> ?Item` returns borrows nothing of the iterator: items may be kept while it goes on. A method that returns a borrow of `self` there is an error (`E00a4`); what a shared reference or raw pointer in `self` points at may be returned. In a trait open in its receiver the associated types belong to the receiver, and may borrow it.
 - **Signature form:** `Trait(receiver, Args) -> Ret` names a trait with one method by the signature of that method. It gives the trait's type arguments and the associated type the method returns; without `-> Ret` that type stays open. The receiver is always written when the method has one (`E0099`). It repeats the one the trait declares (`E0088` if it differs; a `&?uniq self` method is named with `&`, `&uniq` or `&?uniq`), or chooses it when the trait leaves it open, as below.
 - **At the use:** arguments that do not meet a requirement are rejected where they are written (`E0016`), also inside another generic, whose own `reqs` must promise the same.
 - **On an `impl`:** the impl exists only for the arguments that meet its block's requirements: with `generic<T> reqs T: Copy { impl Box<T>: Copy {} }`, `Box<i32>` is `Copy` and `Box<File>` is not. `?T`, `<T ! E>` and `Range<T>` are `Copy` this way.
@@ -516,6 +521,7 @@ generic<T, E> {
 
 - `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `..=` is not supported yet (`E005f`).
 - `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&uniq self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
+- A value that is no iterator is asked for one with `into_iter` of `trait::IntoIterator`, a trait open in its receiver. `core` implements it for references to arrays and slices: `for x in a.&` gives a `&T` for each element, `for x in a.&uniq` a `&uniq T`. An array itself is not walked, only a reference to it.
 - `Range<T>` implements `Iterator` for every integer type.
 
 ---

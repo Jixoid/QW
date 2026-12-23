@@ -19,7 +19,7 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_string_interner::Sid;
 
 use qwc_ast as ast;
-use crate::{Bounds, Ctx, GenericImpl, ItemLow, TypeMatch};
+use crate::{Bounds, Ctx, GenericImpl, ItemLow, TypeMatch, expr_p::Coerce};
 
 
 pub struct Infer;
@@ -153,8 +153,7 @@ impl Infer {
 					continue;
 				};
 				let hir::TypeKind::Fun {
-					args: cand_params,
-					..
+					args: cand_params, ..
 				} = ctx.get(cand_fn_ty).kind
 				else {
 					continue;
@@ -573,6 +572,20 @@ impl Infer {
 			}
 		}
 
+		// An array has the methods of its slice.
+		if let Some(slice) = Coerce::slice_ty(ctx, current_id) {
+			let probe = hir::Expr {
+				ety: slice,
+				..*ctx.cre.get(current_id)
+			}
+			.push(ctx.cre);
+			let bound = Self::lookup_method(ctx, sum, probe, sid)?;
+			if let hir::ExprKind::BoundSelfMethod { this, .. } = &mut ctx.cre.get_mut(bound).kind {
+				*this = current_id;
+			}
+			return Success(bound);
+		}
+
 		Status::Fail
 	}
 
@@ -846,15 +859,17 @@ impl Infer {
 		let rhs_ty = rhs.map(|rhs| ctx.resolve_infer(ctx.cre.get(rhs).ety));
 
 		let rank = |recv| want.rank(recv);
-		if let Some(found) = Self::op_method(ctx, sum, target_trait, this_ty, rhs_ty, sid, &rank, pos)? {
+		if let Some(found) = Self::op_method(ctx, sum, target_trait, this_ty, rhs_ty, sid, &rank, pos)?
+		{
 			return Success(found);
 		}
 		let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(this_ty).kind else {
 			return Fail;
 		};
+		let write = ism && want == OpUse::Write;
 		let rank = |recv| match recv {
-			Receiver::Shared => Some(0),
-			Receiver::Uniq if ism => Some(1),
+			Receiver::Shared => Some(write as u8),
+			Receiver::Uniq if ism => Some(!write as u8),
 			_ => None,
 		};
 		match Self::op_method(ctx, sum, target_trait, kind, rhs_ty, sid, &rank, pos)? {

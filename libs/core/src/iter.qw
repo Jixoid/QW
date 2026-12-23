@@ -31,6 +31,15 @@ pub trait Iterator {
 	fun next(&uniq self) -> ?Item;
 }
 
+/// What `for` can walk without being an iterator itself.
+generic<self> {
+	![lang = "trait::IntoIterator"]
+	pub trait IntoIterator {
+		type Iter;
+		fun into_iter(self) -> Iter;
+	}
+}
+
 impl Range<i8>: Iterator {
 	type Item = i8;
 	fun next(&uniq self) -> ?i8 {

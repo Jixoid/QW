@@ -925,7 +925,10 @@ impl LangOp {
 		let elem_kind = ctx.get(elem_ty).kind;
 		let is_generic = matches!(elem_kind, hir::TypeKind::GenericType { .. });
 		let is_int = is_generic
-			|| matches!(elem_kind, hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_));
+			|| matches!(
+				elem_kind,
+				hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_)
+			);
 		let is_float = is_generic || matches!(elem_kind, hir::TypeKind::Float(..));
 		let is_bool = is_generic || is_mask || elem_kind == hir::TypeKind::Bool;
 
@@ -1155,6 +1158,7 @@ impl LangOp {
 				}
 				hir::ExprKind::AlignOf(ty)
 			}
+			FnTrap => hir::ExprKind::Trap,
 			FnGpuDiscard => hir::ExprKind::GpuDiscard,
 			FnGpuBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Workgroup),
 			FnGpuStorageBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Storage),

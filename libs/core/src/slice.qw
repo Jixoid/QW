@@ -7,6 +7,13 @@
 // Copyright Kadir Aydın
 
 
+use super::cmp::*;
+use super::iter::*;
+use super::ops::*;
+use super::option::*;
+use super::trap;
+
+
 // A reference without a reference to take its address space from needs one on SPIR-V.
 generic<T> {
 	/// The `len` elements from `ptr` on.
@@ -16,4 +23,101 @@ generic<T> {
 	/// The `len` elements from `ptr` on, borrowed `&uniq`.
 	![lang = "fn::slice::from_raw"]
 	pub fun from_raw_uniq(ptr: ^mut T, len: usize) -> &uniq [T];
+}
+
+
+generic<T> {
+	impl [T]: Index(&self, Range<usize>) {
+		type Output = &[T];
+		fun index(&self, at: Range<usize>) -> &[T] {
+			if at.start > at.end || at.end > self.len() { trap(); }
+			unsafe { from_raw::<T>(self[at.start].& as ^T, at.end - at.start) }
+		}
+	}
+
+	impl [T]: Index(&uniq self, Range<usize>) {
+		type Output = &uniq [T];
+		fun index(&uniq self, at: Range<usize>) -> &uniq [T] {
+			if at.start > at.end || at.end > self.len() { trap(); }
+			unsafe { from_raw_uniq::<T>(self[at.start].&uniq as ^mut T, at.end - at.start) }
+		}
+	}
+}
+
+generic<T> reqs T: PartialEq<T> {
+	impl [T]: PartialEq<[T]> {
+		fun eq(&self, other: &[T]) -> bool {
+			if self.len() != other.len() { ret false; }
+			for i in (0 as usize)..self.len() {
+				if self[i] != other[i] { ret false; }
+			}
+			true
+		}
+		fun ne(&self, other: &[T]) -> bool { !self.eq(other) }
+	}
+}
+
+impl str: PartialEq<str> {
+	fun eq(&self, other: &str) -> bool { self.as_bytes() == other.as_bytes() }
+	fun ne(&self, other: &str) -> bool { !self.eq(other) }
+}
+
+
+generic<T> {
+	/// The elements of a slice, in order.
+	pub struct SliceIter {
+		rest: &[T];
+	}
+
+	impl SliceIter<T>: Iterator {
+		type Item = &T;
+		fun next(&uniq self) -> ?&T {
+			let rest = self.rest;
+			if rest.len() == 0 { ret Option::<&T>::None; }
+			unsafe {
+				self.rest = from_raw::<T>(rest[1].& as ^T, rest.len() - 1);
+				Option::<&T>::Some(rest[0].&)
+			}
+		}
+	}
+
+	/// The elements of a slice, in order, each borrowed `&uniq`.
+	pub struct SliceIterUniq {
+		rest: &uniq [T];
+	}
+
+	impl SliceIterUniq<T>: Iterator {
+		type Item = &uniq T;
+		fun next(&uniq self) -> ?&uniq T {
+			let len = self.rest.len();
+			if len == 0 { ret Option::<&uniq T>::None; }
+			unsafe {
+				let first = self.rest.mut_ptr();
+				self.rest = from_raw_uniq::<T>(self.rest[1].&uniq as ^mut T, len - 1);
+				Option::<&uniq T>::Some(first.^.&uniq)
+			}
+		}
+	}
+
+	impl [T]: IntoIterator(&self) {
+		type Iter = SliceIter<T>;
+		fun into_iter(&self) -> SliceIter<T> { SliceIter::<T> { rest: self } }
+	}
+
+	impl [T]: IntoIterator(&uniq self) {
+		type Iter = SliceIterUniq<T>;
+		fun into_iter(&uniq self) -> SliceIterUniq<T> { SliceIterUniq::<T> { rest: self } }
+	}
+}
+
+generic<T; N: usize> {
+	impl [T; N]: IntoIterator(&self) {
+		type Iter = SliceIter<T>;
+		fun into_iter(&self) -> SliceIter<T> { SliceIter::<T> { rest: self } }
+	}
+
+	impl [T; N]: IntoIterator(&uniq self) {
+		type Iter = SliceIterUniq<T>;
+		fun into_iter(&uniq self) -> SliceIterUniq<T> { SliceIterUniq::<T> { rest: self } }
+	}
 }

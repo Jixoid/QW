@@ -173,6 +173,21 @@ pub fn low_impl(
 		(ctx.cre.extra(&ids), hir::Rng::empty(ctx.cre.cid()))
 	};
 
+	if let Some(trait_ty) = trait_ty
+		&& let hir::TypeKind::ItemTrait { methods: of, .. } = ctx.get(trait_ty).kind
+	{
+		for method in ctx.cre.extra_get(methods).collect_vec() {
+			let name = ctx.cre.get(method).name;
+			let fun = ctx.extra_get(of).find_map(|id| match *ctx.get(id) {
+				hir::Thing::NamedType(sid, fun) if Some(sid) == name => Some(fun),
+				_ => None,
+			});
+			if fun.is_some_and(|fun| crate::Bounds::returns_held(ctx, trait_ty, fun)) {
+				ctx.cre.get_mut(method).attr |= hir::ItemAttr::ReturnsHeld;
+			}
+		}
+	}
+
 	// `impl T: Add(self, T) -> R` says what the associated type `add` returns is.
 	let returned = trait_ty
 		.and_then(|trait_ty| crate::Bounds::returned_assoc(ctx, trait_ty))

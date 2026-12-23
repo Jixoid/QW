@@ -854,6 +854,7 @@ impl<'a> Specialization<'a> {
 				self_ty,
 				trait_ty,
 				idx,
+				held,
 			} => {
 				let (self_ty, trait_ty) = (t!(self_ty), t!(trait_ty));
 				match Bounds::method(ctx, sum, self_ty, trait_ty, idx) {
@@ -879,6 +880,7 @@ impl<'a> Specialization<'a> {
 							self_ty,
 							trait_ty,
 							idx,
+							held,
 						}
 					}
 				}
@@ -1046,6 +1048,7 @@ impl<'a> Specialization<'a> {
 				expr: e!(expr),
 				target_trait: t!(target_trait),
 			},
+			K::CastToSlice(x) => K::CastToSlice(e!(x)),
 			K::CastToPtr { expr } => K::CastToPtr { expr: e!(expr) },
 		};
 

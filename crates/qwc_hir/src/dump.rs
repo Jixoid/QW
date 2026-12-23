@@ -326,7 +326,11 @@ impl DumpHandler for Type {
 
 			AssociatedType { trait_ty, idx } => {
 				let mut trait_ty = ctx.get(trait_ty);
-				if let TypeKind::TraitFrom { hidden, trait_ty: of } = trait_ty.kind {
+				if let TypeKind::TraitFrom {
+					hidden,
+					trait_ty: of,
+				} = trait_ty.kind
+				{
 					hidden.dump(ctx, f, indent)?;
 					write!(f, "{}", punct("::"))?;
 					trait_ty = ctx.get(of);
@@ -387,7 +391,7 @@ impl DumpHandler for Type {
 			} => {
 				write!(f, "{}", punct("&"))?;
 				match lifetime {
-					crate::Lifetime::Elided => {}
+					crate::Lifetime::Elided | crate::Lifetime::Held => {}
 					crate::Lifetime::Static => write!(f, ".static ")?,
 					crate::Lifetime::Region(sid) => write!(f, ".{} ", ctx.sin.str(sid))?,
 					crate::Lifetime::ParamSet(mask) => write!(f, "@({mask:#x}) ")?,
@@ -737,6 +741,7 @@ impl DumpHandler for Expr {
 				self_ty,
 				trait_ty,
 				idx,
+				..
 			} => {
 				self_ty.dump(ctx, f, indent)?;
 				write!(f, "{}", punct("::"))?;
@@ -1200,7 +1205,8 @@ impl DumpHandler for Expr {
 			ExprKind::FloatToIntCast(expr)
 			| ExprKind::IntToFloatCast(expr)
 			| ExprKind::IntCast(expr)
-			| ExprKind::FloatCast(expr) => {
+			| ExprKind::FloatCast(expr)
+			| ExprKind::CastToSlice(expr) => {
 				expr.dump(ctx, f, indent)?;
 				write!(f, " {} ", kw("as"))?;
 				self.ety.dump(ctx, f, indent)?;

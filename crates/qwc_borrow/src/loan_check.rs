@@ -13,9 +13,9 @@ use std::collections::VecDeque;
 use qwc_diagnostic::{
 	Label, Message, Span, Summary,
 	msg::{
-		BORROW_CONFLICT, BORROW_OCCURS_HERE, BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH,
-		CANNOT_MUTATE_BEHIND_SHARED_REF, CANNOT_USE_BORROWED, RETURN_LIFETIME_MISMATCH,
-		RETURN_REF_TO_LOCAL,
+		ASSOCIATED_TYPE_BORROWS_FROM_SELF, BORROW_CONFLICT, BORROW_OCCURS_HERE,
+		BORROWED_VALUE_DOES_NOT_LIVE_LONG_ENOUGH, CANNOT_MUTATE_BEHIND_SHARED_REF, CANNOT_USE_BORROWED,
+		RETURN_LIFETIME_MISMATCH, RETURN_REF_TO_LOCAL,
 	},
 };
 use qwc_hir::{self as hir, TypeKind};
@@ -659,6 +659,18 @@ pub fn check_borrows(
 								));
 							}
 						}
+						hir::Lifetime::Held => {
+							let of_self = cur_loans[idx].iter().find(|&lid| {
+								let place = &loans[lid].place;
+								place.local.0 == 0 && !outlives_borrow(hir_cre, deps, body, place)
+							});
+							if let Some(lid) = of_self {
+								sum.add(
+									Message::error(ASSOCIATED_TYPE_BORROWS_FROM_SELF, Label::new_pos(ret_span))
+										+ Label::new(loans[lid].span, BORROW_OCCURS_HERE),
+								);
+							}
+						}
 						hir::Lifetime::Elided | hir::Lifetime::Region(_) => {}
 					}
 				}
@@ -849,6 +861,12 @@ fn transfer_loans_stmt(
 				}
 				return;
 			}
+			// A number written through a reference takes no loans along.
+			let tys = place_types(hir_cre, deps, body, place);
+			if tys.len() > place.proj.len() && !ty_info.may_contain_ref(hir_cre, deps, tys[tys.len() - 1])
+			{
+				return;
+			}
 			let mut next = BitSet::with_bits(cur_loans[dst].words.len() * 64);
 			let mut next_params = 0u64;
 			if let Some((lstart, lend)) = created_loans {
@@ -968,10 +986,16 @@ fn transfer_loans_term(
 					let included = match *ret_lifetime {
 						hir::Lifetime::ParamSet(mask) => i < 64 && (mask & (1u64 << i)) != 0,
 						hir::Lifetime::Static => false,
-						hir::Lifetime::Elided | hir::Lifetime::Region(_) => true,
+						hir::Lifetime::Elided | hir::Lifetime::Region(_) | hir::Lifetime::Held => true,
 					};
 					if included {
-						arg_loans.union_with(&cur_loans[src]);
+						let mut held = cur_loans[src].clone();
+						if *ret_lifetime == hir::Lifetime::Held && body.locals[src].is_temp {
+							for lid in loans_made_for(body, p.local, loans) {
+								held.remove(lid);
+							}
+						}
+						arg_loans.union_with(&held);
 						arg_params |= cur_params[src];
 					}
 				}
@@ -1225,6 +1249,37 @@ fn place_is_behind_shared_ref(
 		}
 	}
 	behind_shared
+}
+
+/// The loans of the borrow the temporary `local` was made for.
+fn loans_made_for(body: &Body, local: LocalId, loans: &[Loan]) -> Vec<usize> {
+	let made_here = |loan: &Loan| {
+		let (bi, si) = loan.site;
+		matches!(
+			&body.blocks[bi].stmts[si].kind,
+			StatementKind::Assign { place, .. } if place.is_local() && place.local == local
+		)
+	};
+	let made = |(lid, loan): (usize, &Loan)| made_here(loan).then_some(lid);
+	loans.iter().enumerate().filter_map(made).collect()
+}
+
+/// Whether a borrow of `place`, reached through a borrowed `self`, can live longer than that one:
+/// it goes on through a shared reference or a raw pointer.
+fn outlives_borrow(hir_cre: &hir::Krate, deps: &hir::Deps, body: &Body, place: &Place) -> bool {
+	let tys = place_types(hir_cre, deps, body, place);
+	let kind = |ty: hir::TypeId| krate_of(hir_cre, deps, ty.cid()).get(ty).kind;
+	if place.proj.first() != Some(&Projection::Deref) {
+		return true;
+	}
+	let mut steps = place.proj.iter().zip(tys).skip(1);
+	steps.any(|(proj, ty)| {
+		*proj == Projection::Deref
+			&& matches!(
+				kind(ty),
+				TypeKind::Ref { ism: false, .. } | TypeKind::Ptr { .. }
+			)
+	})
 }
 
 /// Returns true if `place` dereferences a raw pointer (`^T` or `^mut T`).

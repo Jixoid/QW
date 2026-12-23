@@ -27,8 +27,9 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 
 ## 3. Built-in Primitive Methods (`core::prim`)
 
-- **`str`:** `len`, `ptr`, and `as_bytes`. A string literal's length does not count the NUL byte that ends its data for C functions.
-- **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), plus `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
+- **`core::trap()`** stops the program.
+- **`str`:** `len`, `ptr`, `as_bytes`, and `==` by content. A string literal's length does not count the NUL byte that ends its data for C functions.
+- **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), indexing by a `Range<usize>`, `==` where `T` has it, `IntoIterator` for `&[T]` and `&uniq [T]`, plus `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
 - **Integers:** `abs` (signed only), `min`, `max`, and `clamp`. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
 - **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees` (`to_radians`/`to_degrees` are not declared on GPU targets).
 - **Raw Pointers (`^T`, `^mut T`):** Support `==`, `!=`, `<`, `<=`, `>`, `>=` via `PartialEq`/`PartialOrd` (not on GPU targets).

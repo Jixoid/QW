@@ -26,6 +26,9 @@ pub enum Lifetime {
 	Region(Sid),
 	/// Parameter-bound lifetime (`&@x T` or `&@(x, y) T`); bit `i` = parameter `i`.
 	ParamSet(u64),
+	/// What the arguments hold, without a borrow of the arguments themselves: an associated type
+	/// is the same for every borrow of `self`.
+	Held,
 }
 
 

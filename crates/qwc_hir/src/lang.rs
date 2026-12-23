@@ -132,6 +132,7 @@ lang_keys! {
 	Trait "trait::From" => TraitFrom,
 	Trait "trait::TryFrom" => TraitTryFrom,
 	Trait "trait::Iterator" => TraitIterator,
+	Trait "trait::IntoIterator" => TraitIntoIterator,
 	Trait "trait::Copy" => TraitCopy,
 	Trait "trait::Drop" => TraitDrop,
 
@@ -142,6 +143,7 @@ lang_keys! {
 
 	Fn "fn::size_of" => FnSizeOf,
 	Fn "fn::align_of" => FnAlignOf,
+	Fn "fn::trap" => FnTrap,
 	Fn "fn::syscall0" => FnSyscall0,
 	Fn "fn::syscall1" => FnSyscall1,
 	Fn "fn::syscall2" => FnSyscall2,

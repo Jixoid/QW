@@ -222,6 +222,7 @@ impl<'a> MirBuilder<'a> {
 			| ExprKind::CastToIfaceRef {
 				ref_of_expr: inner, ..
 			}
+			| ExprKind::CastToSlice(inner)
 			| ExprKind::CastToTrait { expr: inner, .. }
 			| ExprKind::CastToPtr { expr: inner } => self.extend(inner),
 			_ => {}

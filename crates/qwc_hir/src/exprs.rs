@@ -467,6 +467,8 @@ pub enum ExprKind {
 		self_ty: TypeId,
 		trait_ty: TypeId,
 		idx: u32,
+		/// As `ItemAttr::ReturnsHeld`.
+		held: bool,
 	},
 	BoundSelfMethod {
 		callee: ExprId,
@@ -649,6 +651,9 @@ pub enum ExprKind {
 		target_iface: TypeId,
 	},
 
+	/// &[T; N] => &[T]
+	CastToSlice(ExprId),
+
 	/// Type => Trait
 	CastToTrait {
 		expr: ExprId,
@@ -742,6 +747,7 @@ impl ExprKind {
 			| IntToFloatCast(x)
 			| FloatToIntCast(x)
 			| CastToIfaceRef { ref_of_expr: x, .. }
+			| CastToSlice(x)
 			| CastToTrait { expr: x, .. }
 			| CastToPtr { expr: x } => f(x),
 

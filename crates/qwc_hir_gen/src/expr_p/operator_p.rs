@@ -24,7 +24,9 @@ use rustc_hash::FxHashMap;
 use super::helper;
 use super::named_p::NamedArgs;
 use crate::{
-	Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch, expr_p::const_p, FunCtx, Infer, OpUse, Privacy,
+	Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
+	expr_p::{Coerce, const_p},
+	FunCtx, Infer, OpUse, Privacy,
 };
 
 
@@ -550,12 +552,24 @@ fn low_binary_range(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<hir::ExprId> {
+	low_range_of(ctx, sum, it, lhs, rhs, ctx.prims.ty_i32)
+}
+
+/// `start..end`; two integer literals are of the type `int`.
+fn low_range_of(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+	int: hir::TypeId,
+) -> Status<hir::ExprId> {
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
 	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
 	let elem = ctx.resolve_infer(lhs_ety);
 	let fallback = match ctx.get(elem).kind {
-		hir::TypeKind::InferInt(..) => Some(ctx.prims.ty_i32),
+		hir::TypeKind::InferInt(..) => Some(int),
 		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f32),
 		_ => None,
 	};
@@ -677,9 +691,7 @@ pub fn low_assign(
 	helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
 
 	let lhs_ty = ctx.cre.get(lhs_hir).ety;
-	let rhs_ty = ctx.cre.get(rhs_hir).ety;
-
-	TypeMatch::matches(ctx, sum, lhs_ty, rhs_ty, op_span, None)?;
+	let rhs_hir = Coerce::to(ctx, sum, lhs_ty, rhs_hir, op_span)?;
 
 	// Post
 	let this = hir::Expr {
@@ -804,9 +816,23 @@ pub fn low_index(
 	let target = low_place(ctx, fctx, sum, callee, want_mut)?;
 	err_bypass!(ctx, it.pos, target);
 
+	let of_seq = Coerce::is_sequence(ctx, target);
 	let mut arg_ids = Vec::with_capacity(args.count() as usize);
 	for id in ctx.src.extra_get(args) {
-		let lowered = ExprLow::low(ctx, fctx, sum, id)?;
+		let lowered = match ctx.src.get(id).kind {
+			// The ends of a part of a slice are indices.
+			ast::ExprKind::Binary {
+				op: ast::BinaryOp::Range,
+				lhs,
+				rhs,
+			} if of_seq => {
+				let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
+				let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
+				err_bypass!(ctx, it.pos, lhs, rhs);
+				low_range_of(ctx, sum, ctx.src.get(id), lhs, rhs, ctx.prims.ty_usize)?
+			}
+			_ => ExprLow::low(ctx, fctx, sum, id)?,
+		};
 		err_bypass!(ctx, it.pos, lowered);
 		arg_ids.push(lowered);
 	}
@@ -848,7 +874,8 @@ pub fn index_place(
 	}
 
 	// Built-in Index<usize> / IndexMut<usize> fast-path for `[T; N]`, `&[T; N]`, `&mut [T; N]`, `&[T]`, `&mut [T]`
-	if arg_ids.len() == 1 {
+	let by_number = |ctx: &Ctx| ctx.type_path(ctx.cre.get(arg_ids[0]).ety).is_none();
+	if arg_ids.len() == 1 && by_number(ctx) {
 		let builtin = match ctx.get(target_ety).kind {
 			hir::TypeKind::Array(elem_ty, _) => Some((elem_ty, target_cat)),
 			hir::TypeKind::Ptr {
@@ -930,6 +957,11 @@ pub fn index_place(
 		}
 		.push(ctx.cre)
 	};
+
+	if let Some(slice) = Coerce::index_target(ctx, sum, target, want_mut, pos)? {
+		target = slice;
+		target_ety = ctx.cre.get(slice).ety;
+	}
 
 	let this = match ctx.get(target_ety).kind {
 		hir::TypeKind::Ref {
@@ -1164,7 +1196,7 @@ pub fn call_with(
 		for id in named.exprs() {
 			err_bypass!(ctx, pos, id);
 		}
-		let user_args = named.order(ctx, sum, fn_ty, pos)?;
+		let mut user_args = named.order(ctx, sum, fn_ty, pos)?;
 
 		let hir::TypeKind::Fun {
 			self_kind,
@@ -1234,10 +1266,8 @@ pub fn call_with(
 			);
 		}
 
-		for (&arg_id, &param_ty) in user_args.iter().zip(expected_params.iter()) {
-			let arg_ty = ctx.cre.get(arg_id).ety;
-			let arg_pos = ctx.cre.get(arg_id).pos;
-			TypeMatch::matches(ctx, sum, param_ty, arg_ty, arg_pos, None)?;
+		for (arg, &param_ty) in user_args.iter_mut().zip(expected_params.iter()) {
+			*arg = Coerce::to(ctx, sum, param_ty, *arg, ctx.cre.get(*arg).pos)?;
 		}
 
 		let final_ret = if let Some((r_ism, r_poly)) = dyn_poly_resolved {
@@ -1282,7 +1312,7 @@ pub fn call_with(
 	for id in named.exprs() {
 		err_bypass!(ctx, pos, id);
 	}
-	let user_args = named.order(ctx, sum, ctx.cre.get(callee).ety, pos)?;
+	let mut user_args = named.order(ctx, sum, ctx.cre.get(callee).ety, pos)?;
 
 	// Target Function Selection via Infer
 	if let Some(this) = this {
@@ -1327,7 +1357,8 @@ pub fn call_with(
 		(None, None) => false,
 
 		// Member Called
-		(Some(kind), Some(mut this_expr)) => {
+		(Some(kind), Some(this_expr)) => {
+			let mut this_expr = Coerce::toward(ctx, kind, this_expr);
 			let this_ty = ctx.cre.get(this_expr).ety;
 			let this_pos = ctx.cre.get(this_expr).pos;
 
@@ -1370,6 +1401,8 @@ pub fn call_with(
 						TypeMatch::matches(ctx, sum, expected_inner, have_inner, this_pos, None)?;
 					}
 					_ => {
+						let as_slice = Coerce::is_array_for(ctx, expected_inner, this_ty);
+						let expected_inner = if as_slice { this_ty } else { expected_inner };
 						TypeMatch::matches(ctx, sum, expected_inner, this_ty, this_pos, None)?;
 						if need_poly {
 							let auto_mut = ctx.cre.get(this_expr).category == ExprCategory::LValueMut;
@@ -1404,10 +1437,15 @@ pub fn call_with(
 								kind: hir::ExprKind::Ref(this_expr, need_mut),
 								category: ExprCategory::RValue,
 								pos: this_pos,
-								ety: kind,
+								ety: if as_slice {
+									ctx.tin.ty_ref(ctx.cre, this_ty, need_mut, expected_as)
+								} else {
+									kind
+								},
 							}
 							.push(ctx.cre);
 						}
+						this_expr = Coerce::toward(ctx, kind, this_expr);
 					}
 				}
 			} else {
@@ -1435,6 +1473,13 @@ pub fn call_with(
 
 		(Some(..), None) => true,
 	};
+
+	let own_args = user_args.iter_mut().skip(explicit_self as usize);
+	for (arg, param) in izip!(own_args, ctx.extra_get(trait_args).collect_vec()) {
+		if let hir::Thing::NamedType(_, param_ty) = *ctx.get(param) {
+			*arg = Coerce::toward_param(ctx, param_ty, *arg);
+		}
+	}
 
 	let args_hir = {
 		let mut vec = vec![];
@@ -1699,7 +1744,7 @@ pub fn low_field_create(
 				unreachable!()
 			};
 
-			let expr = ExprLow::low(ctx, fctx, sum, expr)?;
+			let mut expr = ExprLow::low(ctx, fctx, sum, expr)?;
 			let expr_ty = ctx.cre.get(expr).ety;
 
 			if let Some(&(idx, field_ty)) = keys.get(&name.sid()) {
@@ -1708,7 +1753,7 @@ pub fn low_field_create(
 				}
 				let kind = field_ty;
 				if kind != expr_ty {
-					TypeMatch::matches(ctx, sum, kind, expr_ty, ctx.cre.get(expr).pos, None)?;
+					expr = Coerce::to(ctx, sum, kind, expr, ctx.cre.get(expr).pos)?;
 				}
 			} else {
 				ret_err!(

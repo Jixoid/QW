@@ -365,6 +365,32 @@ impl Bounds {
 		Some((kind, trait_ty))
 	}
 
+	/// Whether what the method of the type `fun` of `trait_ty` returns is made of associated types.
+	/// They are the same for every borrow of `self`, so none can be in them; a trait open in its
+	/// receiver has its own for each.
+	pub fn returns_held(ctx: &Ctx, trait_ty: hir::TypeId, fun: hir::TypeId) -> bool {
+		let open = ctx
+			.spec_of_type(trait_ty)
+			.is_some_and(|spec| Specialization::has_receiver(ctx, spec.generic));
+		let hir::TypeKind::Fun { ret, .. } = ctx.get(fun).kind else {
+			return false;
+		};
+		let mut found = false;
+		let mut seen = FxHashSet::default();
+		let mut work = vec![ret];
+		while let Some(ty) = work.pop() {
+			if !seen.insert(ty) {
+				continue;
+			}
+			match ctx.get(ty).kind {
+				hir::TypeKind::AssociatedType { .. } => found = true,
+				hir::TypeKind::Ref { .. } => return false,
+				_ => work.extend(Self::parts(ctx, ty)),
+			}
+		}
+		found && !open
+	}
+
 	fn is_copy_trait(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
 		ctx
 			.lang_trait(&mut Summary::new(), LangKey::TraitCopy, Span::BUILTIN)
@@ -871,6 +897,7 @@ impl Bounds {
 						self_ty: ty,
 						trait_ty,
 						idx,
+						held: Self::returns_held(ctx, trait_ty, fun),
 					},
 					category: ExprCategory::RValue,
 					pos,

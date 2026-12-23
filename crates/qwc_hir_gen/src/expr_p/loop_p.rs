@@ -19,9 +19,10 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 
 use super::{
-	helper,
+	Coerce, helper,
 	let_p::LetPattern,
 	match_p::{MatchLow, Place, Root, Step},
+	operator_p,
 	variant_p::VariantLow,
 };
 use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, OpUse, TypeMatch};
@@ -199,6 +200,62 @@ pub fn low_while(
 	Success(ctx.cre.push(this))
 }
 
+/// The iterator `for` walks: `iter` itself, or what `into_iter` of `trait::IntoIterator` gives for
+/// a reference or a value that is none.
+fn into_iter(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	iter: hir::ExprId,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	let iter_ty = ctx.resolve_infer(ctx.cre.get(iter).ety);
+	let want = match ctx.get(iter_ty).kind {
+		hir::TypeKind::Ref { ism: true, .. } => OpUse::Write,
+		_ => OpUse::Value,
+	};
+	let probe = |ctx: &mut Ctx, key, sid| {
+		let trait_ty = ctx.lang_trait(&mut Summary::new(), key, pos)?;
+		let scratch = &mut Summary::new();
+		Infer::lookup_op(ctx, scratch, trait_ty, iter, None, sid, want, pos)
+	};
+	let sid = ctx.sin.sid_next();
+	Coerce::settle(ctx, iter);
+	if probe(ctx, LangKey::TraitIterator, sid).is_success() {
+		return Success(iter);
+	}
+	let sid = ctx.sin.sid_into_iter();
+	let Success((fun, ret)) = probe(ctx, LangKey::TraitIntoIterator, sid) else {
+		return Success(iter);
+	};
+	let is_ref = |ctx: &Ctx, ty| {
+		matches!(
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::Ref { .. }
+		)
+	};
+	let borrows = match ctx.get(ctx.cre.get(fun).ety).kind {
+		hir::TypeKind::Fun {
+			self_kind: Some(this),
+			..
+		} => is_ref(ctx, this),
+		_ => false,
+	};
+	// A value is walked by reference only when that is written.
+	if borrows && !is_ref(ctx, ctx.cre.get(iter).ety) {
+		return Success(iter);
+	}
+
+	let this = operator_p::op_self(ctx, sum, fun, iter, pos)?;
+	let (callee, ety) = HiddenSpace::op_call(ctx, sum, fun, ret, &[this], pos)?;
+	let args = ctx.cre.extra(&[this]);
+	Success(MatchLow::expr(
+		ctx,
+		hir::ExprKind::Call { callee, args },
+		pos,
+		ety,
+	))
+}
+
 /// `for pattern in iter { body } else { elsb }`, lowered to
 /// `{ var it = iter; loop { let next = it.next(); if next is Some { let pattern = payload; body } else { break } } else { elsb } }`
 /// with `next` of `trait::Iterator`.
@@ -215,6 +272,7 @@ pub fn low_for(
 ) -> Status<hir::ExprId> {
 	let pos = it.pos;
 	let iter = ExprLow::low(ctx, fctx, sum, iter)?;
+	let iter = into_iter(ctx, sum, iter, pos)?;
 	let iter_ty = ctx.resolve_infer(ctx.cre.get(iter).ety);
 	let iter_local = ctx
 		.loc
@@ -304,8 +362,8 @@ pub fn low_for(
 			root: Root::Local(next_local),
 			steps: vec![],
 		};
-		let item = MatchLow::place(ctx, &root.with(Step::Payload(some)), pos);
-		let binds = LetPattern::low(ctx, sum, vars, item, item_ty, false, pos)?;
+		let item = root.with(Step::Payload(some));
+		let binds = LetPattern::of_place(ctx, sum, vars, &item, item_ty, pos)?;
 		let body = ExprLow::low(ctx, fctx, sum, blok)?;
 		let body_ty = ctx.cre.get(body).ety;
 		TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, body_ty, pos, None)?;

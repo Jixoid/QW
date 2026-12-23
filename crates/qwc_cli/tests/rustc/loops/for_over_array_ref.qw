@@ -1,6 +1,5 @@
 //@ from: tests/ui/for-loop-while/foreach-external-iterators.rs
 //@ run
-//@ known-bug: `for` does not walk a reference to an array
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

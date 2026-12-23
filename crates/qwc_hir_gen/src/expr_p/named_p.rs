@@ -19,7 +19,7 @@ use qwc_hir::{self as hir};
 use qwc_ast::{self as ast, Ident};
 
 use super::variant_p::VariantLow;
-use crate::{Ctx, ExprLow, FunCtx, TypeMatch};
+use crate::{Ctx, ExprLow, FunCtx, expr_p::Coerce};
 
 
 /// The arguments of a call, positional first, then `name: value`.
@@ -177,7 +177,7 @@ impl NamedArgs {
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		pty: hir::TypeId,
-		arg: hir::ExprId,
+		mut arg: hir::ExprId,
 	) -> Status<hir::ExprId> {
 		let Some(inner) = VariantLow::option_inner(ctx, pty) else {
 			return Success(arg);
@@ -190,7 +190,7 @@ impl NamedArgs {
 		let ety = if matches!(ctx.get(inner).kind, hir::TypeKind::GenericType { .. }) {
 			crate::LangVariant::option(ctx, sum, arg_ty, arg_pos)?
 		} else {
-			TypeMatch::matches(ctx, sum, inner, arg_ty, arg_pos, None)?;
+			arg = Coerce::to(ctx, sum, inner, arg, arg_pos)?;
 			pty
 		};
 

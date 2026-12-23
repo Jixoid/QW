@@ -314,10 +314,9 @@ impl SymbLow {
 
 		if it.attr.contains(ItemAttr::SimdDispatch)
 			&& shader.is_none()
-			&& !ctx
-				.dialect
-				.intersects(qwc_target::DialectOption::DENY_STACK | qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
-		{
+			&& !ctx.dialect.intersects(
+				qwc_target::DialectOption::DENY_STACK | qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES,
+			) {
 			let saved_bits = ctx.simd_bits;
 			let tiers = [
 				("sse2", 128u32, mir::SimdTier::Sse2),
@@ -354,8 +353,7 @@ impl SymbLow {
 						ctx.cre.set_param_alias(clone_sym, aliases);
 					}
 				}
-				let (entry, blocks) =
-					BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &clone_param_tys)?;
+				let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &clone_param_tys)?;
 				ctx.cre.get_mut(clone_sym).kind = mir::SymbolKind::Function { entry, blocks };
 				ctx.cre.set_simd_tier(clone_sym, tier);
 				clone_syms.push(clone_sym);
@@ -363,7 +361,8 @@ impl SymbLow {
 			ctx.simd_bits = saved_bits;
 			ctx.simd_tier = None;
 			ctx.cmap.cache_type.clear();
-			ctx.cre
+			ctx
+				.cre
 				.set_simd_dispatch(symb, (clone_syms[0], clone_syms[1], clone_syms[2]));
 			return Success(symb);
 		}
@@ -590,12 +589,19 @@ impl SymbLow {
 	) -> Status<()> {
 		let is_iface = trait_ty
 			.map(|id| {
-				!ctx.dialect
+				!ctx
+					.dialect
 					.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
 					&& is_dyn_compatible_trait(ctx, id)
 			})
 			.unwrap_or(false);
 		let is_trait = trait_ty.is_some();
+		// Only a value with a size stands behind a `&dyn`.
+		let is_iface = is_iface
+			&& !matches!(
+				ctx.get(struct_ty).kind,
+				hir::TypeKind::Str | hir::TypeKind::Slice(_) | hir::TypeKind::DynTrait(_)
+			);
 
 		let mut method_symbs = vec![];
 
@@ -839,7 +845,10 @@ fn compute_param_aliases(
 		.zip(lir_param_tys.iter())
 		.map(|(&hty, &lty)| {
 			// Only emit LLVM pointer attributes on thin LIR pointer parameters.
-			if !matches!((ctx.cre.get(lty) as &mir::Type).kind, mir::TypeKind::Ptr { .. }) {
+			if !matches!(
+				(ctx.cre.get(lty) as &mir::Type).kind,
+				mir::TypeKind::Ptr { .. }
+			) {
 				return mir::ParamAlias::None;
 			}
 			match ctx.get(hty).kind {
@@ -876,10 +885,7 @@ fn is_dyn_compatible_trait(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
 		let hir::Thing::NamedType(_, fn_ty) = *krate.get(mid) else {
 			return false;
 		};
-		let hir::TypeKind::Fun {
-			self_kind, ret, ..
-		} = ctx.get(fn_ty).kind
-		else {
+		let hir::TypeKind::Fun { self_kind, ret, .. } = ctx.get(fn_ty).kind else {
 			return false;
 		};
 		if !self_kind.is_some_and(|st| matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. })) {
