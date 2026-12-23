@@ -841,6 +841,10 @@ impl InstLow {
 				.map_err(err)?;
 				Res::val(res, res_ty)
 			}
+
+			Expr::Simd { .. } => {
+				return Err("SPIR-V: CPU portable SIMD instructions are not supported".to_string());
+			}
 		};
 
 		Self::bind(fctx, it.dest, res)

@@ -852,7 +852,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 3 (mgen)".red().bold())
 	}
-	let (mir_cre, time_pass3_mir) = build_mir_krate(hir_cre, &deps, &sin, &far)?;
+	let (mir_cre, time_pass3_mgen) = build_mir_krate(hir_cre, &deps, &sin, &far)?;
 	if info.dump.contains(&DumpStage::Mir) {
 		eprint!(
 			"{}",
@@ -1015,7 +1015,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.timings {
 		let pass1 = time_pass1_parse + time_pass1_scope;
 		let pass2 = time_pass2_hgen + time_pass2_export;
-		let pass3 = time_pass3_mir;
+		let pass3 = time_pass3_mgen;
 		let pass4 = time_pass4_lgen;
 		let pass5 = time_pass5_cgen;
 
@@ -1063,9 +1063,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			if info.verbose > 2 {
 				eprintln!(
 					"    {}{} {:?}",
-					"mir".cyan(),
+					"mgen".cyan(),
 					":".bright_black(),
-					time_pass3_mir
+					time_pass3_mgen
 				);
 			}
 

@@ -584,6 +584,47 @@ impl TypeLow {
 	}
 
 
+	/// True if `ty` is a valid SIMD scalar element (`i8`..`i64`, `u8`..`u64`, `isize`, `usize`, `f16`/`f32`/`f64`, `bool`).
+	pub fn is_simd_scalar(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		matches!(
+			ctx.get(ctx.resolve_infer(ty)).kind,
+			hir::TypeKind::Int(8 | 16 | 32 | 64, _)
+				| hir::TypeKind::ArchInt(_)
+				| hir::TypeKind::Float(16 | 32 | 64)
+				| hir::TypeKind::Bool
+				| hir::TypeKind::GenericType { .. }
+		)
+	}
+
+	/// True if `ty` is or contains a target-dependent scalable vector `[T *]` or `Mask<[T *]>`.
+	pub fn contains_vscale(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		let resolved = ctx.resolve_infer(ty);
+		if ctx.lang_type_of(resolved) == Some(hir::LangKey::TypeSimdMask) {
+			return ctx
+				.spec_of_type(resolved)
+				.and_then(|s| s.args.first().copied())
+				.is_some_and(|a| Self::contains_vscale(ctx, hir::TypeId::from_any(a)));
+		}
+		match ctx.get(resolved).kind {
+			hir::TypeKind::VScale(_) => true,
+			hir::TypeKind::Array(e, _) | hir::TypeKind::Vector(e, _) | hir::TypeKind::Range(e) => {
+				Self::contains_vscale(ctx, e)
+			}
+			hir::TypeKind::Tuple(rng) | hir::TypeKind::ItemTuple { fields: rng, .. } => ctx
+				.get_krate(ty.cid())
+				.extra_get(rng)
+				.any(|t| Self::contains_vscale(ctx, t)),
+			hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
+				let k = ctx.get_krate(ty.cid());
+				k.extra_get(rng).any(|tid| match *k.get(tid) {
+					hir::Thing::NamedType(_, fty) => Self::contains_vscale(ctx, fty),
+					_ => false,
+				})
+			}
+			_ => false,
+		}
+	}
+
 	// Vector
 	fn low_vector(
 		ctx: &mut Ctx,
@@ -602,6 +643,15 @@ impl TypeLow {
 				sum,
 				Message::error(
 					DST_TYPES_CANNOT_EXIST_IN_X.args(&["vector"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+		if !Self::is_simd_scalar(ctx, elem_ty) {
+			ret_err!(
+				sum,
+				Message::error(
+					SIMD_REQUIRES_SCALAR_ELEMENT.args(&[&ctx.type_name(sum, elem_ty)]),
 					Label::new_pos(pos)
 				)
 			);
@@ -632,6 +682,15 @@ impl TypeLow {
 				sum,
 				Message::error(
 					DST_TYPES_CANNOT_EXIST_IN_X.args(&["vscale"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+		if !Self::is_simd_scalar(ctx, hir_kind) {
+			ret_err!(
+				sum,
+				Message::error(
+					SIMD_REQUIRES_SCALAR_ELEMENT.args(&[&ctx.type_name(sum, hir_kind)]),
 					Label::new_pos(pos)
 				)
 			);
@@ -673,6 +732,15 @@ impl TypeLow {
 				sum,
 				Message::error(
 					DST_TYPES_CANNOT_EXIST_IN_X.args(&["array"]),
+					Label::new_pos(pos)
+				)
+			);
+		}
+		if Self::contains_vscale(ctx, elem_ty) {
+			ret_err!(
+				sum,
+				Message::error(
+					VSCALE_CANNOT_EXIST_IN_X.args(&["an array"]),
 					Label::new_pos(pos)
 				)
 			);
@@ -966,12 +1034,30 @@ impl TypeMatch {
 			}
 
 			(hir::TypeKind::Array(t1, l1), hir::TypeKind::Array(t2, l2)) => {
-				let eval = Evaluator::new(ctx.cre);
+				let len_eq = match (ctx.get(l1).kind, ctx.get(l2).kind) {
+					(
+						hir::ExprKind::GenericExpr {
+							generic: g1,
+							idx: i1,
+						},
+						hir::ExprKind::GenericExpr {
+							generic: g2,
+							idx: i2,
+						},
+					) => g1 == g2 && i1 == i2,
+					(hir::ExprKind::GenericExpr { .. }, _) | (_, hir::ExprKind::GenericExpr { .. }) => false,
+					_ => {
+						let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
+							.eval(sum, l1)?
+							.get_u64(sum)?;
+						let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
+							.eval(sum, l2)?
+							.get_u64(sum)?;
+						len1 == len2
+					}
+				};
 
-				let len1 = eval.eval(sum, l1)?.get_u64(sum)?;
-				let len2 = eval.eval(sum, l2)?.get_u64(sum)?;
-
-				if len1 == len2 {
+				if len_eq {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
 					ret_err!(
@@ -985,14 +1071,30 @@ impl TypeMatch {
 			}
 
 			(hir::TypeKind::Vector(t1, l1), hir::TypeKind::Vector(t2, l2)) => {
-				let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
-					.eval(sum, l1)?
-					.get_u64(sum)?;
-				let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
-					.eval(sum, l2)?
-					.get_u64(sum)?;
+				let len_eq = match (ctx.get(l1).kind, ctx.get(l2).kind) {
+					(
+						hir::ExprKind::GenericExpr {
+							generic: g1,
+							idx: i1,
+						},
+						hir::ExprKind::GenericExpr {
+							generic: g2,
+							idx: i2,
+						},
+					) => g1 == g2 && i1 == i2,
+					(hir::ExprKind::GenericExpr { .. }, _) | (_, hir::ExprKind::GenericExpr { .. }) => false,
+					_ => {
+						let len1 = Evaluator::new(ctx.get_krate(l1.cid()))
+							.eval(sum, l1)?
+							.get_u64(sum)?;
+						let len2 = Evaluator::new(ctx.get_krate(l2.cid()))
+							.eval(sum, l2)?
+							.get_u64(sum)?;
+						len1 == len2
+					}
+				};
 
-				if len1 == len2 {
+				if len_eq {
 					Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 				} else {
 					ret_err!(
@@ -1003,6 +1105,10 @@ impl TypeMatch {
 						)
 					);
 				}
+			}
+
+			(hir::TypeKind::VScale(t1), hir::TypeKind::VScale(t2)) => {
+				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 			}
 
 			(hir::TypeKind::Tuple(r1), hir::TypeKind::Tuple(r2)) => {
@@ -1062,6 +1168,7 @@ impl TypeMatch {
 		};
 
 		// Self Match
+		let mut read_only_poly_impl = false;
 		match (self_1, self_2) {
 			(None, None) => {}
 
@@ -1104,7 +1211,12 @@ impl TypeMatch {
 							view: v2,
 							..
 						},
-					) if ism_1 == ism_2 && poly_1 == poly_2 && v1 == v2 => {
+					) if (ism_1 == ism_2 && poly_1 == poly_2 && v1 == v2)
+						|| (poly_1 && !poly_2 && !ism_2 && v1 == v2) =>
+					{
+						if poly_1 && !poly_2 && !ism_2 {
+							read_only_poly_impl = true;
+						}
 						if !HiddenSpace::same(ctx, sum, as1, as2)? {
 							ret_err!(
 								sum,
@@ -1159,7 +1271,36 @@ impl TypeMatch {
 
 
 		// Ret Match
-		TypeMatch::matches(ctx, sum, ret_1, ret_2, pos, assoc_types)?;
+		if read_only_poly_impl
+			&& let (
+				hir::TypeKind::Ref {
+					kind: rk1,
+					poly_mut: true,
+					addrspace: as1,
+					..
+				},
+				hir::TypeKind::Ref {
+					kind: rk2,
+					ism: false,
+					poly_mut: false,
+					addrspace: as2,
+					..
+				},
+			) = (ctx.get(ret_1).kind, ctx.get(ret_2).kind)
+		{
+			if !HiddenSpace::same(ctx, sum, as1, as2)? {
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ret_1), &ctx.type_name(sum, ret_2)]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+			TypeMatch::matches(ctx, sum, rk1, rk2, pos, assoc_types)?;
+		} else {
+			TypeMatch::matches(ctx, sum, ret_1, ret_2, pos, assoc_types)?;
+		}
 
 		Status::Success(())
 	}

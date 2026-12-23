@@ -19,6 +19,14 @@ use crate::{
 };
 
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum SimdTier {
+	Sse2,
+	Avx2,
+	Avx512,
+}
+
+
 #[derive(Default)]
 pub struct Krate {
 	// Arena
@@ -35,6 +43,8 @@ pub struct Krate {
 
 	entries: Vec<crate::EntryPoint>,
 	param_aliases: FxHashMap<SymbId, Vec<crate::ParamAlias>>,
+	simd_tiers: FxHashMap<SymbId, SimdTier>,
+	simd_dispatches: FxHashMap<SymbId, (SymbId, SymbId, SymbId)>,
 }
 
 
@@ -65,6 +75,22 @@ impl Krate {
 
 	pub fn param_alias(&self, symb: SymbId) -> Option<&[crate::ParamAlias]> {
 		self.param_aliases.get(&symb).map(Vec::as_slice)
+	}
+
+	pub fn set_simd_tier(&mut self, symb: SymbId, tier: SimdTier) {
+		self.simd_tiers.insert(symb, tier);
+	}
+
+	pub fn simd_tier(&self, symb: SymbId) -> Option<SimdTier> {
+		self.simd_tiers.get(&symb).copied()
+	}
+
+	pub fn set_simd_dispatch(&mut self, symb: SymbId, clones: (SymbId, SymbId, SymbId)) {
+		self.simd_dispatches.insert(symb, clones);
+	}
+
+	pub fn simd_dispatch(&self, symb: SymbId) -> Option<(SymbId, SymbId, SymbId)> {
+		self.simd_dispatches.get(&symb).copied()
 	}
 
 	// Extra

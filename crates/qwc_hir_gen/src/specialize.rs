@@ -649,11 +649,30 @@ impl<'a> Specialization<'a> {
 				elsb: elsb.map(|x| e!(x)),
 			},
 
-			K::Call { callee, args } => K::Call {
-				callee: e!(callee),
+			K::Call { callee, args } => {
+				let callee = e!(callee);
+				let orig_args: Vec<_> = ctx.extra_get(args).collect();
+				let args_vec: Vec<_> = orig_args
+					.into_iter()
+					.map(|x| self.sub_spec_expr(ctx, sum, x))
+					.collect();
+				let ety = t!(it.ety);
+				if let Status::Success(Some(inlined)) =
+					crate::LangOp::inline_call(ctx, sum, callee, &args_vec, ety, it.pos)
+				{
+					return inlined;
+				}
+				K::Call {
+					callee,
+					args: ctx.cre.extra(&args_vec),
+				}
+			}
+			K::Syscall { args } => K::Syscall { args: r!(args) },
+			K::Simd { op, vec_ty, args } => K::Simd {
+				op,
+				vec_ty: t!(vec_ty),
 				args: r!(args),
 			},
-			K::Syscall { args } => K::Syscall { args: r!(args) },
 			K::BoundSelfMethod { callee, this } => K::BoundSelfMethod {
 				callee: e!(callee),
 				this: e!(this),

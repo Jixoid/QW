@@ -376,7 +376,8 @@ impl LangOp {
 		use hir::ExprKind as K;
 		use hir::{FloatArithmeticOp as FA, IntArithmeticOp as IA, VecOp as V};
 
-		let mut lhs = args[0];
+		let &lhs = args.first()?;
+		let mut lhs = lhs;
 		let mut rhs = args.get(1).copied();
 		let lhs_ty = ctx.cre.get(lhs).ety;
 		let is_vec = Self::is_vec(ctx, lhs_ty);
@@ -714,7 +715,14 @@ impl LangOp {
 		};
 		if matches!(
 			key,
-			LangKey::OpStrPtr | LangKey::OpSlicePtr | LangKey::OpSliceMutPtr | LangKey::OpSliceFromRaw
+			LangKey::OpStrPtr
+				| LangKey::OpSlicePtr
+				| LangKey::OpSliceMutPtr
+				| LangKey::OpSliceFromRaw
+				| LangKey::OpSimdLoad
+				| LangKey::OpSimdStore
+				| LangKey::OpSimdLoadMasked
+				| LangKey::OpSimdStoreMasked
 		) && ctx.cmap.unsafe_level == 0
 		{
 			ret_err!(
@@ -727,6 +735,10 @@ impl LangOp {
 			&& let Some(expr) = AtomicLow::low(ctx, sum, op, args, ety, pos)?
 		{
 			return Success(Some(expr));
+		}
+
+		if let Some(res) = Self::build_simd(ctx, sum, item, key, args, ety, pos)? {
+			return Success(res);
 		}
 
 		match Self::build(ctx, key, args, ety, pos) {
@@ -751,7 +763,7 @@ impl LangOp {
 		if Self::lang_key(ctx, item) == Some(LangKey::FnAtomicFence) {
 			return AtomicLow::fence(ctx, sum, args[0], pos).map(Some);
 		}
-		if let Some(expr) = Self::builtin_fn(ctx, item, args, ety, pos) {
+		if let Some(expr) = Self::builtin_fn(ctx, sum, item, args, ety, pos)? {
 			return Success(Some(expr));
 		}
 		let Some(key) = Self::key_of(ctx, item) else {
@@ -785,24 +797,364 @@ impl LangOp {
 		Self::inline(ctx, sum, callee, &values, ety, pos)
 	}
 
+	/// Builds an inline `OpSimd*` intrinsic call declared in `libs/core/src/simd.qw`.
+	///
+	/// Returns `Success(None)` for non-SIMD keys, `Success(Some(None))` when lowering should be
+	/// deferred until specialization, and `Success(Some(Some(expr)))` when inlined.
+	fn build_simd(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		item: hir::ItemId,
+		key: LangKey,
+		args: &[hir::ExprId],
+		ety: hir::TypeId,
+		pos: Span,
+	) -> Status<Option<Option<hir::ExprId>>> {
+		use LangKey::*;
+		use hir::SimdOp as S;
+
+		let is_simd_key = matches!(
+			key,
+			OpSimdSplat
+				| OpSimdZero
+				| OpSimdLanes
+				| OpSimdFromArray
+				| OpSimdToArray
+				| OpSimdLoad
+				| OpSimdStore
+				| OpSimdLoadMasked
+				| OpSimdStoreMasked
+				| OpSimdWhileLt
+				| OpSimdEq
+				| OpSimdNe
+				| OpSimdLt
+				| OpSimdLe
+				| OpSimdGt
+				| OpSimdGe
+				| OpSimdSelect
+				| OpSimdAny
+				| OpSimdAll
+				| OpSimdToBitmask
+				| OpSimdFma
+				| OpSimdAbs
+				| OpSimdSqrt
+				| OpSimdMin
+				| OpSimdMax
+				| OpSimdReduceSum
+				| OpSimdReduceMin
+				| OpSimdReduceMax
+				| OpSimdReduceAnd
+				| OpSimdReduceOr
+				| OpSimdReduceXor
+				| OpSimdExtract
+				| OpSimdInsert
+				| OpSimdAdd
+				| OpSimdSub
+				| OpSimdMul
+				| OpSimdDiv
+				| OpSimdRem
+				| OpSimdAddSat
+				| OpSimdSubSat
+				| OpSimdMulSat
+				| OpSimdBitAnd
+				| OpSimdBitOr
+				| OpSimdBitXor
+				| OpSimdShl
+				| OpSimdShr
+				| OpSimdNeg
+				| OpSimdNot
+		);
+		if !is_simd_key {
+			return Success(None);
+		}
+
+		// Determine the target SIMD vector type (`[T *]` or `[T * N]`):
+		// - For `select`, `args[1]` is the data vector (not the mask `args[0]`).
+		// - For `lanes` / `while_lt`, deduce from the specialized impl's type args (`T` or `T, N`).
+		// - For static constructors (`splat`, `zero`, `load`, `load_masked`, `from_array`), `ety` is the vector.
+		// - Otherwise `args[0]` is the vector (or mask).
+		let is_vec_ty = |ctx: &Ctx, t: hir::TypeId| {
+			matches!(
+				ctx.get(ctx.resolve_infer(t)).kind,
+				hir::TypeKind::Vector(..) | hir::TypeKind::VScale(..)
+			)
+		};
+		let mut is_mask = false;
+		let vec_ty = if key == OpSimdSelect && args.len() >= 2 {
+			ctx.resolve_infer(ctx.cre.get(args[1]).ety)
+		} else if matches!(
+			key,
+			OpSimdSplat | OpSimdZero | OpSimdFromArray | OpSimdLoad | OpSimdLoadMasked
+		) {
+			ctx.resolve_infer(ety)
+		} else if matches!(key, OpSimdLanes | OpSimdWhileLt) {
+			let spec = ctx.spec_of_path(ctx.get(item).path);
+			let Some(spec) = spec else {
+				return Success(Some(None));
+			};
+			let elem = hir::TypeId::from_any(spec.args[0]);
+			if let Some(&n_any) = spec.args.get(1) {
+				let len = hir::ExprId::from_any(n_any);
+				hir::Type {
+					kind: hir::TypeKind::Vector(elem, len),
+					layout: hir::Layout::STATIC,
+					attr: hir::TypeAttr::empty(),
+				}
+				.push(ctx.cre)
+			} else {
+				ctx.tin.ty_vscale(ctx.cre, elem)
+			}
+		} else if let Some(&a0) = args.first() {
+			let t0 = ctx.resolve_infer(ctx.cre.get(a0).ety);
+			if is_vec_ty(ctx, t0) {
+				t0
+			} else if ctx.lang_type_of(t0) == Some(TypeSimdMask) {
+				is_mask = true;
+				t0
+			} else {
+				ctx.resolve_infer(ety)
+			}
+		} else {
+			ctx.resolve_infer(ety)
+		};
+
+		let elem_ty = match ctx.get(vec_ty).kind {
+			hir::TypeKind::Vector(e, _) | hir::TypeKind::VScale(e) => ctx.resolve_infer(e),
+			_ => ctx.resolve_infer(ety),
+		};
+		let elem_kind = ctx.get(elem_ty).kind;
+		let is_generic = matches!(elem_kind, hir::TypeKind::GenericType { .. });
+		let is_int = is_generic
+			|| matches!(elem_kind, hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_));
+		let is_float = is_generic || matches!(elem_kind, hir::TypeKind::Float(..));
+		let is_bool = is_generic || is_mask || elem_kind == hir::TypeKind::Bool;
+
+		let invalid = |ctx: &Ctx, sum: &mut Summary| {
+			Message::error(
+				SIMD_INVALID_OP.args(&[key.name(), &ctx.type_name(sum, vec_ty)]),
+				Label::new_pos(pos),
+			)
+		};
+
+		// Direct HIR arithmetic/logic ops on vectors
+		let direct_kind = match key {
+			OpSimdAdd | OpSimdSub | OpSimdMul | OpSimdDiv | OpSimdRem => {
+				if is_generic {
+					return Success(Some(None));
+				}
+				if is_float {
+					let fop = match key {
+						OpSimdAdd => hir::FloatArithmeticOp::Add,
+						OpSimdSub => hir::FloatArithmeticOp::Sub,
+						OpSimdMul => hir::FloatArithmeticOp::Mul,
+						OpSimdDiv => hir::FloatArithmeticOp::Div,
+						OpSimdRem => hir::FloatArithmeticOp::Rem,
+						_ => unreachable!(),
+					};
+					Some(hir::ExprKind::FloatArithmetic {
+						op: fop,
+						lhs: args[0],
+						rhs: args[1],
+					})
+				} else if is_int {
+					let iop = match key {
+						OpSimdAdd => hir::IntArithmeticOp::Add,
+						OpSimdSub => hir::IntArithmeticOp::Sub,
+						OpSimdMul => hir::IntArithmeticOp::Mul,
+						OpSimdDiv => hir::IntArithmeticOp::Div,
+						OpSimdRem => hir::IntArithmeticOp::Rem,
+						_ => unreachable!(),
+					};
+					Some(hir::ExprKind::IntArithmetic {
+						op: iop,
+						flg: hir::IntArithmeticFlg::Overflow,
+						lhs: args[0],
+						rhs: args[1],
+					})
+				} else {
+					ret_err!(sum, invalid(ctx, sum));
+				}
+			}
+			OpSimdAddSat | OpSimdSubSat | OpSimdMulSat => {
+				if !is_int {
+					ret_err!(sum, invalid(ctx, sum));
+				}
+				let iop = match key {
+					OpSimdAddSat => hir::IntArithmeticOp::Add,
+					OpSimdSubSat => hir::IntArithmeticOp::Sub,
+					OpSimdMulSat => hir::IntArithmeticOp::Mul,
+					_ => unreachable!(),
+				};
+				Some(hir::ExprKind::IntArithmetic {
+					op: iop,
+					flg: hir::IntArithmeticFlg::Saturating,
+					lhs: args[0],
+					rhs: args[1],
+				})
+			}
+			OpSimdBitAnd | OpSimdBitOr | OpSimdBitXor | OpSimdShl | OpSimdShr => {
+				let lop = match key {
+					OpSimdBitAnd => hir::IntLogicOp::And,
+					OpSimdBitOr => hir::IntLogicOp::Or,
+					OpSimdBitXor => hir::IntLogicOp::Xor,
+					OpSimdShl => hir::IntLogicOp::Shl,
+					OpSimdShr => hir::IntLogicOp::Shr,
+					_ => unreachable!(),
+				};
+				if !is_int && !(is_bool && matches!(key, OpSimdBitAnd | OpSimdBitOr | OpSimdBitXor)) {
+					ret_err!(sum, invalid(ctx, sum));
+				}
+				Some(hir::ExprKind::IntLogic {
+					op: lop,
+					lhs: args[0],
+					rhs: args[1],
+				})
+			}
+			OpSimdNeg => {
+				if is_generic {
+					return Success(Some(None));
+				}
+				if is_float {
+					Some(hir::ExprKind::FloatNeg(args[0]))
+				} else if is_int {
+					Some(hir::ExprKind::IntNeg(args[0]))
+				} else {
+					ret_err!(sum, invalid(ctx, sum));
+				}
+			}
+			OpSimdNot => {
+				if !is_int && !is_bool {
+					ret_err!(sum, invalid(ctx, sum));
+				}
+				Some(hir::ExprKind::IntNot(args[0]))
+			}
+			_ => None,
+		};
+		if let Some(kind) = direct_kind {
+			return Success(Some(Some(
+				hir::Expr {
+					kind,
+					category: ExprCategory::RValue,
+					pos,
+					ety,
+				}
+				.push(ctx.cre),
+			)));
+		}
+
+		// Validate intrinsic element restrictions
+		match key {
+			OpSimdSqrt if !is_float => ret_err!(sum, invalid(ctx, sum)),
+			OpSimdFma | OpSimdAbs | OpSimdMin | OpSimdMax | OpSimdReduceSum | OpSimdReduceMin
+			| OpSimdReduceMax
+				if !is_float && !is_int =>
+			{
+				ret_err!(sum, invalid(ctx, sum));
+			}
+			OpSimdReduceAnd | OpSimdReduceOr | OpSimdReduceXor if !is_int && !is_bool => {
+				ret_err!(sum, invalid(ctx, sum));
+			}
+			_ => {}
+		}
+
+		let simd_op = match key {
+			OpSimdSplat => S::Splat,
+			OpSimdZero => S::Zero,
+			OpSimdLanes => S::Lanes,
+			OpSimdFromArray => S::FromArray,
+			OpSimdToArray => S::ToArray,
+			OpSimdLoad => S::Load,
+			OpSimdStore => S::Store,
+			OpSimdLoadMasked => S::LoadMasked,
+			OpSimdStoreMasked => S::StoreMasked,
+			OpSimdWhileLt => S::WhileLt,
+			OpSimdEq => S::Eq,
+			OpSimdNe => S::Ne,
+			OpSimdLt => S::Lt,
+			OpSimdLe => S::Le,
+			OpSimdGt => S::Gt,
+			OpSimdGe => S::Ge,
+			OpSimdSelect => S::Select,
+			OpSimdAny => S::Any,
+			OpSimdAll => S::All,
+			OpSimdToBitmask => S::ToBitmask,
+			OpSimdFma => S::Fma,
+			OpSimdAbs => S::Abs,
+			OpSimdSqrt => S::Sqrt,
+			OpSimdMin => S::Min,
+			OpSimdMax => S::Max,
+			OpSimdReduceSum => S::ReduceSum,
+			OpSimdReduceMin => S::ReduceMin,
+			OpSimdReduceMax => S::ReduceMax,
+			OpSimdReduceAnd => S::ReduceAnd,
+			OpSimdReduceOr => S::ReduceOr,
+			OpSimdReduceXor => S::ReduceXor,
+			OpSimdExtract => S::Extract,
+			OpSimdInsert => S::Insert,
+			_ => unreachable!(),
+		};
+
+		let args_rng = ctx.cre.extra(args);
+		Success(Some(Some(
+			hir::Expr {
+				kind: hir::ExprKind::Simd {
+					op: simd_op,
+					vec_ty,
+					args: args_rng,
+				},
+				category: ExprCategory::RValue,
+				pos,
+				ety,
+			}
+			.push(ctx.cre),
+		)))
+	}
+
 	/// A call of a function bound to `fn::size_of`, `fn::align_of` or `fn::syscall0..6`, also
 	/// through one of its instances.
 	fn builtin_fn(
 		ctx: &mut Ctx,
+		sum: &mut Summary,
 		item: hir::ItemId,
 		args: &[hir::ExprId],
 		ety: hir::TypeId,
 		pos: Span,
-	) -> Option<hir::ExprId> {
+	) -> Status<Option<hir::ExprId>> {
 		use LangKey::*;
 
-		let key = Self::lang_key(ctx, item)?;
+		let Some(key) = Self::lang_key(ctx, item) else {
+			return Success(None);
+		};
 		let spec = ctx.spec_of_path(ctx.get(item).path);
 		let type_arg = || hir::TypeId::from_any(spec.as_ref().unwrap().args[0]);
 
 		let kind = match key {
-			FnSizeOf => hir::ExprKind::SizeOf(type_arg()),
-			FnAlignOf => hir::ExprKind::AlignOf(type_arg()),
+			FnSizeOf => {
+				let ty = type_arg();
+				if crate::TypeLow::contains_vscale(ctx, ty) {
+					ret_err!(
+						sum,
+						Message::error(
+							VSCALE_NO_STATIC_SIZE.args(&["size_of", &ctx.type_name(sum, ty)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+				hir::ExprKind::SizeOf(ty)
+			}
+			FnAlignOf => {
+				let ty = type_arg();
+				if crate::TypeLow::contains_vscale(ctx, ty) {
+					ret_err!(
+						sum,
+						Message::error(
+							VSCALE_NO_STATIC_SIZE.args(&["align_of", &ctx.type_name(sum, ty)]),
+							Label::new_pos(pos)
+						)
+					);
+				}
+				hir::ExprKind::AlignOf(ty)
+			}
 			FnGpuDiscard => hir::ExprKind::GpuDiscard,
 			FnGpuBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Workgroup),
 			FnGpuStorageBarrier => hir::ExprKind::GpuBarrier(hir::Barrier::Storage),
@@ -810,16 +1162,18 @@ impl LangOp {
 				op: hir::SubgroupOp::Elect,
 				args: ctx.cre.extra(&[]),
 			},
-			_ if Self::gpu_builtin(key).is_some() => hir::ExprKind::GpuBuiltin(Self::gpu_builtin(key)?),
+			_ if Self::gpu_builtin(key).is_some() => {
+				hir::ExprKind::GpuBuiltin(Self::gpu_builtin(key).unwrap())
+			}
 			FnSyscall0 | FnSyscall1 | FnSyscall2 | FnSyscall3 | FnSyscall4 | FnSyscall5 | FnSyscall6 => {
 				hir::ExprKind::Syscall {
 					args: ctx.cre.extra(args),
 				}
 			}
-			_ => return None,
+			_ => return Success(None),
 		};
 
-		Some(
+		Success(Some(
 			hir::Expr {
 				kind,
 				category: ExprCategory::RValue,
@@ -827,7 +1181,7 @@ impl LangOp {
 				ety,
 			}
 			.push(ctx.cre),
-		)
+		))
 	}
 
 	/// The built-in input a `fn::gpu::` function reads.

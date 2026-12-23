@@ -30,6 +30,8 @@ pub struct Ctx<'ast, 'hir, 'mir, 'a> {
 	pub tin: &'mir mut TypeInterner<'a>,
 	pub cmap: &'mir mut CacheMap,
 	pub dialect: DialectOption,
+	pub simd_bits: u32,
+	pub simd_tier: Option<mir::SimdTier>,
 	pub expmaps: FxHashMap<CID, &'hir ExportMap>,
 }
 
@@ -85,6 +87,7 @@ impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
 pub struct CacheMap {
 	pub(crate) cache_type: FxHashMap<hir::TypeId, mir::TypeId>,
 	pub(crate) cache_item: FxHashMap<hir::ItemId, Option<mir::SymbId>>,
+	pub(crate) cache_tier_item: FxHashMap<(hir::ItemId, mir::SimdTier), Option<mir::SymbId>>,
 	pub(crate) cache_vmt: FxHashMap<(hir::TypeId, hir::TypeId), mir::SymbId>,
 	pub(crate) cache_variant: FxHashMap<hir::TypeId, crate::niche::VariantEncoding>,
 	pub(crate) lowering_types: FxHashSet<hir::TypeId>,
@@ -110,6 +113,7 @@ impl<'ast, 'hir, 'a> LGen {
 		let mut cmap = CacheMap {
 			cache_type: FxHashMap::default(),
 			cache_item: FxHashMap::default(),
+			cache_tier_item: FxHashMap::default(),
 			cache_vmt: FxHashMap::default(),
 			cache_variant: FxHashMap::default(),
 			lowering_types: Default::default(),
@@ -132,6 +136,8 @@ impl<'ast, 'hir, 'a> LGen {
 			tin: &mut tin,
 			cmap: &mut cmap,
 			dialect,
+			simd_bits: 128,
+			simd_tier: None,
 			src,
 			deps,
 			mir: hmir,

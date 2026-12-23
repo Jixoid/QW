@@ -148,6 +148,14 @@ impl Arch {
 		}
 	}
 
+	/// Default portable SIMD register width in bits for `[T *]` on this architecture.
+	pub fn default_simd_bits(&self) -> u32 {
+		match self {
+			Self::X86_64 | Self::I686 | Self::ARM | Self::AArch64 | Self::RiscV32 | Self::RiscV64 => 128,
+			_ => 128,
+		}
+	}
+
 	pub fn as_cfg_str(&self) -> &'static str {
 		match self {
 			Self::CIRCT => "circt",

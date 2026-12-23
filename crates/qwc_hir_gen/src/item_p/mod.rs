@@ -278,6 +278,17 @@ impl ItemLow {
 		});
 
 		let kind = kind.map(|id| TypeLow::low(ctx, sum, id)).transpose()?;
+		if let Some(kty) = kind
+			&& TypeLow::contains_vscale(ctx, kty)
+		{
+			ret_err!(
+				sum,
+				Message::error(
+					VSCALE_CANNOT_EXIST_IN_X.args(&["a global variable"]),
+					Label::new_pos(it.pos)
+				)
+			);
+		}
 
 		let fctx = FunCtx::new_const(ctx.src.get(expr).pos);
 		let expr = ExprLow::low(ctx, &fctx, sum, expr)?;
@@ -415,6 +426,34 @@ impl ItemLow {
 		ctx.cmap.cache_item.insert(id, Some(item_id));
 		HiddenSpace::bind(ctx, hidden, item_id);
 		shader_p::ShaderIo::entry(ctx, sum, id, kind, item_id)?;
+
+		if attr.contains(hir::ItemAttr::SimdDispatch) {
+			let hir::TypeKind::Fun {
+				self_kind,
+				args,
+				ret,
+				..
+			} = ctx.cre.get(hir_kind).kind
+			else {
+				unreachable!()
+			};
+			let mut sig_tys: Vec<hir::TypeId> = self_kind.into_iter().collect();
+			for aid in ctx.cre.extra_get(args) {
+				if let hir::Thing::NamedType(_, pty) = *ctx.cre.get(aid) {
+					sig_tys.push(pty);
+				}
+			}
+			sig_tys.push(ret);
+			if sig_tys.into_iter().any(|t| TypeLow::contains_vscale(ctx, t)) {
+				ret_err!(
+					sum,
+					Message::error(
+						VSCALE_CANNOT_EXIST_IN_X.args(&["a `![simd_dispatch]` function signature"]),
+						Label::new_pos(ctx.src.get(kind).pos)
+					)
+				);
+			}
+		}
 
 		if let Some(expr) = expr {
 			let mut loc = qwc_resolve::LocalScopeManager::new(it.pos);
@@ -827,6 +866,10 @@ fn read_attrs(
 					}
 					ivis = Some((key, hir::SymVis::Export));
 					attr |= ItemAttr::Entry;
+				}
+
+				_ if ctx.sin.str(key.sid()) == "simd_dispatch" => {
+					attr |= ItemAttr::SimdDispatch;
 				}
 
 				// Shader: ![shader: vertex], ![shader: fragment], ![shader: compute]

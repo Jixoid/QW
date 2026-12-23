@@ -958,7 +958,22 @@ fn eval_unary(
 
 	match it.kind {
 		hir::ExprKind::IntNeg(_) => {
-			let zero = int_zero(ctx, op_hir_ty);
+			let zero = match ctx.get(op_hir_ty).kind {
+				hir::TypeKind::Vector(elem, _) | hir::TypeKind::VScale(elem) => {
+					let sz = int_zero(ctx, elem).push(ctx.cre);
+					let args = ctx.cre.extra(&[sz]);
+					lir::Expr::Simd {
+						op: lir::SimdOp::Splat,
+						vec_ty: kind,
+						ret_ty: kind,
+						args,
+					}
+					.emit(fbld)
+					.unwrap()
+					.into()
+				}
+				_ => int_zero(ctx, op_hir_ty),
+			};
 			let res = lir::Expr::IntArithmetic {
 				op: lir::IntArithmeticOp::Sub,
 				flg: lir::IntArithmeticFlg::Overflow,
@@ -1140,8 +1155,12 @@ fn eval_binary(
 	let rhs = eval_operand(ctx, sum, fbld, local_hir_tys, rhs_op)?.unwrap();
 	let lhs_hir_ty = operand_hir_ty(ctx, local_hir_tys, lhs_op);
 	let lhs_lir_ty = TypeLow::low(ctx, sum, lhs_hir_ty)?;
+	let scalar_hir_ty = match ctx.get(lhs_hir_ty).kind {
+		hir::TypeKind::Vector(e, _) | hir::TypeKind::VScale(e) => e,
+		_ => lhs_hir_ty,
+	};
 	let is_signed = matches!(
-		ctx.get(lhs_hir_ty).kind,
+		ctx.get(scalar_hir_ty).kind,
 		hir::TypeKind::Int(_, true) | hir::TypeKind::ArchInt(true)
 	);
 
@@ -1561,7 +1580,64 @@ fn eval_op(
 			};
 			Success(Some(atomic.emit(ctx, fbld, kind, vals[0], &vals[1..])))
 		}
+		hir::ExprKind::Simd { op, vec_ty, .. } => {
+			let mut vals = Vec::with_capacity(ops.len());
+			for op in ops {
+				vals.push(eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap());
+			}
+			let arg_ids: Vec<_> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
+			let args = ctx.cre.extra(&arg_ids);
+			let vec_lir_ty = TypeLow::low(ctx, sum, vec_ty)?;
+			let ret_lir_ty = TypeLow::low(ctx, sum, it.ety)?;
+			let lop = map_simd_op(op);
+			let res = lir::Expr::Simd {
+				op: lop,
+				vec_ty: vec_lir_ty,
+				ret_ty: ret_lir_ty,
+				args,
+			}
+			.emit(fbld);
+			Success(res.map(Into::into))
+		}
 		_ => ExprLow::low(ctx, sum, fbld, expr_id),
+	}
+}
+
+pub(crate) fn map_simd_op(op: hir::SimdOp) -> lir::SimdOp {
+	match op {
+		hir::SimdOp::Splat => lir::SimdOp::Splat,
+		hir::SimdOp::Zero => lir::SimdOp::Zero,
+		hir::SimdOp::Lanes => lir::SimdOp::Lanes,
+		hir::SimdOp::FromArray => lir::SimdOp::FromArray,
+		hir::SimdOp::ToArray => lir::SimdOp::ToArray,
+		hir::SimdOp::Load => lir::SimdOp::Load,
+		hir::SimdOp::Store => lir::SimdOp::Store,
+		hir::SimdOp::LoadMasked => lir::SimdOp::LoadMasked,
+		hir::SimdOp::StoreMasked => lir::SimdOp::StoreMasked,
+		hir::SimdOp::WhileLt => lir::SimdOp::WhileLt,
+		hir::SimdOp::Eq => lir::SimdOp::Eq,
+		hir::SimdOp::Ne => lir::SimdOp::Ne,
+		hir::SimdOp::Lt => lir::SimdOp::Lt,
+		hir::SimdOp::Le => lir::SimdOp::Le,
+		hir::SimdOp::Gt => lir::SimdOp::Gt,
+		hir::SimdOp::Ge => lir::SimdOp::Ge,
+		hir::SimdOp::Select => lir::SimdOp::Select,
+		hir::SimdOp::Any => lir::SimdOp::Any,
+		hir::SimdOp::All => lir::SimdOp::All,
+		hir::SimdOp::ToBitmask => lir::SimdOp::ToBitmask,
+		hir::SimdOp::Fma => lir::SimdOp::Fma,
+		hir::SimdOp::Abs => lir::SimdOp::Abs,
+		hir::SimdOp::Sqrt => lir::SimdOp::Sqrt,
+		hir::SimdOp::Min => lir::SimdOp::Min,
+		hir::SimdOp::Max => lir::SimdOp::Max,
+		hir::SimdOp::ReduceSum => lir::SimdOp::ReduceSum,
+		hir::SimdOp::ReduceMin => lir::SimdOp::ReduceMin,
+		hir::SimdOp::ReduceMax => lir::SimdOp::ReduceMax,
+		hir::SimdOp::ReduceAnd => lir::SimdOp::ReduceAnd,
+		hir::SimdOp::ReduceOr => lir::SimdOp::ReduceOr,
+		hir::SimdOp::ReduceXor => lir::SimdOp::ReduceXor,
+		hir::SimdOp::Extract => lir::SimdOp::Extract,
+		hir::SimdOp::Insert => lir::SimdOp::Insert,
 	}
 }
 

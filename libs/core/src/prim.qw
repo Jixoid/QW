@@ -12,40 +12,40 @@ use crate::ops::*;
 use crate::cmp::*;
 
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using I8 = i8;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using I16 = i16;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using I32 = i32;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using I64 = i64;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using I128 = i128;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
 using Isize = isize;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using U8 = u8;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using U16 = u16;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using U32 = u32;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using U64 = u64;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using U128 = u128;
 
-![derive(Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
+![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
 using Usize = usize;
 
 ![derive(BitAnd, BitOr, BitXor, Not)]
@@ -867,6 +867,25 @@ mod by_ref {
 			![lang = "fn::slice::len"] pub fun len(&self) -> usize;
 			![lang = "fn::slice::ptr"] pub fun ptr(&self) -> ^T;
 			![lang = "fn::slice::mut_ptr"] pub fun mut_ptr(&uniq self) -> ^mut T;
+		}
+	}
+
+	![cfg(not(arch = "gpu"))]
+	generic<T> {
+		impl [T] {
+			pub fun slice_from(&self, start: usize) -> &[T] {
+				if start >= self.len() {
+					ret unsafe { &[T]::from_raw(self.ptr(), 0) };
+				}
+				unsafe { &[T]::from_raw(self[start].& as ^T, self.len() - start) }
+			}
+
+			pub fun slice_from_mut(&uniq self, start: usize) -> &uniq [T] {
+				if start >= self.len() {
+					ret unsafe { &uniq [T]::from_raw(self.mut_ptr(), 0) };
+				}
+				unsafe { &uniq [T]::from_raw(self[start].&uniq as ^mut T, self.len() - start) }
+			}
 		}
 	}
 }

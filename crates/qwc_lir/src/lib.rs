@@ -17,7 +17,7 @@ mod layout;
 mod symbol;
 mod types;
 
-pub use krate::{Krate, PushApi, GetApi};
+pub use krate::{Krate, PushApi, GetApi, SimdTier};
 pub use layout::*;
 pub use {types::*, symbol::*, exprs::*, blocks::*};
 pub use id::{

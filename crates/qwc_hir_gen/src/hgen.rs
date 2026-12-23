@@ -464,19 +464,25 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 			// Vector
 			hir::TypeKind::VScale(sub) => format!("[{} *]", self.type_name(sum, sub)),
-			hir::TypeKind::Vector(sub, len) => format!(
-				"[{} * {}]",
-				self.type_name(sum, sub),
-				eval.eval(sum, len).unwrap().get_u64(sum).unwrap()
-			),
+			hir::TypeKind::Vector(sub, len) => {
+				let n = if let hir::ExprKind::GenericExpr { .. } = self.get(len).kind {
+					"_".to_string()
+				} else {
+					eval.eval(sum, len).unwrap().get_u64(sum).unwrap().to_string()
+				};
+				format!("[{} * {n}]", self.type_name(sum, sub))
+			}
 
 			// Array
 			hir::TypeKind::Slice(sub) => format!("[{}]", self.type_name(sum, sub)),
-			hir::TypeKind::Array(sub, len) => format!(
-				"[{}; {}]",
-				self.type_name(sum, sub),
-				eval.eval(sum, len).unwrap().get_u64(sum).unwrap()
-			),
+			hir::TypeKind::Array(sub, len) => {
+				let n = if let hir::ExprKind::GenericExpr { .. } = self.get(len).kind {
+					"_".to_string()
+				} else {
+					eval.eval(sum, len).unwrap().get_u64(sum).unwrap().to_string()
+				};
+				format!("[{}; {n}]", self.type_name(sum, sub))
+			}
 
 			// Combinated
 			hir::TypeKind::ItemStruct { path, .. } | hir::TypeKind::ItemTuple { path, .. } => {

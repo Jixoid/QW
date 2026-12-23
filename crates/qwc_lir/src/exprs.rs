@@ -274,6 +274,44 @@ pub enum AtomicOrdering {
 	SeqCst,
 }
 
+/// Portable SIMD operation on `[T * N]` or `[T *]`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum SimdOp {
+	Splat,
+	Zero,
+	Lanes,
+	FromArray,
+	ToArray,
+	Load,
+	Store,
+	LoadMasked,
+	StoreMasked,
+	WhileLt,
+	Eq,
+	Ne,
+	Lt,
+	Le,
+	Gt,
+	Ge,
+	Select,
+	Any,
+	All,
+	ToBitmask,
+	Fma,
+	Abs,
+	Sqrt,
+	Min,
+	Max,
+	ReduceSum,
+	ReduceMin,
+	ReduceMax,
+	ReduceAnd,
+	ReduceOr,
+	ReduceXor,
+	Extract,
+	Insert,
+}
+
 /// See `hir::SubgroupOp`.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SubgroupOp {
@@ -497,6 +535,13 @@ pub enum Expr {
 		kind: TypeId,
 		args: ValueRng,
 	},
+	/// Portable SIMD operation on `[T * N]` or `[T *]`.
+	Simd {
+		op: SimdOp,
+		vec_ty: TypeId,
+		ret_ty: TypeId,
+		args: ValueRng,
+	},
 }
 
 impl Expr {
@@ -540,6 +585,7 @@ impl Expr {
 			Expr::Construct { .. } | Expr::Extract { .. } | Expr::Shuffle { .. } | Expr::Math { .. } => {
 				true
 			}
+			Expr::Simd { op, .. } => !matches!(op, SimdOp::Store | SimdOp::StoreMasked),
 		}
 	}
 }

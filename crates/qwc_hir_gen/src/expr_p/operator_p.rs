@@ -130,49 +130,15 @@ fn low_binary_saturating(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<hir::ExprId> {
-	let lhs_ety = ctx.cre.get(lhs).ety;
-	let rhs_ety = ctx.cre.get(rhs).ety;
-	try_unify_numeric(ctx, lhs_ety, rhs_ety, it.pos);
-	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
-
-	let ety = ctx.resolve_infer(lhs_ety);
-	if !matches!(
-		ctx.get(ety).kind,
-		hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(_) | hir::TypeKind::InferInt(..)
-	) {
-		let op_name = match op {
-			ast::BinaryOp::AddSat => "+|",
-			ast::BinaryOp::SubSat => "-|",
-			ast::BinaryOp::MulSat => "*|",
-			_ => unreachable!(),
-		};
-		ret_err!(
-			sum,
-			Message::error(
-				X_NEEDS_X_FOUND_X.args(&[op_name, "an integer", &ctx.type_name(sum, ety)]),
-				Label::new_pos(it.pos)
-			)
-		);
-	}
-
-	let iop = match op {
-		ast::BinaryOp::AddSat => hir::IntArithmeticOp::Add,
-		ast::BinaryOp::SubSat => hir::IntArithmeticOp::Sub,
-		ast::BinaryOp::MulSat => hir::IntArithmeticOp::Mul,
+	use ast::BinaryOp::*;
+	let (key, sid) = match op {
+		AddSat => (LangKey::TraitAddSat, ctx.sin.sid_saturating_add()),
+		SubSat => (LangKey::TraitSubSat, ctx.sin.sid_saturating_sub()),
+		MulSat => (LangKey::TraitMulSat, ctx.sin.sid_saturating_mul()),
 		_ => unreachable!(),
 	};
-	hir::Expr {
-		kind: hir::ExprKind::IntArithmetic {
-			op: iop,
-			flg: hir::IntArithmeticFlg::Saturating,
-			lhs,
-			rhs,
-		},
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety,
-	}
-	.push_ok(ctx.cre)
+
+	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Value)
 }
 
 fn low_binary_condition(
@@ -910,17 +876,8 @@ pub fn index_place(
 		}
 	};
 
-	let (op_trt, op_sid) = if want_mut {
-		(
-			ctx.lang_trait(sum, LangKey::TraitIndexMut, pos)?,
-			ctx.sin.sid_index_mut(),
-		)
-	} else {
-		(
-			ctx.lang_trait(sum, LangKey::TraitIndex, pos)?,
-			ctx.sin.sid_index(),
-		)
-	};
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitIndex, pos)?;
+	let op_sid = ctx.sin.sid_index();
 
 	let (op_fun, op_ret) =
 		Infer::lookup_method_with_trait(ctx, sum, op_trt, lookup_target, idx_expr, op_sid, pos)
@@ -944,6 +901,7 @@ pub fn index_place(
 
 	let (op_fun, op_ret) =
 		HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_arg, idx_expr], pos)?;
+	let op_ret = instantiate_poly_mut(ctx, op_ret, want_mut, false);
 	let call_args = ctx.cre.extra(&[self_arg, idx_expr]);
 	let call_expr = hir::Expr {
 		kind: hir::ExprKind::Call {
@@ -956,16 +914,24 @@ pub fn index_place(
 	}
 	.push(ctx.cre);
 
-	// Unwrap `&Output` / `&mut Output` returned by `index` / `index_mut`
+	// Unwrap `&Output` / `&uniq Output` returned by `index`
 	let (out_ty, out_cat) = match ctx.get(op_ret).kind {
-		hir::TypeKind::Ref { kind, ism, .. } => (
-			kind,
-			if ism {
-				ExprCategory::LValueMut
-			} else {
-				ExprCategory::LValueImm
-			},
-		),
+		hir::TypeKind::Ref { kind, ism, .. } => {
+			if want_mut && !ism {
+				ret_err!(
+					sum,
+					Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
+				);
+			}
+			(
+				kind,
+				if ism {
+					ExprCategory::LValueMut
+				} else {
+					ExprCategory::LValueImm
+				},
+			)
+		}
 		_ => (op_ret, ExprCategory::RValue),
 	};
 
@@ -1444,7 +1410,7 @@ fn match_arg_with_poly(
 	TypeMatch::matches(ctx, sum, expected, actual, pos, None)
 }
 
-fn instantiate_poly_mut(
+pub(crate) fn instantiate_poly_mut(
 	ctx: &mut Ctx,
 	ty: hir::TypeId,
 	resolved_ism: bool,

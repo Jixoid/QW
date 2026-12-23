@@ -529,6 +529,20 @@ impl DumpHandler for Expr {
 			}
 
 			Expr::AtomicFence(order) => write!(f, "{}{order:?}", kw("atomic.fence."))?,
+			Expr::Simd {
+				op, vec_ty, args, ..
+			} => {
+				write!(f, "simd.{op:?} ")?;
+				vec_ty.dump(cre, sin, f, indent)?;
+				write!(f, "(")?;
+				for (i, a) in cre.extra_get(args).enumerate() {
+					if i > 0 {
+						write!(f, ", ")?;
+					}
+					a.dump(cre, sin, f, indent)?;
+				}
+				write!(f, ")")?;
+			}
 
 			Expr::Atomic {
 				op,

@@ -15,6 +15,7 @@ mod fun_ctx;
 mod inst_p;
 mod math_p;
 mod overflow_p;
+mod simd_p;
 mod symb_p;
 mod type_p;
 mod value_p;

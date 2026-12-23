@@ -25,6 +25,8 @@ pub mod num;
 pub mod ptr;
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub mod sync;
+![cfg(not(any(arch = "gpu", arch = "circt")))]
+pub mod simd;
 
 use types::*;
 

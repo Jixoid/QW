@@ -1197,6 +1197,7 @@ fn lower_expr(
 		ExprKind::Syscall { args }
 		| ExprKind::VecMath { args, .. }
 		| ExprKind::Atomic { args, .. }
+		| ExprKind::Simd { args, .. }
 		| ExprKind::Subgroup { args, .. }
 		| ExprKind::Texture { args, .. } => {
 			let ops: Vec<Operand> = cre

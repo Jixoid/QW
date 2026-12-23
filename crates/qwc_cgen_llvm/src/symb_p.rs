@@ -96,6 +96,20 @@ impl SymbLow {
 						}
 					}
 
+					if let Some(tier) = ictx.cre.simd_tier(symb_id) {
+						let triple = ictx.mol.get_triple();
+						let triple_str = triple.as_str().to_str().unwrap_or("");
+						if triple_str.starts_with("x86_64") {
+							let feats = match tier {
+								qwc_lir::SimdTier::Sse2 => "+sse2",
+								qwc_lir::SimdTier::Avx2 => "+avx2,+fma",
+								qwc_lir::SimdTier::Avx512 => "+avx512f,+avx512bw,+avx512vl,+avx512dq",
+							};
+							let attr = ictx.ctx.create_string_attribute("target-features", feats);
+							fv.add_attribute(AttributeLoc::Function, attr);
+						}
+					}
+
 					match it.stat {
 						SymbolStat::Private => {
 							fv.set_linkage(Linkage::Private);
@@ -154,8 +168,21 @@ impl SymbLow {
 					if it.stat != SymbolStat::Import
 						&& let Some(SymbolVal::Function(fv)) = uctx.symbols.get(&symb_id).copied()
 					{
-						let ty: &Type = ictx.cre.get(it.ety);
-						BlokLow::low_fn(uctx, ictx, fv, ty, entry, blocks);
+						if let Some((sse2, avx2, avx512)) = ictx.cre.simd_dispatch(symb_id) {
+							let Some(SymbolVal::Function(f_sse2)) = uctx.symbols.get(&sse2).copied() else {
+								unreachable!()
+							};
+							let Some(SymbolVal::Function(f_avx2)) = uctx.symbols.get(&avx2).copied() else {
+								unreachable!()
+							};
+							let Some(SymbolVal::Function(f_avx512)) = uctx.symbols.get(&avx512).copied() else {
+								unreachable!()
+							};
+							Self::emit_simd_dispatcher(ictx, fv, f_sse2, f_avx2, f_avx512);
+						} else {
+							let ty: &Type = ictx.cre.get(it.ety);
+							BlokLow::low_fn(uctx, ictx, fv, ty, entry, blocks);
+						}
 					}
 				}
 
@@ -191,5 +218,194 @@ impl SymbLow {
 				}
 			}
 		}
+	}
+
+	fn emit_simd_dispatcher<'ctx>(
+		ictx: &CtxI<'ctx, '_>,
+		fv: inkwell::values::FunctionValue<'ctx>,
+		f_sse2: inkwell::values::FunctionValue<'ctx>,
+		f_avx2: inkwell::values::FunctionValue<'ctx>,
+		f_avx512: inkwell::values::FunctionValue<'ctx>,
+	) {
+		use inkwell::values::BasicMetadataValueEnum;
+
+		let bld = &ictx.builder;
+		let ctx = ictx.ctx;
+		let entry_bb = ctx.append_basic_block(fv, "entry");
+		let params: Vec<BasicMetadataValueEnum<'ctx>> =
+			fv.get_param_iter().map(Into::into).collect();
+
+		let emit_tail_call = |target: inkwell::values::FunctionValue<'ctx>| {
+			let call = bld.build_call(target, &params, "").unwrap();
+			match call.try_as_basic_value() {
+				inkwell::values::ValueKind::Basic(v) => {
+					bld.build_return(Some(&v)).unwrap();
+				}
+				inkwell::values::ValueKind::Instruction(_) => {
+					bld.build_return(None).unwrap();
+				}
+			}
+		};
+
+		let triple = ictx.mol.get_triple();
+		let triple_str = triple.as_str().to_str().unwrap_or("");
+		if !triple_str.starts_with("x86_64") {
+			bld.position_at_end(entry_bb);
+			emit_tail_call(f_sse2);
+			return;
+		}
+
+		let check_xgetbv_bb = ctx.append_basic_block(fv, "check_xgetbv");
+		let check_avx2_bb = ctx.append_basic_block(fv, "check_avx2");
+		let call_avx512_bb = ctx.append_basic_block(fv, "call_avx512");
+		let call_avx2_bb = ctx.append_basic_block(fv, "call_avx2");
+		let call_sse2_bb = ctx.append_basic_block(fv, "call_sse2");
+
+		let i32_ty = ctx.i32_type();
+		let cpuid_ret_ty = ctx.struct_type(&[i32_ty.into(); 4], false);
+		let cpuid_fn_ty = cpuid_ret_ty.fn_type(&[i32_ty.into(), i32_ty.into()], false);
+		let cpuid_asm = ctx.create_inline_asm(
+			cpuid_fn_ty,
+			"cpuid".to_string(),
+			"={eax},={ebx},={ecx},={edx},{eax},{ecx},~{dirflag},~{fpsr},~{flags}".to_string(),
+			false,
+			false,
+			None,
+			false,
+		);
+
+		let xgetbv_ret_ty = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
+		let xgetbv_fn_ty = xgetbv_ret_ty.fn_type(&[i32_ty.into()], false);
+		let xgetbv_asm = ctx.create_inline_asm(
+			xgetbv_fn_ty,
+			"xgetbv".to_string(),
+			"={eax},={edx},{ecx},~{dirflag},~{fpsr},~{flags}".to_string(),
+			false,
+			false,
+			None,
+			false,
+		);
+
+		// 1. CPUID leaf 1: check OSXSAVE (bit 27) & AVX (bit 28) & FMA (bit 12) in ECX
+		bld.position_at_end(entry_bb);
+		let leaf1 = bld
+			.build_indirect_call(
+				cpuid_fn_ty,
+				cpuid_asm,
+				&[i32_ty.const_int(1, false).into(), i32_ty.const_zero().into()],
+				"leaf1",
+			)
+			.unwrap()
+			.try_as_basic_value()
+			.basic()
+			.unwrap()
+			.into_struct_value();
+		let ecx1 = bld
+			.build_extract_value(leaf1, 2, "ecx1")
+			.unwrap()
+			.into_int_value();
+		let need_l1 = i32_ty.const_int((1 << 27) | (1 << 28) | (1 << 12), false);
+		let masked_l1 = bld.build_and(ecx1, need_l1, "").unwrap();
+		let has_osxsave_avx_fma = bld
+			.build_int_compare(inkwell::IntPredicate::EQ, masked_l1, need_l1, "")
+			.unwrap();
+		bld
+			.build_conditional_branch(has_osxsave_avx_fma, check_xgetbv_bb, call_sse2_bb)
+			.unwrap();
+
+		// 2. XGETBV(0) + CPUID leaf 7, subleaf 0
+		bld.position_at_end(check_xgetbv_bb);
+		let xcr = bld
+			.build_indirect_call(
+				xgetbv_fn_ty,
+				xgetbv_asm,
+				&[i32_ty.const_zero().into()],
+				"xcr0",
+			)
+			.unwrap()
+			.try_as_basic_value()
+			.basic()
+			.unwrap()
+			.into_struct_value();
+		let xcr0 = bld
+			.build_extract_value(xcr, 0, "xcr0_lo")
+			.unwrap()
+			.into_int_value();
+
+		let leaf7 = bld
+			.build_indirect_call(
+				cpuid_fn_ty,
+				cpuid_asm,
+				&[i32_ty.const_int(7, false).into(), i32_ty.const_zero().into()],
+				"leaf7",
+			)
+			.unwrap()
+			.try_as_basic_value()
+			.basic()
+			.unwrap()
+			.into_struct_value();
+		let ebx7 = bld
+			.build_extract_value(leaf7, 1, "ebx7")
+			.unwrap()
+			.into_int_value();
+
+		// AVX-512: XCR0 & 0xe6 == 0xe6 && EBX7 has F(16), DQ(17), BW(30), VL(31)
+		let zmm_mask = i32_ty.const_int(0xe6, false);
+		let zmm_ok = bld
+			.build_int_compare(
+				inkwell::IntPredicate::EQ,
+				bld.build_and(xcr0, zmm_mask, "").unwrap(),
+				zmm_mask,
+				"",
+			)
+			.unwrap();
+		let avx512_bits = i32_ty.const_int((1 << 16) | (1 << 17) | (1 << 30) | (1 << 31), false);
+		let avx512_hw = bld
+			.build_int_compare(
+				inkwell::IntPredicate::EQ,
+				bld.build_and(ebx7, avx512_bits, "").unwrap(),
+				avx512_bits,
+				"",
+			)
+			.unwrap();
+		let has_avx512 = bld.build_and(zmm_ok, avx512_hw, "").unwrap();
+		bld
+			.build_conditional_branch(has_avx512, call_avx512_bb, check_avx2_bb)
+			.unwrap();
+
+		// AVX2: XCR0 & 0x6 == 0x6 && EBX7 bit 5
+		bld.position_at_end(check_avx2_bb);
+		let ymm_mask = i32_ty.const_int(0x6, false);
+		let ymm_ok = bld
+			.build_int_compare(
+				inkwell::IntPredicate::EQ,
+				bld.build_and(xcr0, ymm_mask, "").unwrap(),
+				ymm_mask,
+				"",
+			)
+			.unwrap();
+		let avx2_bit = i32_ty.const_int(1 << 5, false);
+		let avx2_hw = bld
+			.build_int_compare(
+				inkwell::IntPredicate::EQ,
+				bld.build_and(ebx7, avx2_bit, "").unwrap(),
+				avx2_bit,
+				"",
+			)
+			.unwrap();
+		let has_avx2 = bld.build_and(ymm_ok, avx2_hw, "").unwrap();
+		bld
+			.build_conditional_branch(has_avx2, call_avx2_bb, call_sse2_bb)
+			.unwrap();
+
+		// Tail calls
+		bld.position_at_end(call_avx512_bb);
+		emit_tail_call(f_avx512);
+
+		bld.position_at_end(call_avx2_bb);
+		emit_tail_call(f_avx2);
+
+		bld.position_at_end(call_sse2_bb);
+		emit_tail_call(f_sse2);
 	}
 }

@@ -324,6 +324,44 @@ pub enum FloatFn {
 }
 
 
+/// Portable SIMD operation on `[T * N]` or `[T *]`.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
+pub enum SimdOp {
+	Splat,
+	Zero,
+	Lanes,
+	FromArray,
+	ToArray,
+	Load,
+	Store,
+	LoadMasked,
+	StoreMasked,
+	WhileLt,
+	Eq,
+	Ne,
+	Lt,
+	Le,
+	Gt,
+	Ge,
+	Select,
+	Any,
+	All,
+	ToBitmask,
+	Fma,
+	Abs,
+	Sqrt,
+	Min,
+	Max,
+	ReduceSum,
+	ReduceMin,
+	ReduceMax,
+	ReduceAnd,
+	ReduceOr,
+	ReduceXor,
+	Extract,
+	Insert,
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum BoolConditionOp {
 	Eq,
@@ -612,6 +650,13 @@ pub enum ExprKind {
 	CastToPtr {
 		expr: ExprId,
 	},
+
+	/// Portable SIMD operation on `[T * N]` or `[T *]`.
+	Simd {
+		op: SimdOp,
+		vec_ty: TypeId,
+		args: ExprRng,
+	},
 }
 
 
@@ -743,7 +788,7 @@ impl ExprKind {
 				rng(args, &mut f);
 			}
 
-			Syscall { args } => rng(args, &mut f),
+			Syscall { args } | Simd { args, .. } => rng(args, &mut f),
 
 			IfaceCall { this, args, .. } => {
 				f(this);

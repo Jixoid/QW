@@ -1405,8 +1405,8 @@ pub fn emit_inst(
 		}
 
 		E::ArrayLength { .. } => return Err("HLSL: runtime array length is not supported".to_string()),
-		E::CallIndirect { .. } | E::Syscall { .. } => {
-			return Err("HLSL: indirect calls and syscalls are not supported".to_string());
+		E::CallIndirect { .. } | E::Syscall { .. } | E::Simd { .. } => {
+			return Err("HLSL: indirect calls, syscalls, and CPU SIMD are not supported".to_string());
 		}
 	}
 

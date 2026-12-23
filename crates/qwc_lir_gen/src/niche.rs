@@ -786,6 +786,7 @@ mod tests {
 		let mut cmap = CacheMap {
 			cache_type: FxHashMap::default(),
 			cache_item: FxHashMap::default(),
+			cache_tier_item: FxHashMap::default(),
 			cache_vmt: FxHashMap::default(),
 			cache_variant: FxHashMap::default(),
 			lowering_types: Default::default(),
@@ -800,6 +801,8 @@ mod tests {
 			tin: &mut tin,
 			cmap: &mut cmap,
 			dialect: DialectOption::empty(),
+			simd_bits: 128,
+			simd_tier: None,
 			expmaps: FxHashMap::default(),
 		};
 

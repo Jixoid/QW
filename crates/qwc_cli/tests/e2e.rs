@@ -1605,15 +1605,8 @@ struct Holder {
 
 impl Holder: core::ops::Deref {
 	type Output = Point;
-	pub fun deref(&self) -> &Point {
-		self.^.inner.&
-	}
-}
-
-impl Holder: core::ops::DerefMut {
-	type Output = Point;
-	pub fun deref_mut(&uniq self) -> &uniq Point {
-		self.^.inner.&uniq
+	pub fun deref(&?uniq self) -> &?uniq Point {
+		self.^.inner.&?uniq
 	}
 }
 
@@ -1643,15 +1636,8 @@ struct Holder {
 
 impl Holder: core::ops::Deref {
 	type Output = i32;
-	pub fun deref(&self) -> &i32 {
-		self.^.inner.&
-	}
-}
-
-impl Holder: core::ops::DerefMut {
-	type Output = i32;
-	pub fun deref_mut(&uniq self) -> &uniq i32 {
-		self.^.inner.&uniq
+	pub fun deref(&?uniq self) -> &?uniq i32 {
+		self.^.inner.&?uniq
 	}
 }
 
@@ -1679,21 +1665,11 @@ struct Pair {
 
 impl Pair: core::ops::Index<usize> {
 	type Output = i32;
-	pub fun index(&self, idx: usize) -> &i32 {
+	pub fun index(&?uniq self, idx: usize) -> &?uniq i32 {
 		if idx == 0 {
-			ret self.^.a.&;
+			ret self.^.a.&?uniq;
 		}
-		self.^.b.&
-	}
-}
-
-impl Pair: core::ops::IndexMut<usize> {
-	type Output = i32;
-	pub fun index_mut(&uniq self, idx: usize) -> &uniq i32 {
-		if idx == 0 {
-			ret self.^.a.&uniq;
-		}
-		self.^.b.&uniq
+		self.^.b.&?uniq
 	}
 }
 
@@ -3581,12 +3557,7 @@ struct Bank { pub slots: [Counter; 2]; }
 
 impl Bank: Index<usize> {
 	type Output = Counter;
-	fun index(&self, i: usize) -> &Counter { self.slots[i].& }
-}
-
-impl Bank: IndexMut<usize> {
-	type Output = Counter;
-	fun index_mut(&uniq self, i: usize) -> &uniq Counter { self.slots[i].&uniq }
+	fun index(&?uniq self, i: usize) -> &?uniq Counter { self.slots[i].&?uniq }
 }
 
 ![entry]
@@ -5168,7 +5139,7 @@ fn e2e_phase7_overflow_arithmetic() {
 fn e2e_phase7_overflow_errors() {
 	let env = QwTestEnv::new("phase7_overflow_errors");
 	env.check_err(r#"pub fun f(a: u8) -> u8 { a.checked_add(1) }"#, "E000c");
-	env.check_err(r#"pub fun f(a: f32) -> f32 { a +| 1.0 }"#, "an integer");
+	env.check_err(r#"pub fun f(a: f32) -> f32 { a +| 1.0 }"#, "AddSat");
 }
 
 /// Volatile blocks and `Volatile<T>` registers, next to the niches.
@@ -5550,4 +5521,310 @@ use core::sync::atomic::*;
 		String::from_utf8_lossy(&app.stderr)
 	);
 	assert_eq!(Command::new(&bin).status().unwrap().code(), Some(42));
+}
+
+
+#[test]
+fn e2e_phase8_fixed_simd_ops() {
+	let env = QwTestEnv::new("phase8_fixed_simd");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+
+using V4i = [i32 * 4];
+using V4u8 = [u8 * 4];
+using V4f = [f32 * 4];
+
+![entry]
+pub fun main() {
+	if V4i::lanes() != 4 { exit(1); }
+
+	let a = V4i::from_array([10, -20, 30, -40]);
+	let b = V4i::splat(5);
+	let sum = a + b;
+	if sum.reduce_sum() != 0 { exit(2); }
+	if a.abs().reduce_sum() != 100 { exit(3); }
+	if a.min(b).reduce_min() != -40 { exit(4); }
+	if a.max(b).reduce_max() != 30 { exit(5); }
+
+	let clamped = a.clamp(V4i::splat(-10), V4i::splat(15));
+	let cl_arr = clamped.to_array();
+	if cl_arr[0] != 10 || cl_arr[1] != -10 || cl_arr[2] != 15 || cl_arr[3] != -10 { exit(6); }
+
+	// Saturating vector ops (`+|`, `-|`, `*|`)
+	let u1 = V4u8::from_array([250, 10, 100, 200]);
+	let u2 = V4u8::from_array([20, 20, 3, 2]);
+	let usat_add = u1 +| u2;
+	if usat_add.extract(0) != 255 || usat_add.extract(1) != 30 { exit(7); }
+	let usat_sub = u1 -| u2;
+	if usat_sub.extract(1) != 0 { exit(8); }
+	let usat_mul = u1 *| u2;
+	if usat_mul.extract(2) != 255 || usat_mul.extract(3) != 255 { exit(9); }
+
+	// Mask comparisons, select, any, all, to_bitmask
+	let m = a.simd_lt(V4i::splat(0));
+	if !m.any() || m.all() { exit(10); }
+	if m.to_bitmask() != 10 { exit(11); } // lanes 1 and 3 -> 0b1010 = 10
+	let sel = m.select(V4i::splat(1), V4i::splat(0));
+	if sel.reduce_sum() != 2 { exit(12); }
+
+	// Bitwise & reductions
+	let bits = V4i::from_array([3, 7, 15, 31]);
+	if bits.reduce_and() != 3 { exit(13); }
+	if bits.reduce_or() != 31 { exit(14); }
+	let x = V4i::from_array([1, 2, 4, 8]);
+	if x.reduce_xor() != 15 { exit(15); }
+	let neg_a = -a;
+	if neg_a.extract(0) != -10 || neg_a.extract(1) != 20 { exit(16); }
+
+	// Float fma & sqrt
+	let vf = V4f::from_array([4.0, 9.0, 16.0, 25.0]);
+	let vs = vf.sqrt(); // [2, 3, 4, 5] -> sum = 14
+	let fma_v = vs.fma(V4f::splat(2.0), V4f::splat(1.0)); // [5, 7, 9, 11] -> sum = 32
+	if (fma_v.reduce_sum() as i32) != 32 { exit(17); }
+
+	// Memory load/store & insert
+	var buf: [i32; 4] = [0, 0, 0, 0];
+	let v_ins = V4i::splat(1).insert(2, 9);
+	unsafe {
+		v_ins.store(buf[0].&uniq as ^mut i32);
+		let loaded = V4i::load(buf[0].& as ^i32);
+		if loaded.reduce_sum() != 12 { exit(18); }
+	}
+
+	// Compound assignment operators (`+=`, `-=`, `*=`, `&=`, `|=`)
+	var cv = V4i::from_array([1, 2, 3, 4]);
+	cv += V4i::splat(2); // [3, 4, 5, 6]
+	cv -= V4i::splat(1); // [2, 3, 4, 5]
+	cv *= V4i::splat(2); // [4, 6, 8, 10]
+	if cv.reduce_sum() != 28 { exit(19); }
+	cv &= V4i::splat(7); // [4, 6, 0, 2]
+	cv |= V4i::splat(1); // [5, 7, 1, 3]
+	if cv.reduce_sum() != 16 { exit(20); }
+	var cm = m;
+	cm &= m;
+	if cm.to_bitmask() != 10 { exit(21); }
+
+	// PartialEq / Eq (`==`, `!=`)
+	if !(cv == V4i::from_array([5, 7, 1, 3])) { exit(22); }
+	if cv != V4i::from_array([5, 7, 1, 3]) { exit(23); }
+	if V4f::splat(1.5) != V4f::splat(1.5) { exit(24); }
+	if cm != m { exit(25); }
+	if cm == !m { exit(26); }
+
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+
+#[test]
+fn e2e_phase8_scalable_vscale_loop() {
+	let env = QwTestEnv::new("phase8_vscale_loop");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+
+using Vi = [i32 *];
+using Vf = [f32 *];
+using V4i = [i32 * 4];
+
+// 100% safe portable SIMD dot product — zero `unsafe`, zero raw pointers, zero scalar tail loop.
+fun dot_i32(a: &[i32], b: &[i32]) -> i32 {
+	let n = a.len();
+	let step = Vi::lanes();
+	var acc = Vi::splat(0);
+	var i: usize = 0;
+	while i < n {
+		let va = Vi::load_or_default(a.slice_from(i));
+		let vb = Vi::load_or_default(b.slice_from(i));
+		acc = va.fma(vb, acc);
+		i = i + step;
+	}
+	acc.reduce_sum()
+}
+
+// 100% safe portable SIMD scale — zero `unsafe`.
+fun scale_f32(dst: &uniq [f32], src: &[f32], k: f32) {
+	let n = dst.len();
+	let step = Vf::lanes();
+	let vk = Vf::splat(k);
+	var i: usize = 0;
+	while i < n {
+		let v = Vf::load_or(src.slice_from(i), Vf::splat(0.0));
+		let out = v * vk;
+		out.store_or_discard(dst.slice_from_mut(i));
+		i = i + step;
+	}
+}
+
+// 100% safe `from_slice` / `copy_to_slice` / `load_select` / `store_select`.
+fun safe_fixed_slice_ops(src: &[i32], dst: &uniq [i32]) -> i32 {
+	let v = V4i::from_slice(src);
+	v.copy_to_slice(dst);
+	let mask = V4i::while_lt(0, 2); // first 2 lanes enabled
+	let sel_in = V4i::load_select(src, mask, V4i::splat(10));
+	sel_in.store_select(dst, mask);
+	sel_in.reduce_sum()
+}
+
+![entry]
+pub fun main() {
+	// 13 elements (not a power of two — exercises masked tail loop with zero scalar fallback)
+	let a: [i32; 13] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+	let b: [i32; 13] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+	let d = dot_i32(
+		unsafe { &[i32]::from_raw(a[0].& as ^i32, 13) },
+		unsafe { &[i32]::from_raw(b[0].& as ^i32, 13) },
+	); // 1+2+...+13 = 91
+	if d != 91 { exit(1); }
+
+	let sf: [f32; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
+	var df: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0];
+	scale_f32(
+		unsafe { &uniq [f32]::from_raw(df[0].&uniq as ^mut f32, 5) },
+		unsafe { &[f32]::from_raw(sf[0].& as ^f32, 5) },
+		2.0,
+	);
+	let fsum = (df[0] + df[1] + df[2] + df[3] + df[4]) as i32; // 30
+	if fsum != 30 { exit(2); }
+
+	let s4: [i32; 4] = [3, 4, 5, 6];
+	var d4: [i32; 4] = [0, 0, 0, 0];
+	let ssum = safe_fixed_slice_ops(
+		unsafe { &[i32]::from_raw(s4[0].& as ^i32, 4) },
+		unsafe { &uniq [i32]::from_raw(d4[0].&uniq as ^mut i32, 4) },
+	); // [3, 4, 10, 10] -> sum = 27
+	if ssum != 27 || d4[0] != 3 || d4[1] != 4 || d4[2] != 5 || d4[3] != 6 { exit(3); }
+
+	if !(Vi::splat(3) == Vi::splat(3)) || Vi::splat(3) == Vi::splat(4) { exit(4); }
+	if !(Vi::splat(3) != Vi::splat(4)) || Vi::splat(3) != Vi::splat(3) { exit(5); }
+
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+}
+
+
+#[test]
+fn e2e_phase8_vscale_portability_errors() {
+	let env = QwTestEnv::new("phase8_vscale_errors");
+
+	// [T *] forbidden in struct field (E0090)
+	env.check_err(
+		r#"
+struct Bad { v: [i32 *]; }
+"#,
+		"E0090",
+	);
+
+	// [T *] forbidden in global variable (E0090)
+	env.check_err(
+		r#"
+let G: [i32 *] = 0;
+"#,
+		"E0090",
+	);
+
+	// [T *] forbidden in array element (E0090)
+	env.check_err(
+		r#"
+pub fun bad(a: [[i32 *]; 2]) {}
+"#,
+		"E0090",
+	);
+
+	// size_of<[T *]>() forbidden (E0091)
+	env.check_err(
+		r#"
+pub fun bad() -> usize { core::size_of::<[i32 *]>() }
+"#,
+		"E0091",
+	);
+
+	// Non-scalar SIMD element forbidden (E0092)
+	env.check_err(
+		r#"
+struct S { x: i32; }
+pub fun bad(v: [S * 4]) {}
+"#,
+		"E0092",
+	);
+
+	// Float-only SIMD op on integer vector forbidden (E0093)
+	env.check_err(
+		r#"
+using V4i = [i32 * 4];
+pub fun bad(v: V4i) -> V4i { v.sqrt() }
+"#,
+		"E0093",
+	);
+
+	// [T *] forbidden in `![simd_dispatch]` function signature (ABI mismatch, E0090)
+	env.check_err(
+		r#"
+![simd_dispatch]
+pub fun bad(a: [f32 *], b: [f32 *]) -> [f32 *] { a * b }
+"#,
+		"E0090",
+	);
+}
+
+
+#[test]
+fn e2e_phase8_simd_dispatch_multiversion() {
+	let env = QwTestEnv::new("phase8_simd_dispatch");
+	let src = r#"
+![C] fun exit(code: i32);
+
+using Vi = [i32 *];
+
+![simd_dispatch]
+pub fun sum_slice(a: &[i32]) -> i32 {
+	let n = a.len();
+	let step = Vi::lanes();
+	var acc = Vi::splat(0);
+	var i: usize = 0;
+	while i < n {
+		let v = Vi::load_or_default(a.slice_from(i));
+		acc += v;
+		i = i + step;
+	}
+	acc.reduce_sum()
+}
+
+![entry]
+pub fun main() {
+	let data: [i32; 19] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+	// 1+2+...+19 = 190
+	let total = sum_slice(unsafe { &[i32]::from_raw(data[0].& as ^i32, 19) });
+	if total == 190 {
+		exit(42);
+	}
+	exit(1);
+}
+"#;
+
+	// 1. Runtime execution through the live CPUID + XGETBV dispatcher
+	assert_eq!(env.compile_and_run(src), 42);
+
+	// 2. Verify LLVM IR has all 3 tiers + target-features + CPUID dispatch on x86_64
+	#[cfg(target_arch = "x86_64")]
+	{
+		let ir = env.llvm_ir(src);
+		assert!(ir.contains("sum_slice__sse2"), "missing __sse2 clone:\n{ir}");
+		assert!(ir.contains("sum_slice__avx2"), "missing __avx2 clone:\n{ir}");
+		assert!(ir.contains("sum_slice__avx512"), "missing __avx512 clone:\n{ir}");
+		assert!(ir.contains("+avx2,+fma"), "missing +avx2,+fma target-features");
+		assert!(ir.contains("+avx512f"), "missing +avx512f target-features");
+		assert!(ir.contains("cpuid"), "missing cpuid in dispatcher");
+		assert!(ir.contains("xgetbv"), "missing xgetbv in dispatcher");
+		assert!(ir.contains("<4 x i32>"), "missing 128-bit SSE2 vector width");
+		assert!(ir.contains("<8 x i32>"), "missing 256-bit AVX2 vector width");
+		assert!(ir.contains("<16 x i32>"), "missing 512-bit AVX-512 vector width");
+	}
 }

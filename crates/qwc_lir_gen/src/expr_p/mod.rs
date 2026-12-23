@@ -484,6 +484,27 @@ impl ExprLow {
 				}
 			}
 
+			Simd { op, vec_ty, args } => {
+				let arg_exprs: Vec<_> = ctx.get_krate(args.cid()).extra_get(args).collect();
+				let mut arg_ids = Vec::with_capacity(arg_exprs.len());
+				for a in arg_exprs {
+					let val = Self::low(ctx, sum, bbld, a)?.unwrap();
+					arg_ids.push(val.push(ctx.cre));
+				}
+				let args_rng = ctx.cre.extra(&arg_ids);
+				let vec_lir_ty = TypeLow::low(ctx, sum, vec_ty)?;
+				let ret_lir_ty = TypeLow::low(ctx, sum, it.ety)?;
+				let lop = crate::mir_body::map_simd_op(op);
+				mir::Expr::Simd {
+					op: lop,
+					vec_ty: vec_lir_ty,
+					ret_ty: ret_lir_ty,
+					args: args_rng,
+				}
+				.emit(bbld)
+				.map(Into::into)
+			}
+
 			Error => unreachable!(
 				"HIR `Error` expression reached MIR lowering without a reported diagnostic (at {:?})",
 				ctx.src.get(id).pos

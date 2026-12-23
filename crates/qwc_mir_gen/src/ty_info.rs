@@ -49,6 +49,7 @@ impl TypeInfo {
 			LangKey::TypeResult,
 			LangKey::TypeRange,
 			LangKey::TypeOrdering,
+			LangKey::TypeSimdMask,
 			LangKey::TypeTexture2D,
 			LangKey::TypeTextureCube,
 			LangKey::TypeSampler,

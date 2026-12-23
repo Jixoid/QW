@@ -21,10 +21,39 @@ use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 use crate::{BlokLow, Ctx, TypeLow, FunBuilder, Layouter, expr_p::ExprLow};
 
 
+fn tier_suffix(tier: mir::SimdTier) -> &'static str {
+	match tier {
+		mir::SimdTier::Sse2 => "sse2",
+		mir::SimdTier::Avx2 => "avx2",
+		mir::SimdTier::Avx512 => "avx512",
+	}
+}
+
 pub struct SymbLow;
 
 impl SymbLow {
 	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> Status<Option<mir::SymbId>> {
+		if let Some(tier) = ctx.simd_tier
+			&& id.cid() == ctx.src.cid()
+		{
+			let it = ctx.src.get(id);
+			if let hir::ItemKind::Function {
+				kind,
+				expr: Some(expr),
+			} = it.kind
+				&& !it.attr.contains(ItemAttr::C)
+				&& !it.attr.contains(ItemAttr::Template)
+				&& !it.attr.contains(ItemAttr::SimdDispatch)
+			{
+				if let Some(&cached) = ctx.cmap.cache_tier_item.get(&(id, tier)) {
+					return Success(cached);
+				}
+				let symb = Some(Self::low_function(ctx, sum, id, it, kind, Some(expr))?);
+				ctx.cmap.cache_tier_item.insert((id, tier), symb);
+				return Success(symb);
+			}
+		}
+
 		if let Some(&id) = ctx.cmap.cache_item.get(&id) {
 			return Success(id);
 		}
@@ -198,7 +227,7 @@ impl SymbLow {
 		kind: hir::TypeId,
 		expr: Option<hir::ExprId>,
 	) -> Status<mir::SymbId> {
-		let sym = if it.attr.contains(ItemAttr::Entry) {
+		let mut sym = if it.attr.contains(ItemAttr::Entry) {
 			String::from("qw_entry")
 		} else if it.attr.is_bare_mangling() {
 			if let Some(name) = it.name {
@@ -209,6 +238,15 @@ impl SymbLow {
 		} else {
 			ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
 		};
+		let active_tier = if !it.attr.contains(ItemAttr::SimdDispatch) {
+			ctx.simd_tier
+		} else {
+			None
+		};
+		if let Some(tier) = active_tier {
+			sym.push_str("__");
+			sym.push_str(tier_suffix(tier));
+		}
 
 		let shader = if it.attr.contains(ItemAttr::ShaderVertex) {
 			Some(mir::ShaderStage::Vertex)
@@ -254,7 +292,9 @@ impl SymbLow {
 				unreachable!()
 			};
 
-		let stat = if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
+		let stat = if active_tier.is_some() {
+			mir::SymbolStat::Private
+		} else if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
 			mir::SymbolStat::Export
 		} else {
 			match convert_vis(it) {
@@ -270,8 +310,68 @@ impl SymbLow {
 				ctx.cre.set_param_alias(symb, aliases);
 			}
 		}
+
+		if it.attr.contains(ItemAttr::SimdDispatch)
+			&& shader.is_none()
+			&& !ctx
+				.dialect
+				.intersects(qwc_target::DialectOption::DENY_STACK | qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
+		{
+			let saved_bits = ctx.simd_bits;
+			let tiers = [
+				("sse2", 128u32, mir::SimdTier::Sse2),
+				("avx2", 256u32, mir::SimdTier::Avx2),
+				("avx512", 512u32, mir::SimdTier::Avx512),
+			];
+			let mut clone_syms = Vec::with_capacity(3);
+			for (suffix, bits, tier) in tiers {
+				ctx.simd_bits = bits;
+				ctx.simd_tier = Some(tier);
+				ctx.cmap.cache_type.clear();
+				let clone_ety = TypeLow::low(ctx, sum, kind)?;
+				let clone_param_tys: Vec<mir::TypeId> =
+					if let mir::TypeKind::Fun { args, .. } = (ctx.cre.get(clone_ety) as &mir::Type).kind {
+						ctx.cre.extra_get(args).collect()
+					} else {
+						unreachable!()
+					};
+				let clone_name = format!("{sym}__{suffix}");
+				let clone_sym = mir::Symbol {
+					name: ctx.cre.sym(&clone_name),
+					stat: mir::SymbolStat::Private,
+					ety: clone_ety,
+					shader: None,
+					kind: mir::SymbolKind::Function {
+						entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
+						blocks: mir::BlokRng::empty(),
+					},
+				}
+				.push(ctx.cre);
+				if !it.attr.contains(ItemAttr::C) {
+					let aliases = compute_param_aliases(ctx, kind, &clone_param_tys);
+					if aliases.iter().any(|a| *a != mir::ParamAlias::None) {
+						ctx.cre.set_param_alias(clone_sym, aliases);
+					}
+				}
+				let (entry, blocks) =
+					BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &clone_param_tys)?;
+				ctx.cre.get_mut(clone_sym).kind = mir::SymbolKind::Function { entry, blocks };
+				ctx.cre.set_simd_tier(clone_sym, tier);
+				clone_syms.push(clone_sym);
+			}
+			ctx.simd_bits = saved_bits;
+			ctx.simd_tier = None;
+			ctx.cmap.cache_type.clear();
+			ctx.cre
+				.set_simd_dispatch(symb, (clone_syms[0], clone_syms[1], clone_syms[2]));
+			return Success(symb);
+		}
+
 		let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &param_tys)?;
 		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+		if let Some(tier) = active_tier {
+			ctx.cre.set_simd_tier(symb, tier);
+		}
 		if let Some(stage) = shader {
 			Self::entry_point(ctx, sum, id, kind, symb, stage)?;
 		}
@@ -417,7 +517,11 @@ impl SymbLow {
 			},
 		}
 		.push(ctx.cre);
-		ctx.cmap.cache_item.insert(id, Some(symb));
+		if let Some(tier) = ctx.simd_tier {
+			ctx.cmap.cache_tier_item.insert((id, tier), Some(symb));
+		} else {
+			ctx.cmap.cache_item.insert(id, Some(symb));
+		}
 		symb
 	}
 

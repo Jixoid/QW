@@ -84,6 +84,8 @@ bitflags! {
 		const Template = 1 << 7;
 		/// A module variable shared by the invocations of a compute workgroup.
 		const Workgroup = 1 << 8;
+		/// x86_64 automatic SIMD multiversioning (`![simd_dispatch]`).
+		const SimdDispatch = 1 << 9;
 	}
 }
 

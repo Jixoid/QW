@@ -77,6 +77,7 @@ impl TypeLow {
 			Struct(rng) => Self::low_struct(ctx, sum, id, rng, id.cid())?,
 			ItemStruct { fields: rng, .. } => match ctx.lang_type_of(id) {
 				Some(key) if key.is_resource() => Self::low_resource(ctx, sum, key, id)?,
+				Some(hir::LangKey::TypeSimdMask) => Self::low_simd_mask(ctx, sum, id)?,
 				Some(key) if key.vec_len().is_some() || key.mat_len().is_some() => {
 					match Self::low_vec_mat(ctx, sum, key, rng, id.cid())? {
 						Some(ty) => ty,
@@ -105,6 +106,7 @@ impl TypeLow {
 			// Sequential
 			Array(kind, ext) => Self::low_array(ctx, sum, kind, ext)?,
 			Vector(kind, ext) => Self::low_vector(ctx, sum, kind, ext)?,
+			VScale(kind) => Self::low_vscale(ctx, sum, kind)?,
 
 			// Callable
 			Fun {
@@ -245,6 +247,45 @@ impl TypeLow {
 			.get_u64(sum)? as u32;
 
 		let kind = mir::TypeKind::Vector(elem_ty, count);
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
+
+	fn low_vscale(ctx: &mut Ctx, sum: &mut Summary, kind: hir::TypeId) -> Status<mir::TypeId> {
+		let elem_ty = Self::low(ctx, sum, kind)?;
+		let elem_bits = match ctx.cre.get(elem_ty).kind {
+			mir::TypeKind::Int(b, _) => b.get(),
+			mir::TypeKind::Float(mir::FloatKind::F16 | mir::FloatKind::BF16) => 16,
+			mir::TypeKind::Float(mir::FloatKind::F32) => 32,
+			mir::TypeKind::Float(mir::FloatKind::F64) => 64,
+			mir::TypeKind::Float(mir::FloatKind::F128) => 128,
+			// Standalone `[bool *]` defaults to 32-bit lane granularity (4 lanes on 128-bit).
+			mir::TypeKind::Bool => 32,
+			_ => 32,
+		};
+		let count = (ctx.simd_bits / elem_bits).max(1);
+		let kind = mir::TypeKind::Vector(elem_ty, count);
+		mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push_ok(ctx.cre)
+	}
+
+	fn low_simd_mask(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<mir::TypeId> {
+		let v = ctx
+			.lang_type_arg(id)
+			.expect("type::SimdMask expects type argument V");
+		let v_ty = Self::low(ctx, sum, v)?;
+		let count = match ctx.cre.get(v_ty).kind {
+			mir::TypeKind::Vector(_, count) => count,
+			other => unreachable!("type::SimdMask expects vector type argument, got {other:?}"),
+		};
+		let bool_ty = ctx.tin.ty_bool();
+		let kind = mir::TypeKind::Vector(bool_ty, count);
 		mir::Type {
 			kind,
 			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,

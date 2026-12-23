@@ -81,31 +81,73 @@ impl<'ctx> OverflowLow<'_, 'ctx, '_> {
 		let pair = Intrinsic::call(self.ictx, &with_overflow, ty, &args).into_struct_value();
 		let val = bld.build_extract_value(pair, 0, "").unwrap();
 		let overflowed = bld.build_extract_value(pair, 1, "").unwrap();
-		let ones = ty.into_int_type().const_all_ones();
-		let limit = if signed {
-			// The greatest value, or its complement when the signs differ
-			let bits = ty.into_int_type().get_bit_width();
+		let (elem_int_ty, vec_lanes) = match ty {
+			BasicTypeEnum::VectorType(vt) => (
+				vt.get_element_type().into_int_type(),
+				Some(vt.get_size()),
+			),
+			_ => (ty.into_int_type(), None),
+		};
+		let splat_const = |c: inkwell::values::IntValue<'ctx>| -> BasicValueEnum<'ctx> {
+			if let Some(n) = vec_lanes {
+				inkwell::types::VectorType::const_vector(&vec![c; n as usize]).into()
+			} else {
+				c.into()
+			}
+		};
+		let ones = splat_const(elem_int_ty.const_all_ones());
+		let limit: BasicValueEnum<'ctx> = if signed {
+			let bits = elem_int_ty.get_bit_width();
 			let max = u128::MAX.checked_shr(129 - bits).unwrap_or(0);
-			let max = ty
-				.into_int_type()
-				.const_int_arbitrary_precision(&[max as u64, (max >> 64) as u64]);
+			let max_s = elem_int_ty.const_int_arbitrary_precision(&[max as u64, (max >> 64) as u64]);
+			let min_s = max_s.const_not();
+			let max_v = splat_const(max_s);
+			let min_v = splat_const(min_s);
+			let zero_v = splat_const(elem_int_ty.const_zero());
 			let signs = bld
-				.build_xor(lhs.into_int_value(), rhs.into_int_value(), "")
+				.build_binop(inkwell::values::InstructionOpcode::Xor, lhs, rhs, "")
 				.unwrap();
-			let zero = ty.into_int_type().const_zero();
-			let differ = bld
-				.build_int_compare(inkwell::IntPredicate::SLT, signs, zero, "")
-				.unwrap();
-			let min = bld.build_not(max, "").unwrap();
-			bld
-				.build_select(differ, min, max, "")
-				.unwrap()
-				.into_int_value()
+			let differ: BasicValueEnum<'ctx> = if vec_lanes.is_some() {
+				bld
+					.build_int_compare(
+						inkwell::IntPredicate::SLT,
+						signs.into_vector_value(),
+						zero_v.into_vector_value(),
+						"",
+					)
+					.unwrap()
+					.into()
+			} else {
+				bld
+					.build_int_compare(
+						inkwell::IntPredicate::SLT,
+						signs.into_int_value(),
+						zero_v.into_int_value(),
+						"",
+					)
+					.unwrap()
+					.into()
+			};
+			if vec_lanes.is_some() {
+				bld
+					.build_select(differ.into_vector_value(), min_v, max_v, "")
+					.unwrap()
+			} else {
+				bld
+					.build_select(differ.into_int_value(), min_v, max_v, "")
+					.unwrap()
+			}
 		} else {
 			ones
 		};
-		bld
-			.build_select(overflowed.into_int_value(), limit.into(), val, "")
-			.unwrap()
+		if vec_lanes.is_some() {
+			bld
+				.build_select(overflowed.into_vector_value(), limit, val, "")
+				.unwrap()
+		} else {
+			bld
+				.build_select(overflowed.into_int_value(), limit, val, "")
+				.unwrap()
+		}
 	}
 }

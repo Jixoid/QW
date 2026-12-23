@@ -133,6 +133,7 @@ impl GenericImpl {
 			| K::Slice(kind)
 			| K::Array(kind, _)
 			| K::Vector(kind, _)
+			| K::VScale(kind)
 			| K::Meta(kind) => Self::generic_in(ctx, kind),
 			K::Tuple(items) => ctx.extra_get(items).find_map(|t| Self::generic_in(ctx, t)),
 			_ => ctx.spec_of_type(ty).and_then(|spec| {
@@ -165,10 +166,6 @@ impl GenericImpl {
 	) -> bool {
 		use hir::TypeKind as K;
 
-		if pat == ty {
-			return true;
-		}
-
 		match (ctx.get(pat).kind, ctx.get(ty).kind) {
 			(K::GenericType { generic: g, idx }, _) if g == generic => {
 				Self::bind(binds, idx, ty.to_any())
@@ -191,7 +188,7 @@ impl GenericImpl {
 				},
 			) => m1 == m2 && Self::unify(ctx, generic, a, b, binds),
 
-			(K::Slice(a), K::Slice(b)) | (K::Meta(a), K::Meta(b)) => {
+			(K::Slice(a), K::Slice(b)) | (K::Meta(a), K::Meta(b)) | (K::VScale(a), K::VScale(b)) => {
 				Self::unify(ctx, generic, a, b, binds)
 			}
 
@@ -211,7 +208,7 @@ impl GenericImpl {
 
 			_ => {
 				let Some(spec) = ctx.spec_of_type(ty) else {
-					return false;
+					return pat == ty;
 				};
 
 				// The template itself, written in its own generic block.
@@ -225,7 +222,7 @@ impl GenericImpl {
 
 				// An instance of the same template whose arguments name the parameters.
 				let Some(pat_spec) = ctx.spec_of_type(pat) else {
-					return false;
+					return pat == ty;
 				};
 				pat_spec.origin == spec.origin
 					&& pat_spec.args.len() == spec.args.len()

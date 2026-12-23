@@ -216,6 +216,14 @@ pub fn explain(code: String) {
 		println!(
 			"The type argument does not fit: `NonZero<T>` takes integers, and `Atomic<T>` takes 8- to 64-bit integers, `bool` and raw pointers."
 		);
+	} else if VSCALE_CANNOT_EXIST_IN_X.code().unwrap() == code {
+		println!("A scalable SIMD vector `[T *]` has a target-dependent width and cannot be stored in structs, tuples, variants, arrays, or globals.");
+	} else if VSCALE_NO_STATIC_SIZE.code().unwrap() == code {
+		println!("`size_of` and `align_of` cannot be evaluated on `[T *]` because its lane count depends on the target SIMD width; use `[T *]::lanes()` instead.");
+	} else if SIMD_REQUIRES_SCALAR_ELEMENT.code().unwrap() == code {
+		println!("SIMD vectors `[T * N]` and `[T *]` only support scalar integer (`i8`..`i64`, `u8`..`u64`, `isize`, `usize`), float (`f16`, `f32`, `f64`), or `bool` elements.");
+	} else if SIMD_INVALID_OP.code().unwrap() == code {
+		println!("The requested SIMD operation is not supported for this vector element type (for example, `sqrt` requires floats and bitwise reductions require integers or `bool`).");
 	} else {
 		eprintln!(
 			"{}{} E{:04x} is not a valid error code",

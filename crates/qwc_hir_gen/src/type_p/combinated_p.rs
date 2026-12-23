@@ -47,7 +47,16 @@ pub fn low_struct(
 				ret_err!(
 					sum,
 					Message::error(
-						DST_TYPES_CANNOT_EXIST_IN_X.args(&["tuple"]),
+						DST_TYPES_CANNOT_EXIST_IN_X.args(&["struct"]),
+						Label::new_pos(name)
+					)
+				);
+			}
+			if TypeLow::contains_vscale(ctx, id) {
+				ret_err!(
+					sum,
+					Message::error(
+						VSCALE_CANNOT_EXIST_IN_X.args(&["a struct field"]),
 						Label::new_pos(name)
 					)
 				);
@@ -100,6 +109,15 @@ pub fn low_tuple(
 					)
 				)
 			}
+			if TypeLow::contains_vscale(ctx, id) {
+				ret_err!(
+					sum,
+					Message::error(
+						VSCALE_CANNOT_EXIST_IN_X.args(&["a tuple"]),
+						Label::new_pos(pos)
+					)
+				);
+			}
 
 			ctn.push(id);
 		}
@@ -125,7 +143,17 @@ pub fn low_tuple_anon(ctx: &mut Ctx, sum: &mut Summary, rng: ast::TypeRng) -> St
 		let mut ctn = vec![];
 
 		for id in ctx.src.extra_get(rng) {
+			let pos = ctx.src.get(id).pos;
 			let elem_ty = TypeLow::low(ctx, sum, id)?;
+			if TypeLow::contains_vscale(ctx, elem_ty) {
+				ret_err!(
+					sum,
+					Message::error(
+						VSCALE_CANNOT_EXIST_IN_X.args(&["a tuple"]),
+						Label::new_pos(pos)
+					)
+				);
+			}
 			ctn.push(elem_ty);
 		}
 

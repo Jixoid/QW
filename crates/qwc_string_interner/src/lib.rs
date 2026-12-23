@@ -65,6 +65,10 @@ pub struct StrInterner {
 	sid_div: Sid,
 	sid_rem: Sid,
 
+	sid_saturating_add: Sid,
+	sid_saturating_sub: Sid,
+	sid_saturating_mul: Sid,
+
 	sid_add_assign: Sid,
 	sid_sub_assign: Sid,
 	sid_mul_assign: Sid,
@@ -74,10 +78,8 @@ pub struct StrInterner {
 	sid_neg: Sid,
 	sid_not: Sid,
 	sid_deref: Sid,
-	sid_deref_mut: Sid,
 	sid_next: Sid,
 	sid_index: Sid,
-	sid_index_mut: Sid,
 
 	sid_eq: Sid,
 	sid_ne: Sid,
@@ -204,6 +206,16 @@ impl StrInterner {
 		self.sid_rem
 	}
 
+	pub fn sid_saturating_add(&self) -> Sid {
+		self.sid_saturating_add
+	}
+	pub fn sid_saturating_sub(&self) -> Sid {
+		self.sid_saturating_sub
+	}
+	pub fn sid_saturating_mul(&self) -> Sid {
+		self.sid_saturating_mul
+	}
+
 	pub fn sid_add_assign(&self) -> Sid {
 		self.sid_add_assign
 	}
@@ -229,19 +241,11 @@ impl StrInterner {
 	pub fn sid_deref(&self) -> Sid {
 		self.sid_deref
 	}
-
-	pub fn sid_deref_mut(&self) -> Sid {
-		self.sid_deref_mut
-	}
-
 	pub fn sid_next(&self) -> Sid {
 		self.sid_next
 	}
 	pub fn sid_index(&self) -> Sid {
 		self.sid_index
-	}
-	pub fn sid_index_mut(&self) -> Sid {
-		self.sid_index_mut
 	}
 
 	pub fn sid_eq(&self) -> Sid {
@@ -360,6 +364,10 @@ impl Default for StrInterner {
 			sid_div: Sid::from(rodeo.get_or_intern_static("div").into_inner()),
 			sid_rem: Sid::from(rodeo.get_or_intern_static("rem").into_inner()),
 
+			sid_saturating_add: Sid::from(rodeo.get_or_intern_static("saturating_add").into_inner()),
+			sid_saturating_sub: Sid::from(rodeo.get_or_intern_static("saturating_sub").into_inner()),
+			sid_saturating_mul: Sid::from(rodeo.get_or_intern_static("saturating_mul").into_inner()),
+
 			sid_add_assign: Sid::from(rodeo.get_or_intern_static("add_assign").into_inner()),
 			sid_sub_assign: Sid::from(rodeo.get_or_intern_static("sub_assign").into_inner()),
 			sid_mul_assign: Sid::from(rodeo.get_or_intern_static("mul_assign").into_inner()),
@@ -369,10 +377,8 @@ impl Default for StrInterner {
 			sid_neg: Sid::from(rodeo.get_or_intern_static("neg").into_inner()),
 			sid_not: Sid::from(rodeo.get_or_intern_static("not").into_inner()),
 			sid_deref: Sid::from(rodeo.get_or_intern_static("deref").into_inner()),
-			sid_deref_mut: Sid::from(rodeo.get_or_intern_static("deref_mut").into_inner()),
 			sid_next: Sid::from(rodeo.get_or_intern_static("next").into_inner()),
 			sid_index: Sid::from(rodeo.get_or_intern_static("index").into_inner()),
-			sid_index_mut: Sid::from(rodeo.get_or_intern_static("index_mut").into_inner()),
 
 			sid_eq: Sid::from(rodeo.get_or_intern_static("eq").into_inner()),
 			sid_ne: Sid::from(rodeo.get_or_intern_static("ne").into_inner()),

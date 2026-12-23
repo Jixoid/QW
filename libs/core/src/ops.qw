@@ -50,6 +50,30 @@ generic<Rhs> {
 	}
 }
 
+generic<Rhs> {
+	![lang = "trait::AddSat"]
+	pub trait AddSat {
+		type Output;
+		fun saturating_add(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::SubSat"]
+	pub trait SubSat {
+		type Output;
+		fun saturating_sub(self, rhs: Rhs) -> Output;
+	}
+}
+
+generic<Rhs> {
+	![lang = "trait::MulSat"]
+	pub trait MulSat {
+		type Output;
+		fun saturating_mul(self, rhs: Rhs) -> Output;
+	}
+}
+
 
 generic<Rhs> {
 	![lang = "trait::BitAnd"]
@@ -188,14 +212,7 @@ pub trait Not {
 ![lang = "trait::Deref"]
 pub trait Deref {
 	type Output;
-	fun deref(&self) -> &Output;
-}
-
-![cfg(not(arch = "circt"))]
-![lang = "trait::DerefMut"]
-pub trait DerefMut {
-	type Output;
-	fun deref_mut(&uniq self) -> &uniq Output;
+	fun deref(&?uniq self) -> &?uniq Output;
 }
 
 
@@ -204,16 +221,7 @@ generic<Idx> {
 	![lang = "trait::Index"]
 	pub trait Index {
 		type Output;
-		fun index(&self, idx: Idx) -> &Output;
-	}
-}
-
-![cfg(not(arch = "circt"))]
-generic<Idx> {
-	![lang = "trait::IndexMut"]
-	pub trait IndexMut {
-		type Output;
-		fun index_mut(&uniq self, idx: Idx) -> &uniq Output;
+		fun index(&?uniq self, idx: Idx) -> &?uniq Output;
 	}
 }
 

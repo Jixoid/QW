@@ -172,19 +172,9 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat2<T>: Index<usize> {
 		type Output = vec2<T>;
-		fun index(&self, idx: usize) -> &vec2<T> {
-			if idx == 0 { ret self.^.c0.&; }
-			self.^.c1.&
-		}
-	}
-
-	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "gpu"))]
-	impl mat2<T>: IndexMut<usize> {
-		type Output = vec2<T>;
-		fun index_mut(&uniq self, idx: usize) -> &uniq vec2<T> {
-			if idx == 0 { ret self.^.c0.&uniq; }
-			self.^.c1.&uniq
+		fun index(&?uniq self, idx: usize) -> &?uniq vec2<T> {
+			if idx == 0 { ret self.^.c0.&?uniq; }
+			self.^.c1.&?uniq
 		}
 	}
 
@@ -307,21 +297,10 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat3<T>: Index<usize> {
 		type Output = vec3<T>;
-		fun index(&self, idx: usize) -> &vec3<T> {
-			if idx == 0 { ret self.^.c0.&; }
-			if idx == 1 { ret self.^.c1.&; }
-			self.^.c2.&
-		}
-	}
-
-	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "gpu"))]
-	impl mat3<T>: IndexMut<usize> {
-		type Output = vec3<T>;
-		fun index_mut(&uniq self, idx: usize) -> &uniq vec3<T> {
-			if idx == 0 { ret self.^.c0.&uniq; }
-			if idx == 1 { ret self.^.c1.&uniq; }
-			self.^.c2.&uniq
+		fun index(&?uniq self, idx: usize) -> &?uniq vec3<T> {
+			if idx == 0 { ret self.^.c0.&?uniq; }
+			if idx == 1 { ret self.^.c1.&?uniq; }
+			self.^.c2.&?uniq
 		}
 	}
 
@@ -448,23 +427,11 @@ generic<T> {
 	![cfg(not(arch = "gpu"))]
 	impl mat4<T>: Index<usize> {
 		type Output = vec4<T>;
-		fun index(&self, idx: usize) -> &vec4<T> {
-			if idx == 0 { ret self.^.c0.&; }
-			if idx == 1 { ret self.^.c1.&; }
-			if idx == 2 { ret self.^.c2.&; }
-			self.^.c3.&
-		}
-	}
-
-	// The column `idx`; SPIR-V functions cannot return references.
-	![cfg(not(arch = "gpu"))]
-	impl mat4<T>: IndexMut<usize> {
-		type Output = vec4<T>;
-		fun index_mut(&uniq self, idx: usize) -> &uniq vec4<T> {
-			if idx == 0 { ret self.^.c0.&uniq; }
-			if idx == 1 { ret self.^.c1.&uniq; }
-			if idx == 2 { ret self.^.c2.&uniq; }
-			self.^.c3.&uniq
+		fun index(&?uniq self, idx: usize) -> &?uniq vec4<T> {
+			if idx == 0 { ret self.^.c0.&?uniq; }
+			if idx == 1 { ret self.^.c1.&?uniq; }
+			if idx == 2 { ret self.^.c2.&?uniq; }
+			self.^.c3.&?uniq
 		}
 	}
 
@@ -750,13 +717,7 @@ generic<T> {
 	![cfg(arch = "gpu")]
 	impl BufPtr<T>: Deref {
 		type Output = T;
-		fun deref(&self) -> &:5 T { unsafe { self.^.raw.^.& } }
-	}
-
-	![cfg(arch = "gpu")]
-	impl BufPtr<T>: DerefMut {
-		type Output = T;
-		fun deref_mut(&uniq self) -> &:5 uniq T { unsafe { self.^.raw.^.&uniq } }
+		fun deref(&?uniq self) -> &:5 ?uniq T { unsafe { self.^.raw.^.&?uniq } }
 	}
 }
 
@@ -764,13 +725,7 @@ generic<T> {
 	![cfg(arch = "gpu")]
 	impl BufPtr<[T]>: Index<usize> {
 		type Output = T;
-		fun index(&self, idx: usize) -> &:5 T { unsafe { self.^.raw.^[idx].& } }
-	}
-
-	![cfg(arch = "gpu")]
-	impl BufPtr<[T]>: IndexMut<usize> {
-		type Output = T;
-		fun index_mut(&uniq self, idx: usize) -> &:5 uniq T { unsafe { self.^.raw.^[idx].&uniq } }
+		fun index(&?uniq self, idx: usize) -> &:5 ?uniq T { unsafe { self.^.raw.^[idx].&?uniq } }
 	}
 }
 

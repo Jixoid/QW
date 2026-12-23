@@ -282,9 +282,30 @@ impl InstLow {
 			}
 
 			Expr::IntLogic { op, kind, lhs, rhs } => {
-				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_int_value();
-				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_int_value();
+				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
+				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
 				let is_signed = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Int(_, true));
+
+				if let (
+					inkwell::values::BasicValueEnum::VectorValue(lhs),
+					inkwell::values::BasicValueEnum::VectorValue(rhs),
+				) = (lhs, rhs)
+				{
+					let res = match op {
+						mir::IntLogicOp::And => ictx.builder.build_and(lhs, rhs, "").unwrap(),
+						mir::IntLogicOp::Xor => ictx.builder.build_xor(lhs, rhs, "").unwrap(),
+						mir::IntLogicOp::Or => ictx.builder.build_or(lhs, rhs, "").unwrap(),
+						mir::IntLogicOp::Shl => ictx.builder.build_left_shift(lhs, rhs, "").unwrap(),
+						mir::IntLogicOp::Shr => ictx
+							.builder
+							.build_right_shift(lhs, rhs, is_signed, "")
+							.unwrap(),
+					};
+					fctx.ssa_map.insert(dest, res.into());
+					return;
+				}
+				let lhs = lhs.into_int_value();
+				let rhs = rhs.into_int_value();
 
 				match op {
 					mir::IntLogicOp::And => {
@@ -596,6 +617,19 @@ impl InstLow {
 					.insert(dest, MathLow { ictx }.math(op, ty, &args));
 			}
 
+			Expr::Simd {
+				op,
+				vec_ty,
+				ret_ty,
+				args,
+			} => {
+				if let Some(res) =
+					crate::simd_p::SimdLow::low(uctx, ictx, fctx, op, vec_ty, ret_ty, args)
+				{
+					fctx.ssa_map.insert(dest, res);
+				}
+			}
+
 			Expr::FloatToIntCast { kind, val, signed } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val).into_float_value();
 				let dest_ty = TypeLow::low_basic_cached(uctx, ictx, kind).into_int_type();
@@ -696,6 +730,14 @@ impl InstLow {
 					.builder
 					.build_fence(AtomicLow::ordering(order), false, "")
 					.unwrap();
+			}
+			Expr::Simd {
+				op,
+				vec_ty,
+				ret_ty,
+				args,
+			} => {
+				let _ = crate::simd_p::SimdLow::low(uctx, ictx, fctx, op, vec_ty, ret_ty, args);
 			}
 
 			Expr::CallIndirect {

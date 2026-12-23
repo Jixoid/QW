@@ -151,6 +151,7 @@ impl ExprParser {
 				WK::Colon2 => postfix_p::post_scope_spec(ctx, start, lhs, rest)?,
 
 				// Operator
+				WK::Question if ctx.lex.peek2(ctx.sum)?.kind() == WK::Uniq => break,
 				WK::Bang2 | WK::Question => operator_p::post_unary(ctx, start, lhs)?,
 
 				// Call & Index

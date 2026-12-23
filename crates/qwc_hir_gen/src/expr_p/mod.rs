@@ -46,7 +46,7 @@ mod loop_p;
 mod match_p;
 mod named_p;
 mod op_unary_p;
-mod operator_p;
+pub(crate) mod operator_p;
 mod prop_p;
 mod resolve_p;
 mod route_p;

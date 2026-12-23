@@ -375,6 +375,22 @@ pub const POLY_MUT_REQUIRES_MUT_OR_POLY_PLACE: CodedMsg = CodedMsg::new(
 	0x0089,
 	"`&?uniq` requires a mutable place or a `&?uniq` reference",
 );
+pub const VSCALE_CANNOT_EXIST_IN_X: CodedMsg = CodedMsg::new(
+	0x0090,
+	"scalable vector `[T *]` cannot be used in {}",
+);
+pub const VSCALE_NO_STATIC_SIZE: CodedMsg = CodedMsg::new(
+	0x0091,
+	"`{}` cannot be called on scalable vector `{}` whose lane count is target-dependent",
+);
+pub const SIMD_REQUIRES_SCALAR_ELEMENT: CodedMsg = CodedMsg::new(
+	0x0092,
+	"SIMD vector element must be a scalar integer, float, or `bool`, found `{}`",
+);
+pub const SIMD_INVALID_OP: CodedMsg = CodedMsg::new(
+	0x0093,
+	"SIMD operation `{}` is not valid for vector type `{}`",
+);
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

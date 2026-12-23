@@ -128,8 +128,8 @@ pub fn deref_place(
 	pos: Span,
 ) -> Status<hir::ExprId> {
 	let val_ety = ctx.cre.get(val).ety;
-	// Trait lookup: Deref / DerefMut
-	let (op_trt, op_sid) = if want_mut {
+	// Trait lookup: Deref (`&?uniq self -> &?uniq Output`, or read-only `&self -> &Output`)
+	if want_mut {
 		match ctx.cre.get(val).category {
 			ExprCategory::LValueMut => {}
 			ExprCategory::LValueImm => {
@@ -145,16 +145,9 @@ pub fn deref_place(
 				);
 			}
 		}
-		(
-			ctx.lang_trait(sum, LangKey::TraitDerefMut, pos)?,
-			ctx.sin.sid_deref_mut(),
-		)
-	} else {
-		(
-			ctx.lang_trait(sum, LangKey::TraitDeref, pos)?,
-			ctx.sin.sid_deref(),
-		)
-	};
+	}
+	let op_trt = ctx.lang_trait(sum, LangKey::TraitDeref, pos)?;
+	let op_sid = ctx.sin.sid_deref();
 
 	let (op_fun, op_ret) = Infer::lookup_method_with_trait_unary(ctx, sum, op_trt, val, op_sid, pos)
 		.map_err(|| {
@@ -181,6 +174,7 @@ pub fn deref_place(
 	.push(ctx.cre);
 
 	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[self_ref], pos)?;
+	let op_ret = super::operator_p::instantiate_poly_mut(ctx, op_ret, want_mut, false);
 	let call = hir::Expr {
 		kind: hir::ExprKind::Call {
 			callee: op_fun,
@@ -192,10 +186,16 @@ pub fn deref_place(
 	}
 	.push(ctx.cre);
 
-	// Unwrap the `&Output` / `&mut Output` returned
+	// Unwrap the `&Output` / `&uniq Output` returned
 	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(op_ret).kind else {
 		return Success(call);
 	};
+	if want_mut && !ism {
+		ret_err!(
+			sum,
+			Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(pos))
+		);
+	}
 
 
 	// Post
