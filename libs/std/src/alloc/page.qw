@@ -16,21 +16,21 @@ use crate::alloc::layout::{Layout, Allocator};
 pub struct PageAllocator {}
 
 impl PageAllocator: Allocator {
-  fun alloc(&self, layout: Layout) -> ^mut u8 {
-    if layout.size == 0 || layout.align > 4096 {
-      ret unsafe { (0 as usize) as ^mut u8 };
-    }
-    Mem::map(
-      layout.size,
-      ProtFlags::Read | ProtFlags::Write,
-      MapFlags::Private | MapFlags::Anonymous,
-    )
-  }
+	fun alloc(&self, layout: Layout) -> ^mut u8 {
+		if layout.size == 0 || layout.align > 4096 {
+			ret unsafe { (0 as usize) as ^mut u8 };
+		}
+		Mem::map(
+			layout.size,
+			ProtFlags::Read | ProtFlags::Write,
+			MapFlags::Private | MapFlags::Anonymous,
+		)
+	}
 
-  fun dealloc(&self, ptr: ^mut u8, layout: Layout) {
-    if unsafe { ptr as usize } == 0 || layout.size == 0 {
-      ret;
-    }
-    Mem::unmap(ptr, layout.size);
-  }
+	fun dealloc(&self, ptr: ^mut u8, layout: Layout) {
+		if unsafe { ptr as usize } == 0 || layout.size == 0 {
+			ret;
+		}
+		Mem::unmap(ptr, layout.size);
+	}
 }

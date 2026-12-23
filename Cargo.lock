@@ -962,6 +962,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qwc_fmt"
+version = "0.4.4"
+dependencies = [
+ "clap",
+ "qwc_arena",
+ "qwc_ast",
+ "qwc_diagnostic",
+ "qwc_lexer",
+ "qwc_parse",
+ "qwc_string_interner",
+ "rustc-hash 2.1.3",
+]
+
+[[package]]
 name = "qwc_hir"
 version = "0.4.4"
 dependencies = [
@@ -1058,6 +1072,7 @@ dependencies = [
  "qwc_config",
  "qwc_deps",
  "qwc_diagnostic",
+ "qwc_fmt",
  "qwc_hir",
  "qwc_hir_gen",
  "qwc_intrinsic",

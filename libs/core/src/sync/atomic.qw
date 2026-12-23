@@ -18,8 +18,8 @@ pub enum Ordering: u8 {
 	Relaxed = 0,
 	Acquire = 1,
 	Release = 2,
-	AcqRel = 3,
-	SeqCst = 4,
+	AcqRel  = 3,
+	SeqCst  = 4,
 }
 
 
@@ -41,20 +41,34 @@ generic<T> {
 			Atomic::<T> { cell: UnsafeCell::<T>::new(value) }
 		}
 
-		![lang = "fn::atomic::load"] pub fun load(&self, order: Ordering) -> T;
-		![lang = "fn::atomic::store"] pub fun store(&self, val: T, order: Ordering);
+		![lang = "fn::atomic::load"]
+		pub fun load(&self, order: Ordering) -> T;
+		![lang = "fn::atomic::store"]
+		pub fun store(&self, val: T, order: Ordering);
 
 		// Each of these gives the value it found.
-		![lang = "fn::atomic::exchange"] pub fun swap(&self, val: T, order: Ordering) -> T;
-		![lang = "fn::atomic::add"] pub fun fetch_add(&self, val: T, order: Ordering) -> T;
-		![lang = "fn::atomic::sub"] pub fun fetch_sub(&self, val: T, order: Ordering) -> T;
-		![lang = "fn::atomic::and"] pub fun fetch_and(&self, val: T, order: Ordering) -> T;
-		![lang = "fn::atomic::or"] pub fun fetch_or(&self, val: T, order: Ordering) -> T;
-		![lang = "fn::atomic::xor"] pub fun fetch_xor(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::exchange"]
+		pub fun swap(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::add"]
+		pub fun fetch_add(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::sub"]
+		pub fun fetch_sub(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::and"]
+		pub fun fetch_and(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::or"]
+		pub fun fetch_or(&self, val: T, order: Ordering) -> T;
+		![lang = "fn::atomic::xor"]
+		pub fun fetch_xor(&self, val: T, order: Ordering) -> T;
 
 		// Writes `new` if the value is `expected`. Gives the value it found, as an error if it was
 		// another one.
 		![lang = "fn::atomic::compare_exchange"]
-		pub fun compare_exchange(&self, expected: T, new: T, success: Ordering, failure: Ordering) -> <T ! T>;
+		pub fun compare_exchange(
+			&self,
+			expected: T,
+			new: T,
+			success: Ordering,
+			failure: Ordering,
+		) -> <T ! T>;
 	}
 }

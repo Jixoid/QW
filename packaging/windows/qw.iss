@@ -69,6 +69,7 @@ Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:Additio
 Source: "{#SourceDir}\qw.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#SourceDir}\qw-compiler.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#SourceDir}\qw-lsp.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#SourceDir}\qw-fmt.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#RepoRoot}\libs\*"; DestDir: "{app}\libs"; Excludes: "*\build\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE-MPL-2.0"; DestDir: "{app}"; Flags: ignoreversion

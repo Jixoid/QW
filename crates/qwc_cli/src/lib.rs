@@ -177,6 +177,14 @@ enum MainCommands {
 		code: String,
 	},
 
+	/// Write code in the one QW style (forwards all remaining arguments to qw-fmt)
+	#[command(disable_help_flag = true)]
+	Fmt {
+		/// Arguments forwarded directly to qw-fmt
+		#[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
+
 	/// Start the QW language server (forwards all remaining arguments to qw-lsp)
 	#[command(disable_help_flag = true)]
 	Lsp {
@@ -315,6 +323,10 @@ fn main_cmd(cmd: MainCommands) {
 
 		MainCommands::Explain { code } => {
 			qwc_explain::explain(code);
+		}
+
+		MainCommands::Fmt { args } => {
+			exec::launch_external("qw-fmt", exec::fmt_candidates(), &args);
 		}
 
 		MainCommands::Lsp { args } => {

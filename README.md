@@ -18,7 +18,7 @@ Documentation: [index](docs/README.md)
 - **Polymorphism & Fat Pointers:** Value-layout structures with single data inheritance combined with zero-cost upcasting and dynamic interface dispatch via negative-offset Virtual Method Tables (VMT).
 - **SIMD & Scalable Vectors:** First-class support for fixed SIMD vectors (`[T * N]`) and architecture-scalable vectors (`[T *]`).
 - **High-Performance Multi-Pass Compiler:** Built on contiguous memory arenas, lightweight 32-bit node IDs, and global string interning.
-- **Integrated Tooling & Multi-Backend:** Integrated CLI tool (`qw`) supporting native object compilation and `ld.lld` linking, SPIR-V, HLSL SM 6.6, and CIRCT codegen, fast checking (`check`), LSP (`lsp`), phase profiling (`--timings`, `--usages`), and native execution (`qw run`).
+- **Integrated Tooling & Multi-Backend:** Integrated CLI tool (`qw`) supporting native object compilation and `ld.lld` linking, SPIR-V, HLSL SM 6.6, and CIRCT codegen, fast checking (`check`), formatting (`fmt`), LSP (`lsp`), phase profiling (`--timings`, `--usages`), and native execution (`qw run`).
 
 ---
 

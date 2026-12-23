@@ -18,16 +18,16 @@ pub flags OpenFlags { Read, Write, Create }
 
 // function
 pub trait IO {
-  type FD;
+	type FD;
 
-  fun stdin() -> FD;
-  fun stdout() -> FD;
-  fun stderr() -> FD;
+	fun stdin() -> FD;
+	fun stdout() -> FD;
+	fun stderr() -> FD;
 
-  fun open(path: ^u8, flag: OpenFlags) -> ?FD;
+	fun open(path: ^u8, flag: OpenFlags) -> ?FD;
 
-  fun read(fd: FD, buf: ^mut u8, count: usize) -> ?usize;
-  fun write(fd: FD, buf: ^u8, count: usize) -> ?usize;
+	fun read(fd: FD, buf: ^mut u8, count: usize) -> ?usize;
+	fun write(fd: FD, buf: ^u8, count: usize) -> ?usize;
 
-  fun close(fd: FD) -> bool;
+	fun close(fd: FD) -> bool;
 }

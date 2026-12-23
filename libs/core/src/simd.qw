@@ -25,22 +25,26 @@ generic<V> {
 
 	impl Mask<V>: BitAnd<Mask<V>> {
 		type Output = Mask<V>;
-		![lang = "fn::simd::bitand"] fun bitand(self, rhs: Mask<V>) -> Mask<V>;
+		![lang = "fn::simd::bitand"]
+		fun bitand(self, rhs: Mask<V>) -> Mask<V>;
 	}
 
 	impl Mask<V>: BitOr<Mask<V>> {
 		type Output = Mask<V>;
-		![lang = "fn::simd::bitor"] fun bitor(self, rhs: Mask<V>) -> Mask<V>;
+		![lang = "fn::simd::bitor"]
+		fun bitor(self, rhs: Mask<V>) -> Mask<V>;
 	}
 
 	impl Mask<V>: BitXor<Mask<V>> {
 		type Output = Mask<V>;
-		![lang = "fn::simd::bitxor"] fun bitxor(self, rhs: Mask<V>) -> Mask<V>;
+		![lang = "fn::simd::bitxor"]
+		fun bitxor(self, rhs: Mask<V>) -> Mask<V>;
 	}
 
 	impl Mask<V>: Not {
 		type Output = Mask<V>;
-		![lang = "fn::simd::not"] fun not(self) -> Mask<V>;
+		![lang = "fn::simd::not"]
+		fun not(self) -> Mask<V>;
 	}
 
 	![cfg(not(arch = "circt"))]
@@ -68,10 +72,14 @@ generic<V> {
 	impl Mask<V>: Eq<Mask<V>> {}
 
 	impl Mask<V> {
-		![lang = "fn::simd::select"] pub fun select(self, true_val: V, false_val: V) -> V;
-		![lang = "fn::simd::any"] pub fun any(self) -> bool;
-		![lang = "fn::simd::all"] pub fun all(self) -> bool;
-		![lang = "fn::simd::to_bitmask"] pub fun to_bitmask(self) -> u64;
+		![lang = "fn::simd::select"]
+		pub fun select(self, true_val: V, false_val: V) -> V;
+		![lang = "fn::simd::any"]
+		pub fun any(self) -> bool;
+		![lang = "fn::simd::all"]
+		pub fun all(self) -> bool;
+		![lang = "fn::simd::to_bitmask"]
+		pub fun to_bitmask(self) -> u64;
 	}
 }
 
@@ -80,77 +88,92 @@ generic<V> {
 generic<T> {
 	impl [T *]: Add<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::add"] fun add(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::add"]
+		fun add(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Sub<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::sub"] fun sub(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::sub"]
+		fun sub(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Mul<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::mul"] fun mul(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::mul"]
+		fun mul(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Div<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::div"] fun div(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::div"]
+		fun div(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Rem<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::rem"] fun rem(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::rem"]
+		fun rem(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: AddSat<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::saturating_add"] fun saturating_add(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::saturating_add"]
+		fun saturating_add(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: SubSat<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::saturating_sub"] fun saturating_sub(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::saturating_sub"]
+		fun saturating_sub(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: MulSat<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::saturating_mul"] fun saturating_mul(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::saturating_mul"]
+		fun saturating_mul(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: BitAnd<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::bitand"] fun bitand(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::bitand"]
+		fun bitand(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: BitOr<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::bitor"] fun bitor(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::bitor"]
+		fun bitor(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: BitXor<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::bitxor"] fun bitxor(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::bitxor"]
+		fun bitxor(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Shl<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::shl"] fun shl(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::shl"]
+		fun shl(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Shr<[T *]> {
 		type Output = [T *];
-		![lang = "fn::simd::shr"] fun shr(self, rhs: [T *]) -> [T *];
+		![lang = "fn::simd::shr"]
+		fun shr(self, rhs: [T *]) -> [T *];
 	}
 
 	impl [T *]: Neg {
 		type Output = [T *];
-		![lang = "fn::simd::neg"] fun neg(self) -> [T *];
+		![lang = "fn::simd::neg"]
+		fun neg(self) -> [T *];
 	}
 
 	impl [T *]: Not {
 		type Output = [T *];
-		![lang = "fn::simd::not"] fun not(self) -> [T *];
+		![lang = "fn::simd::not"]
+		fun not(self) -> [T *];
 	}
 
 	![cfg(not(arch = "circt"))]
@@ -210,37 +233,64 @@ generic<T> {
 	}
 
 	impl [T *] {
-		![lang = "fn::simd::splat"] pub fun splat(val: T) -> [T *];
-		![lang = "fn::simd::zero"] pub fun zero() -> [T *];
-		![lang = "fn::simd::lanes"] pub fun lanes() -> usize;
-		![lang = "fn::simd::load"] pub fun load(ptr: ^T) -> [T *];
-		![lang = "fn::simd::store"] pub fun store(self, ptr: ^mut T);
-		![lang = "fn::simd::load_masked"] pub fun load_masked(ptr: ^T, mask: Mask<[T *]>, fallback: [T *]) -> [T *];
-		![lang = "fn::simd::store_masked"] pub fun store_masked(self, ptr: ^mut T, mask: Mask<[T *]>);
-		![lang = "fn::simd::while_lt"] pub fun while_lt(i: usize, len: usize) -> Mask<[T *]>;
+		![lang = "fn::simd::splat"]
+		pub fun splat(val: T) -> [T *];
+		![lang = "fn::simd::zero"]
+		pub fun zero() -> [T *];
+		![lang = "fn::simd::lanes"]
+		pub fun lanes() -> usize;
+		![lang = "fn::simd::load"]
+		pub fun load(ptr: ^T) -> [T *];
+		![lang = "fn::simd::store"]
+		pub fun store(self, ptr: ^mut T);
+		![lang = "fn::simd::load_masked"]
+		pub fun load_masked(ptr: ^T, mask: Mask<[T *]>, fallback: [T *]) -> [T *];
+		![lang = "fn::simd::store_masked"]
+		pub fun store_masked(self, ptr: ^mut T, mask: Mask<[T *]>);
+		![lang = "fn::simd::while_lt"]
+		pub fun while_lt(i: usize, len: usize) -> Mask<[T *]>;
 
-		![lang = "fn::simd::eq"] pub fun simd_eq(self, other: [T *]) -> Mask<[T *]>;
-		![lang = "fn::simd::ne"] pub fun simd_ne(self, other: [T *]) -> Mask<[T *]>;
-		![lang = "fn::simd::lt"] pub fun simd_lt(self, other: [T *]) -> Mask<[T *]>;
-		![lang = "fn::simd::le"] pub fun simd_le(self, other: [T *]) -> Mask<[T *]>;
-		![lang = "fn::simd::gt"] pub fun simd_gt(self, other: [T *]) -> Mask<[T *]>;
-		![lang = "fn::simd::ge"] pub fun simd_ge(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::eq"]
+		pub fun simd_eq(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::ne"]
+		pub fun simd_ne(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::lt"]
+		pub fun simd_lt(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::le"]
+		pub fun simd_le(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::gt"]
+		pub fun simd_gt(self, other: [T *]) -> Mask<[T *]>;
+		![lang = "fn::simd::ge"]
+		pub fun simd_ge(self, other: [T *]) -> Mask<[T *]>;
 
-		![lang = "fn::simd::fma"] pub fun fma(self, b: [T *], c: [T *]) -> [T *];
-		![lang = "fn::simd::abs"] pub fun abs(self) -> [T *];
-		![lang = "fn::simd::sqrt"] pub fun sqrt(self) -> [T *];
-		![lang = "fn::simd::min"] pub fun min(self, other: [T *]) -> [T *];
-		![lang = "fn::simd::max"] pub fun max(self, other: [T *]) -> [T *];
+		![lang = "fn::simd::fma"]
+		pub fun fma(self, b: [T *], c: [T *]) -> [T *];
+		![lang = "fn::simd::abs"]
+		pub fun abs(self) -> [T *];
+		![lang = "fn::simd::sqrt"]
+		pub fun sqrt(self) -> [T *];
+		![lang = "fn::simd::min"]
+		pub fun min(self, other: [T *]) -> [T *];
+		![lang = "fn::simd::max"]
+		pub fun max(self, other: [T *]) -> [T *];
 
-		![lang = "fn::simd::reduce_sum"] pub fun reduce_sum(self) -> T;
-		![lang = "fn::simd::reduce_min"] pub fun reduce_min(self) -> T;
-		![lang = "fn::simd::reduce_max"] pub fun reduce_max(self) -> T;
-		![lang = "fn::simd::reduce_and"] pub fun reduce_and(self) -> T;
-		![lang = "fn::simd::reduce_or"] pub fun reduce_or(self) -> T;
-		![lang = "fn::simd::reduce_xor"] pub fun reduce_xor(self) -> T;
+		![lang = "fn::simd::reduce_sum"]
+		pub fun reduce_sum(self) -> T;
+		![lang = "fn::simd::reduce_min"]
+		pub fun reduce_min(self) -> T;
+		![lang = "fn::simd::reduce_max"]
+		pub fun reduce_max(self) -> T;
+		![lang = "fn::simd::reduce_and"]
+		pub fun reduce_and(self) -> T;
+		![lang = "fn::simd::reduce_or"]
+		pub fun reduce_or(self) -> T;
+		![lang = "fn::simd::reduce_xor"]
+		pub fun reduce_xor(self) -> T;
 
-		![lang = "fn::simd::extract"] pub fun extract(self, idx: usize) -> T;
-		![lang = "fn::simd::insert"] pub fun insert(self, idx: usize, val: T) -> [T *];
+		![lang = "fn::simd::extract"]
+		pub fun extract(self, idx: usize) -> T;
+		![lang = "fn::simd::insert"]
+		pub fun insert(self, idx: usize, val: T) -> [T *];
 
 		// Pure QW helpers built on the minimal intrinsics above:
 		pub fun clamp(self, lo: [T *], hi: [T *]) -> [T *] {
@@ -285,80 +335,96 @@ generic<T> {
 
 
 // Fixed-width SIMD vector `[T * N]`.
-generic<T; N: usize> {
+generic<T;
+N: usize> {
 	impl [T * N]: Add<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::add"] fun add(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::add"]
+		fun add(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Sub<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::sub"] fun sub(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::sub"]
+		fun sub(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Mul<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::mul"] fun mul(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::mul"]
+		fun mul(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Div<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::div"] fun div(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::div"]
+		fun div(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Rem<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::rem"] fun rem(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::rem"]
+		fun rem(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: AddSat<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::saturating_add"] fun saturating_add(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::saturating_add"]
+		fun saturating_add(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: SubSat<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::saturating_sub"] fun saturating_sub(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::saturating_sub"]
+		fun saturating_sub(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: MulSat<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::saturating_mul"] fun saturating_mul(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::saturating_mul"]
+		fun saturating_mul(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: BitAnd<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::bitand"] fun bitand(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::bitand"]
+		fun bitand(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: BitOr<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::bitor"] fun bitor(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::bitor"]
+		fun bitor(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: BitXor<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::bitxor"] fun bitxor(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::bitxor"]
+		fun bitxor(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Shl<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::shl"] fun shl(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::shl"]
+		fun shl(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Shr<[T * N]> {
 		type Output = [T * N];
-		![lang = "fn::simd::shr"] fun shr(self, rhs: [T * N]) -> [T * N];
+		![lang = "fn::simd::shr"]
+		fun shr(self, rhs: [T * N]) -> [T * N];
 	}
 
 	impl [T * N]: Neg {
 		type Output = [T * N];
-		![lang = "fn::simd::neg"] fun neg(self) -> [T * N];
+		![lang = "fn::simd::neg"]
+		fun neg(self) -> [T * N];
 	}
 
 	impl [T * N]: Not {
 		type Output = [T * N];
-		![lang = "fn::simd::not"] fun not(self) -> [T * N];
+		![lang = "fn::simd::not"]
+		fun not(self) -> [T * N];
 	}
 
 	![cfg(not(arch = "circt"))]
@@ -418,39 +484,68 @@ generic<T; N: usize> {
 	}
 
 	impl [T * N] {
-		![lang = "fn::simd::splat"] pub fun splat(val: T) -> [T * N];
-		![lang = "fn::simd::zero"] pub fun zero() -> [T * N];
-		![lang = "fn::simd::lanes"] pub fun lanes() -> usize;
-		![lang = "fn::simd::from_array"] pub fun from_array(arr: [T; N]) -> [T * N];
-		![lang = "fn::simd::to_array"] pub fun to_array(self) -> [T; N];
-		![lang = "fn::simd::load"] pub fun load(ptr: ^T) -> [T * N];
-		![lang = "fn::simd::store"] pub fun store(self, ptr: ^mut T);
-		![lang = "fn::simd::load_masked"] pub fun load_masked(ptr: ^T, mask: Mask<[T * N]>, fallback: [T * N]) -> [T * N];
-		![lang = "fn::simd::store_masked"] pub fun store_masked(self, ptr: ^mut T, mask: Mask<[T * N]>);
-		![lang = "fn::simd::while_lt"] pub fun while_lt(i: usize, len: usize) -> Mask<[T * N]>;
+		![lang = "fn::simd::splat"]
+		pub fun splat(val: T) -> [T * N];
+		![lang = "fn::simd::zero"]
+		pub fun zero() -> [T * N];
+		![lang = "fn::simd::lanes"]
+		pub fun lanes() -> usize;
+		![lang = "fn::simd::from_array"]
+		pub fun from_array(arr: [T; N]) -> [T * N];
+		![lang = "fn::simd::to_array"]
+		pub fun to_array(self) -> [T; N];
+		![lang = "fn::simd::load"]
+		pub fun load(ptr: ^T) -> [T * N];
+		![lang = "fn::simd::store"]
+		pub fun store(self, ptr: ^mut T);
+		![lang = "fn::simd::load_masked"]
+		pub fun load_masked(ptr: ^T, mask: Mask<[T * N]>, fallback: [T * N]) -> [T * N];
+		![lang = "fn::simd::store_masked"]
+		pub fun store_masked(self, ptr: ^mut T, mask: Mask<[T * N]>);
+		![lang = "fn::simd::while_lt"]
+		pub fun while_lt(i: usize, len: usize) -> Mask<[T * N]>;
 
-		![lang = "fn::simd::eq"] pub fun simd_eq(self, other: [T * N]) -> Mask<[T * N]>;
-		![lang = "fn::simd::ne"] pub fun simd_ne(self, other: [T * N]) -> Mask<[T * N]>;
-		![lang = "fn::simd::lt"] pub fun simd_lt(self, other: [T * N]) -> Mask<[T * N]>;
-		![lang = "fn::simd::le"] pub fun simd_le(self, other: [T * N]) -> Mask<[T * N]>;
-		![lang = "fn::simd::gt"] pub fun simd_gt(self, other: [T * N]) -> Mask<[T * N]>;
-		![lang = "fn::simd::ge"] pub fun simd_ge(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::eq"]
+		pub fun simd_eq(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::ne"]
+		pub fun simd_ne(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::lt"]
+		pub fun simd_lt(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::le"]
+		pub fun simd_le(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::gt"]
+		pub fun simd_gt(self, other: [T * N]) -> Mask<[T * N]>;
+		![lang = "fn::simd::ge"]
+		pub fun simd_ge(self, other: [T * N]) -> Mask<[T * N]>;
 
-		![lang = "fn::simd::fma"] pub fun fma(self, b: [T * N], c: [T * N]) -> [T * N];
-		![lang = "fn::simd::abs"] pub fun abs(self) -> [T * N];
-		![lang = "fn::simd::sqrt"] pub fun sqrt(self) -> [T * N];
-		![lang = "fn::simd::min"] pub fun min(self, other: [T * N]) -> [T * N];
-		![lang = "fn::simd::max"] pub fun max(self, other: [T * N]) -> [T * N];
+		![lang = "fn::simd::fma"]
+		pub fun fma(self, b: [T * N], c: [T * N]) -> [T * N];
+		![lang = "fn::simd::abs"]
+		pub fun abs(self) -> [T * N];
+		![lang = "fn::simd::sqrt"]
+		pub fun sqrt(self) -> [T * N];
+		![lang = "fn::simd::min"]
+		pub fun min(self, other: [T * N]) -> [T * N];
+		![lang = "fn::simd::max"]
+		pub fun max(self, other: [T * N]) -> [T * N];
 
-		![lang = "fn::simd::reduce_sum"] pub fun reduce_sum(self) -> T;
-		![lang = "fn::simd::reduce_min"] pub fun reduce_min(self) -> T;
-		![lang = "fn::simd::reduce_max"] pub fun reduce_max(self) -> T;
-		![lang = "fn::simd::reduce_and"] pub fun reduce_and(self) -> T;
-		![lang = "fn::simd::reduce_or"] pub fun reduce_or(self) -> T;
-		![lang = "fn::simd::reduce_xor"] pub fun reduce_xor(self) -> T;
+		![lang = "fn::simd::reduce_sum"]
+		pub fun reduce_sum(self) -> T;
+		![lang = "fn::simd::reduce_min"]
+		pub fun reduce_min(self) -> T;
+		![lang = "fn::simd::reduce_max"]
+		pub fun reduce_max(self) -> T;
+		![lang = "fn::simd::reduce_and"]
+		pub fun reduce_and(self) -> T;
+		![lang = "fn::simd::reduce_or"]
+		pub fun reduce_or(self) -> T;
+		![lang = "fn::simd::reduce_xor"]
+		pub fun reduce_xor(self) -> T;
 
-		![lang = "fn::simd::extract"] pub fun extract(self, idx: usize) -> T;
-		![lang = "fn::simd::insert"] pub fun insert(self, idx: usize, val: T) -> [T * N];
+		![lang = "fn::simd::extract"]
+		pub fun extract(self, idx: usize) -> T;
+		![lang = "fn::simd::insert"]
+		pub fun insert(self, idx: usize, val: T) -> [T * N];
 
 		// Pure QW helpers built on the minimal intrinsics above:
 		pub fun clamp(self, lo: [T * N], hi: [T * N]) -> [T * N] {

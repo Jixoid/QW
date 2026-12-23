@@ -14,19 +14,19 @@ use core::cmp::*;
 // memory protection and mapping flags
 ![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags ProtFlags: u32 {
-  Read  = 1,
-  Write = 2,
-  Exec  = 4,
+	Read  = 1,
+	Write = 2,
+	Exec  = 4,
 }
 
 ![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
 pub flags MapFlags: u32 {
-  Shared    = 1,
-  Private   = 2,
-  Anonymous = 32,
+	Shared    = 1,
+	Private   = 2,
+	Anonymous = 32,
 }
 
 pub trait Mem {
-  fun map(size: usize, perm: ProtFlags, map_flags: MapFlags) -> ^mut u8;
-  fun unmap(ptr: ^mut u8, size: usize) -> bool;
+	fun map(size: usize, perm: ProtFlags, map_flags: MapFlags) -> ^mut u8;
+	fun unmap(ptr: ^mut u8, size: usize) -> bool;
 }

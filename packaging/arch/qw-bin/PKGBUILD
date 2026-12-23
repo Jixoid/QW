@@ -21,6 +21,7 @@ package() {
   install -Dm755 bin/qw "${pkgdir}/usr/bin/qw"
   install -Dm755 bin/qw-compiler "${pkgdir}/usr/bin/qw-compiler"
   install -Dm755 bin/qw-lsp "${pkgdir}/usr/bin/qw-lsp"
+  install -Dm755 bin/qw-fmt "${pkgdir}/usr/bin/qw-fmt"
 
   install -dm755 "${pkgdir}/usr/lib/qwc"
   cp -r libs/rtl libs/core libs/std libs/sys "${pkgdir}/usr/lib/qwc/"

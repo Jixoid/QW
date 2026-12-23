@@ -144,6 +144,17 @@ pub fn compiler_candidates() -> &'static [&'static str] {
 	}
 }
 
+pub fn fmt_candidates() -> &'static [&'static str] {
+	#[cfg(debug_assertions)]
+	{
+		&["qw-fmt.debug", "qw-fmt"]
+	}
+	#[cfg(not(debug_assertions))]
+	{
+		&["qw-fmt"]
+	}
+}
+
 pub fn lsp_candidates() -> &'static [&'static str] {
 	#[cfg(debug_assertions)]
 	{

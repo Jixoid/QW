@@ -27,7 +27,7 @@ pub fn main() -> ExitCode {
 fn self_test() -> Result<(), ()> {
 	let total_start = Instant::now();
 
-	run_step(1, "Build binaries (qw, qw-compiler, qw-lsp)", || {
+	run_step(1, "Build binaries (qw, qw-compiler, qw-lsp, qw-fmt)", || {
 		cargo_cmd(
 			&[
 				"build",
@@ -37,6 +37,8 @@ fn self_test() -> Result<(), ()> {
 				"qwc_compiler",
 				"-p",
 				"qwc_lsp",
+				"-p",
+				"qwc_fmt",
 			],
 			&[],
 		)

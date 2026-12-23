@@ -18,7 +18,7 @@ Dökümantasyon: [indeks](docs/README.md)
 - **Polimorfizm ve Fat Pointer'lar:** Tekil veri kalıtımlı değer yapıları (struct), negatif ofsetli Sanal Metot Tabloları (VMT) üzerinden sıfır maliyetli yukarı çevrim (upcasting) ve dinamik arayüz (iface) çağrıları.
 - **SIMD ve Ölçeklenebilir Vektörler:** Sabit boyutlu SIMD vektörleri (`[T * N]`) ve mimariden bağımsız ölçeklenebilir vektörler (`[T *]`) için birinci sınıf dil desteği.
 - **Yüksek Performanslı Çok Aşamalı Derleyici:** Bitişik bellek arenaları, hafif 32-bit düğüm kimlikleri (ID) ve merkezi string dize havuzu (interner) üzerine inşa edilmiştir.
-- **Entegre Araçlar ve Çoklu Arka Uç:** Yerel nesne dosyası üretimi ve `ld.lld` bağlama, SPIR-V, HLSL SM 6.6 ve CIRCT kod üretimi, hızlı kontrol (`check`), LSP (`lsp`), aşama profillemesi (`--timings`, `--usages`) ve yerel çalıştırma (`qw run`) desteğine sahip `qw` komut satırı arayüzü.
+- **Entegre Araçlar ve Çoklu Arka Uç:** Yerel nesne dosyası üretimi ve `ld.lld` bağlama, SPIR-V, HLSL SM 6.6 ve CIRCT kod üretimi, hızlı kontrol (`check`), biçimlendirme (`fmt`), LSP (`lsp`), aşama profillemesi (`--timings`, `--usages`) ve yerel çalıştırma (`qw run`) desteğine sahip `qw` komut satırı arayüzü.
 
 ---
 

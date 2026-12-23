@@ -16,25 +16,25 @@ use crate::vec::Vec;
 
 
 pub trait Read {
-  fun read(&uniq self, buf: &uniq [u8]) -> ?usize;
+	fun read(&uniq self, buf: &uniq [u8]) -> ?usize;
 }
 
 pub trait Write {
-  /// Writes some of `buf` and gives how many bytes; none if it fails.
-  fun write(&uniq self, buf: &[u8]) -> ?usize;
+	/// Writes some of `buf` and gives how many bytes; none if it fails.
+	fun write(&uniq self, buf: &[u8]) -> ?usize;
 
-  /// Writes all of `buf` and gives whether that worked.
-  fun write_all(&uniq self, buf: &[u8]) -> bool {
-    var at: usize = 0;
-    while at < buf.len() {
-      let count = self.write(buf[at..buf.len()].&).unwrap_or(0);
-      if count == 0 {
-        ret false;
-      }
-      at += count;
-    }
-    true
-  }
+	/// Writes all of `buf` and gives whether that worked.
+	fun write_all(&uniq self, buf: &[u8]) -> bool {
+		var at: usize = 0;
+		while at < buf.len() {
+			let count = self.write(buf[at..buf.len()].&).unwrap_or(0);
+			if count == 0 {
+				ret false;
+			}
+			at += count;
+		}
+		true
+	}
 }
 
 
@@ -43,95 +43,95 @@ pub struct Stdout {}
 pub struct Stderr {}
 
 impl Stdin: Read {
-  fun read(&uniq self, buf: &uniq [u8]) -> ?usize {
-    let len = buf.len();
-    IO::read(IO::stdin(), unsafe { buf.mut_ptr() }, len)
-  }
+	fun read(&uniq self, buf: &uniq [u8]) -> ?usize {
+		let len = buf.len();
+		IO::read(IO::stdin(), unsafe { buf.mut_ptr() }, len)
+	}
 }
 
 impl Stdout: Write {
-  fun write(&uniq self, buf: &[u8]) -> ?usize {
-    IO::write(IO::stdout(), unsafe { buf.ptr() }, buf.len())
-  }
+	fun write(&uniq self, buf: &[u8]) -> ?usize {
+		IO::write(IO::stdout(), unsafe { buf.ptr() }, buf.len())
+	}
 }
 
 impl Stderr: Write {
-  fun write(&uniq self, buf: &[u8]) -> ?usize {
-    IO::write(IO::stderr(), unsafe { buf.ptr() }, buf.len())
-  }
+	fun write(&uniq self, buf: &[u8]) -> ?usize {
+		IO::write(IO::stderr(), unsafe { buf.ptr() }, buf.len())
+	}
 }
 
 generic<A> reqs A: Allocator {
-  impl Vec<u8, A>: Write {
-    fun write(&uniq self, buf: &[u8]) -> ?usize {
-      self.extend(buf);
-      Option::<usize>::Some(buf.len())
-    }
-  }
+	impl Vec<u8, A>: Write {
+		fun write(&uniq self, buf: &[u8]) -> ?usize {
+			self.extend(buf);
+			Option::<usize>::Some(buf.len())
+		}
+	}
 }
 
 
 /// Collects what is written and passes it on to `W` in larger pieces, the last one when it is
 /// dropped.
 generic<W> reqs W: Write {
-  pub struct BufWriter {
-    inner: W;
-    buf: [u8; 512];
-    len: usize;
-  }
+	pub struct BufWriter {
+		inner: W;
+		buf: [u8; 512];
+		len: usize;
+	}
 
-  impl BufWriter<W> {
-    pub fun new(inner: W) -> BufWriter<W> {
-      BufWriter::<W> { inner: inner, buf: [0; 512], len: 0 }
-    }
+	impl BufWriter<W> {
+		pub fun new(inner: W) -> BufWriter<W> {
+			BufWriter::<W> { inner: inner, buf: [0; 512], len: 0 }
+		}
 
-    pub fun flush(&uniq self) -> bool {
-      let len = self.len;
-      self.len = 0;
-      self.inner.write_all(self.buf[0..len].&)
-    }
-  }
+		pub fun flush(&uniq self) -> bool {
+			let len = self.len;
+			self.len = 0;
+			self.inner.write_all(self.buf[0..len].&)
+		}
+	}
 
-  impl BufWriter<W>: Write {
-    fun write(&uniq self, buf: &[u8]) -> ?usize {
-      if self.len == self.buf.len() && !self.flush() {
-        ret Option::<usize>::None;
-      }
-      let room = self.buf.len() - self.len;
-      let count = if buf.len() < room { buf.len() } else { room };
-      for i in 0..count {
-        self.buf[self.len + i] = buf[i];
-      }
-      self.len += count;
-      Option::<usize>::Some(count)
-    }
-  }
+	impl BufWriter<W>: Write {
+		fun write(&uniq self, buf: &[u8]) -> ?usize {
+			if self.len == self.buf.len() && !self.flush() {
+				ret Option::<usize>::None;
+			}
+			let room = self.buf.len() - self.len;
+			let count = if buf.len() < room { buf.len() } else { room };
+			for i in 0..count {
+				self.buf[self.len + i] = buf[i];
+			}
+			self.len += count;
+			Option::<usize>::Some(count)
+		}
+	}
 
-  impl BufWriter<W>: Out {
-    fun put(&uniq self, text: &str) -> bool { self.write_all(text.as_bytes()) }
-  }
+	impl BufWriter<W>: Out {
+		fun put(&uniq self, text: &str) -> bool { self.write_all(text.as_bytes()) }
+	}
 
-  impl BufWriter<W>: Drop {
-    fun drop(self) {
-      // `self` is not `uniq` here, but nothing else uses it any more.
-      unsafe { (self.& as ^BufWriter<W> as ^mut BufWriter<W>).^.flush(); }
-    }
-  }
+	impl BufWriter<W>: Drop {
+		fun drop(self) {
+			// `self` is not `uniq` here, but nothing else uses it any more.
+			unsafe { (self.& as ^BufWriter<W> as ^mut BufWriter<W>).^.flush(); }
+		}
+	}
 }
 
 
 // `print(("x = ", x))` writes a value, or the parts of a tuple one after the other. Each gives
 // whether all of it was written.
 generic<T> reqs T: Display(self, &uniq dyn Out) {
-  pub fun print(value: T) -> bool { show(Stdout {}, value, "") }
-  pub fun println(value: T) -> bool { show(Stdout {}, value, "\n") }
-  pub fun eprint(value: T) -> bool { show(Stderr {}, value, "") }
-  pub fun eprintln(value: T) -> bool { show(Stderr {}, value, "\n") }
+	pub fun print(value: T) -> bool { show(Stdout {}, value, "") }
+	pub fun println(value: T) -> bool { show(Stdout {}, value, "\n") }
+	pub fun eprint(value: T) -> bool { show(Stderr {}, value, "") }
+	pub fun eprintln(value: T) -> bool { show(Stderr {}, value, "\n") }
 }
 
 generic<T, W> reqs T: Display(self, &uniq dyn Out), W: Write {
-  fun show(to: W, value: T, end: &str) -> bool {
-    var out = BufWriter::<W>::new(to);
-    value.fmt(out.&uniq as &uniq dyn Out) && out.put(end) && out.flush()
-  }
+	fun show(to: W, value: T, end: &str) -> bool {
+		var out = BufWriter::<W>::new(to);
+		value.fmt(out.&uniq as &uniq dyn Out) && out.put(end) && out.flush()
+	}
 }

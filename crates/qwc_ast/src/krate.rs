@@ -72,6 +72,19 @@ impl Krate {
 		I::get_mut(self, id)
 	}
 
+	pub fn types(&self) -> impl Iterator<Item = &Type> {
+		self.list_type.iter()
+	}
+	pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+		self.list_expr.iter()
+	}
+	pub fn items(&self) -> impl Iterator<Item = &Item> {
+		self.list_item.iter()
+	}
+	pub fn fields(&self) -> impl Iterator<Item = &Field> {
+		self.list_fiel.iter()
+	}
+
 
 	// Extra
 	pub fn extra<T: AstKind>(&mut self, vec: &[AstId<T>]) -> Rng<T> {

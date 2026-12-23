@@ -482,6 +482,25 @@ async fn words_are_colored_by_what_they_are() {
 }
 
 #[tokio::test]
+async fn formatting_the_document() {
+	let src = "// é\nfun  main( )->i32{\n1 }";
+	let files = [("src/main.qw", src), ("src/broken.qw", "fun f( {")];
+	let it = Project::open("format", &files).await;
+	let edits = async |rel: &str| {
+		let params = DocumentFormattingParams {
+			text_document: TextDocumentIdentifier::new(it.uri(rel)),
+			options: Default::default(),
+			work_done_progress_params: Default::default(),
+		};
+		it.server().formatting(params).await.unwrap()
+	};
+	let found = edits("src/main.qw").await.unwrap();
+	assert_eq!(found[0].new_text, "// é\nfun main() -> i32 {\n\t1\n}\n");
+	assert_eq!(found[0].range.end, Position::new(2, 3));
+	assert!(edits("src/broken.qw").await.is_none());
+}
+
+#[tokio::test]
 async fn folds_and_selections() {
 	let src = "use core::ops;\nuse core::marker;\n\n// one\n// two\nfun main() -> i32 {\n\tlet a = (1 + 2);\n\ta\n}\n";
 	let it = Project::open("folds", &[("src/main.qw", src)]).await;

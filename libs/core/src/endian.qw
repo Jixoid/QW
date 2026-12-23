@@ -29,14 +29,18 @@ impl u16be: PartialEq<u16be> {
 
 impl u16be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u16) -> u16be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u16) -> u16be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u16;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u16;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u16) -> u16be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u16) -> u16be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u16;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u16;
 }
 
 pub struct u16le {
@@ -52,14 +56,18 @@ impl u16le: PartialEq<u16le> {
 
 impl u16le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u16) -> u16le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u16) -> u16le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u16;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u16;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u16) -> u16le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u16) -> u16le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u16;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u16;
 }
 
 pub struct i16be {
@@ -75,14 +83,18 @@ impl i16be: PartialEq<i16be> {
 
 impl i16be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i16) -> i16be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i16) -> i16be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i16;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i16;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i16) -> i16be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i16) -> i16be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i16;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i16;
 }
 
 pub struct i16le {
@@ -98,14 +110,18 @@ impl i16le: PartialEq<i16le> {
 
 impl i16le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i16) -> i16le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i16) -> i16le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i16;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i16;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i16) -> i16le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i16) -> i16le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i16;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i16;
 }
 
 pub struct u32be {
@@ -121,14 +137,18 @@ impl u32be: PartialEq<u32be> {
 
 impl u32be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u32) -> u32be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u32) -> u32be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u32;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u32;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u32) -> u32be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u32) -> u32be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u32;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u32;
 }
 
 pub struct u32le {
@@ -144,14 +164,18 @@ impl u32le: PartialEq<u32le> {
 
 impl u32le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u32) -> u32le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u32) -> u32le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u32;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u32;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u32) -> u32le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u32) -> u32le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u32;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u32;
 }
 
 pub struct i32be {
@@ -167,14 +191,18 @@ impl i32be: PartialEq<i32be> {
 
 impl i32be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i32) -> i32be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i32) -> i32be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i32;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i32;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i32) -> i32be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i32) -> i32be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i32;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i32;
 }
 
 pub struct i32le {
@@ -190,14 +218,18 @@ impl i32le: PartialEq<i32le> {
 
 impl i32le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i32) -> i32le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i32) -> i32le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i32;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i32;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i32) -> i32le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i32) -> i32le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i32;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i32;
 }
 
 pub struct u64be {
@@ -213,14 +245,18 @@ impl u64be: PartialEq<u64be> {
 
 impl u64be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u64) -> u64be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u64) -> u64be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u64;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u64;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u64) -> u64be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u64) -> u64be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u64;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u64;
 }
 
 pub struct u64le {
@@ -236,14 +272,18 @@ impl u64le: PartialEq<u64le> {
 
 impl u64le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u64) -> u64le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u64) -> u64le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u64;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u64;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u64) -> u64le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u64) -> u64le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u64;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u64;
 }
 
 pub struct i64be {
@@ -259,14 +299,18 @@ impl i64be: PartialEq<i64be> {
 
 impl i64be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i64) -> i64be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i64) -> i64be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i64;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i64;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i64) -> i64be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i64) -> i64be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i64;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i64;
 }
 
 pub struct i64le {
@@ -282,14 +326,18 @@ impl i64le: PartialEq<i64le> {
 
 impl i64le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i64) -> i64le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i64) -> i64le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i64;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i64;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i64) -> i64le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i64) -> i64le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i64;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i64;
 }
 
 pub struct u128be {
@@ -305,14 +353,18 @@ impl u128be: PartialEq<u128be> {
 
 impl u128be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u128) -> u128be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u128) -> u128be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u128;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u128;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u128) -> u128be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u128) -> u128be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u128;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u128;
 }
 
 pub struct u128le {
@@ -328,14 +380,18 @@ impl u128le: PartialEq<u128le> {
 
 impl u128le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: u128) -> u128le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: u128) -> u128le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> u128;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> u128;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: u128) -> u128le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: u128) -> u128le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> u128;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> u128;
 }
 
 pub struct i128be {
@@ -351,14 +407,18 @@ impl i128be: PartialEq<i128be> {
 
 impl i128be {
 	![cfg(endian = "big")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i128) -> i128be;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i128) -> i128be;
 	![cfg(endian = "big")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i128;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i128;
 
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i128) -> i128be;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i128) -> i128be;
 	![cfg(not(endian = "big"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i128;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i128;
 }
 
 pub struct i128le {
@@ -374,12 +434,16 @@ impl i128le: PartialEq<i128le> {
 
 impl i128le {
 	![cfg(endian = "little")]
-	![lang = "fn::endian::pack"] pub fun from_native(val: i128) -> i128le;
+	![lang = "fn::endian::pack"]
+	pub fun from_native(val: i128) -> i128le;
 	![cfg(endian = "little")]
-	![lang = "fn::endian::unpack"] pub fun to_native(self) -> i128;
+	![lang = "fn::endian::unpack"]
+	pub fun to_native(self) -> i128;
 
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::pack_swapped"] pub fun from_native(val: i128) -> i128le;
+	![lang = "fn::endian::pack_swapped"]
+	pub fun from_native(val: i128) -> i128le;
 	![cfg(not(endian = "little"))]
-	![lang = "fn::endian::unpack_swapped"] pub fun to_native(self) -> i128;
+	![lang = "fn::endian::unpack_swapped"]
+	pub fun to_native(self) -> i128;
 }

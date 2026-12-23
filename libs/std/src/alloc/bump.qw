@@ -15,50 +15,50 @@ use crate::alloc::page::PageAllocator;
 
 /// Hands out one block of memory from start to end; all of it is freed together.
 pub struct BumpAllocator {
-  base: ^mut u8;
-  cap: usize;
-  offset: UnsafeCell<usize>;
+	base: ^mut u8;
+	cap: usize;
+	offset: UnsafeCell<usize>;
 }
 
 impl BumpAllocator {
-  pub fun new(capacity: usize) -> BumpAllocator {
-    let base = PageAllocator {}.alloc(Layout { size: capacity, align: 1 });
-    let cap = if unsafe { base as usize } == 0 { 0 } else { capacity };
-    BumpAllocator {
-      base: base,
-      cap: cap,
-      offset: UnsafeCell::<usize>::new(0),
-    }
-  }
+	pub fun new(capacity: usize) -> BumpAllocator {
+		let base = PageAllocator {}.alloc(Layout { size: capacity, align: 1 });
+		let cap = if unsafe { base as usize } == 0 { 0 } else { capacity };
+		BumpAllocator {
+			base: base,
+			cap: cap,
+			offset: UnsafeCell::<usize>::new(0),
+		}
+	}
 
-  /// Makes all of the memory free again. Nothing may still borrow the allocator.
-  pub fun reset(&uniq self) {
-    unsafe { self.offset.get().^ = 0; }
-  }
+	/// Makes all of the memory free again. Nothing may still borrow the allocator.
+	pub fun reset(&uniq self) {
+		unsafe { self.offset.get().^ = 0; }
+	}
 
-  pub fun used(&self) -> usize {
-    unsafe { self.offset.get().^ }
-  }
+	pub fun used(&self) -> usize {
+		unsafe { self.offset.get().^ }
+	}
 }
 
 impl BumpAllocator: Allocator {
-  fun alloc(&self, layout: Layout) -> ^mut u8 {
-    let base = unsafe { self.base as usize };
-    let start = align_up(base + self.used(), layout.align) - base;
-    if self.cap == 0 || layout.size == 0 || start > self.cap || layout.size > self.cap - start {
-      ret unsafe { (0 as usize) as ^mut u8 };
-    }
-    unsafe {
-      self.offset.get().^ = start + layout.size;
-      (base + start) as ^mut u8
-    }
-  }
+	fun alloc(&self, layout: Layout) -> ^mut u8 {
+		let base = unsafe { self.base as usize };
+		let start = align_up(base + self.used(), layout.align) - base;
+		if self.cap == 0 || layout.size == 0 || start > self.cap || layout.size > self.cap - start {
+			ret unsafe { (0 as usize) as ^mut u8 };
+		}
+		unsafe {
+			self.offset.get().^ = start + layout.size;
+			(base + start) as ^mut u8
+		}
+	}
 
-  fun dealloc(&self, ptr: ^mut u8, layout: Layout) {}
+	fun dealloc(&self, ptr: ^mut u8, layout: Layout) {}
 }
 
 impl BumpAllocator: Drop {
-  fun drop(self) {
-    PageAllocator {}.dealloc(self.base, Layout { size: self.cap, align: 1 });
-  }
+	fun drop(self) {
+		PageAllocator {}.dealloc(self.base, Layout { size: self.cap, align: 1 });
+	}
 }

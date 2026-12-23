@@ -7,7 +7,7 @@
 #
 # Copyright Kadir Aydın
 
-# Writes the integers of `core::endian`: python3 libs/core/gen/endian.py > libs/core/src/endian.qw
+# Writes the integers of `core::endian`: python3 libs/core/gen/endian.py | qw fmt --stdin > libs/core/src/endian.qw
 
 out = ['''// SPDX-License-Identifier: MPL-2.0
 //

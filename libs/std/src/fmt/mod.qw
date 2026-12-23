@@ -20,426 +20,480 @@ pub use float::{Fixed, fixed};
 
 /// Where text goes. `put` gives whether all of it was taken.
 pub trait Out {
-  fun put(&uniq self, text: &str) -> bool;
+	fun put(&uniq self, text: &str) -> bool;
 }
 
 /// Types shown to people. `fmt` writes the text and gives whether `out` took all of it.
 ///
 /// Types that are not `Copy` implement it for `&self` and are shown through a reference.
 generic<self> {
-  pub trait Display {
-    fun fmt(self, out: &uniq dyn Out) -> bool;
-  }
+	pub trait Display {
+		fun fmt(self, out: &uniq dyn Out) -> bool;
+	}
 }
 
 generic<T> reqs T: Display(self, &uniq dyn Out) {
-  /// `value` as text: `format(("x = ", x))`.
-  pub fun format(value: T) -> String {
-    var out = String::new();
-    value.fmt(out.&uniq as &uniq dyn Out);
-    out
-  }
+	/// `value` as text: `format(("x = ", x))`.
+	pub fun format(value: T) -> String {
+		var out = String::new();
+		value.fmt(out.&uniq as &uniq dyn Out);
+		out
+	}
 }
 
 
 // Text
 impl str: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { out.put(self) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { out.put(self) }
 }
 
 impl char: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool {
-    var buf: [u8; 4] = [0; 4];
-    out.put(encode(self, buf.&uniq))
-  }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		var buf: [u8; 4] = [0; 4];
+		out.put(encode(self, buf.&uniq))
+	}
 }
 
 impl char: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl bool: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { out.put(if self { "true" } else { "false" }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { out.put(if self { "true" } else { "false" }) }
 }
 
 impl bool: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 
 // Integers
 impl i8: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl i8: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl i16: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl i16: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl i32: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl i32: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl i64: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl i64: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl i128: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl i128: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl isize: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 }) }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		put_int(out, self < 0, if self < 0 { !(self as u128) + 1 } else { self as u128 })
+	}
 }
 
 impl isize: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl u8: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl u8: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl u16: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl u16: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl u32: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl u32: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl u64: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl u64: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl u128: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl u128: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl usize: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { put_int(out, false, self as u128) }
 }
 
 impl usize: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 fun put_int(out: &uniq dyn Out, negative: bool, size: u128) -> bool {
-  // The digits from the last one on; 2^128 has 39.
-  var buf: [u8; 40] = [0; 40];
-  var at: usize = 40;
-  var high = size;
-  while high > 0xffffffffffffffff {
-    at -= 1;
-    buf[at] = (high % 10) as u8 + 48;
-    high = high / 10;
-  }
-  var rest = high as u64;
-  while rest != 0 || at == 40 {
-    at -= 1;
-    buf[at] = (rest % 10) as u8 + 48;
-    rest = rest / 10;
-  }
-  if negative {
-    at -= 1;
-    buf[at] = 45;
-  }
-  put_ascii(out, buf[at..40].&)
+	// The digits from the last one on; 2^128 has 39.
+	var buf: [u8; 40] = [0; 40];
+	var at: usize = 40;
+	var high = size;
+	while high > 0xffffffffffffffff {
+		at -= 1;
+		buf[at] = (high % 10) as u8 + 48;
+		high = high / 10;
+	}
+	var rest = high as u64;
+	while rest != 0 || at == 40 {
+		at -= 1;
+		buf[at] = (rest % 10) as u8 + 48;
+		rest = rest / 10;
+	}
+	if negative {
+		at -= 1;
+		buf[at] = 45;
+	}
+	put_ascii(out, buf[at..40].&)
 }
 
 fun put_ascii(out: &uniq dyn Out, bytes: &[u8]) -> bool {
-  out.put(from_utf8(bytes).unwrap_or(""))
+	out.put(from_utf8(bytes).unwrap_or(""))
 }
 
 /// A number shown in base 16, with at least `width` digits.
 pub struct Hex {
-  value: u128;
-  width: usize;
+	value: u128;
+	width: usize;
 }
 
 pub fun hex(value: u128, width: usize) -> Hex {
-  Hex { value: value, width: if width > 32 { 32 } else { width } }
+	Hex { value: value, width: if width > 32 { 32 } else { width } }
 }
 
 impl Hex: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool {
-    let digits = "0123456789abcdef".as_bytes();
-    var buf: [u8; 32] = [0; 32];
-    var at: usize = 32;
-    var rest = self.value;
-    while rest != 0 || 32 - at < self.width || at == 32 {
-      at -= 1;
-      buf[at] = digits[(rest & 15) as usize];
-      rest = rest >> 4;
-    }
-    put_ascii(out, buf[at..32].&)
-  }
+	fun fmt(self, out: &uniq dyn Out) -> bool {
+		let digits = "0123456789abcdef".as_bytes();
+		var buf: [u8; 32] = [0; 32];
+		var at: usize = 32;
+		var rest = self.value;
+		while rest != 0 || 32 - at < self.width || at == 32 {
+			at -= 1;
+			buf[at] = digits[(rest & 15) as usize];
+			rest = rest >> 4;
+		}
+		put_ascii(out, buf[at..32].&)
+	}
 }
 
 
 // Floats
 impl f64: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { float::put(out, float::Parts::of_f64(self)) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { float::put(out, float::Parts::of_f64(self)) }
 }
 
 impl f64: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 impl f32: Display(self, &uniq dyn Out) {
-  fun fmt(self, out: &uniq dyn Out) -> bool { float::put(out, float::Parts::of_f32(self)) }
+	fun fmt(self, out: &uniq dyn Out) -> bool { float::put(out, float::Parts::of_f32(self)) }
 }
 
 impl f32: Display(&self, &uniq dyn Out) {
-  fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
+	fun fmt(&self, out: &uniq dyn Out) -> bool { self.^.fmt(out) }
 }
 
 
 // Lists
 generic<T> reqs T: Display(&self, &uniq dyn Out) {
-  impl [T]: Display(&self, &uniq dyn Out) {
-    fun fmt(&self, out: &uniq dyn Out) -> bool {
-      var ok = out.put("[");
-      for i in 0..self.len() {
-        if i != 0 { ok = ok && out.put(", "); }
-        ok = ok && self[i].fmt(out);
-      }
-      ok && out.put("]")
-    }
-  }
+	impl [T]: Display(&self, &uniq dyn Out) {
+		fun fmt(&self, out: &uniq dyn Out) -> bool {
+			var ok = out.put("[");
+			for i in 0..self.len() {
+				if i != 0 { ok = ok && out.put(", "); }
+				ok = ok && self[i].fmt(out);
+			}
+			ok && out.put("]")
+		}
+	}
 }
 
 generic<T, A> reqs T: Display(&self, &uniq dyn Out), A: Allocator {
-  impl Vec<T, A>: Display(&self, &uniq dyn Out) {
-    fun fmt(&self, out: &uniq dyn Out) -> bool { self.as_slice().fmt(out) }
-  }
+	impl Vec<T, A>: Display(&self, &uniq dyn Out) {
+		fun fmt(&self, out: &uniq dyn Out) -> bool { self.as_slice().fmt(out) }
+	}
 }
 
 
 // A tuple is shown as its parts, one after the other.
-generic<A, B> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-{
-  impl (A, B): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b) = self;
-      a.fmt(out) && b.fmt(out)
-    }
-  }
+generic<A, B> reqs A: Display(self, &uniq dyn Out), B: Display(self, &uniq dyn Out) {
+	impl (A, B): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b) = self;
+			a.fmt(out) && b.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out)
-    }
-  }
+	impl (A, B, C): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c) = self;
+			a.fmt(out) && b.fmt(out) && c.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out)
-    }
-  }
+	impl (A, B, C, D): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d) = self;
+			a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e) = self;
+			a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f) = self;
+			a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g) = self;
+			a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G, H> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
-  H: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
+	H: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G, H): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g, h) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out) && h.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G, H): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g, h) = self;
+			a.fmt(out)
+				&& b.fmt(out)
+				&& c.fmt(out)
+				&& d.fmt(out)
+				&& e.fmt(out)
+				&& f.fmt(out)
+				&& g.fmt(out)
+				&& h.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G, H, I> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
-  H: Display(self, &uniq dyn Out),
-  I: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
+	H: Display(self, &uniq dyn Out),
+	I: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G, H, I): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g, h, i) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out) && h.fmt(out) && i.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G, H, I): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g, h, i) = self;
+			a.fmt(out)
+				&& b.fmt(out)
+				&& c.fmt(out)
+				&& d.fmt(out)
+				&& e.fmt(out)
+				&& f.fmt(out)
+				&& g.fmt(out)
+				&& h.fmt(out)
+				&& i.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G, H, I, J> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
-  H: Display(self, &uniq dyn Out),
-  I: Display(self, &uniq dyn Out),
-  J: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
+	H: Display(self, &uniq dyn Out),
+	I: Display(self, &uniq dyn Out),
+	J: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G, H, I, J): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g, h, i, j) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out) && h.fmt(out) && i.fmt(out) && j.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G, H, I, J): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g, h, i, j) = self;
+			a.fmt(out)
+				&& b.fmt(out)
+				&& c.fmt(out)
+				&& d.fmt(out)
+				&& e.fmt(out)
+				&& f.fmt(out)
+				&& g.fmt(out)
+				&& h.fmt(out)
+				&& i.fmt(out)
+				&& j.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G, H, I, J, K> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
-  H: Display(self, &uniq dyn Out),
-  I: Display(self, &uniq dyn Out),
-  J: Display(self, &uniq dyn Out),
-  K: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
+	H: Display(self, &uniq dyn Out),
+	I: Display(self, &uniq dyn Out),
+	J: Display(self, &uniq dyn Out),
+	K: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G, H, I, J, K): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g, h, i, j, k) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out) && h.fmt(out) && i.fmt(out) && j.fmt(out) && k.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G, H, I, J, K): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g, h, i, j, k) = self;
+			a.fmt(out)
+				&& b.fmt(out)
+				&& c.fmt(out)
+				&& d.fmt(out)
+				&& e.fmt(out)
+				&& f.fmt(out)
+				&& g.fmt(out)
+				&& h.fmt(out)
+				&& i.fmt(out)
+				&& j.fmt(out)
+				&& k.fmt(out)
+		}
+	}
 }
 
 generic<A, B, C, D, E, F, G, H, I, J, K, L> reqs
-  A: Display(self, &uniq dyn Out),
-  B: Display(self, &uniq dyn Out),
-  C: Display(self, &uniq dyn Out),
-  D: Display(self, &uniq dyn Out),
-  E: Display(self, &uniq dyn Out),
-  F: Display(self, &uniq dyn Out),
-  G: Display(self, &uniq dyn Out),
-  H: Display(self, &uniq dyn Out),
-  I: Display(self, &uniq dyn Out),
-  J: Display(self, &uniq dyn Out),
-  K: Display(self, &uniq dyn Out),
-  L: Display(self, &uniq dyn Out),
+	A: Display(self, &uniq dyn Out),
+	B: Display(self, &uniq dyn Out),
+	C: Display(self, &uniq dyn Out),
+	D: Display(self, &uniq dyn Out),
+	E: Display(self, &uniq dyn Out),
+	F: Display(self, &uniq dyn Out),
+	G: Display(self, &uniq dyn Out),
+	H: Display(self, &uniq dyn Out),
+	I: Display(self, &uniq dyn Out),
+	J: Display(self, &uniq dyn Out),
+	K: Display(self, &uniq dyn Out),
+	L: Display(self, &uniq dyn Out),
 {
-  impl (A, B, C, D, E, F, G, H, I, J, K, L): Display(self, &uniq dyn Out) {
-    fun fmt(self, out: &uniq dyn Out) -> bool {
-      let (a, b, c, d, e, f, g, h, i, j, k, l) = self;
-      a.fmt(out) && b.fmt(out) && c.fmt(out) && d.fmt(out) && e.fmt(out) && f.fmt(out) && g.fmt(out) && h.fmt(out) && i.fmt(out) && j.fmt(out) && k.fmt(out) && l.fmt(out)
-    }
-  }
+	impl (A, B, C, D, E, F, G, H, I, J, K, L): Display(self, &uniq dyn Out) {
+		fun fmt(self, out: &uniq dyn Out) -> bool {
+			let (a, b, c, d, e, f, g, h, i, j, k, l) = self;
+			a.fmt(out)
+				&& b.fmt(out)
+				&& c.fmt(out)
+				&& d.fmt(out)
+				&& e.fmt(out)
+				&& f.fmt(out)
+				&& g.fmt(out)
+				&& h.fmt(out)
+				&& i.fmt(out)
+				&& j.fmt(out)
+				&& k.fmt(out)
+				&& l.fmt(out)
+		}
+	}
 }

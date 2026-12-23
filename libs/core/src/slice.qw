@@ -110,7 +110,8 @@ generic<T> {
 	}
 }
 
-generic<T; N: usize> {
+generic<T;
+N: usize> {
 	impl [T; N]: IntoIterator(&self) {
 		type Iter = SliceIter<T>;
 		fun into_iter(&self) -> SliceIter<T> { SliceIter::<T> { rest: self } }

@@ -23,6 +23,7 @@ use tower_lsp::lsp_types::request::{
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
+use qwc_fmt::Formatter;
 use qwc_parse::SourceFiles;
 use qwc_resolve::ExportMap;
 use qwc_vfs::Vfs;
@@ -388,6 +389,7 @@ impl Backend {
 				work_done_progress_options: Default::default(),
 			})),
 			call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
+			document_formatting_provider: Some(OneOf::Left(true)),
 			folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
 			selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
 			semantic_tokens_provider: Some(
@@ -724,6 +726,23 @@ impl LanguageServer for Backend {
 			})
 			.await;
 		Ok(found)
+	}
+
+	async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+		let Ok(path) = params.text_document.uri.to_file_path() else {
+			return Ok(None);
+		};
+		let Some(text) = self.text_of(&path).await else {
+			return Ok(None);
+		};
+		// Code with errors stays as it is; its diagnostics tell why.
+		let old = text.clone();
+		let new = Self::on_big_stack(move || Formatter::format(&old).ok()).await;
+		let whole = |new: String| match new == text {
+			true => vec![],
+			false => vec![TextEdit::new(Text::new(&text).range(0..text.len()), new)],
+		};
+		Ok(new.flatten().map(whole))
 	}
 
 	async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {

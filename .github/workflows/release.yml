@@ -85,14 +85,14 @@ jobs:
           shared-key: release-${{ matrix.target }}
 
       - name: Build release binaries
-        run: cargo build --release --target ${{ matrix.target }} -p qwc_cli -p qwc_compiler -p qwc_lsp --bins
+        run: cargo build --release --target ${{ matrix.target }} -p qwc_cli -p qwc_compiler -p qwc_lsp -p qwc_fmt --bins
 
       - name: Package Linux archive
         if: runner.os == 'Linux'
         run: |
           PKG_DIR="qw-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR/bin" dist
-          cp target/${{ matrix.target }}/release/qw target/${{ matrix.target }}/release/qw-compiler target/${{ matrix.target }}/release/qw-lsp "$PKG_DIR/bin/"
+          cp target/${{ matrix.target }}/release/qw target/${{ matrix.target }}/release/qw-compiler target/${{ matrix.target }}/release/qw-lsp target/${{ matrix.target }}/release/qw-fmt "$PKG_DIR/bin/"
           cp -r libs "$PKG_DIR/"
           rm -rf "$PKG_DIR/libs/core/build" "$PKG_DIR/libs/std/build" "$PKG_DIR/libs/sys/build"
           cp LICENSE LICENSE-MPL-2.0 README.md README.tr.md "$PKG_DIR/"
@@ -104,7 +104,7 @@ jobs:
         run: |
           $pkgDir = "qw-$env:RELEASE_TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "$pkgDir/bin", dist | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/qw.exe, target/${{ matrix.target }}/release/qw-compiler.exe, target/${{ matrix.target }}/release/qw-lsp.exe "$pkgDir/bin/"
+          Copy-Item target/${{ matrix.target }}/release/qw.exe, target/${{ matrix.target }}/release/qw-compiler.exe, target/${{ matrix.target }}/release/qw-lsp.exe, target/${{ matrix.target }}/release/qw-fmt.exe "$pkgDir/bin/"
           Copy-Item -Recurse libs "$pkgDir/"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$pkgDir/libs/core/build", "$pkgDir/libs/std/build", "$pkgDir/libs/sys/build"
           Copy-Item LICENSE, LICENSE-MPL-2.0, README.md, README.tr.md "$pkgDir/"

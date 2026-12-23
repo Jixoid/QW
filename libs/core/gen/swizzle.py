@@ -7,7 +7,7 @@
 #
 # Copyright Kadir Aydın
 
-# Writes the swizzle properties of `core::gpu`: python3 libs/core/gen/swizzle.py > libs/core/src/gpu/swizzle.qw
+# Writes the swizzle properties of `core::gpu`: python3 libs/core/gen/swizzle.py | qw fmt --stdin > libs/core/src/gpu/swizzle.qw
 
 from itertools import product
 

@@ -12,8 +12,8 @@ use crate::types::*;
 
 ![lang = "type::Ordering"]
 pub enum Ordering: i32 {
-	Less = -1,
-	Equal = 0,
+	Less    = -1,
+	Equal   = 0,
 	Greater = 1,
 }
 

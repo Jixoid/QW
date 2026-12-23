@@ -14,8 +14,10 @@ use super::marker::*;
 generic<T> {
 	![lang = "type::Option"]
 	pub variant Option {
-		![lang = "case::none"] None,
-		![lang = "case::some"] Some(T),
+		![lang = "case::none"]
+		None,
+		![lang = "case::some"]
+		Some(T),
 	}
 }
 
@@ -43,15 +45,14 @@ generic<T> {
 generic<T, E> {
 	![lang = "type::Result"]
 	pub variant Result {
-		![lang = "case::ok"] Ok(T),
-		![lang = "case::err"] Err(E),
+		![lang = "case::ok"]
+		Ok(T),
+		![lang = "case::err"]
+		Err(E),
 	}
 }
 
-generic<T, E> reqs
-	T: Copy,
-	E: Copy,
-{
+generic<T, E> reqs T: Copy, E: Copy {
 	impl Result<T, E>: Copy {}
 }
 

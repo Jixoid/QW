@@ -56,7 +56,7 @@ The QW compiler is designed around four foundational principles:
 
 ## 2. Multi-Pass Compilation Pipeline
 
-`qwc_cli` (`qw`) is the package manager and driver: it reads `qw.conf` (`qwc_config`), resolves dependencies (`qwc_deps`), and invokes the sibling `qw-compiler` (`qwc_compiler`) and `qw-lsp` (`qwc_lsp`) binaries. Inside `qwc_compiler::compile`, each crate goes through four successive passes:
+`qwc_cli` (`qw`) is the package manager and driver: it reads `qw.conf` (`qwc_config`), resolves dependencies (`qwc_deps`), and invokes the sibling `qw-compiler` (`qwc_compiler`), `qw-fmt` (`qwc_fmt`) and `qw-lsp` (`qwc_lsp`) binaries. Inside `qwc_compiler::compile`, each crate goes through four successive passes:
 
 ### Pass 1: Lexing, Parsing & Scope Resolution
 
@@ -109,7 +109,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_cgen_hlsl`** | `crates/qwc_cgen_hlsl` | HLSL Shader Model 6.6 (DirectX) code generation backend. |
 | **`qwc_cgen_llvm`** | `crates/qwc_cgen_llvm` | Native LLVM code generation backend using Inkwell. |
 | **`qwc_cgen_spirv`** | `crates/qwc_cgen_spirv` | SPIR-V GPU shader code generation backend. |
-| **`qwc_cli`** | `crates/qwc_cli` | `qw` CLI driver and package manager (`init`, `build`, `run`, `check`, `clean`, `compile`, `explain`, `lsp`). |
+| **`qwc_cli`** | `crates/qwc_cli` | `qw` CLI driver and package manager (`init`, `build`, `run`, `check`, `clean`, `compile`, `explain`, `fmt`, `lsp`). |
 | **`qwc_compiler`** | `crates/qwc_compiler` | Standalone `qw-compiler` driver orchestrating the pipeline and `ld.lld` linking. |
 | **`qwc_comptime`** | `crates/qwc_comptime` | Constant evaluator for compile-time expressions. |
 | **`qwc_config`** | `crates/qwc_config` | Parser and schema for `qw.conf` package manifests. |
@@ -122,6 +122,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_hir_gen`** | `crates/qwc_hir_gen` | AST-to-HIR lowering, semantic analysis, type inference, and generic specialization. |
 | **`qwc_intrinsic`** | `crates/qwc_intrinsic` | `CoreKrate` builder and `![lang]` intrinsic item registrations. |
 | **`qwc_lexer`** | `crates/qwc_lexer` | High-throughput lexical analyzer producing `Word` tokens and `WK` word kinds. |
+| **`qwc_fmt`** | `crates/qwc_fmt` | `qw-fmt` formatter. The words and comments come from the lexer (`source.rs`); the AST only says what they are (`guide.rs`), and `layout.rs` decides the spaces and possible line breaks, which `print.rs` fits to the width. New syntax needs an arm in `guide.rs` if a sign, brace or break depends on it. |
 | **`qwc_lsp`** | `crates/qwc_lsp` | `qw-lsp` Language Server Protocol implementation. |
 | **`qwc_mangling`** | `crates/qwc_mangling` | ABI name mangling engine for symbols, method implementations, and VMTs. |
 | **`qwc_lir`** | `crates/qwc_lir` | Low-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |

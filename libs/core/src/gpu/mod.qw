@@ -66,108 +66,140 @@ pub using dmat4 = mat4<f64>;
 generic<T> {
 	impl vec2<T>: Add<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::add"] fun add(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::add"]
+		fun add(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T>: Sub<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::sub"] fun sub(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::sub"]
+		fun sub(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T>: Mul<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T>: Div<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T>: Rem<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::rem"] fun rem(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::rem"]
+		fun rem(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T>: Mul<T> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: T) -> vec2<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: T) -> vec2<T>;
 	}
 
 	impl vec2<T>: Div<T> {
 		type Output = vec2<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: T) -> vec2<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: T) -> vec2<T>;
 	}
 
 	impl vec2<T>: AddAssign<vec2<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec2<T>);
+		![lang = "fn::vec::add_assign"]
+		fun add_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: SubAssign<vec2<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec2<T>);
+		![lang = "fn::vec::sub_assign"]
+		fun sub_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: MulAssign<vec2<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec2<T>);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: DivAssign<vec2<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec2<T>);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: vec2<T>);
 	}
 
 	impl vec2<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec2<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec2<T>: Neg {
 		type Output = vec2<T>;
-		![lang = "fn::vec::neg"] fun neg(self) -> vec2<T>;
+		![lang = "fn::vec::neg"]
+		fun neg(self) -> vec2<T>;
 	}
 
 	impl vec2<T>: Mul<mat2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::mat::vec_mul"] fun mul(self, rhs: mat2<T>) -> vec2<T>;
+		![lang = "fn::mat::vec_mul"]
+		fun mul(self, rhs: mat2<T>) -> vec2<T>;
 	}
 
 	impl vec2<T> {
 		pub fun new(x: T, y: T) -> vec2<T> { vec2::<T> { x: x, y: y } }
 
-		![lang = "fn::vec::splat"] pub fun splat(v: T) -> vec2<T>;
-		![lang = "fn::vec::dot"] pub fun dot(self, rhs: vec2<T>) -> T;
-		![lang = "fn::vec::length"] pub fun length(self) -> T;
-		![lang = "fn::vec::normalize"] pub fun normalize(self) -> vec2<T>;
-		![lang = "fn::vec::distance"] pub fun distance(self, rhs: vec2<T>) -> T;
+		![lang = "fn::vec::splat"]
+		pub fun splat(v: T) -> vec2<T>;
+		![lang = "fn::vec::dot"]
+		pub fun dot(self, rhs: vec2<T>) -> T;
+		![lang = "fn::vec::length"]
+		pub fun length(self) -> T;
+		![lang = "fn::vec::normalize"]
+		pub fun normalize(self) -> vec2<T>;
+		![lang = "fn::vec::distance"]
+		pub fun distance(self, rhs: vec2<T>) -> T;
 		// `self` reflected about the normal `n`.
-		![lang = "fn::vec::reflect"] pub fun reflect(self, n: vec2<T>) -> vec2<T>;
-		![lang = "fn::float::abs"] pub fun abs(self) -> vec2<T>;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> vec2<T>;
-		![lang = "fn::float::min"] pub fun min(self, rhs: vec2<T>) -> vec2<T>;
-		![lang = "fn::float::max"] pub fun max(self, rhs: vec2<T>) -> vec2<T>;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: vec2<T>, hi: vec2<T>) -> vec2<T>;
+		![lang = "fn::vec::reflect"]
+		pub fun reflect(self, n: vec2<T>) -> vec2<T>;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> vec2<T>;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> vec2<T>;
+		![lang = "fn::float::min"]
+		pub fun min(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::float::max"]
+		pub fun max(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: vec2<T>, hi: vec2<T>) -> vec2<T>;
 
 		pub fun extend(self, z: T) -> vec3<T> { vec3::<T> { x: self.x, y: self.y, z: z } }
 	}
 
 	![cfg(arch = "gpu")]
 	impl vec2<T> {
-		![lang = "fn::float::floor"] pub fun floor(self) -> vec2<T>;
-		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec2<T>;
-		![lang = "fn::float::sin"] pub fun sin(self) -> vec2<T>;
-		![lang = "fn::float::cos"] pub fun cos(self) -> vec2<T>;
+		![lang = "fn::float::floor"]
+		pub fun floor(self) -> vec2<T>;
+		![lang = "fn::float::ceil"]
+		pub fun ceil(self) -> vec2<T>;
+		![lang = "fn::float::sin"]
+		pub fun sin(self) -> vec2<T>;
+		![lang = "fn::float::cos"]
+		pub fun cos(self) -> vec2<T>;
 	}
 
 	impl mat2<T>: Mul<vec2<T>> {
 		type Output = vec2<T>;
-		![lang = "fn::mat::mul_vec"] fun mul(self, rhs: vec2<T>) -> vec2<T>;
+		![lang = "fn::mat::mul_vec"]
+		fun mul(self, rhs: vec2<T>) -> vec2<T>;
 	}
 
 	impl mat2<T>: Mul<mat2<T>> {
 		type Output = mat2<T>;
-		![lang = "fn::mat::mul"] fun mul(self, rhs: mat2<T>) -> mat2<T>;
+		![lang = "fn::mat::mul"]
+		fun mul(self, rhs: mat2<T>) -> mat2<T>;
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
@@ -192,116 +224,150 @@ generic<T> {
 	impl mat2<T> {
 		pub fun new(c0: vec2<T>, c1: vec2<T>) -> mat2<T> { mat2::<T> { c0: c0, c1: c1 } }
 
-		![lang = "fn::mat::transpose"] pub fun transpose(self) -> mat2<T>;
+		![lang = "fn::mat::transpose"]
+		pub fun transpose(self) -> mat2<T>;
 	}
 }
 
 generic<T> {
 	impl vec3<T>: Add<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::add"] fun add(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::add"]
+		fun add(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T>: Sub<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::sub"] fun sub(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::sub"]
+		fun sub(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T>: Mul<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T>: Div<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T>: Rem<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::rem"] fun rem(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::rem"]
+		fun rem(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T>: Mul<T> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: T) -> vec3<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: T) -> vec3<T>;
 	}
 
 	impl vec3<T>: Div<T> {
 		type Output = vec3<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: T) -> vec3<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: T) -> vec3<T>;
 	}
 
 	impl vec3<T>: AddAssign<vec3<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec3<T>);
+		![lang = "fn::vec::add_assign"]
+		fun add_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: SubAssign<vec3<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec3<T>);
+		![lang = "fn::vec::sub_assign"]
+		fun sub_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: MulAssign<vec3<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec3<T>);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: DivAssign<vec3<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec3<T>);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: vec3<T>);
 	}
 
 	impl vec3<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec3<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec3<T>: Neg {
 		type Output = vec3<T>;
-		![lang = "fn::vec::neg"] fun neg(self) -> vec3<T>;
+		![lang = "fn::vec::neg"]
+		fun neg(self) -> vec3<T>;
 	}
 
 	impl vec3<T>: Mul<mat3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::mat::vec_mul"] fun mul(self, rhs: mat3<T>) -> vec3<T>;
+		![lang = "fn::mat::vec_mul"]
+		fun mul(self, rhs: mat3<T>) -> vec3<T>;
 	}
 
 	impl vec3<T> {
 		pub fun new(x: T, y: T, z: T) -> vec3<T> { vec3::<T> { x: x, y: y, z: z } }
 
-		![lang = "fn::vec::splat"] pub fun splat(v: T) -> vec3<T>;
-		![lang = "fn::vec::dot"] pub fun dot(self, rhs: vec3<T>) -> T;
-		![lang = "fn::vec::length"] pub fun length(self) -> T;
-		![lang = "fn::vec::normalize"] pub fun normalize(self) -> vec3<T>;
-		![lang = "fn::vec::distance"] pub fun distance(self, rhs: vec3<T>) -> T;
+		![lang = "fn::vec::splat"]
+		pub fun splat(v: T) -> vec3<T>;
+		![lang = "fn::vec::dot"]
+		pub fun dot(self, rhs: vec3<T>) -> T;
+		![lang = "fn::vec::length"]
+		pub fun length(self) -> T;
+		![lang = "fn::vec::normalize"]
+		pub fun normalize(self) -> vec3<T>;
+		![lang = "fn::vec::distance"]
+		pub fun distance(self, rhs: vec3<T>) -> T;
 		// `self` reflected about the normal `n`.
-		![lang = "fn::vec::reflect"] pub fun reflect(self, n: vec3<T>) -> vec3<T>;
-		![lang = "fn::vec::cross"] pub fun cross(self, rhs: vec3<T>) -> vec3<T>;
-		![lang = "fn::float::abs"] pub fun abs(self) -> vec3<T>;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> vec3<T>;
-		![lang = "fn::float::min"] pub fun min(self, rhs: vec3<T>) -> vec3<T>;
-		![lang = "fn::float::max"] pub fun max(self, rhs: vec3<T>) -> vec3<T>;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: vec3<T>, hi: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::reflect"]
+		pub fun reflect(self, n: vec3<T>) -> vec3<T>;
+		![lang = "fn::vec::cross"]
+		pub fun cross(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> vec3<T>;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> vec3<T>;
+		![lang = "fn::float::min"]
+		pub fun min(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::float::max"]
+		pub fun max(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: vec3<T>, hi: vec3<T>) -> vec3<T>;
 
 		pub fun extend(self, w: T) -> vec4<T> { vec4::<T> { x: self.x, y: self.y, z: self.z, w: w } }
 	}
 
 	![cfg(arch = "gpu")]
 	impl vec3<T> {
-		![lang = "fn::float::floor"] pub fun floor(self) -> vec3<T>;
-		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec3<T>;
-		![lang = "fn::float::sin"] pub fun sin(self) -> vec3<T>;
-		![lang = "fn::float::cos"] pub fun cos(self) -> vec3<T>;
+		![lang = "fn::float::floor"]
+		pub fun floor(self) -> vec3<T>;
+		![lang = "fn::float::ceil"]
+		pub fun ceil(self) -> vec3<T>;
+		![lang = "fn::float::sin"]
+		pub fun sin(self) -> vec3<T>;
+		![lang = "fn::float::cos"]
+		pub fun cos(self) -> vec3<T>;
 	}
 
 	impl mat3<T>: Mul<vec3<T>> {
 		type Output = vec3<T>;
-		![lang = "fn::mat::mul_vec"] fun mul(self, rhs: vec3<T>) -> vec3<T>;
+		![lang = "fn::mat::mul_vec"]
+		fun mul(self, rhs: vec3<T>) -> vec3<T>;
 	}
 
 	impl mat3<T>: Mul<mat3<T>> {
 		type Output = mat3<T>;
-		![lang = "fn::mat::mul"] fun mul(self, rhs: mat3<T>) -> mat3<T>;
+		![lang = "fn::mat::mul"]
+		fun mul(self, rhs: mat3<T>) -> mat3<T>;
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
@@ -326,9 +392,12 @@ generic<T> {
 	}
 
 	impl mat3<T> {
-		pub fun new(c0: vec3<T>, c1: vec3<T>, c2: vec3<T>) -> mat3<T> { mat3::<T> { c0: c0, c1: c1, c2: c2 } }
+		pub fun new(c0: vec3<T>, c1: vec3<T>, c2: vec3<T>) -> mat3<T> {
+			mat3::<T> { c0: c0, c1: c1, c2: c2 }
+		}
 
-		![lang = "fn::mat::transpose"] pub fun transpose(self) -> mat3<T>;
+		![lang = "fn::mat::transpose"]
+		pub fun transpose(self) -> mat3<T>;
 	}
 }
 
@@ -344,106 +413,138 @@ generic<T> reqs T: Copy {
 generic<T> {
 	impl vec4<T>: Add<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::add"] fun add(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::add"]
+		fun add(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T>: Sub<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::sub"] fun sub(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::sub"]
+		fun sub(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T>: Mul<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T>: Div<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T>: Rem<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::rem"] fun rem(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::rem"]
+		fun rem(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T>: Mul<T> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::mul"] fun mul(self, rhs: T) -> vec4<T>;
+		![lang = "fn::vec::mul"]
+		fun mul(self, rhs: T) -> vec4<T>;
 	}
 
 	impl vec4<T>: Div<T> {
 		type Output = vec4<T>;
-		![lang = "fn::vec::div"] fun div(self, rhs: T) -> vec4<T>;
+		![lang = "fn::vec::div"]
+		fun div(self, rhs: T) -> vec4<T>;
 	}
 
 	impl vec4<T>: AddAssign<vec4<T>> {
-		![lang = "fn::vec::add_assign"] fun add_assign(&uniq self, rhs: vec4<T>);
+		![lang = "fn::vec::add_assign"]
+		fun add_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: SubAssign<vec4<T>> {
-		![lang = "fn::vec::sub_assign"] fun sub_assign(&uniq self, rhs: vec4<T>);
+		![lang = "fn::vec::sub_assign"]
+		fun sub_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: MulAssign<vec4<T>> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: vec4<T>);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: DivAssign<vec4<T>> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: vec4<T>);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: vec4<T>);
 	}
 
 	impl vec4<T>: MulAssign<T> {
-		![lang = "fn::vec::mul_assign"] fun mul_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::mul_assign"]
+		fun mul_assign(&uniq self, rhs: T);
 	}
 
 	impl vec4<T>: DivAssign<T> {
-		![lang = "fn::vec::div_assign"] fun div_assign(&uniq self, rhs: T);
+		![lang = "fn::vec::div_assign"]
+		fun div_assign(&uniq self, rhs: T);
 	}
 
 	impl vec4<T>: Neg {
 		type Output = vec4<T>;
-		![lang = "fn::vec::neg"] fun neg(self) -> vec4<T>;
+		![lang = "fn::vec::neg"]
+		fun neg(self) -> vec4<T>;
 	}
 
 	impl vec4<T>: Mul<mat4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::mat::vec_mul"] fun mul(self, rhs: mat4<T>) -> vec4<T>;
+		![lang = "fn::mat::vec_mul"]
+		fun mul(self, rhs: mat4<T>) -> vec4<T>;
 	}
 
 	impl vec4<T> {
 		pub fun new(x: T, y: T, z: T, w: T) -> vec4<T> { vec4::<T> { x: x, y: y, z: z, w: w } }
 
-		![lang = "fn::vec::splat"] pub fun splat(v: T) -> vec4<T>;
-		![lang = "fn::vec::dot"] pub fun dot(self, rhs: vec4<T>) -> T;
-		![lang = "fn::vec::length"] pub fun length(self) -> T;
-		![lang = "fn::vec::normalize"] pub fun normalize(self) -> vec4<T>;
-		![lang = "fn::vec::distance"] pub fun distance(self, rhs: vec4<T>) -> T;
+		![lang = "fn::vec::splat"]
+		pub fun splat(v: T) -> vec4<T>;
+		![lang = "fn::vec::dot"]
+		pub fun dot(self, rhs: vec4<T>) -> T;
+		![lang = "fn::vec::length"]
+		pub fun length(self) -> T;
+		![lang = "fn::vec::normalize"]
+		pub fun normalize(self) -> vec4<T>;
+		![lang = "fn::vec::distance"]
+		pub fun distance(self, rhs: vec4<T>) -> T;
 		// `self` reflected about the normal `n`.
-		![lang = "fn::vec::reflect"] pub fun reflect(self, n: vec4<T>) -> vec4<T>;
-		![lang = "fn::float::abs"] pub fun abs(self) -> vec4<T>;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> vec4<T>;
-		![lang = "fn::float::min"] pub fun min(self, rhs: vec4<T>) -> vec4<T>;
-		![lang = "fn::float::max"] pub fun max(self, rhs: vec4<T>) -> vec4<T>;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: vec4<T>, hi: vec4<T>) -> vec4<T>;
+		![lang = "fn::vec::reflect"]
+		pub fun reflect(self, n: vec4<T>) -> vec4<T>;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> vec4<T>;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> vec4<T>;
+		![lang = "fn::float::min"]
+		pub fun min(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::float::max"]
+		pub fun max(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: vec4<T>, hi: vec4<T>) -> vec4<T>;
 	}
 
 	![cfg(arch = "gpu")]
 	impl vec4<T> {
-		![lang = "fn::float::floor"] pub fun floor(self) -> vec4<T>;
-		![lang = "fn::float::ceil"] pub fun ceil(self) -> vec4<T>;
-		![lang = "fn::float::sin"] pub fun sin(self) -> vec4<T>;
-		![lang = "fn::float::cos"] pub fun cos(self) -> vec4<T>;
+		![lang = "fn::float::floor"]
+		pub fun floor(self) -> vec4<T>;
+		![lang = "fn::float::ceil"]
+		pub fun ceil(self) -> vec4<T>;
+		![lang = "fn::float::sin"]
+		pub fun sin(self) -> vec4<T>;
+		![lang = "fn::float::cos"]
+		pub fun cos(self) -> vec4<T>;
 	}
 
 	impl mat4<T>: Mul<vec4<T>> {
 		type Output = vec4<T>;
-		![lang = "fn::mat::mul_vec"] fun mul(self, rhs: vec4<T>) -> vec4<T>;
+		![lang = "fn::mat::mul_vec"]
+		fun mul(self, rhs: vec4<T>) -> vec4<T>;
 	}
 
 	impl mat4<T>: Mul<mat4<T>> {
 		type Output = mat4<T>;
-		![lang = "fn::mat::mul"] fun mul(self, rhs: mat4<T>) -> mat4<T>;
+		![lang = "fn::mat::mul"]
+		fun mul(self, rhs: mat4<T>) -> mat4<T>;
 	}
 
 	// The column `idx`; SPIR-V functions cannot return references.
@@ -470,9 +571,12 @@ generic<T> {
 	}
 
 	impl mat4<T> {
-		pub fun new(c0: vec4<T>, c1: vec4<T>, c2: vec4<T>, c3: vec4<T>) -> mat4<T> { mat4::<T> { c0: c0, c1: c1, c2: c2, c3: c3 } }
+		pub fun new(c0: vec4<T>, c1: vec4<T>, c2: vec4<T>, c3: vec4<T>) -> mat4<T> {
+			mat4::<T> { c0: c0, c1: c1, c2: c2, c3: c3 }
+		}
 
-		![lang = "fn::mat::transpose"] pub fun transpose(self) -> mat4<T>;
+		![lang = "fn::mat::transpose"]
+		pub fun transpose(self) -> mat4<T>;
 	}
 }
 
@@ -480,74 +584,92 @@ generic<T> reqs T: Copy {
 	// The upper-left `3x3` of `m`.
 	impl mat3<T>: From<mat4<T>> {
 		fun from(m: mat4<T>) -> mat3<T> {
-			mat3::<T> { c0: vec3::<T> { x: m.c0.x, y: m.c0.y, z: m.c0.z }, c1: vec3::<T> { x: m.c1.x, y: m.c1.y, z: m.c1.z }, c2: vec3::<T> { x: m.c2.x, y: m.c2.y, z: m.c2.z } }
+			mat3::<T> {
+				c0: vec3::<T> { x: m.c0.x, y: m.c0.y, z: m.c0.z },
+				c1: vec3::<T> { x: m.c1.x, y: m.c1.y, z: m.c1.z },
+				c2: vec3::<T> { x: m.c2.x, y: m.c2.y, z: m.c2.z },
+			}
 		}
 	}
 }
 
 impl f32: Mul<vec2<f32>> {
 	type Output = vec2<f32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec2<f32>) -> vec2<f32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec2<f32>) -> vec2<f32>;
 }
 
 impl f32: Mul<vec3<f32>> {
 	type Output = vec3<f32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec3<f32>) -> vec3<f32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec3<f32>) -> vec3<f32>;
 }
 
 impl f32: Mul<vec4<f32>> {
 	type Output = vec4<f32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec4<f32>) -> vec4<f32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec4<f32>) -> vec4<f32>;
 }
 
 impl f64: Mul<vec2<f64>> {
 	type Output = vec2<f64>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec2<f64>) -> vec2<f64>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec2<f64>) -> vec2<f64>;
 }
 
 impl f64: Mul<vec3<f64>> {
 	type Output = vec3<f64>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec3<f64>) -> vec3<f64>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec3<f64>) -> vec3<f64>;
 }
 
 impl f64: Mul<vec4<f64>> {
 	type Output = vec4<f64>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec4<f64>) -> vec4<f64>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec4<f64>) -> vec4<f64>;
 }
 
 impl i32: Mul<vec2<i32>> {
 	type Output = vec2<i32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec2<i32>) -> vec2<i32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec2<i32>) -> vec2<i32>;
 }
 
 impl i32: Mul<vec3<i32>> {
 	type Output = vec3<i32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec3<i32>) -> vec3<i32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec3<i32>) -> vec3<i32>;
 }
 
 impl i32: Mul<vec4<i32>> {
 	type Output = vec4<i32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec4<i32>) -> vec4<i32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec4<i32>) -> vec4<i32>;
 }
 
 impl u32: Mul<vec2<u32>> {
 	type Output = vec2<u32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec2<u32>) -> vec2<u32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec2<u32>) -> vec2<u32>;
 }
 
 impl u32: Mul<vec3<u32>> {
 	type Output = vec3<u32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec3<u32>) -> vec3<u32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec3<u32>) -> vec3<u32>;
 }
 
 impl u32: Mul<vec4<u32>> {
 	type Output = vec4<u32>;
-	![lang = "fn::vec::mul"] fun mul(self, rhs: vec4<u32>) -> vec4<u32>;
+	![lang = "fn::vec::mul"]
+	fun mul(self, rhs: vec4<u32>) -> vec4<u32>;
 }
 
 impl vec2<f32> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec2<u32>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec2<u32>) -> vec2<f32>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec2<u32>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec2<u32>) -> vec2<f32>;
 }
 
 ![cfg(not(arch = "gpu"))]
@@ -566,48 +688,79 @@ impl vec2<f32> {
 }
 
 impl vec3<f32> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec3<u32>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec3<u32>) -> vec3<f32>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec3<u32>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec3<u32>) -> vec3<f32>;
 }
 
 ![cfg(not(arch = "gpu"))]
 impl mat3<f32> {
 	pub fun identity() -> mat3<f32> {
-		mat3::<f32> { c0: vec3::<f32> { x: 1.0, y: 0.0, z: 0.0 }, c1: vec3::<f32> { x: 0.0, y: 1.0, z: 0.0 }, c2: vec3::<f32> { x: 0.0, y: 0.0, z: 1.0 } }
+		mat3::<f32> {
+			c0: vec3::<f32> { x: 1.0, y: 0.0, z: 0.0 },
+			c1: vec3::<f32> { x: 0.0, y: 1.0, z: 0.0 },
+			c2: vec3::<f32> { x: 0.0, y: 0.0, z: 1.0 },
+		}
 	}
 }
 
 ![cfg(not(arch = "gpu"))]
 impl vec3<f32> {
-	pub fun floor(self) -> vec3<f32> { vec3::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() } }
-	pub fun ceil(self) -> vec3<f32> { vec3::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() } }
-	pub fun sin(self) -> vec3<f32> { vec3::<f32> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin() } }
-	pub fun cos(self) -> vec3<f32> { vec3::<f32> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos() } }
+	pub fun floor(self) -> vec3<f32> {
+		vec3::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() }
+	}
+	pub fun ceil(self) -> vec3<f32> {
+		vec3::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() }
+	}
+	pub fun sin(self) -> vec3<f32> {
+		vec3::<f32> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin() }
+	}
+	pub fun cos(self) -> vec3<f32> {
+		vec3::<f32> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos() }
+	}
 }
 
 impl vec4<f32> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec4<u32>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec4<u32>) -> vec4<f32>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec4<u32>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec4<u32>) -> vec4<f32>;
 }
 
 ![cfg(not(arch = "gpu"))]
 impl mat4<f32> {
 	pub fun identity() -> mat4<f32> {
-		mat4::<f32> { c0: vec4::<f32> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 }, c1: vec4::<f32> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, c2: vec4::<f32> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 }, c3: vec4::<f32> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
+		mat4::<f32> {
+			c0: vec4::<f32> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+			c1: vec4::<f32> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
+			c2: vec4::<f32> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 },
+			c3: vec4::<f32> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+		}
 	}
 }
 
 ![cfg(not(arch = "gpu"))]
 impl vec4<f32> {
-	pub fun floor(self) -> vec4<f32> { vec4::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() } }
-	pub fun ceil(self) -> vec4<f32> { vec4::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() } }
-	pub fun sin(self) -> vec4<f32> { vec4::<f32> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin(), w: self.w.sin() } }
-	pub fun cos(self) -> vec4<f32> { vec4::<f32> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos(), w: self.w.cos() } }
+	pub fun floor(self) -> vec4<f32> {
+		vec4::<f32> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() }
+	}
+	pub fun ceil(self) -> vec4<f32> {
+		vec4::<f32> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() }
+	}
+	pub fun sin(self) -> vec4<f32> {
+		vec4::<f32> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin(), w: self.w.sin() }
+	}
+	pub fun cos(self) -> vec4<f32> {
+		vec4::<f32> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos(), w: self.w.cos() }
+	}
 }
 
 impl vec2<f64> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec2<u64>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec2<u64>) -> vec2<f64>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec2<u64>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec2<u64>) -> vec2<f64>;
 }
 
 ![cfg(not(arch = "gpu"))]
@@ -626,114 +779,170 @@ impl vec2<f64> {
 }
 
 impl vec3<f64> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec3<u64>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec3<u64>) -> vec3<f64>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec3<u64>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec3<u64>) -> vec3<f64>;
 }
 
 ![cfg(not(arch = "gpu"))]
 impl mat3<f64> {
 	pub fun identity() -> mat3<f64> {
-		mat3::<f64> { c0: vec3::<f64> { x: 1.0, y: 0.0, z: 0.0 }, c1: vec3::<f64> { x: 0.0, y: 1.0, z: 0.0 }, c2: vec3::<f64> { x: 0.0, y: 0.0, z: 1.0 } }
+		mat3::<f64> {
+			c0: vec3::<f64> { x: 1.0, y: 0.0, z: 0.0 },
+			c1: vec3::<f64> { x: 0.0, y: 1.0, z: 0.0 },
+			c2: vec3::<f64> { x: 0.0, y: 0.0, z: 1.0 },
+		}
 	}
 }
 
 ![cfg(not(arch = "gpu"))]
 impl vec3<f64> {
-	pub fun floor(self) -> vec3<f64> { vec3::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() } }
-	pub fun ceil(self) -> vec3<f64> { vec3::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() } }
-	pub fun sin(self) -> vec3<f64> { vec3::<f64> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin() } }
-	pub fun cos(self) -> vec3<f64> { vec3::<f64> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos() } }
+	pub fun floor(self) -> vec3<f64> {
+		vec3::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor() }
+	}
+	pub fun ceil(self) -> vec3<f64> {
+		vec3::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil() }
+	}
+	pub fun sin(self) -> vec3<f64> {
+		vec3::<f64> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin() }
+	}
+	pub fun cos(self) -> vec3<f64> {
+		vec3::<f64> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos() }
+	}
 }
 
 impl vec4<f64> {
-	![lang = "fn::float::to_bits"] pub fun to_bits(self) -> vec4<u64>;
-	![lang = "fn::int::bits_to_float"] pub fun from_bits(v: vec4<u64>) -> vec4<f64>;
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> vec4<u64>;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(v: vec4<u64>) -> vec4<f64>;
 }
 
 ![cfg(not(arch = "gpu"))]
 impl mat4<f64> {
 	pub fun identity() -> mat4<f64> {
-		mat4::<f64> { c0: vec4::<f64> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 }, c1: vec4::<f64> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, c2: vec4::<f64> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 }, c3: vec4::<f64> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
+		mat4::<f64> {
+			c0: vec4::<f64> { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+			c1: vec4::<f64> { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
+			c2: vec4::<f64> { x: 0.0, y: 0.0, z: 1.0, w: 0.0 },
+			c3: vec4::<f64> { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+		}
 	}
 }
 
 ![cfg(not(arch = "gpu"))]
 impl vec4<f64> {
-	pub fun floor(self) -> vec4<f64> { vec4::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() } }
-	pub fun ceil(self) -> vec4<f64> { vec4::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() } }
-	pub fun sin(self) -> vec4<f64> { vec4::<f64> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin(), w: self.w.sin() } }
-	pub fun cos(self) -> vec4<f64> { vec4::<f64> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos(), w: self.w.cos() } }
+	pub fun floor(self) -> vec4<f64> {
+		vec4::<f64> { x: self.x.floor(), y: self.y.floor(), z: self.z.floor(), w: self.w.floor() }
+	}
+	pub fun ceil(self) -> vec4<f64> {
+		vec4::<f64> { x: self.x.ceil(), y: self.y.ceil(), z: self.z.ceil(), w: self.w.ceil() }
+	}
+	pub fun sin(self) -> vec4<f64> {
+		vec4::<f64> { x: self.x.sin(), y: self.y.sin(), z: self.z.sin(), w: self.w.sin() }
+	}
+	pub fun cos(self) -> vec4<f64> {
+		vec4::<f64> { x: self.x.cos(), y: self.y.cos(), z: self.z.cos(), w: self.w.cos() }
+	}
 }
 
 
 // Shader stage built-ins: each reads the built-in input of the stage it runs in; SPIR-V only
 
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::vertex_id"] pub fun vertex_id() -> u32;
+![lang = "fn::gpu::vertex_id"]
+pub fun vertex_id() -> u32;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::instance_id"] pub fun instance_id() -> u32;
+![lang = "fn::gpu::instance_id"]
+pub fun instance_id() -> u32;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::frag_coord"] pub fun frag_coord() -> vec4;
+![lang = "fn::gpu::frag_coord"]
+pub fun frag_coord() -> vec4;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::front_facing"] pub fun front_facing() -> bool;
+![lang = "fn::gpu::front_facing"]
+pub fun front_facing() -> bool;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::global_invocation_id"] pub fun global_invocation_id() -> uvec3;
+![lang = "fn::gpu::global_invocation_id"]
+pub fun global_invocation_id() -> uvec3;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::local_invocation_id"] pub fun local_invocation_id() -> uvec3;
+![lang = "fn::gpu::local_invocation_id"]
+pub fun local_invocation_id() -> uvec3;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::local_invocation_index"] pub fun local_invocation_index() -> u32;
+![lang = "fn::gpu::local_invocation_index"]
+pub fun local_invocation_index() -> u32;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::workgroup_id"] pub fun workgroup_id() -> uvec3;
+![lang = "fn::gpu::workgroup_id"]
+pub fun workgroup_id() -> uvec3;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::num_workgroups"] pub fun num_workgroups() -> uvec3;
+![lang = "fn::gpu::num_workgroups"]
+pub fun num_workgroups() -> uvec3;
 
 ![cfg(arch = "gpu")]
 /// Ends the fragment invocation without writing its outputs; derivatives stay defined.
-![lang = "fn::gpu::discard"] pub fun discard();
+![lang = "fn::gpu::discard"]
+pub fun discard();
 
 // Waits for every invocation of the compute workgroup; their writes to workgroup memory, and to
 // buffers for `storage_barrier`, are then visible.
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::barrier"] pub fun barrier();
+![lang = "fn::gpu::barrier"]
+pub fun barrier();
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::storage_barrier"] pub fun storage_barrier();
+![lang = "fn::gpu::storage_barrier"]
+pub fun storage_barrier();
 
 // The subgroup: the invocations a compute shader runs together, and this one's place among them
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::subgroup_size"] pub fun subgroup_size() -> u32;
+![lang = "fn::gpu::subgroup_size"]
+pub fun subgroup_size() -> u32;
 ![cfg(arch = "gpu")]
-![lang = "fn::gpu::subgroup_invocation_id"] pub fun subgroup_invocation_id() -> u32;
+![lang = "fn::gpu::subgroup_invocation_id"]
+pub fun subgroup_invocation_id() -> u32;
 // Whether this is the active invocation of the subgroup with the lowest id
 ![cfg(arch = "gpu")]
-![lang = "fn::subgroup::elect"] pub fun subgroup_elect() -> bool;
+![lang = "fn::subgroup::elect"]
+pub fun subgroup_elect() -> bool;
 
 // Screen-space derivatives, in fragment shaders
 ![cfg(arch = "gpu")]
 impl f32 {
-	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> f32;
-	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> f32;
-	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> f32;
+	![lang = "fn::gpu::fwidth"]
+	pub fun fwidth(self) -> f32;
+	![lang = "fn::gpu::dpdx"]
+	pub fun dpdx(self) -> f32;
+	![lang = "fn::gpu::dpdy"]
+	pub fun dpdy(self) -> f32;
 }
 
 ![cfg(arch = "gpu")]
 impl vec2<f32> {
-	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec2<f32>;
-	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec2<f32>;
-	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec2<f32>;
+	![lang = "fn::gpu::fwidth"]
+	pub fun fwidth(self) -> vec2<f32>;
+	![lang = "fn::gpu::dpdx"]
+	pub fun dpdx(self) -> vec2<f32>;
+	![lang = "fn::gpu::dpdy"]
+	pub fun dpdy(self) -> vec2<f32>;
 }
 
 ![cfg(arch = "gpu")]
 impl vec3<f32> {
-	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec3<f32>;
-	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec3<f32>;
-	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec3<f32>;
+	![lang = "fn::gpu::fwidth"]
+	pub fun fwidth(self) -> vec3<f32>;
+	![lang = "fn::gpu::dpdx"]
+	pub fun dpdx(self) -> vec3<f32>;
+	![lang = "fn::gpu::dpdy"]
+	pub fun dpdy(self) -> vec3<f32>;
 }
 
 ![cfg(arch = "gpu")]
 impl vec4<f32> {
-	![lang = "fn::gpu::fwidth"] pub fun fwidth(self) -> vec4<f32>;
-	![lang = "fn::gpu::dpdx"] pub fun dpdx(self) -> vec4<f32>;
-	![lang = "fn::gpu::dpdy"] pub fun dpdy(self) -> vec4<f32>;
+	![lang = "fn::gpu::fwidth"]
+	pub fun fwidth(self) -> vec4<f32>;
+	![lang = "fn::gpu::dpdx"]
+	pub fun dpdx(self) -> vec4<f32>;
+	![lang = "fn::gpu::dpdy"]
+	pub fun dpdy(self) -> vec4<f32>;
 }
 
 
@@ -780,22 +989,26 @@ generic<T> {
 
 // Textures and samplers, taken by value from `![group, binding]` parameters
 ![cfg(arch = "gpu")]
-![lang = "type::Texture2D"] pub struct Texture2D {}
+![lang = "type::Texture2D"]
+pub struct Texture2D {}
 ![cfg(arch = "gpu")]
 impl Texture2D: Copy {}
 ![cfg(arch = "gpu")]
-![lang = "type::TextureCube"] pub struct TextureCube {}
+![lang = "type::TextureCube"]
+pub struct TextureCube {}
 ![cfg(arch = "gpu")]
 impl TextureCube: Copy {}
 ![cfg(arch = "gpu")]
-![lang = "type::Sampler"] pub struct Sampler {}
+![lang = "type::Sampler"]
+pub struct Sampler {}
 ![cfg(arch = "gpu")]
 impl Sampler: Copy {}
 
 // A storage image with texels in the format `F`
 generic<F> {
 	![cfg(arch = "gpu")]
-	![lang = "type::RWTexture2D"] pub struct RWTexture2D {}
+	![lang = "type::RWTexture2D"]
+	pub struct RWTexture2D {}
 	![cfg(arch = "gpu")]
 	impl RWTexture2D<F>: Copy {}
 }
@@ -805,180 +1018,264 @@ generic<F> {
 // for fragment shaders; the others work in every stage.
 ![cfg(arch = "gpu")]
 impl Texture2D {
-	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, uv: vec2) -> vec4;
-	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, uv: vec2, lod: f32) -> vec4;
+	![lang = "fn::tex::sample"]
+	pub fun sample(self, sampler: Sampler, uv: vec2) -> vec4;
+	![lang = "fn::tex::sample_lod"]
+	pub fun sample_lod(self, sampler: Sampler, uv: vec2, lod: f32) -> vec4;
 	/// `offset` is a constant, as `ivec2 { x: 1, y: 0 }`.
-	![lang = "fn::tex::sample_lod_offset"] pub fun sample_lod_offset(self, sampler: Sampler, uv: vec2, lod: f32, offset: ivec2) -> vec4;
-	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, sampler: Sampler, uv: vec2, ddx: vec2, ddy: vec2) -> vec4;
-	![lang = "fn::tex::sample_cmp"] pub fun sample_cmp(self, sampler: Sampler, uv: vec2, reference: f32) -> f32;
+	![lang = "fn::tex::sample_lod_offset"]
+	pub fun sample_lod_offset(self, sampler: Sampler, uv: vec2, lod: f32, offset: ivec2) -> vec4;
+	![lang = "fn::tex::sample_grad"]
+	pub fun sample_grad(self, sampler: Sampler, uv: vec2, ddx: vec2, ddy: vec2) -> vec4;
+	![lang = "fn::tex::sample_cmp"]
+	pub fun sample_cmp(self, sampler: Sampler, uv: vec2, reference: f32) -> f32;
 	/// The `component` (a constant) of the four texels around `uv`.
-	![lang = "fn::tex::gather"] pub fun gather(self, sampler: Sampler, uv: vec2, component: u32) -> vec4;
-	![lang = "fn::tex::fetch"] pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
-	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+	![lang = "fn::tex::gather"]
+	pub fun gather(self, sampler: Sampler, uv: vec2, component: u32) -> vec4;
+	![lang = "fn::tex::fetch"]
+	pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
+	![lang = "fn::tex::size"]
+	pub fun size(self, lod: i32) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl TextureCube {
-	![lang = "fn::tex::sample"] pub fun sample(self, sampler: Sampler, dir: vec3) -> vec4;
-	![lang = "fn::tex::sample_lod"] pub fun sample_lod(self, sampler: Sampler, dir: vec3, lod: f32) -> vec4;
-	![lang = "fn::tex::sample_grad"] pub fun sample_grad(self, sampler: Sampler, dir: vec3, ddx: vec3, ddy: vec3) -> vec4;
-	![lang = "fn::tex::gather"] pub fun gather(self, sampler: Sampler, dir: vec3, component: u32) -> vec4;
-	![lang = "fn::tex::size"] pub fun size(self, lod: i32) -> uvec2;
+	![lang = "fn::tex::sample"]
+	pub fun sample(self, sampler: Sampler, dir: vec3) -> vec4;
+	![lang = "fn::tex::sample_lod"]
+	pub fun sample_lod(self, sampler: Sampler, dir: vec3, lod: f32) -> vec4;
+	![lang = "fn::tex::sample_grad"]
+	pub fun sample_grad(self, sampler: Sampler, dir: vec3, ddx: vec3, ddy: vec3) -> vec4;
+	![lang = "fn::tex::gather"]
+	pub fun gather(self, sampler: Sampler, dir: vec3, component: u32) -> vec4;
+	![lang = "fn::tex::size"]
+	pub fun size(self, lod: i32) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba8> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba8_snorm> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba16f> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::rgba32f> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32f> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> vec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: vec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32ui> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> uvec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: uvec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> uvec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: uvec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 ![cfg(arch = "gpu")]
 impl RWTexture2D<format::r32i> {
-	![lang = "fn::tex::load"] pub fun load(self, texel: ivec2) -> ivec4;
-	![lang = "fn::tex::store"] pub fun store(self, texel: ivec2, value: ivec4);
-	![lang = "fn::tex::size"] pub fun size(self) -> uvec2;
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec2) -> ivec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec2, value: ivec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec2;
 }
 
 // Texel formats of storage images
 pub mod format {
 	![cfg(arch = "gpu")]
-	![lang = "type::format::rgba8"] pub struct rgba8 {}
+	![lang = "type::format::rgba8"]
+	pub struct rgba8 {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::rgba8_snorm"] pub struct rgba8_snorm {}
+	![lang = "type::format::rgba8_snorm"]
+	pub struct rgba8_snorm {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::rgba16f"] pub struct rgba16f {}
+	![lang = "type::format::rgba16f"]
+	pub struct rgba16f {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::rgba32f"] pub struct rgba32f {}
+	![lang = "type::format::rgba32f"]
+	pub struct rgba32f {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::r32f"] pub struct r32f {}
+	![lang = "type::format::r32f"]
+	pub struct r32f {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::r32ui"] pub struct r32ui {}
+	![lang = "type::format::r32ui"]
+	pub struct r32ui {}
 	![cfg(arch = "gpu")]
-	![lang = "type::format::r32i"] pub struct r32i {}
+	![lang = "type::format::r32i"]
+	pub struct r32i {}
 }
 
 // The value, which may differ between the invocations of a draw or dispatch; arrays of textures
 // are indexed with it.
 ![cfg(arch = "gpu")]
 impl u32 {
-	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> u32;
+	![lang = "fn::gpu::nonuniform"]
+	pub fun nonuniform(self) -> u32;
 }
 
 ![cfg(arch = "gpu")]
 impl i32 {
-	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> i32;
+	![lang = "fn::gpu::nonuniform"]
+	pub fun nonuniform(self) -> i32;
 }
 
 ![cfg(arch = "gpu")]
 impl usize {
-	![lang = "fn::gpu::nonuniform"] pub fun nonuniform(self) -> usize;
+	![lang = "fn::gpu::nonuniform"]
+	pub fun nonuniform(self) -> usize;
 }
 
 // Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
 // value it found.
 ![cfg(arch = "gpu")]
 impl u32 {
-	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> u32;
-	![lang = "fn::atomic::store"] pub fun atomic_store(&uniq self, v: u32);
-	![lang = "fn::atomic::add"] pub fun atomic_add(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::sub"] pub fun atomic_sub(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::min"] pub fun atomic_min(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::max"] pub fun atomic_max(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::and"] pub fun atomic_and(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::or"] pub fun atomic_or(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::xor"] pub fun atomic_xor(&uniq self, v: u32) -> u32;
-	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::load"]
+	pub fun atomic_load(&self) -> u32;
+	![lang = "fn::atomic::store"]
+	pub fun atomic_store(&uniq self, v: u32);
+	![lang = "fn::atomic::add"]
+	pub fun atomic_add(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::sub"]
+	pub fun atomic_sub(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::min"]
+	pub fun atomic_min(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::max"]
+	pub fun atomic_max(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::and"]
+	pub fun atomic_and(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::or"]
+	pub fun atomic_or(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::xor"]
+	pub fun atomic_xor(&uniq self, v: u32) -> u32;
+	![lang = "fn::atomic::exchange"]
+	pub fun atomic_exchange(&uniq self, v: u32) -> u32;
 	// Writes `new` if the value is `expected`
-	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&uniq self, expected: u32, new: u32) -> u32;
+	![lang = "fn::atomic::compare_exchange"]
+	pub fun atomic_compare_exchange(&uniq self, expected: u32, new: u32) -> u32;
 }
 
 // Atomic operations on the memory of `self`; each but `atomic_load` and `atomic_store` gives the
 // value it found.
 ![cfg(arch = "gpu")]
 impl i32 {
-	![lang = "fn::atomic::load"] pub fun atomic_load(&self) -> i32;
-	![lang = "fn::atomic::store"] pub fun atomic_store(&uniq self, v: i32);
-	![lang = "fn::atomic::add"] pub fun atomic_add(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::sub"] pub fun atomic_sub(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::min"] pub fun atomic_min(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::max"] pub fun atomic_max(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::and"] pub fun atomic_and(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::or"] pub fun atomic_or(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::xor"] pub fun atomic_xor(&uniq self, v: i32) -> i32;
-	![lang = "fn::atomic::exchange"] pub fun atomic_exchange(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::load"]
+	pub fun atomic_load(&self) -> i32;
+	![lang = "fn::atomic::store"]
+	pub fun atomic_store(&uniq self, v: i32);
+	![lang = "fn::atomic::add"]
+	pub fun atomic_add(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::sub"]
+	pub fun atomic_sub(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::min"]
+	pub fun atomic_min(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::max"]
+	pub fun atomic_max(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::and"]
+	pub fun atomic_and(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::or"]
+	pub fun atomic_or(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::xor"]
+	pub fun atomic_xor(&uniq self, v: i32) -> i32;
+	![lang = "fn::atomic::exchange"]
+	pub fun atomic_exchange(&uniq self, v: i32) -> i32;
 	// Writes `new` if the value is `expected`
-	![lang = "fn::atomic::compare_exchange"] pub fun atomic_compare_exchange(&uniq self, expected: i32, new: i32) -> i32;
+	![lang = "fn::atomic::compare_exchange"]
+	pub fun atomic_compare_exchange(&uniq self, expected: i32, new: i32) -> i32;
 }
 
 // Over the active invocations of the subgroup
 ![cfg(arch = "gpu")]
 impl u32 {
-	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> u32;
-	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> u32;
-	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> u32;
-	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> u32;
-	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> u32;
+	![lang = "fn::subgroup::add"]
+	pub fun subgroup_add(self) -> u32;
+	![lang = "fn::subgroup::min"]
+	pub fun subgroup_min(self) -> u32;
+	![lang = "fn::subgroup::max"]
+	pub fun subgroup_max(self) -> u32;
+	![lang = "fn::subgroup::broadcast_first"]
+	pub fun subgroup_broadcast_first(self) -> u32;
+	![lang = "fn::subgroup::shuffle"]
+	pub fun subgroup_shuffle(self, id: u32) -> u32;
 }
 
 // Over the active invocations of the subgroup
 ![cfg(arch = "gpu")]
 impl i32 {
-	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> i32;
-	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> i32;
-	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> i32;
-	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> i32;
-	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> i32;
+	![lang = "fn::subgroup::add"]
+	pub fun subgroup_add(self) -> i32;
+	![lang = "fn::subgroup::min"]
+	pub fun subgroup_min(self) -> i32;
+	![lang = "fn::subgroup::max"]
+	pub fun subgroup_max(self) -> i32;
+	![lang = "fn::subgroup::broadcast_first"]
+	pub fun subgroup_broadcast_first(self) -> i32;
+	![lang = "fn::subgroup::shuffle"]
+	pub fun subgroup_shuffle(self, id: u32) -> i32;
 }
 
 // Over the active invocations of the subgroup
 ![cfg(arch = "gpu")]
 impl f32 {
-	![lang = "fn::subgroup::add"] pub fun subgroup_add(self) -> f32;
-	![lang = "fn::subgroup::min"] pub fun subgroup_min(self) -> f32;
-	![lang = "fn::subgroup::max"] pub fun subgroup_max(self) -> f32;
-	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> f32;
-	![lang = "fn::subgroup::shuffle"] pub fun subgroup_shuffle(self, id: u32) -> f32;
+	![lang = "fn::subgroup::add"]
+	pub fun subgroup_add(self) -> f32;
+	![lang = "fn::subgroup::min"]
+	pub fun subgroup_min(self) -> f32;
+	![lang = "fn::subgroup::max"]
+	pub fun subgroup_max(self) -> f32;
+	![lang = "fn::subgroup::broadcast_first"]
+	pub fun subgroup_broadcast_first(self) -> f32;
+	![lang = "fn::subgroup::shuffle"]
+	pub fun subgroup_shuffle(self, id: u32) -> f32;
 }
 
 ![cfg(arch = "gpu")]
 impl bool {
-	![lang = "fn::subgroup::all"] pub fun subgroup_all(self) -> bool;
-	![lang = "fn::subgroup::any"] pub fun subgroup_any(self) -> bool;
-	![lang = "fn::subgroup::broadcast_first"] pub fun subgroup_broadcast_first(self) -> bool;
+	![lang = "fn::subgroup::all"]
+	pub fun subgroup_all(self) -> bool;
+	![lang = "fn::subgroup::any"]
+	pub fun subgroup_any(self) -> bool;
+	![lang = "fn::subgroup::broadcast_first"]
+	pub fun subgroup_broadcast_first(self) -> bool;
 }

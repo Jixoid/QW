@@ -83,7 +83,7 @@ pub fn init(info: InitInfo) -> Result<(), Error> {
 	let src_dir = path.join("src");
 	fs::create_dir_all(&src_dir)?;
 
-	let main_content = "\n![entry]\npub fun main() {\n  \n}\n";
+	let main_content = "![entry]\npub fun main() {}\n";
 	fs::write(src_dir.join("main.qw"), main_content)?;
 
 	//: Writed Basic Files

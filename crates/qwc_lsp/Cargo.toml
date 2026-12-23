@@ -13,6 +13,7 @@ tower-lsp = "0.20.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time"] }
 rustc-hash = "2.1.3"
 serde_json = "1.0"
+qwc_fmt = { path = "../qwc_fmt" }
 qwc_vfs = { path = "../qwc_vfs" }
 qwc_arena = { path = "../qwc_arena" }
 qwc_ast = { path = "../qwc_ast" }

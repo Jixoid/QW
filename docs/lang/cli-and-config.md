@@ -21,6 +21,7 @@ qw <command> [OPTIONS]
 | **`clean`** | Removes generated build artifacts (`build/`). |
 | **`compile`** | Compiles a single crate directly (forwards remaining arguments to `qw-compiler`). |
 | **`explain`** | Displays detailed explanation and examples for an error code (e.g. `qw explain E000c`). |
+| **`fmt`** | Writes QW code in its one style (forwards remaining arguments to `qw-fmt`). |
 | **`lsp`** | Starts the QW language server (forwards remaining arguments to `qw-lsp`). |
 
 ---
@@ -105,6 +106,7 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw
 - **`qw clean [--path <PATH>]`**: Cleans generated `build/` outputs.
 - **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.). A unit that only a dependency needs is given with `--indirect-dep NAME=PATH`; the crate cannot name it.
 - **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).
+- **`qw fmt [ARGS...]`**: Launches the `qw-fmt` formatter (see [Section 8](#8-formatter)).
 - **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary (see [Section 7](#7-language-server)).
 
 #### Shared libraries
@@ -233,8 +235,29 @@ my_project/
 - **While typing:** diagnostics, completion, signature help, inlay hints, quick fixes.
 - **Navigation:** definition, type definition, implementations, references, highlights, call hierarchy, document and workspace symbols.
 - **Display:** hover with types and `///` comments, semantic colors, folding, selection ranges.
+- **Formatting:** the whole document, in the style of `qw fmt`.
 - **Rename:** the crate is analysed again with the new name before the edit is offered. A name that would change what the code means, a name declared in another crate, and the name of a module file are refused.
 
-Built-in types such as `i32` have no declaration, so they have no references. References are found within one package. There is no code formatting, since QW has no formatter.
+Built-in types such as `i32` have no declaration, so they have no references. References are found within one package.
 
 The VS Code extension is in `lsp/`; the setting `qw.lsp.serverPath` gives the path of `qw-lsp`.
+
+---
+
+## 8. Formatter
+
+`qw fmt` writes code in the one QW style; there are no settings.
+
+```bash
+qw fmt [PATHS...]          # files, or folders with all .qw files in them; the current folder by default
+qw fmt --check [PATHS...]  # changes nothing; lists the files not in the style and fails if there are any
+qw fmt --stdin             # from the standard input to the standard output
+```
+
+Folders named `build` and hidden folders are skipped. A file with syntax errors is left as it is, and the command fails.
+
+**The style:** tabs (counted as 2 columns), lines of up to 100 columns, at most two blank lines between items and one inside braces. A list that does not fit has an element on each line and a comma after the last. What is too long at signs like `&&` breaks before them, and a chain of method calls before each `.`. An attribute `![..]` has its own line above the item, member or case it belongs to; those of parameters and types stay beside them. In an `enum` or `flags` over several lines, the `=` stand under each other.
+
+**What the writer decides:** a block or a list in braces stays on one line if it is written so and fits, and stays open if there is a line break after its `{`.
+
+The words of the code and its comments never change, except the comma at the end of a list. The formatter compares both before it writes a file, and leaves it alone if they differ.

@@ -14,22 +14,34 @@ use crate::ops::*;
 use crate::cmp::*;
 
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using I8 = i8;
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using I16 = i16;
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using I32 = i32;
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using I64 = i64;
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using I128 = i128;
 
-![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg)]
+![derive(
+	Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not, Neg,
+)]
 using Isize = isize;
 
 ![derive(Add, Sub, Mul, Div, Rem, AddSat, SubSat, MulSat, BitAnd, BitOr, BitXor, Shl, Shr, Not)]
@@ -57,81 +69,123 @@ using Bool = bool;
 // Methods of the primitive types; the compiler emits each call inline.
 
 impl i8 {
-	![lang = "fn::int::abs"] pub fun abs(self) -> i8;
-	![lang = "fn::int::min"] pub fun min(self, other: i8) -> i8;
-	![lang = "fn::int::max"] pub fun max(self, other: i8) -> i8;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i8, hi: i8) -> i8;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> i8;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: i8) -> i8;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: i8) -> i8;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: i8, hi: i8) -> i8;
 }
 
 impl i16 {
-	![lang = "fn::int::abs"] pub fun abs(self) -> i16;
-	![lang = "fn::int::min"] pub fun min(self, other: i16) -> i16;
-	![lang = "fn::int::max"] pub fun max(self, other: i16) -> i16;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i16, hi: i16) -> i16;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> i16;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: i16) -> i16;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: i16) -> i16;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: i16, hi: i16) -> i16;
 }
 
 impl i32 {
-	![lang = "fn::int::abs"] pub fun abs(self) -> i32;
-	![lang = "fn::int::min"] pub fun min(self, other: i32) -> i32;
-	![lang = "fn::int::max"] pub fun max(self, other: i32) -> i32;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i32, hi: i32) -> i32;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> i32;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: i32) -> i32;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: i32) -> i32;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: i32, hi: i32) -> i32;
 }
 
 impl i64 {
-	![lang = "fn::int::abs"] pub fun abs(self) -> i64;
-	![lang = "fn::int::min"] pub fun min(self, other: i64) -> i64;
-	![lang = "fn::int::max"] pub fun max(self, other: i64) -> i64;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i64, hi: i64) -> i64;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> i64;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: i64) -> i64;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: i64) -> i64;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: i64, hi: i64) -> i64;
 }
 
 impl i128 {
-	![lang = "fn::int::abs"] pub fun abs(self) -> i128;
-	![lang = "fn::int::min"] pub fun min(self, other: i128) -> i128;
-	![lang = "fn::int::max"] pub fun max(self, other: i128) -> i128;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: i128, hi: i128) -> i128;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> i128;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: i128) -> i128;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: i128) -> i128;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: i128, hi: i128) -> i128;
 }
 
 impl isize {
-	![lang = "fn::int::abs"] pub fun abs(self) -> isize;
-	![lang = "fn::int::min"] pub fun min(self, other: isize) -> isize;
-	![lang = "fn::int::max"] pub fun max(self, other: isize) -> isize;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: isize, hi: isize) -> isize;
+	![lang = "fn::int::abs"]
+	pub fun abs(self) -> isize;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: isize) -> isize;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: isize) -> isize;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: isize, hi: isize) -> isize;
 }
 
 impl u8 {
-	![lang = "fn::int::min"] pub fun min(self, other: u8) -> u8;
-	![lang = "fn::int::max"] pub fun max(self, other: u8) -> u8;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u8, hi: u8) -> u8;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: u8) -> u8;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: u8) -> u8;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: u8, hi: u8) -> u8;
 }
 
 impl u16 {
-	![lang = "fn::int::min"] pub fun min(self, other: u16) -> u16;
-	![lang = "fn::int::max"] pub fun max(self, other: u16) -> u16;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u16, hi: u16) -> u16;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: u16) -> u16;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: u16) -> u16;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: u16, hi: u16) -> u16;
 }
 
 impl u32 {
-	![lang = "fn::int::min"] pub fun min(self, other: u32) -> u32;
-	![lang = "fn::int::max"] pub fun max(self, other: u32) -> u32;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u32, hi: u32) -> u32;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: u32) -> u32;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: u32) -> u32;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: u32, hi: u32) -> u32;
 }
 
 impl u64 {
-	![lang = "fn::int::min"] pub fun min(self, other: u64) -> u64;
-	![lang = "fn::int::max"] pub fun max(self, other: u64) -> u64;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u64, hi: u64) -> u64;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: u64) -> u64;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: u64) -> u64;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: u64, hi: u64) -> u64;
 }
 
 impl u128 {
-	![lang = "fn::int::min"] pub fun min(self, other: u128) -> u128;
-	![lang = "fn::int::max"] pub fun max(self, other: u128) -> u128;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: u128, hi: u128) -> u128;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: u128) -> u128;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: u128) -> u128;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: u128, hi: u128) -> u128;
 }
 
 impl usize {
-	![lang = "fn::int::min"] pub fun min(self, other: usize) -> usize;
-	![lang = "fn::int::max"] pub fun max(self, other: usize) -> usize;
-	![lang = "fn::int::clamp"] pub fun clamp(self, lo: usize, hi: usize) -> usize;
+	![lang = "fn::int::min"]
+	pub fun min(self, other: usize) -> usize;
+	![lang = "fn::int::max"]
+	pub fun max(self, other: usize) -> usize;
+	![lang = "fn::int::clamp"]
+	pub fun clamp(self, lo: usize, hi: usize) -> usize;
 }
 
 // Arithmetic with a chosen overflow: `wrapping_` keeps the low bits, `saturating_` stops at the
@@ -142,157 +196,275 @@ mod overflow {
 	use crate::option::*;
 
 	impl i8 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i8) -> i8;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i8) -> i8;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i8) -> i8;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i8) -> i8;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i8) -> i8;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i8) -> i8;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i8) -> ?i8;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i8) -> ?i8;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i8) -> ?i8;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: i8) -> i8;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: i8) -> i8;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: i8) -> i8;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: i8) -> i8;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: i8) -> ?i8;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: i8) -> ?i8;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: i8) -> ?i8;
 	}
 
 	impl i16 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i16) -> i16;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i16) -> i16;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i16) -> i16;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i16) -> i16;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i16) -> i16;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i16) -> i16;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i16) -> ?i16;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i16) -> ?i16;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i16) -> ?i16;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i16;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: i16) -> i16;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: i16) -> i16;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: i16) -> i16;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: i16) -> i16;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: i16) -> ?i16;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: i16) -> ?i16;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: i16) -> ?i16;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> i16;
 	}
 
 	impl i32 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i32) -> i32;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i32) -> i32;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i32) -> i32;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i32) -> i32;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i32) -> i32;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i32) -> i32;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i32) -> ?i32;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i32) -> ?i32;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i32) -> ?i32;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i32;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: i32) -> i32;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: i32) -> i32;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: i32) -> i32;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: i32) -> i32;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: i32) -> ?i32;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: i32) -> ?i32;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: i32) -> ?i32;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> i32;
 	}
 
 	impl i64 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i64) -> i64;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i64) -> i64;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i64) -> i64;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i64) -> i64;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i64) -> i64;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i64) -> i64;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i64) -> ?i64;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i64) -> ?i64;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i64) -> ?i64;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i64;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: i64) -> i64;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: i64) -> i64;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: i64) -> i64;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: i64) -> i64;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: i64) -> ?i64;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: i64) -> ?i64;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: i64) -> ?i64;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> i64;
 	}
 
 	impl i128 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: i128) -> i128;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: i128) -> i128;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: i128) -> i128;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: i128) -> i128;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: i128) -> i128;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: i128) -> i128;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: i128) -> ?i128;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: i128) -> ?i128;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: i128) -> ?i128;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> i128;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: i128) -> i128;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: i128) -> i128;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: i128) -> i128;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: i128) -> i128;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: i128) -> ?i128;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: i128) -> ?i128;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: i128) -> ?i128;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> i128;
 	}
 
 	impl isize {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: isize) -> isize;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: isize) -> isize;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: isize) -> isize;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: isize) -> isize;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: isize) -> isize;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: isize) -> isize;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: isize) -> ?isize;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: isize) -> ?isize;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: isize) -> ?isize;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> isize;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: isize) -> isize;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: isize) -> isize;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: isize) -> isize;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: isize) -> isize;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: isize) -> ?isize;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: isize) -> ?isize;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: isize) -> ?isize;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> isize;
 	}
 
 	impl u8 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u8) -> u8;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u8) -> u8;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u8) -> u8;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u8) -> u8;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u8) -> u8;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u8) -> u8;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u8) -> ?u8;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u8) -> ?u8;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u8) -> ?u8;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: u8) -> u8;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: u8) -> u8;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: u8) -> u8;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: u8) -> u8;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: u8) -> ?u8;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: u8) -> ?u8;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: u8) -> ?u8;
 	}
 
 	impl u16 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u16) -> u16;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u16) -> u16;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u16) -> u16;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u16) -> u16;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u16) -> u16;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u16) -> u16;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u16) -> ?u16;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u16) -> ?u16;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u16) -> ?u16;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u16;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: u16) -> u16;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: u16) -> u16;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: u16) -> u16;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: u16) -> u16;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: u16) -> ?u16;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: u16) -> ?u16;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: u16) -> ?u16;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> u16;
 	}
 
 	impl u32 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u32) -> u32;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u32) -> u32;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u32) -> u32;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u32) -> u32;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u32) -> u32;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u32) -> u32;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u32) -> ?u32;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u32) -> ?u32;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u32) -> ?u32;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u32;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: u32) -> u32;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: u32) -> u32;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: u32) -> u32;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: u32) -> u32;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: u32) -> ?u32;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: u32) -> ?u32;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: u32) -> ?u32;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> u32;
 	}
 
 	impl u64 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u64) -> u64;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u64) -> u64;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u64) -> u64;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u64) -> u64;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u64) -> u64;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u64) -> u64;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u64) -> ?u64;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u64) -> ?u64;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u64) -> ?u64;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u64;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: u64) -> u64;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: u64) -> u64;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: u64) -> u64;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: u64) -> u64;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: u64) -> ?u64;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: u64) -> ?u64;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: u64) -> ?u64;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> u64;
 	}
 
 	impl u128 {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: u128) -> u128;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: u128) -> u128;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: u128) -> u128;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: u128) -> u128;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: u128) -> u128;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: u128) -> u128;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: u128) -> ?u128;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: u128) -> ?u128;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: u128) -> ?u128;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> u128;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: u128) -> u128;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: u128) -> u128;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: u128) -> u128;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: u128) -> u128;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: u128) -> ?u128;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: u128) -> ?u128;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: u128) -> ?u128;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> u128;
 	}
 
 	impl usize {
-		![lang = "fn::int::wrapping_add"] pub fun wrapping_add(self, other: usize) -> usize;
-		![lang = "fn::int::wrapping_sub"] pub fun wrapping_sub(self, other: usize) -> usize;
-		![lang = "fn::int::wrapping_mul"] pub fun wrapping_mul(self, other: usize) -> usize;
-		![lang = "fn::int::saturating_add"] pub fun saturating_add(self, other: usize) -> usize;
-		![lang = "fn::int::saturating_sub"] pub fun saturating_sub(self, other: usize) -> usize;
-		![lang = "fn::int::saturating_mul"] pub fun saturating_mul(self, other: usize) -> usize;
-		![lang = "fn::int::checked_add"] pub fun checked_add(self, other: usize) -> ?usize;
-		![lang = "fn::int::checked_sub"] pub fun checked_sub(self, other: usize) -> ?usize;
-		![lang = "fn::int::checked_mul"] pub fun checked_mul(self, other: usize) -> ?usize;
-		![lang = "fn::int::swap_bytes"] pub fun swap_bytes(self) -> usize;
+		![lang = "fn::int::wrapping_add"]
+		pub fun wrapping_add(self, other: usize) -> usize;
+		![lang = "fn::int::wrapping_sub"]
+		pub fun wrapping_sub(self, other: usize) -> usize;
+		![lang = "fn::int::wrapping_mul"]
+		pub fun wrapping_mul(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_add"]
+		pub fun saturating_add(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_sub"]
+		pub fun saturating_sub(self, other: usize) -> usize;
+		![lang = "fn::int::saturating_mul"]
+		pub fun saturating_mul(self, other: usize) -> usize;
+		![lang = "fn::int::checked_add"]
+		pub fun checked_add(self, other: usize) -> ?usize;
+		![lang = "fn::int::checked_sub"]
+		pub fun checked_sub(self, other: usize) -> ?usize;
+		![lang = "fn::int::checked_mul"]
+		pub fun checked_mul(self, other: usize) -> ?usize;
+		![lang = "fn::int::swap_bytes"]
+		pub fun swap_bytes(self) -> usize;
 	}
 }
 
@@ -303,23 +475,35 @@ mod float {
 	use crate::ops::*;
 	use crate::cmp::*;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
+	![derive(
+		Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq,
+	)]
 	using F16 = f16;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
+	![derive(
+		Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq,
+	)]
 	using F32 = f32;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
+	![derive(
+		Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq,
+	)]
 	using F64 = f64;
 
-	![derive(Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq)]
+	![derive(
+		Add, Sub, Mul, Div, Rem, Neg, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PartialEq,
+	)]
 	using F128 = f128;
 
 	impl f16: PartialOrd<f16> {
-		![lang = "fn::float::lt"] fun lt(&self, other: &f16) -> bool;
-		![lang = "fn::float::le"] fun le(&self, other: &f16) -> bool;
-		![lang = "fn::float::gt"] fun gt(&self, other: &f16) -> bool;
-		![lang = "fn::float::ge"] fun ge(&self, other: &f16) -> bool;
+		![lang = "fn::float::lt"]
+		fun lt(&self, other: &f16) -> bool;
+		![lang = "fn::float::le"]
+		fun le(&self, other: &f16) -> bool;
+		![lang = "fn::float::gt"]
+		fun gt(&self, other: &f16) -> bool;
+		![lang = "fn::float::ge"]
+		fun ge(&self, other: &f16) -> bool;
 		fun partial_cmp(&self, other: &f16) -> ?Ordering {
 			let ord = if self.^ < other.^ {
 				Ordering::Less
@@ -331,10 +515,14 @@ mod float {
 	}
 
 	impl f32: PartialOrd<f32> {
-		![lang = "fn::float::lt"] fun lt(&self, other: &f32) -> bool;
-		![lang = "fn::float::le"] fun le(&self, other: &f32) -> bool;
-		![lang = "fn::float::gt"] fun gt(&self, other: &f32) -> bool;
-		![lang = "fn::float::ge"] fun ge(&self, other: &f32) -> bool;
+		![lang = "fn::float::lt"]
+		fun lt(&self, other: &f32) -> bool;
+		![lang = "fn::float::le"]
+		fun le(&self, other: &f32) -> bool;
+		![lang = "fn::float::gt"]
+		fun gt(&self, other: &f32) -> bool;
+		![lang = "fn::float::ge"]
+		fun ge(&self, other: &f32) -> bool;
 		fun partial_cmp(&self, other: &f32) -> ?Ordering {
 			let ord = if self.^ < other.^ {
 				Ordering::Less
@@ -346,10 +534,14 @@ mod float {
 	}
 
 	impl f64: PartialOrd<f64> {
-		![lang = "fn::float::lt"] fun lt(&self, other: &f64) -> bool;
-		![lang = "fn::float::le"] fun le(&self, other: &f64) -> bool;
-		![lang = "fn::float::gt"] fun gt(&self, other: &f64) -> bool;
-		![lang = "fn::float::ge"] fun ge(&self, other: &f64) -> bool;
+		![lang = "fn::float::lt"]
+		fun lt(&self, other: &f64) -> bool;
+		![lang = "fn::float::le"]
+		fun le(&self, other: &f64) -> bool;
+		![lang = "fn::float::gt"]
+		fun gt(&self, other: &f64) -> bool;
+		![lang = "fn::float::ge"]
+		fun ge(&self, other: &f64) -> bool;
 		fun partial_cmp(&self, other: &f64) -> ?Ordering {
 			let ord = if self.^ < other.^ {
 				Ordering::Less
@@ -361,10 +553,14 @@ mod float {
 	}
 
 	impl f128: PartialOrd<f128> {
-		![lang = "fn::float::lt"] fun lt(&self, other: &f128) -> bool;
-		![lang = "fn::float::le"] fun le(&self, other: &f128) -> bool;
-		![lang = "fn::float::gt"] fun gt(&self, other: &f128) -> bool;
-		![lang = "fn::float::ge"] fun ge(&self, other: &f128) -> bool;
+		![lang = "fn::float::lt"]
+		fun lt(&self, other: &f128) -> bool;
+		![lang = "fn::float::le"]
+		fun le(&self, other: &f128) -> bool;
+		![lang = "fn::float::gt"]
+		fun gt(&self, other: &f128) -> bool;
+		![lang = "fn::float::ge"]
+		fun ge(&self, other: &f128) -> bool;
 		fun partial_cmp(&self, other: &f128) -> ?Ordering {
 			let ord = if self.^ < other.^ {
 				Ordering::Less
@@ -376,35 +572,55 @@ mod float {
 	}
 
 	impl f16 {
-		![lang = "fn::float::abs"] pub fun abs(self) -> f16;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f16;
-		![lang = "fn::float::min"] pub fun min(self, other: f16) -> f16;
-		![lang = "fn::float::max"] pub fun max(self, other: f16) -> f16;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f16, hi: f16) -> f16;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> f16;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> f16;
+		![lang = "fn::float::min"]
+		pub fun min(self, other: f16) -> f16;
+		![lang = "fn::float::max"]
+		pub fun max(self, other: f16) -> f16;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: f16, hi: f16) -> f16;
 	}
 
 	impl f32 {
-		![lang = "fn::float::abs"] pub fun abs(self) -> f32;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f32;
-		![lang = "fn::float::min"] pub fun min(self, other: f32) -> f32;
-		![lang = "fn::float::max"] pub fun max(self, other: f32) -> f32;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f32, hi: f32) -> f32;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> f32;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> f32;
+		![lang = "fn::float::min"]
+		pub fun min(self, other: f32) -> f32;
+		![lang = "fn::float::max"]
+		pub fun max(self, other: f32) -> f32;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: f32, hi: f32) -> f32;
 	}
 
 	impl f64 {
-		![lang = "fn::float::abs"] pub fun abs(self) -> f64;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f64;
-		![lang = "fn::float::min"] pub fun min(self, other: f64) -> f64;
-		![lang = "fn::float::max"] pub fun max(self, other: f64) -> f64;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f64, hi: f64) -> f64;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> f64;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> f64;
+		![lang = "fn::float::min"]
+		pub fun min(self, other: f64) -> f64;
+		![lang = "fn::float::max"]
+		pub fun max(self, other: f64) -> f64;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: f64, hi: f64) -> f64;
 	}
 
 	impl f128 {
-		![lang = "fn::float::abs"] pub fun abs(self) -> f128;
-		![lang = "fn::float::sqrt"] pub fun sqrt(self) -> f128;
-		![lang = "fn::float::min"] pub fun min(self, other: f128) -> f128;
-		![lang = "fn::float::max"] pub fun max(self, other: f128) -> f128;
-		![lang = "fn::float::clamp"] pub fun clamp(self, lo: f128, hi: f128) -> f128;
+		![lang = "fn::float::abs"]
+		pub fun abs(self) -> f128;
+		![lang = "fn::float::sqrt"]
+		pub fun sqrt(self) -> f128;
+		![lang = "fn::float::min"]
+		pub fun min(self, other: f128) -> f128;
+		![lang = "fn::float::max"]
+		pub fun max(self, other: f128) -> f128;
+		![lang = "fn::float::clamp"]
+		pub fun clamp(self, lo: f128, hi: f128) -> f128;
 	}
 
 	![cfg(not(arch = "gpu"))]
@@ -517,20 +733,30 @@ mod float {
 	// GLSL.std.450 has these only for 16- and 32-bit floats.
 	![cfg(arch = "gpu")]
 	impl f32 {
-		![lang = "fn::float::floor"] pub fun floor(self) -> f32;
-		![lang = "fn::float::ceil"] pub fun ceil(self) -> f32;
-		![lang = "fn::float::sin"] pub fun sin(self) -> f32;
-		![lang = "fn::float::cos"] pub fun cos(self) -> f32;
-		![lang = "fn::float::exp"] pub fun exp(self) -> f32;
-		![lang = "fn::float::exp2"] pub fun exp2(self) -> f32;
-		![lang = "fn::float::log"] pub fun log(self) -> f32;
-		![lang = "fn::float::log2"] pub fun log2(self) -> f32;
+		![lang = "fn::float::floor"]
+		pub fun floor(self) -> f32;
+		![lang = "fn::float::ceil"]
+		pub fun ceil(self) -> f32;
+		![lang = "fn::float::sin"]
+		pub fun sin(self) -> f32;
+		![lang = "fn::float::cos"]
+		pub fun cos(self) -> f32;
+		![lang = "fn::float::exp"]
+		pub fun exp(self) -> f32;
+		![lang = "fn::float::exp2"]
+		pub fun exp2(self) -> f32;
+		![lang = "fn::float::log"]
+		pub fun log(self) -> f32;
+		![lang = "fn::float::log2"]
+		pub fun log2(self) -> f32;
 	}
 
 	![cfg(arch = "gpu")]
 	impl f64 {
-		![lang = "fn::float::floor"] pub fun floor(self) -> f64;
-		![lang = "fn::float::ceil"] pub fun ceil(self) -> f64;
+		![lang = "fn::float::floor"]
+		pub fun floor(self) -> f64;
+		![lang = "fn::float::ceil"]
+		pub fun ceil(self) -> f64;
 	}
 
 	![cfg(not(arch = "gpu"))]
@@ -553,40 +779,76 @@ mod by_ref {
 	use crate::ops::*;
 	use crate::cmp::*;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using I8 = i8;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using I16 = i16;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using I32 = i32;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using I64 = i64;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using I128 = i128;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using Isize = isize;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using U8 = u8;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using U16 = u16;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using U32 = u32;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using U64 = u64;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using U128 = u128;
 
-	![derive(AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign, PartialEq, Eq)]
+	![derive(
+		AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign, BitXorAssign,
+		ShlAssign, ShrAssign, PartialEq, Eq,
+	)]
 	using Usize = usize;
 
 	![derive(PartialEq, Eq)]
@@ -596,10 +858,14 @@ mod by_ref {
 	using Char = char;
 
 	impl i8: PartialOrd<i8> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &i8) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &i8) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &i8) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &i8) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &i8) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &i8) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &i8) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &i8) -> bool;
 		fun partial_cmp(&self, other: &i8) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -612,10 +878,14 @@ mod by_ref {
 	}
 
 	impl i16: PartialOrd<i16> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &i16) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &i16) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &i16) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &i16) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &i16) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &i16) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &i16) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &i16) -> bool;
 		fun partial_cmp(&self, other: &i16) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -628,10 +898,14 @@ mod by_ref {
 	}
 
 	impl i32: PartialOrd<i32> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &i32) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &i32) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &i32) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &i32) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &i32) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &i32) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &i32) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &i32) -> bool;
 		fun partial_cmp(&self, other: &i32) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -644,10 +918,14 @@ mod by_ref {
 	}
 
 	impl i64: PartialOrd<i64> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &i64) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &i64) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &i64) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &i64) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &i64) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &i64) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &i64) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &i64) -> bool;
 		fun partial_cmp(&self, other: &i64) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -660,10 +938,14 @@ mod by_ref {
 	}
 
 	impl i128: PartialOrd<i128> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &i128) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &i128) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &i128) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &i128) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &i128) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &i128) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &i128) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &i128) -> bool;
 		fun partial_cmp(&self, other: &i128) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -676,10 +958,14 @@ mod by_ref {
 	}
 
 	impl isize: PartialOrd<isize> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &isize) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &isize) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &isize) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &isize) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &isize) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &isize) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &isize) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &isize) -> bool;
 		fun partial_cmp(&self, other: &isize) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -692,10 +978,14 @@ mod by_ref {
 	}
 
 	impl u8: PartialOrd<u8> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &u8) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &u8) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &u8) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &u8) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &u8) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &u8) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &u8) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &u8) -> bool;
 		fun partial_cmp(&self, other: &u8) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -708,10 +998,14 @@ mod by_ref {
 	}
 
 	impl u16: PartialOrd<u16> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &u16) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &u16) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &u16) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &u16) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &u16) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &u16) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &u16) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &u16) -> bool;
 		fun partial_cmp(&self, other: &u16) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -724,10 +1018,14 @@ mod by_ref {
 	}
 
 	impl u32: PartialOrd<u32> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &u32) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &u32) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &u32) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &u32) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &u32) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &u32) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &u32) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &u32) -> bool;
 		fun partial_cmp(&self, other: &u32) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -740,10 +1038,14 @@ mod by_ref {
 	}
 
 	impl u64: PartialOrd<u64> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &u64) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &u64) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &u64) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &u64) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &u64) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &u64) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &u64) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &u64) -> bool;
 		fun partial_cmp(&self, other: &u64) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -756,10 +1058,14 @@ mod by_ref {
 	}
 
 	impl u128: PartialOrd<u128> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &u128) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &u128) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &u128) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &u128) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &u128) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &u128) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &u128) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &u128) -> bool;
 		fun partial_cmp(&self, other: &u128) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -772,10 +1078,14 @@ mod by_ref {
 	}
 
 	impl usize: PartialOrd<usize> {
-		![lang = "fn::int::lt"] fun lt(&self, other: &usize) -> bool;
-		![lang = "fn::int::le"] fun le(&self, other: &usize) -> bool;
-		![lang = "fn::int::gt"] fun gt(&self, other: &usize) -> bool;
-		![lang = "fn::int::ge"] fun ge(&self, other: &usize) -> bool;
+		![lang = "fn::int::lt"]
+		fun lt(&self, other: &usize) -> bool;
+		![lang = "fn::int::le"]
+		fun le(&self, other: &usize) -> bool;
+		![lang = "fn::int::gt"]
+		fun gt(&self, other: &usize) -> bool;
+		![lang = "fn::int::ge"]
+		fun ge(&self, other: &usize) -> bool;
 		fun partial_cmp(&self, other: &usize) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -788,10 +1098,14 @@ mod by_ref {
 	}
 
 	impl char: PartialOrd<char> {
-		![lang = "fn::char::lt"] fun lt(&self, other: &char) -> bool;
-		![lang = "fn::char::le"] fun le(&self, other: &char) -> bool;
-		![lang = "fn::char::gt"] fun gt(&self, other: &char) -> bool;
-		![lang = "fn::char::ge"] fun ge(&self, other: &char) -> bool;
+		![lang = "fn::char::lt"]
+		fun lt(&self, other: &char) -> bool;
+		![lang = "fn::char::le"]
+		fun le(&self, other: &char) -> bool;
+		![lang = "fn::char::gt"]
+		fun gt(&self, other: &char) -> bool;
+		![lang = "fn::char::ge"]
+		fun ge(&self, other: &char) -> bool;
 		fun partial_cmp(&self, other: &char) -> ?Ordering { if true { self.cmp(other) } }
 	}
 
@@ -814,10 +1128,14 @@ mod by_ref {
 		using PtrMut = ^mut T;
 
 		impl ^T: PartialOrd<^T> {
-			![lang = "fn::ptr::lt"] fun lt(&self, other: &^T) -> bool;
-			![lang = "fn::ptr::le"] fun le(&self, other: &^T) -> bool;
-			![lang = "fn::ptr::gt"] fun gt(&self, other: &^T) -> bool;
-			![lang = "fn::ptr::ge"] fun ge(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::lt"]
+			fun lt(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::le"]
+			fun le(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::gt"]
+			fun gt(&self, other: &^T) -> bool;
+			![lang = "fn::ptr::ge"]
+			fun ge(&self, other: &^T) -> bool;
 			fun partial_cmp(&self, other: &^T) -> ?Ordering { if true { self.cmp(other) } }
 		}
 
@@ -830,10 +1148,14 @@ mod by_ref {
 		}
 
 		impl ^mut T: PartialOrd<^mut T> {
-			![lang = "fn::ptr::lt"] fun lt(&self, other: &^mut T) -> bool;
-			![lang = "fn::ptr::le"] fun le(&self, other: &^mut T) -> bool;
-			![lang = "fn::ptr::gt"] fun gt(&self, other: &^mut T) -> bool;
-			![lang = "fn::ptr::ge"] fun ge(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::lt"]
+			fun lt(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::le"]
+			fun le(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::gt"]
+			fun gt(&self, other: &^mut T) -> bool;
+			![lang = "fn::ptr::ge"]
+			fun ge(&self, other: &^mut T) -> bool;
 			fun partial_cmp(&self, other: &^mut T) -> ?Ordering { if true { self.cmp(other) } }
 		}
 
@@ -847,16 +1169,22 @@ mod by_ref {
 	}
 
 	impl str {
-		![lang = "fn::str::len"] pub fun len(&self) -> usize;
-		![lang = "fn::str::ptr"] pub fun ptr(&self) -> ^u8;
-		![lang = "fn::str::as_bytes"] pub fun as_bytes(&self) -> &[u8];
+		![lang = "fn::str::len"]
+		pub fun len(&self) -> usize;
+		![lang = "fn::str::ptr"]
+		pub fun ptr(&self) -> ^u8;
+		![lang = "fn::str::as_bytes"]
+		pub fun as_bytes(&self) -> &[u8];
 	}
 
 	generic<T> {
 		impl [T] {
-			![lang = "fn::slice::len"] pub fun len(&self) -> usize;
-			![lang = "fn::slice::ptr"] pub fun ptr(&self) -> ^T;
-			![lang = "fn::slice::mut_ptr"] pub fun mut_ptr(&uniq self) -> ^mut T;
+			![lang = "fn::slice::len"]
+			pub fun len(&self) -> usize;
+			![lang = "fn::slice::ptr"]
+			pub fun ptr(&self) -> ^T;
+			![lang = "fn::slice::mut_ptr"]
+			pub fun mut_ptr(&uniq self) -> ^mut T;
 		}
 	}
 
