@@ -40,18 +40,21 @@ pub struct BuildInfo<'a> {
 	pub check_only: bool,
 	pub execute: bool,
 	pub dolink: bool,
+	/// Build the program that runs the tests of the package.
+	pub test: bool,
 }
 
 
-pub fn build(info: BuildInfo) -> Result<(), Error> {
-	Builder {
+/// Gives the directory with what was built.
+pub fn build(info: BuildInfo) -> Result<PathBuf, Error> {
+	let mut builder = Builder {
 		info: &info,
 		done: vec![],
 		active: vec![],
 		core: None,
-	}
-	.build(info.path)?;
-	Ok(())
+	};
+	let root = builder.build(info.path)?;
+	Ok(builder.done.swap_remove(root).outdir)
 }
 
 
@@ -121,6 +124,7 @@ impl Builder<'_> {
 			outdir.push(target);
 		}
 		outdir.push(match self.info.variant {
+			_ if root && self.info.test => "test",
 			BuildVariant::Debug => "debug",
 			BuildVariant::Release => "release",
 			BuildVariant::RelWithDebInfo => "relwithdebinfo",
@@ -236,7 +240,8 @@ impl Builder<'_> {
 	}
 
 	fn links(&self, this: &Built, root: bool) -> bool {
-		root && self.info.dolink && this.dir.join("src/main.qw").exists()
+		let has_program = self.info.test || this.dir.join("src/main.qw").exists();
+		root && self.info.dolink && has_program
 	}
 
 	fn stamp(&mut self, this: &Built, args: &[String], root: bool) -> Result<Stamp, Error> {
@@ -352,6 +357,9 @@ impl Builder<'_> {
 			.into(),
 		]);
 
+		if root && info.test {
+			args.push("--test".into());
+		}
 		if self.links(this, root) {
 			args.push("--start-routine".into());
 			let routine = match info.start_routine {

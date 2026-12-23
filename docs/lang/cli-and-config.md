@@ -18,6 +18,7 @@ qw <command> [OPTIONS]
 | **`build`** | Compiles and links the package (or emits shader/HW artifacts for GPU/CIRCT targets) alongside its `.qwu` unit. |
 | **`run`** | Compiles, links, and executes the package natively. |
 | **`check`** | Rapidly verifies syntax, scoping, and type validity without generating code. |
+| **`test`** | Builds the package's tests and runs each in a process of its own. |
 | **`clean`** | Removes generated build artifacts (`build/`). |
 | **`compile`** | Compiles a single crate directly (forwards remaining arguments to `qw-compiler`). |
 | **`explain`** | Displays detailed explanation and examples for an error code (e.g. `qw explain E000c`). |
@@ -102,7 +103,36 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`. Use `qw
 
 ---
 
-### 2.5 `qw clean`, `qw compile`, `qw explain`, `qw lsp`
+### 2.5 `qw test`
+Runs the functions with `![test]`:
+
+```qw
+use std::test::*;
+
+fun double(x: i32) -> i32 { x * 2 }
+
+![test]
+fun doubles() { assert_eq(double(2), 4); }
+```
+
+```bash
+qw test [FILTER] [OPTIONS]
+```
+
+A test is a function of a module without parameters, result and generics; it may be private, and libraries have tests as well as programs. Each runs in a process of its own and fails if that ends with an error or crashes, so a failed test does not stop the others. The output of a test is shown if it fails. `FILTER` runs only the tests with this text in their path (`vec::`).
+
+**Options:**
+- `--path <PATH>`: Path to the package (default: `.`).
+- `-O <LEVEL>`: Optimization level, as for `qw build`.
+- `-j, --jobs <N>`: Tests running at once (default: the number of cores).
+- `--list`: Only lists the tests.
+- `-v, --verbose`: Enables verbose compiler output.
+
+Tests, and items with `![cfg(test)]`, are part of the crate only here and in the editor; `qw build` and `qw check` leave them out. The `![entry]` function is not started, but tests can call it. The program with the tests is in `build/test/`; it runs the test whose number, by the order in `out.tests`, is in the environment variable `QW_TEST`.
+
+---
+
+### 2.6 `qw clean`, `qw compile`, `qw explain`, `qw lsp`
 - **`qw clean [--path <PATH>]`**: Cleans generated `build/` outputs.
 - **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.). A unit that only a dependency needs is given with `--indirect-dep NAME=PATH`; the crate cannot name it.
 - **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).

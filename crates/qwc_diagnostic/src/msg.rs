@@ -468,6 +468,10 @@ pub const CLOSURE_CANNOT_USE_SELF_HERE: CodedMsg = CodedMsg::new(
 	0x00ad,
 	"a closure in a default method of a generic trait cannot use a value of the type `Self`",
 );
+pub const TEST_IS_NOT_A_PLAIN_FUNCTION: CodedMsg = CodedMsg::new(
+	0x00ae,
+	"`![test]` is only for functions of a module, without parameters, result and generics",
+);
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(

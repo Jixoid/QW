@@ -374,7 +374,7 @@ impl Analysis {
 		let mut main_cre = ast::Krate::default();
 		let main_krate_name = project.name();
 		let main_root_path = main_cre.push(ast::DefPath::Root(sin.sid(&main_krate_name)));
-		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host());
+		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host()).with_tests();
 		let (main_root_item, main_ssum) = ModuleLoader::new(
 			&mut main_cre,
 			&mut sin,

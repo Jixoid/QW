@@ -70,3 +70,6 @@ pub fun VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) ->
 
 ![C]
 pub fun VirtualFree(addr: usize, size: usize, free_type: u32) -> i32;
+
+![C]
+pub fun ExitProcess(code: u32) -> !;

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::cmp::*;
+use crate::fmt::*;
+use crate::io::eprintln;
+use crate::process::exit;
+
+
+// A function with `![test]` is a test; `qw test` runs each in a process of its own. It fails if it
+// ends the program, as these do.
+
+/// Ends the program and says why.
+pub fun fail(why: &str) -> ! {
+	eprintln(why);
+	exit(101)
+}
+
+pub fun assert(ok: bool) {
+	if !ok { fail("assert: the condition is false") }
+}
+
+/// `assert_eq` for text.
+pub fun assert_text(left: &str, right: &str) {
+	if left != right {
+		eprintln(("assert_text: the texts are not equal\n  left:  ", left, "\n  right: ", right));
+		exit(101);
+	}
+}
+
+generic<T> reqs T: PartialEq<T> + Display(self, &uniq dyn Out) {
+	pub fun assert_eq(left: T, right: T) {
+		if left != right {
+			eprintln(("assert_eq: the values are not equal\n  left:  ", left, "\n  right: ", right));
+			exit(101);
+		}
+	}
+
+	pub fun assert_ne(left: T, right: T) {
+		if left == right {
+			eprintln(("assert_ne: both values are ", left));
+			exit(101);
+		}
+	}
+}
+
+
+![test]
+fun asserts_that_hold() {
+	assert(1 < 2);
+	assert_eq(1 + 1, 2);
+	assert_text("a", "a");
+	assert_ne('a', 'b');
+}

@@ -16,6 +16,7 @@ use std::{
 	fs,
 	path::{Path, PathBuf},
 	process::Command,
+	sync::atomic::{AtomicUsize, Ordering},
 };
 
 
@@ -30,7 +31,9 @@ struct Libs {
 
 impl Libs {
 	fn build(target: Option<&'static str>) -> Self {
-		let name = format!("qw_std_{}_{}", target.unwrap_or("host"), std::process::id());
+		static COUNT: AtomicUsize = AtomicUsize::new(0);
+		let count = COUNT.fetch_add(1, Ordering::Relaxed);
+		let name = format!("qw_std_{count}_{}", std::process::id());
 		let dir = std::env::temp_dir().join(name);
 		let _ = fs::remove_dir_all(&dir);
 		for lib in ["sys", "std"] {
@@ -122,6 +125,15 @@ fn std_programs_print_what_they_should() {
 		assert_eq!(got, want, "{}", src.display());
 		assert!(out.status.success(), "{}: {}", src.display(), out.status);
 	}
+}
+
+#[test]
+fn the_tests_in_std_pass() {
+	let libs = Libs::build(None);
+	let mut cmd = Command::new(QW);
+	cmd.arg("test").current_dir(libs.dir.join("std"));
+	cmd.env("QW_SYS", libs.dir.join("sys"));
+	Libs::succeed(&mut cmd, "std");
 }
 
 #[test]

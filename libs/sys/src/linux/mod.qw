@@ -13,6 +13,9 @@ pub use io::IO;
 pub mod mem;
 pub use mem::Mem;
 
+pub mod process;
+pub use process::Process;
+
 ![cfg(all(any(os = "linux", os = "android"), arch = "x86_64"))]
 pub mod x86_64;
 ![cfg(all(any(os = "linux", os = "android"), arch = "x86_64"))]

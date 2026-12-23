@@ -16,6 +16,7 @@ use qwc_target::{Arch, Triple, get_dialect};
 
 pub mod compile;
 pub mod error;
+mod harness;
 pub mod report;
 pub mod units;
 
@@ -92,6 +93,11 @@ pub struct CompilerCli {
 	/// Skip the link step
 	#[arg(long)]
 	pub no_link: bool,
+
+	/// Build the program that runs the crate's tests instead, one per start: that with the number
+	/// in `QW_TEST`, by the order in `out.tests`
+	#[arg(long)]
+	pub test: bool,
 
 	/// Override crate name
 	#[arg(long)]
@@ -192,6 +198,7 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		indirect,
 		krate_name: cli.krate_name,
 		dolink: !cli.no_link,
+		test: cli.test,
 	};
 
 	compile::compile(info)

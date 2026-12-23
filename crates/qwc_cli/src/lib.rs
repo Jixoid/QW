@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -19,6 +20,7 @@ pub mod exec;
 mod init;
 mod run;
 mod stamp;
+mod test;
 //mod deps;
 //mod pkg;
 
@@ -140,6 +142,32 @@ enum MainCommands {
 
 		#[arg(long, value_delimiter = ',', value_enum)]
 		dump: Vec<DumpStage>,
+	},
+
+	/// Build and run the tests of the package, the functions with `![test]`
+	Test {
+		/// Run only the tests with this in their path
+		filter: Option<String>,
+
+		/// Directory to test
+		#[arg(long, default_value = ".")]
+		path: PathBuf,
+
+		/// Optimization Level
+		#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
+		opt_level: OptLevel,
+
+		/// Tests running at once; as many as there are cores by default
+		#[arg(short, long)]
+		jobs: Option<NonZeroUsize>,
+
+		/// Only list the tests
+		#[arg(long)]
+		list: bool,
+
+		/// Use verbose output
+		#[arg(short, long, action = clap::ArgAction::Count)]
+		verbose: u8,
 	},
 
 	/// Clean build artifacts
@@ -273,11 +301,39 @@ fn main_cmd(cmd: MainCommands) {
 				check_only: false,
 				execute: false,
 				dolink: true,
+				test: false,
 			};
 
 			if let Err(e) = build::build(info) {
 				eprintln!("{e}");
 				std::process::exit(1);
+			}
+		}
+
+		MainCommands::Test {
+			filter,
+			path,
+			opt_level,
+			jobs,
+			list,
+			verbose,
+		} => {
+			let info = test::TestInfo {
+				path: &path,
+				filter: filter.as_deref().unwrap_or(""),
+				opt_level,
+				jobs,
+				list,
+				verbose,
+			};
+
+			match test::test(info) {
+				Ok(true) => {}
+				Ok(false) => std::process::exit(1),
+				Err(e) => {
+					eprintln!("{e}");
+					std::process::exit(1);
+				}
 			}
 		}
 
@@ -313,6 +369,7 @@ fn main_cmd(cmd: MainCommands) {
 				check_only: true,
 				execute: false,
 				dolink: false,
+				test: false,
 			};
 
 			if let Err(e) = build::build(info) {

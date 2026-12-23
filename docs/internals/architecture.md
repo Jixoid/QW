@@ -109,7 +109,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_cgen_hlsl`** | `crates/qwc_cgen_hlsl` | HLSL Shader Model 6.6 (DirectX) code generation backend. |
 | **`qwc_cgen_llvm`** | `crates/qwc_cgen_llvm` | Native LLVM code generation backend using Inkwell. |
 | **`qwc_cgen_spirv`** | `crates/qwc_cgen_spirv` | SPIR-V GPU shader code generation backend. |
-| **`qwc_cli`** | `crates/qwc_cli` | `qw` CLI driver and package manager (`init`, `build`, `run`, `check`, `clean`, `compile`, `explain`, `fmt`, `lsp`). |
+| **`qwc_cli`** | `crates/qwc_cli` | `qw` CLI driver and package manager (`init`, `build`, `run`, `test`, `check`, `clean`, `compile`, `explain`, `fmt`, `lsp`). |
 | **`qwc_compiler`** | `crates/qwc_compiler` | Standalone `qw-compiler` driver orchestrating the pipeline and `ld.lld` linking. |
 | **`qwc_comptime`** | `crates/qwc_comptime` | Constant evaluator for compile-time expressions. |
 | **`qwc_config`** | `crates/qwc_config` | Parser and schema for `qw.conf` package manifests. |

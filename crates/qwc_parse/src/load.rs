@@ -17,7 +17,7 @@ use qwc_diagnostic::{
 	Label, Message, Span,
 	msg::{
 		CANNOT_READ_FILE_X, COULD_NOT_FIND_MODULE_FILE, FILE_IS_NOT_UTF8, MODULE_X_LOADS_ITSELF,
-		NOT_FOUND_IN_OR2,
+		NOT_FOUND_IN_OR2, TEST_IS_NOT_A_PLAIN_FUNCTION,
 	},
 	Summary,
 };
@@ -120,6 +120,7 @@ impl<'a, S: SourceFiles> ModuleLoader<'a, S> {
 
 		let (pos, rng, psum) = Parse::parse(self.cre, base_path, self.sin, self.far, self.far.get(fid));
 		sum += psum;
+		self.check_tests(rng, false, &mut sum);
 		let rng = ast::filter_cfg_items(self.cre, self.sin, rng, self.cfg);
 
 		for id in self.cre.extra_get(rng).collect::<Vec<_>>() {
@@ -148,6 +149,55 @@ impl<'a, S: SourceFiles> ModuleLoader<'a, S> {
 		}
 
 		(pos, rng, sum)
+	}
+
+	/// Reports each `![test]` that could not be run.
+	fn check_tests(&self, rng: ast::ItemRng, in_generic: bool, sum: &mut Summary) {
+		for id in self.cre.extra_get(rng) {
+			let it = self.cre.get(id);
+			match it.kind {
+				ast::ItemKind::Fun {
+					kind,
+					blok: Some(_),
+				} if !in_generic => {
+					if let ast::TypeKind::Fun {
+						args, ret: None, ..
+					} = self.cre.get(kind).kind
+						&& args.is_empty()
+					{
+						continue;
+					}
+				}
+				ast::ItemKind::Module(sub) => self.check_tests(sub, in_generic, sum),
+				ast::ItemKind::Generic { ctn, .. } => self.check_tests(ctn, true, sum),
+				ast::ItemKind::Impl { ctn, .. } => self.check_methods(ctn, sum),
+				ast::ItemKind::ItemTy(ty) => {
+					if let ast::TypeKind::Trait { fields, .. } = self.cre.get(ty).kind {
+						self.check_methods(fields, sum);
+					}
+				}
+				_ => {}
+			}
+			self.refuse_test(id, sum);
+		}
+	}
+
+	fn check_methods(&self, rng: ast::FieldRng, sum: &mut Summary) {
+		for id in self.cre.extra_get(rng) {
+			if let ast::FieldKind::ImplIn { ctn, .. } = self.cre.get(id).kind {
+				self.check_methods(ctn, sum);
+			}
+			self.refuse_test(id, sum);
+		}
+	}
+
+	fn refuse_test(&self, id: impl Into<ast::AnyId>, sum: &mut Summary) {
+		if let Some(attr) = ast::test_attr(self.cre, self.sin, id) {
+			sum.add(Message::error(
+				TEST_IS_NOT_A_PLAIN_FUNCTION,
+				Label::new_pos(attr),
+			));
+		}
 	}
 
 	fn find_module(&self, parent: &Path, name: ast::Ident) -> Result<PathBuf, Message> {

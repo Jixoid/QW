@@ -134,6 +134,11 @@ let s: String = format(("0x", hex(255, 4)));   // 0x00ff
 - **`Vec<T>`:** `new`, `with_capacity`, `push`, `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `reserve`, `extend` (of `Copy` elements), `v[i]`, `v[a..b]`, `==`, and `for` over `v`, `v.&` and `v.&uniq`. It drops its elements. An index out of range stops the program, as does running out of memory.
 - **`String`:** UTF-8 text with `from`, `push`, `push_str`, `as_str`, `as_bytes`, `into_bytes` and `==` with another `String` or a `&str`. `String::from_utf8(bytes)` and `from_utf8(&[u8])` give none if the bytes are not UTF-8.
 
+### Tests (`std::test`, `std::process`)
+
+- **`assert(ok)`, `assert_eq(a, b)`, `assert_ne(a, b)`** end the program with the exit code 101 if they do not hold, and show the values, which need `PartialEq` and `Display`. `assert_text(a, b)` compares two `&str`, and `fail(why)` always ends it. `qw test` runs the functions with `![test]`.
+- **`exit(code)`** ends the program without dropping what is in scope.
+
 ### Memory (`std::alloc`)
 
 Both collections take memory from an `Allocator`, the second parameter of `Vec<T, A = Heap>`:

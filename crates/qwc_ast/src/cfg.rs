@@ -13,8 +13,8 @@ use qwc_target::{Sys, Triple};
 use rustc_hash::FxHashSet;
 
 use crate::{
-	AnyId, AttrKind, Attribute, ExprKind, FieldId, FieldKind, FieldRng, ItemId, ItemKind, ItemRng,
-	Krate, TypeKind,
+	AnyId, AttrKind, Attribute, ExprKind, FieldId, FieldKind, FieldRng, Ident, ItemId, ItemKind,
+	ItemRng, Krate, TypeKind,
 };
 
 
@@ -22,6 +22,8 @@ use crate::{
 pub struct CfgCtx {
 	pub triple: Triple,
 	pub feats: FxHashSet<String>,
+	/// Whether the tests of the crate are built (`![cfg(test)]`, `![test]`).
+	pub test: bool,
 }
 
 impl CfgCtx {
@@ -29,11 +31,20 @@ impl CfgCtx {
 		Self {
 			triple,
 			feats: FxHashSet::default(),
+			test: false,
 		}
 	}
 
 	pub fn with_feats(triple: Triple, feats: FxHashSet<String>) -> Self {
-		Self { triple, feats }
+		Self {
+			triple,
+			feats,
+			test: false,
+		}
+	}
+
+	pub fn with_tests(self) -> Self {
+		Self { test: true, ..self }
 	}
 }
 
@@ -58,17 +69,11 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 		("any", AttrKind::List(list)) => list.iter().any(|p| eval_pred(cre, sin, p, cfg)),
 		("not", AttrKind::List(list)) => list.len() == 1 && !eval_pred(cre, sin, &list[0], cfg),
 
-		("os", kind) => {
-			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.2.matches_cfg(v))
-		}
+		("os", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.2.matches_cfg(v)),
 
-		("arch", kind) => {
-			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.0.matches_cfg(v))
-		}
+		("arch", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.0.matches_cfg(v)),
 
-		("abi", kind) => {
-			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.3.matches_cfg(v))
-		}
+		("abi", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.3.matches_cfg(v)),
 
 		("vendor", kind) => {
 			extract_str_val(cre, sin, kind).is_some_and(|v| cfg.triple.1.matches_cfg(v))
@@ -81,12 +86,11 @@ fn eval_pred(cre: &Krate, sin: &StrInterner, pred: &Attribute, cfg: &CfgCtx) -> 
 				.is_some_and(|v| v == bits)
 		}
 
-		("endian", kind) => {
-			extract_str_val(cre, sin, kind).is_some_and(|v| v == cfg.triple.0.endian())
-		}
+		("endian", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| v == cfg.triple.0.endian()),
 
 		("feature", kind) => extract_str_val(cre, sin, kind).is_some_and(|v| cfg.feats.contains(v)),
 
+		("test", AttrKind::One()) => cfg.test,
 		("unix", AttrKind::One()) => cfg.triple.2.is_unix(),
 		("windows", AttrKind::One()) => matches!(cfg.triple.2, Sys::Window),
 
@@ -117,6 +121,15 @@ pub fn eval_cfg_attrs(cre: &Krate, sin: &StrInterner, id: impl Into<AnyId>, cfg:
 	}
 
 	true
+}
+
+/// The `test` of `![test]`, if `id` has it.
+pub fn test_attr(cre: &Krate, sin: &StrInterner, id: impl Into<AnyId>) -> Option<Ident> {
+	let attrs = cre.get_attached::<Vec<Attribute>>(id)?;
+	let attr = attrs
+		.iter()
+		.find(|attr| sin.str(attr.ident.sid()) == "test")?;
+	Some(attr.ident)
 }
 
 fn strip_cfg_attrs(cre: &mut Krate, sin: &StrInterner, id: impl Into<AnyId>) {
@@ -166,7 +179,8 @@ pub fn filter_cfg_items(cre: &mut Krate, sin: &StrInterner, rng: ItemRng, cfg: &
 	let mut kept: Vec<ItemId> = Vec::with_capacity(all_ids.len());
 
 	for id in &all_ids {
-		if eval_cfg_attrs(cre, sin, *id, cfg) {
+		let unused_test = !cfg.test && test_attr(cre, sin, *id).is_some();
+		if !unused_test && eval_cfg_attrs(cre, sin, *id, cfg) {
 			kept.push(*id);
 		}
 	}

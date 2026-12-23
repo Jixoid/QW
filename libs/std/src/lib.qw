@@ -11,5 +11,7 @@ pub mod alloc;
 pub mod fmt;
 pub mod io;
 pub mod math;
+pub mod process;
 pub mod string;
+pub mod test;
 pub mod vec;

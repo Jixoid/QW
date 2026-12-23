@@ -38,5 +38,7 @@ pub fn run(info: RunInfo) -> Result<(), Error> {
 		rtl: None,
 		reloc: RelocMode::PIC,
 		mcmodel: CodeModel::Small,
-	})
+		test: false,
+	})?;
+	Ok(())
 }

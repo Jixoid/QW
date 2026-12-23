@@ -373,6 +373,14 @@ async fn hover_has_the_documentation() {
 }
 
 #[tokio::test]
+async fn tests_are_analysed_too() {
+	let src = "![cfg(test)]\nfun one() -> i32 { 1 }\n\n![test]\nfun adds() { let sum = one() + 1; }\n";
+	let it = Project::open("tests", &[("src/lib.qw", src)]).await;
+	let found = it.references("src/lib.qw", "one", 0).await;
+	assert_eq!(found.len(), 2, "{found:?}");
+}
+
+#[tokio::test]
 async fn outline_and_search() {
 	let it = shapes("outline").await;
 	let params = DocumentSymbolParams {

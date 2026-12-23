@@ -35,7 +35,7 @@ use rustc_hash::FxHashMap;
 
 use crate::{
 	BuildStartRoutine, BuildVariant, CodeModel, DumpStage, Error, LinkMode, OptLevel, RelocMode,
-	report::Report, units::Units,
+	harness::Harness, report::Report, units::Units,
 };
 
 
@@ -72,6 +72,7 @@ pub struct CompileInfo<'a> {
 	pub check_only: bool,
 	pub execute: bool,
 	pub dolink: bool,
+	pub test: bool,
 	pub deps: Vec<DepArtifact>,
 	/// What `deps` need themselves and `path` may not name.
 	pub indirect: Vec<DepArtifact>,
@@ -697,9 +698,19 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 1 (parse)".red().bold())
 	}
-	let cfg = ast::CfgCtx::new(info.triple);
-	let (ast_cre, mut sin, bld_kind, time_pass1_parse) =
+	let core_cfg = ast::CfgCtx::new(info.triple);
+	let cfg = match info.test {
+		true => core_cfg.clone().with_tests(),
+		false => core_cfg.clone(),
+	};
+	let (mut ast_cre, mut sin, mut bld_kind, time_pass1_parse) =
 		build_ast_krate(info.path, &mut far, &crate_name, &cfg, &rep)?;
+	if info.test {
+		let names = Harness::add(&mut ast_cre, &mut sin, &mut far);
+		let lines: String = names.iter().map(|name| format!("{name}\n")).collect();
+		fs::write(outdir.join(Harness::FILE), lines)?;
+		bld_kind = BuildKind::Exec;
+	}
 	if info.dump.contains(&DumpStage::Ast) {
 		eprintln!(
 			"{}",
@@ -715,7 +726,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	let core_fids = far.len() as u16..;
 	let mut deps = hir::Deps::default();
 	let core =
-		CoreKrate::build(&mut deps, &mut sin, &mut far, &cfg, info.dialect).map_err(|sum| {
+		CoreKrate::build(&mut deps, &mut sin, &mut far, &core_cfg, info.dialect).map_err(|sum| {
 			let _ = rep.show(&sum, &far);
 			Error::New | "could not build `core`"
 		})?;
