@@ -354,20 +354,54 @@ impl Krate {
 
 	/// The locals of the functions written in generic blocks, which dependents copy.
 	pub fn template_locals(&self) -> Vec<(ItemId, &crate::LocalTable)> {
+		self
+			.templates()
+			.into_iter()
+			.filter_map(|id| Some((id, self.locals(id)?)))
+			.collect()
+	}
+
+	/// The functions written in generic blocks.
+	fn templates(&self) -> Vec<ItemId> {
 		let mut out = vec![];
-		let mut add = |id: ItemId| out.extend(self.locals(id).map(|table| (id, table)));
 		for id in self.ids::<crate::Item>() {
 			let crate::ItemKind::GenericNS { rng, .. } = self.get(id).kind else {
 				continue;
 			};
 			for id in self.extra_get(rng) {
 				match self.get(id).kind {
-					crate::ItemKind::Impl { methods, .. } => self.extra_get(methods).for_each(&mut add),
-					_ => add(id),
+					crate::ItemKind::Impl { methods, .. } => out.extend(self.extra_get(methods)),
+					_ => out.push(id),
 				}
 			}
 		}
 		out
+	}
+
+	/// Marks the items the templates use with `ItemAttr::Reached`.
+	pub fn mark_reached(&mut self) {
+		let mut work: Vec<ExprId> = self
+			.templates()
+			.into_iter()
+			.filter(|id| id.cid() == self.cid())
+			.filter_map(|id| match self.get(id).kind {
+				crate::ItemKind::Function { expr, .. } => expr,
+				_ => None,
+			})
+			.collect();
+		let mut seen = rustc_hash::FxHashSet::default();
+		while let Some(id) = work.pop() {
+			if id.cid() != self.cid() || !seen.insert(id) {
+				continue;
+			}
+			let kind = self.get(id).kind;
+			if let crate::ExprKind::GlobalRef(item) = kind
+				&& item.cid() == self.cid()
+			{
+				self.get_mut(item).attr |= crate::ItemAttr::Reached;
+			}
+			kind.for_each_child(self, |child| work.push(child));
+		}
 	}
 
 	pub fn local_tables(&self) -> impl Iterator<Item = (ItemId, &crate::LocalTable)> {

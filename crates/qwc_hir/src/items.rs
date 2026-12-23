@@ -91,6 +91,8 @@ bitflags! {
 		const SimdDispatch = 1 << 9;
 		/// What the method returns borrows nothing of `self` itself (`Lifetime::Held`).
 		const ReturnsHeld = 1 << 10;
+		/// A template uses it, so the instances in other crates need its symbol.
+		const Reached = 1 << 11;
 	}
 }
 

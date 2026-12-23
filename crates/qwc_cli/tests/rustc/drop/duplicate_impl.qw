@@ -2,5 +2,5 @@
 
 struct MyStruct { v: i32; }
 impl MyStruct: core::ops::Drop { fun drop(self) {} }
-impl MyStruct: core::ops::Drop { fun drop(self) {} } //~ duplicate identifier
+impl MyStruct: core::ops::Drop { fun drop(self) {} } //~ E00a7
 fun main() -> i32 { 0 }

@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use itertools::Itertools;
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Fail, Success},
@@ -485,31 +486,37 @@ impl Infer {
 
 		// Dynamic dispatch on `&dyn Trait` / `&uniq dyn Trait`
 		if let hir::TypeKind::Ref { kind: dyn_ty, .. } = ctx.get(this_ty).kind
-			&& let hir::TypeKind::DynTrait(iface_ty) = ctx.get(dyn_ty).kind
-			&& let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(iface_ty).kind
+			&& let hir::TypeKind::DynTrait(iface_ty, _) = ctx.get(dyn_ty).kind
 		{
-			let found = {
-				let krate = ctx.get_krate(iface_ty.cid());
-				krate.extra_get(methods).enumerate().find_map(|(idx, mid)| {
-					if let hir::Thing::NamedType(name, fn_ty) = *krate.get(mid)
-						&& name == sid
-					{
-						return Some((idx as u32, fn_ty));
-					}
-					None
-				})
-			};
-			if let Some((method_idx, fn_ty)) = found {
+			let methods = Bounds::dyn_methods(ctx, iface_ty);
+			let found = methods
+				.iter()
+				.enumerate()
+				.filter(|(_, method)| method.name == sid)
+				.map(|(idx, &method)| (idx as u32, method))
+				.collect_vec();
+			if let Some(&(method_idx, method)) = found.first() {
+				let ambiguous = found
+					.iter()
+					.any(|(_, other)| !Bounds::same(ctx, other.trait_ty, method.trait_ty));
+				if ambiguous {
+					ret_err!(
+						sum,
+						Message::error(AMBIGUOUS_METHOD_CALL, Label::new_pos(pos))
+					);
+				}
+				let fn_ty = Bounds::dyn_fun(ctx, sum, dyn_ty, method);
 				return hir::Expr {
 					kind: hir::ExprKind::BoundIfaceMethod {
 						this: current_id,
 						iface_ty,
 						method_idx,
 						fn_ty,
+						held: Bounds::returns_held(ctx, method.trait_ty, method.fun),
 					},
 					category: ExprCategory::RValue,
 					ety: ctx.prims.ty_unit,
-					pos: ctx.cre.get(current_id).pos,
+					pos,
 				}
 				.push_ok(ctx.cre);
 			}
@@ -909,6 +916,12 @@ impl Infer {
 
 		'found: {
 			for callee in Bounds::param_methods(ctx, sum, this_ty, sid, target_path, pos) {
+				if offer(ctx, callee) {
+					break 'found;
+				}
+			}
+
+			for callee in Bounds::dyn_op_methods(ctx, sum, this_ty, sid, target_path, pos) {
 				if offer(ctx, callee) {
 					break 'found;
 				}

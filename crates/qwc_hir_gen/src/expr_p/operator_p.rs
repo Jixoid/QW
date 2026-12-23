@@ -264,19 +264,7 @@ fn low_trait_op(
 	let lhs_arg = op_self(ctx, sum, op_fun, lhs, pos)?;
 	let rhs_arg = by_param(ctx, param_ty, rhs, pos);
 
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[lhs_arg, rhs_arg], pos)?;
-	let args = ctx.cre.extra(&[lhs_arg, rhs_arg]);
-
-	hir::Expr {
-		kind: hir::ExprKind::Call {
-			callee: op_fun,
-			args,
-		},
-		category: ExprCategory::RValue,
-		pos,
-		ety: op_ret,
-	}
-	.push_ok(ctx.cre)
+	LangOp::call(ctx, sum, (op_fun, op_ret), &[lhs_arg, rhs_arg], pos)
 }
 
 /// A literal `lhs` beside a typed `rhs` takes the first type of its class whose impl of the
@@ -1119,23 +1107,14 @@ pub fn lookup_place_op(
 pub fn place_call(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	(op_fun, op_ret): (hir::ExprId, hir::TypeId),
+	found: (hir::ExprId, hir::TypeId),
 	args: &[hir::ExprId],
 	imm: super::ImmPlace,
 	want_mut: bool,
 	pos: Span,
 ) -> Status<hir::ExprId> {
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, args, pos)?;
-	let call = hir::Expr {
-		kind: hir::ExprKind::Call {
-			callee: op_fun,
-			args: ctx.cre.extra(args),
-		},
-		category: ExprCategory::RValue,
-		pos,
-		ety: op_ret,
-	}
-	.push(ctx.cre);
+	let call = LangOp::call(ctx, sum, found, args, pos)?;
+	let op_ret = ctx.cre.get(call).ety;
 
 	let hir::TypeKind::Ref { kind, ism, .. } = ctx.get(op_ret).kind else {
 		if want_mut {
@@ -1189,6 +1168,7 @@ pub fn call_with(
 		iface_ty,
 		method_idx,
 		fn_ty,
+		held,
 	} = ctx.cre.get(callee).kind
 	{
 		err_bypass!(ctx, pos, this);
@@ -1284,6 +1264,7 @@ pub fn call_with(
 				method_idx,
 				fn_ty,
 				args: args_rng,
+				held,
 			},
 			category: ExprCategory::RValue,
 			pos,
@@ -1939,13 +1920,16 @@ fn low_member_chain(
 
 
 		// Impl Search
+		let errors = sum.sumerr();
 		let isearch = Infer::lookup_method(ctx, sum, current_id, ident.sid());
 
 		if let Success(chain) = isearch {
 			current_id = chain;
 			continue;
 		}
-
+		if sum.sumerr() > errors {
+			return Status::Fail;
+		}
 
 		if hidden {
 			return Privacy::refuse(sum, ident.str(ctx.far), ident.into());

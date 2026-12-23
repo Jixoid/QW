@@ -145,7 +145,7 @@ struct FileStream: Stream, Reader {
 ## 5. Compiler Implementation Status
 
 ### Current Implementation (`qwc_mir_gen` & `qwc_cgen_llvm`)
-- **VMT Caching:** In `qwc_mir_gen::symb_p`, VMT symbols are constructed and memoized per `(struct_ty, iface_ty)` pair.
+- **VMT Caching:** In `qwc_mir_gen::symb_p`, VMT symbols are constructed and memoized per `(type, trait)` pair, once a cast needs one.
 - **LLVM Global Constant:** `qwc_cgen_llvm` emits VMTs as constant global structs initialized with:
   ```llvm
   @qw_vmt_FileStream_Stream = private constant { i64, i64, ptr, ptr } {
@@ -155,5 +155,6 @@ struct FileStream: Stream, Reader {
     ptr @qw_impl_FileStream_Streamwrite ; method pointer
   }
   ```
+- **Methods of required traits:** the slots of the trait's own methods are followed by those of each trait it requires, so `&dyn ReadWriteStream` also calls `Reader::read`.
 - **Fat Pointer Boxing (`as &Iface`):** Lowers in MIR to a 2-word stack allocation containing `{ data_address, vmt_global_ref }`.
 - **Target ABI Evolution:** Transitioning towards runtime negative-offset GEP indexing to support zero-cost polymorphic upcasting and multi-interface dispatch tables.

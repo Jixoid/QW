@@ -367,7 +367,7 @@ impl DumpHandler for Type {
 			| ItemEnum { path, .. }
 			| ItemFlag { path, .. }
 			| ItemVariant { path, .. } => path.dump(ctx, f, 0)?,
-			DynTrait(inner) => {
+			DynTrait(inner, _) => {
 				write!(f, "{} ", kw("dyn"))?;
 				inner.dump(ctx, f, indent)?;
 			}

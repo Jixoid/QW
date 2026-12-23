@@ -26,7 +26,7 @@ mod ty_interner;
 mod type_p;
 
 use privacy::Privacy;
-use specialize::{Count, OpenInst, Specialization};
+use specialize::{Count, OpenFn, OpenInst, Specialization};
 use hidden_space::HiddenSpace;
 use generic_impl::GenericImpl;
 use global_value::GlobalValue;
@@ -37,7 +37,7 @@ use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
 	type_p::{LangVariant, TypeLow, TypeMatch},
 	expr_p::{ExprLow, VariantLow},
-	item_p::{Derive, ItemLow},
+	item_p::{DefaultBody, DefaultMethods, Derive, ItemLow},
 	infer_p::{Infer, OpUse},
 };
 

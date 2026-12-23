@@ -42,6 +42,14 @@ pub struct OpenInst {
 	inst: hir::TypeId,
 }
 
+/// An instance of a function whose body was not lowered yet.
+pub struct OpenFn {
+	template: hir::ItemId,
+	generic: hir::ItemId,
+	args: Vec<hir::AnyId>,
+	inst: hir::ItemId,
+}
+
 pub struct Specialization<'a> {
 	generic: hir::ItemId,
 	args: &'a [hir::AnyId],
@@ -50,6 +58,8 @@ pub struct Specialization<'a> {
 impl<'a> Specialization<'a> {
 	/// How deep instances may be made inside each other.
 	const MAX_DEPTH: u32 = 64;
+	/// How deep the bodies of function instances may need each other.
+	const MAX_FN_DEPTH: u32 = 256;
 
 	pub fn params(ctx: &Ctx, generic: hir::ItemId) -> Vec<hir::Thing> {
 		let hir::ItemKind::GenericNS { args, .. } = ctx.get(generic).kind else {
@@ -391,6 +401,17 @@ impl<'a> Specialization<'a> {
 				ctx.tin.ty_trait_from(ctx.cre, hidden, trait_ty)
 			}
 
+			hir::TypeKind::DynTrait(trait_ty, types) => {
+				let trait_ty = self.sub_spec_type(ctx, sum, trait_ty);
+				let types = convert!(ctx, types, |id| *ctx.get(id), |&thing| {
+					let hir::Thing::NamedType(name, ty) = thing else {
+						unreachable!()
+					};
+					hir::Thing::NamedType(name, self.sub_spec_type(ctx, sum, ty)).push(ctx.cre)
+				});
+				TypeLow::dyn_trait(ctx, trait_ty, types)
+			}
+
 			hir::TypeKind::Slice(kind) => {
 				let kind = self.sub_spec_type(ctx, sum, kind);
 
@@ -632,14 +653,15 @@ impl<'a> Specialization<'a> {
 				methods,
 				types,
 				reqs,
+				defaults,
 				path,
 			} => K::ItemTrait {
 				methods: things(self, ctx, sum, methods),
 				types: things(self, ctx, sum, types),
 				reqs: convert!(ctx, reqs, |id| id, |&id| self.sub_spec_type(ctx, sum, id)),
+				defaults,
 				path,
 			},
-			K::DynTrait(inner) => K::DynTrait(self.sub_spec_type(ctx, sum, inner)),
 			K::ItemEnum { repr, values, path } => K::ItemEnum {
 				repr: self.sub_spec_type(ctx, sum, repr),
 				values,
@@ -894,7 +916,9 @@ impl<'a> Specialization<'a> {
 				iface_ty,
 				method_idx,
 				fn_ty,
+				held,
 			} => K::BoundIfaceMethod {
+				held,
 				this: e!(this),
 				iface_ty: t!(iface_ty),
 				method_idx,
@@ -906,7 +930,9 @@ impl<'a> Specialization<'a> {
 				method_idx,
 				fn_ty,
 				args,
+				held,
 			} => K::IfaceCall {
+				held,
 				this: e!(this),
 				iface_ty: t!(iface_ty),
 				method_idx,
@@ -1036,7 +1062,7 @@ impl<'a> Specialization<'a> {
 			} => {
 				let (ref_of_type, target_iface) = (t!(ref_of_type), t!(target_iface));
 				if GenericImpl::generic_in(ctx, ref_of_type).is_none() {
-					Bounds::materialize(ctx, sum, ref_of_type, target_iface);
+					Bounds::materialize_dyn(ctx, sum, ref_of_type, target_iface);
 				}
 				K::CastToIfaceRef {
 					ref_of_expr: e!(ref_of_expr),
@@ -1155,44 +1181,13 @@ impl<'a> Specialization<'a> {
 		let it = *ctx.get(id);
 
 		let new_id = match it.kind {
-			hir::ItemKind::Function { kind, expr } => {
-				let path = self.spec_path(ctx, sum, it.path, hir::SpecOrigin::Item(id));
-
-				let kind = self.sub_spec_type(ctx, sum, kind);
-
-				// Every crate emits its own private copy of an instance; one that fills only the
-				// type parameters still leaves the hidden spaces open.
-				let mut attr = it.attr;
-				attr.remove(hir::ItemAttr::Entry);
-				if HiddenSpace::hidden_of(ctx, id).is_none_or(|hidden| hidden == self.generic) {
-					attr.remove(hir::ItemAttr::Template);
+			hir::ItemKind::Function { .. } => {
+				let new_id = self.declare_fn(ctx, sum, id);
+				if ctx.cmap.open_fns.contains(&id) {
+					self.fill_later(ctx, id, new_id);
+				} else {
+					self.fill_fn(ctx, sum, id, new_id);
 				}
-
-				let new_id = hir::Item {
-					kind: hir::ItemKind::Function { kind, expr: None },
-					name: it.name,
-					path,
-					vis: hir::ItemVis::Private,
-					attr,
-				}
-				.push(ctx.cre);
-				ctx
-					.cmap
-					.cache_generic_item
-					.insert((id, self.args.to_vec()), new_id);
-
-				let expr = expr.map(|x| self.sub_spec_expr(ctx, sum, x));
-				if let hir::ItemKind::Function { expr: slot, .. } = &mut ctx.cre.get_mut(new_id).kind {
-					*slot = expr;
-				}
-
-				if let Some(mut table) = ctx.get_krate(id.cid()).locals(id).cloned() {
-					for var in &mut table.vars {
-						var.ty = self.sub_spec_type(ctx, sum, var.ty);
-					}
-					ctx.cre.set_locals(new_id, table);
-				}
-
 				return new_id;
 			}
 
@@ -1233,6 +1228,120 @@ impl<'a> Specialization<'a> {
 		{
 			ctx.cmap.cache_generic_item.insert(key, new_id);
 			new_id
+		}
+	}
+
+	/// The instance of the function `id`, still without its body.
+	fn declare_fn(&self, ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> hir::ItemId {
+		let it = *ctx.get(id);
+		let hir::ItemKind::Function { kind, .. } = it.kind else {
+			unreachable!()
+		};
+		let path = self.spec_path(ctx, sum, it.path, hir::SpecOrigin::Item(id));
+		let kind = self.sub_spec_type(ctx, sum, kind);
+
+		// Every crate emits its own private copy of an instance; one that fills only the type
+		// parameters still leaves the hidden spaces open.
+		let mut attr = it.attr;
+		attr.remove(hir::ItemAttr::Entry);
+		if HiddenSpace::hidden_of(ctx, id).is_none_or(|hidden| hidden == self.generic) {
+			attr.remove(hir::ItemAttr::Template);
+		}
+
+		let new_id = hir::Item {
+			kind: hir::ItemKind::Function { kind, expr: None },
+			name: it.name,
+			path,
+			vis: hir::ItemVis::Private,
+			attr,
+		}
+		.push(ctx.cre);
+		ctx
+			.cmap
+			.cache_generic_item
+			.insert((id, self.args.to_vec()), new_id);
+		new_id
+	}
+
+	fn fill_later(&self, ctx: &mut Ctx, template: hir::ItemId, inst: hir::ItemId) {
+		ctx.cmap.open_fns.insert(inst);
+		ctx.cmap.open_fn_insts.push(OpenFn {
+			template,
+			generic: self.generic,
+			args: self.args.to_vec(),
+			inst,
+		});
+	}
+
+	fn fill_fn(&self, ctx: &mut Ctx, sum: &mut Summary, template: hir::ItemId, inst: hir::ItemId) {
+		let hir::ItemKind::Function { expr, .. } = ctx.get(template).kind else {
+			unreachable!()
+		};
+		if ctx.cmap.fn_depth >= Self::MAX_FN_DEPTH {
+			let pos = ctx
+				.get_krate(template.cid())
+				.pos(template.to_any())
+				.unwrap_or(Span::BUILTIN);
+			let name = ctx.get(template).name.map_or("_", |name| ctx.sin.str(name));
+			sum.add(Message::error(
+				X_NEEDS_INSTANCES_WITHOUT_END.args(&[name]),
+				Label::new_pos(pos),
+			));
+			return;
+		}
+		ctx.cmap.fn_depth += 1;
+		ctx.cmap.open_fns.insert(inst);
+
+		let expr = expr.map(|x| self.sub_spec_expr(ctx, sum, x));
+		if let hir::ItemKind::Function { expr: slot, .. } = &mut ctx.cre.get_mut(inst).kind {
+			*slot = expr;
+		}
+		if let Some(mut table) = ctx.get_krate(template.cid()).locals(template).cloned() {
+			for var in &mut table.vars {
+				var.ty = self.sub_spec_type(ctx, sum, var.ty);
+			}
+			ctx.cre.set_locals(inst, table);
+		}
+		ctx.cmap.fn_depth -= 1;
+		Self::close_fn(ctx, sum, inst);
+	}
+
+	/// The function `template` has its body: its instances get theirs.
+	pub fn close_fn(ctx: &mut Ctx, sum: &mut Summary, template: hir::ItemId) {
+		ctx.cmap.open_fns.remove(&template);
+		while let Some(at) = ctx
+			.cmap
+			.open_fn_insts
+			.iter()
+			.position(|open| open.template == template)
+		{
+			let open = ctx.cmap.open_fn_insts.swap_remove(at);
+			let spec = Specialization {
+				generic: open.generic,
+				args: &open.args,
+			};
+			spec.fill_fn(ctx, sum, template, open.inst);
+		}
+	}
+
+	/// The instance of the function `item`, which gets its body from `close_fn` or, if `item` has
+	/// its own already, from `fill_declared`.
+	pub fn declare(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+		item: hir::ItemId,
+	) -> hir::ItemId {
+		let spec = Specialization { generic, args };
+		let inst = spec.declare_fn(ctx, sum, item);
+		spec.fill_later(ctx, item, inst);
+		inst
+	}
+
+	pub fn fill_declared(ctx: &mut Ctx, sum: &mut Summary, item: hir::ItemId) {
+		if !ctx.cmap.open_fns.contains(&item) {
+			Self::close_fn(ctx, sum, item);
 		}
 	}
 

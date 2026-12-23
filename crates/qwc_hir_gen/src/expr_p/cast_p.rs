@@ -135,7 +135,7 @@ pub fn low_cast(
 	// Choose
 	let ret: Option<(fn(_, _, _, _, _, _) -> _, hir::TypeId)> = match ctx.get(target).kind {
 		hir::TypeKind::Ref { kind: target, .. } => match ctx.get(target).kind {
-			hir::TypeKind::DynTrait(trait_ty) => Some((cast_to_iface_ref, trait_ty)),
+			hir::TypeKind::DynTrait(trait_ty, _) => Some((cast_to_iface_ref, trait_ty)),
 
 			_ => None,
 		},
@@ -161,6 +161,19 @@ pub fn low_cast(
 }
 
 
+fn cannot_cast(
+	ctx: &Ctx,
+	sum: &mut Summary,
+	pos: hir::Span,
+	from: hir::TypeId,
+	to: hir::TypeId,
+) -> Message {
+	Message::error(
+		CANNOT_CAST_X_TO_Y.args(&[&ctx.type_name(sum, from), &ctx.type_name(sum, to)]),
+		Label::new(pos, CANNOT_CAST),
+	)
+}
+
 fn cast_to_iface_ref(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
@@ -171,48 +184,50 @@ fn cast_to_iface_ref(
 ) -> Status<hir::ExprId> {
 	let expr_ty = ctx.cre.get(expr).ety;
 
-	// Choose
-	let expr_unwrap = match ctx.get(expr_ty).kind {
-		hir::TypeKind::Ref { kind: expr_ty, .. } => {
-			// Choose
-			match ctx.get(expr_ty).kind {
-				hir::TypeKind::Struct(..) | hir::TypeKind::ItemStruct { .. } => Some(expr_ty),
-
-				_ => None,
-			}
-		}
-
+	// Any value with a size may stand behind a `&dyn`
+	let (hir::TypeKind::Ref { kind, ism, .. }, hir::TypeKind::Ref { ism: want, .. }) =
+		(ctx.get(expr_ty).kind, ctx.get(target).kind)
+	else {
+		ret_err!(sum, cannot_cast(ctx, sum, it.pos, expr_ty, target));
+	};
+	let kind = ctx.resolve_infer(kind);
+	let default = match ctx.get(kind).kind {
+		hir::TypeKind::InferInt(..) => Some(ctx.prims.ty_i32),
+		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f64),
 		_ => None,
+	};
+	let expr_unwrap = match default {
+		Some(default) => {
+			TypeMatch::matches(ctx, sum, default, kind, it.pos, None)?;
+			default
+		}
+		None => kind,
+	};
+	let has_size = !matches!(
+		ctx.get(expr_unwrap).kind,
+		hir::TypeKind::Slice(_) | hir::TypeKind::Str | hir::TypeKind::DynTrait(..)
+	);
+	if !has_size || want && !ism {
+		ret_err!(sum, cannot_cast(ctx, sum, it.pos, expr_ty, target));
 	}
-	.status()
-	.map_err(|| {
-		send_err!(
-			sum,
-			Message::error(
-				CANNOT_CAST_X_TO_Y.args(&[&ctx.type_name(sum, expr_ty), &ctx.type_name(sum, target)]),
-				Label::new(it.pos, CANNOT_CAST),
-			)
-		)
-	})?;
-
 
 	if !crate::Bounds::implements(ctx, sum, expr_unwrap, target_unwrap) {
 		ret_err!(
 			sum,
 			Message::error(
 				X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-					"iface",
-					&ctx.type_name(sum, target),
-					&ctx.type_name(sum, expr_ty)
+					"trait",
+					&ctx.type_name(sum, target_unwrap),
+					&ctx.type_name(sum, expr_unwrap)
 				]),
 				Label::new_pos(it.pos),
 			)
 		);
 	}
-
+	crate::Bounds::check_dyn_types(ctx, sum, expr_unwrap, target, it.pos)?;
 
 	if crate::GenericImpl::generic_in(ctx, expr_unwrap).is_none() {
-		crate::Bounds::materialize(ctx, sum, expr_unwrap, target_unwrap);
+		crate::Bounds::materialize_dyn(ctx, sum, expr_unwrap, target_unwrap);
 	}
 
 

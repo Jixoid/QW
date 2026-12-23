@@ -513,8 +513,40 @@ fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 		| TypeKind::Ptr { kind, .. }
 		| TypeKind::Slice(kind)
 		| TypeKind::Range(kind)
-		| TypeKind::VScale(kind)
-		| TypeKind::DynTrait(kind) => param_in(cre, deps, kind),
+		| TypeKind::VScale(kind) => param_in(cre, deps, kind),
+		// Its `Self` is whatever stands behind it.
+		TypeKind::DynTrait(kind, types) => {
+			let of_self = |ty: TypeId| match krate_of(cre, deps, ty.cid()).get(ty).kind {
+				TypeKind::GenericSelfType => true,
+				TypeKind::Ref { kind, .. } => matches!(
+					krate_of(cre, deps, kind.cid()).get(kind).kind,
+					TypeKind::GenericSelfType
+				),
+				_ => false,
+			};
+			let args = krate_of(cre, deps, kind.cid())
+				.get(kind)
+				.path()
+				.and_then(|path| match *krate_of(cre, deps, path.cid()).get(path) {
+					hir::DefPath::Spec { args, .. } => Some(args),
+					_ => None,
+				});
+			args.is_some_and(|args| {
+				krate_of(cre, deps, args.cid())
+					.extra_any_get(args)
+					.any(|arg| match arg.kind() {
+						hir::id::NodeKind::Type => {
+							let ty = TypeId::from_any(arg);
+							!of_self(ty) && param_in(cre, deps, ty)
+						}
+						hir::id::NodeKind::Expr => param_in_expr(cre, deps, hir::ExprId::from_any(arg)),
+						_ => false,
+					})
+			}) || owner.extra_get(types).any(|id| match *owner.get(id) {
+				hir::Thing::NamedType(_, ty) => param_in(cre, deps, ty),
+				_ => false,
+			})
+		}
 		TypeKind::Array(kind, len) | TypeKind::Vector(kind, len) => {
 			param_in(cre, deps, kind) || param_in_expr(cre, deps, len)
 		}

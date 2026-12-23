@@ -3,5 +3,5 @@
 trait A { fun a(&self) -> i32; }
 struct S { v: i32; }
 impl S: A { fun a(&self) -> i32 { 1 } }
-impl S: A { fun a(&self) -> i32 { 2 } } //~ duplicate identifier
+impl S: A { fun a(&self) -> i32 { 2 } } //~ E00a7
 fun main() -> i32 { 0 }

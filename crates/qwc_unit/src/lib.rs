@@ -22,7 +22,7 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 
 struct UnitLoader {

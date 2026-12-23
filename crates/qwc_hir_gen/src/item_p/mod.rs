@@ -12,14 +12,16 @@ use qwc_diagnostic::{Label, Message, Status, StatusApi, Summary, msg::*, ret_err
 use qwc_ast::{self as ast, Attribute};
 use qwc_hir::{self as hir, ItemAttr, PushOkApi};
 
-use crate::{Ctx, ExprLow, HiddenSpace, TypeLow, ctx, FunCtx, expr_p::Coerce};
+use crate::{Ctx, ExprLow, HiddenSpace, Specialization, TypeLow, ctx, FunCtx, expr_p::Coerce};
 
+mod default_p;
 mod derive_p;
 mod impl_p;
 pub(crate) mod lang_p;
 mod ns_p;
 pub(crate) mod shader_p;
 
+pub use default_p::{DefaultBody, DefaultMethods};
 pub use derive_p::Derive;
 
 
@@ -38,6 +40,13 @@ impl ItemLow {
 		if let Some(&id) = ctx.cmap.cache_item.get(&id) {
 			return Status::Success(id);
 		}
+
+		// A use elsewhere may come first; the path is that of the scope it is written in.
+		let scope = ctx.cmap.item_scopes.get(&id).copied();
+		let path = scope
+			.and_then(|scope| ctx.scope_path(scope))
+			.unwrap_or(ctx.path);
+		let ctx = ctx!(path path -> ctx);
 
 		let src_it = ctx.src.get(id);
 		let it = src_it;
@@ -185,7 +194,11 @@ impl ItemLow {
 		});
 
 		let lscp = ctx.scp.get(&id.to_any()).unwrap_or(ctx.lscp);
+		let ast_kind = ctx.src.get(kind).kind;
 		let kind = TypeLow::low(ctx!(lscp, path -> ctx), sum, kind)?;
+		if let ast::TypeKind::Trait { fields, .. } = ast_kind {
+			DefaultMethods::declare(ctx!(lscp, path -> ctx), sum, id, fields, kind)?;
+		}
 
 		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
 
@@ -442,6 +455,7 @@ impl ItemLow {
 		}
 
 		if let Some(expr) = expr {
+			ctx.cmap.open_fns.insert(item_id);
 			let mut loc = qwc_resolve::LocalScopeManager::new(it.pos);
 
 			// Args
@@ -518,6 +532,7 @@ impl ItemLow {
 				expr: Some(expr_hir),
 				kind: hir_kind,
 			};
+			Specialization::close_fn(ctx, sum, item_id);
 		} else {
 			// Import function (no body)
 			ctx.cre.get_mut(item_id).vis = hir::ItemVis::Public(hir::SymVis::Import);
@@ -639,6 +654,9 @@ impl ItemLow {
 			attr,
 		}
 		.push(ctx.cre);
+		if expr.is_some() {
+			ctx.cmap.open_fns.insert(method_item);
+		}
 		ctx
 			.cre
 			.set_pos(method_item.to_any(), it.name.unwrap().into());
@@ -702,6 +720,7 @@ impl ItemLow {
 		{
 			*e = Some(expr_hir);
 		}
+		Specialization::close_fn(ctx, sum, method_item);
 
 		Status::Success(())
 	}

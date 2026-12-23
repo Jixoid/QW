@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, LangNs, PushOkApi, Span};
 use qwc_string_interner::Sid;
 
-use crate::{AtomicLow, Ctx, Derive, Infer, OpUse, TypeMatch, VariantLow};
+use crate::{Bounds, HiddenSpace, AtomicLow, Ctx, Derive, Infer, OpUse, TypeMatch, VariantLow};
 
 
 /// An operator on literal operands whose trait is checked once inference fixes their type.
@@ -696,6 +696,44 @@ impl LangOp {
 			lhs,
 			rhs,
 		}))
+	}
+
+	/// The call of the operator method `op_fun`, which `Infer::lookup_op` found.
+	pub fn call(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		(op_fun, op_ret): (hir::ExprId, hir::TypeId),
+		args: &[hir::ExprId],
+		pos: Span,
+	) -> Status<hir::ExprId> {
+		let (kind, ety) = match ctx.cre.get(op_fun).kind {
+			hir::ExprKind::TraitMethod {
+				self_ty, idx, held, ..
+			} if let hir::TypeKind::DynTrait(iface_ty, _) = ctx.get(self_ty).kind => {
+				let method = Bounds::dyn_methods(ctx, iface_ty)[idx as usize];
+				let call = hir::ExprKind::IfaceCall {
+					this: args[0],
+					iface_ty,
+					method_idx: idx,
+					fn_ty: Bounds::dyn_fun(ctx, sum, self_ty, method),
+					args: ctx.cre.extra(&args[1..]),
+					held,
+				};
+				(call, op_ret)
+			}
+			_ => {
+				let (callee, ety) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, args, pos)?;
+				let args = ctx.cre.extra(args);
+				(hir::ExprKind::Call { callee, args }, ety)
+			}
+		};
+		hir::Expr {
+			kind,
+			category: ExprCategory::RValue,
+			pos,
+			ety,
+		}
+		.push_ok(ctx.cre)
 	}
 
 	/// A call of a method bound to an operation, emitted inline; `None` for any other callee.

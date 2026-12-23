@@ -1,5 +1,4 @@
 //@ from: tests/ui/methods/method-ambig-two-traits-from-bounds.rs
-//@ known-bug: E0012 is reported as well
 
 trait A { fun foo(&self); }
 trait B { fun foo(&self); }

@@ -479,6 +479,8 @@ pub enum ExprKind {
 		iface_ty: TypeId,
 		method_idx: u32,
 		fn_ty: TypeId,
+		/// As `ItemAttr::ReturnsHeld`.
+		held: bool,
 	},
 	IfaceCall {
 		this: ExprId,
@@ -486,6 +488,7 @@ pub enum ExprKind {
 		method_idx: u32,
 		fn_ty: TypeId,
 		args: ExprRng,
+		held: bool,
 	},
 	/// A value of a variant type: case `case` with its payload.
 	VariantNew {

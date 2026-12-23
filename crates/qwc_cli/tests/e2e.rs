@@ -11101,3 +11101,640 @@ impl It { fun next(&uniq self) -> ?&uniq i32 { self.k += 1; if self.k > 3 { ret 
 		assert_eq!(env.compile_and_run(src), code, "{src}");
 	}
 }
+
+
+#[test]
+fn e2e_default_methods() {
+	let env = QwTestEnv::new("default_methods");
+	for (code, src) in [
+		(
+			33,
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun scratch(&self) -> i32 { self.purr() + 1 } fun purr(&self) -> i32 { self.meow() * 2 } }
+struct A { x: i32; }
+impl A: Cat { fun meow(&self) -> i32 { self.x } }
+struct B { x: i32; }
+impl B: Cat { fun meow(&self) -> i32 { self.x } fun purr(&self) -> i32 { 1 } }
+![entry] pub fun main() { let a = A { x: 15 }; let b = B { x: 5 }; exit(a.scratch() + b.scratch()); }
+"#,
+		),
+		(
+			14,
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun twice(&self) -> i32 { self.meow() + self.meow() } }
+generic<T> { struct W { v: T; n: i32; } impl W<T>: Cat { fun meow(&self) -> i32 { self.n } } }
+![entry] pub fun main() { let a = W::<i64> { v: 1, n: 3 }; let b = W::<bool> { v: true, n: 4 }; exit(a.twice() + b.twice()); }
+"#,
+		),
+		(
+			21,
+			r#"
+![C] fun exit(code: i32);
+trait It { type Out; fun next(&self) -> Out; fun again(&self) -> Out { let r: Out = self.next(); r } }
+struct A { x: i32; }
+impl A: It { type Out = i32; fun next(&self) -> i32 { self.x } }
+struct B { x: i64; }
+impl B: It { type Out = i64; fun next(&self) -> i64 { self.x } }
+![entry] pub fun main() { let a = A { x: 20 }; let b = B { x: 1 }; exit(a.again() + b.again() as i32); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun twice(&self) -> i32 { self.meow() * 2 } }
+impl i32: Cat { fun meow(&self) -> i32 { self.^ } }
+generic<T> reqs T: Cat { fun f(t: &T) -> i32 { t.twice() } }
+![entry] pub fun main() { let x = 4; exit(f::<i32>(x.&)); }
+"#,
+		),
+		(
+			8,
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun twice(&self) -> i32 { self.meow() * 2 } fun meow(&self) -> i32; }
+struct A { x: i32; }
+impl A: Cat { fun meow(&self) -> i32 { self.x } }
+![entry] pub fun main() { let x = A { x: 4 }; let d = x.& as &dyn Cat; exit(d.twice()); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun new() -> Self; fun val(&self) -> i32; fun two() -> i32 { let a = Self::new(); let b = Self::new(); a.val() + b.val() } }
+struct A { x: i32; }
+impl A: Cat { fun new() -> Self { A { x: 3 } } fun val(&self) -> i32 { self.x } }
+![entry] pub fun main() { exit(A::two()); }
+"#,
+		),
+		(
+			13,
+			r#"
+![C] fun exit(code: i32);
+trait Named { fun id(&self) -> i32; }
+trait Cat: Named { fun show(&self) -> i32 { self.id() + 10 } }
+struct A { x: i32; }
+impl A: Named { fun id(&self) -> i32 { self.x } }
+impl A: Cat {}
+![entry] pub fun main() { let a = A { x: 3 }; exit(a.show()); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait C { fun add(&uniq self, n: i32); fun inc(&uniq self) { self.add(1); self.add(1); } }
+struct A { x: i32; }
+impl A: C { fun add(&uniq self, n: i32) { self.x += n; } }
+![entry] pub fun main() { var a = A { x: 3 }; a.inc(); exit(a.x); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+fun helper(n: i32) -> i32 { let a = A { x: n }; a.twice() + 1 }
+trait T1 { fun v(&self) -> i32; fun twice(&self) -> i32 { self.v() * 2 } fun h(&self) -> i32 { helper(self.v()) } }
+struct A { x: i32; }
+impl A: T1 { fun v(&self) -> i32 { self.x } }
+![entry] pub fun main() { let a = A { x: 3 }; exit(a.h()); }
+"#,
+		),
+		(
+			18,
+			r#"
+![C] fun exit(code: i32);
+generic<T> reqs T: T1 { fun g(t: &T) -> i32 { t.twice() + 1 } }
+trait T1 { fun v(&self) -> i32; fun twice(&self) -> i32 { self.v() * 2 } fun h(&self) -> i32 { g::<Self>(self) } }
+struct A { x: i32; }
+impl A: T1 { fun v(&self) -> i32 { self.x } }
+impl i32: T1 { fun v(&self) -> i32 { self.^ } fun twice(&self) -> i32 { 10 } }
+![entry] pub fun main() { let a = A { x: 3 }; let b = 5; exit(a.h() + b.h()); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0014",
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun twice(&self) -> i32 { self.meow() * 2 } }
+impl i32: Cat {}
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun twice(&self) -> i32 { true } }
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E0012",
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun meow(&self) -> i32; fun twice(&self) -> i32 { self.x } }
+struct A { x: i32; }
+impl A: Cat { fun meow(&self) -> i32 { self.x } }
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E0071",
+			r#"
+![C] fun exit(code: i32);
+trait Cat { fun eat(self) -> i32; fun twice(self) -> i32 { self.eat(); self.eat() } }
+![entry] pub fun main() {}
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_default_methods_of_generic_traits() {
+	let env = QwTestEnv::new("default_methods_of_generic_traits");
+	for (code, src) in [
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { trait Conv { fun conv(&self) -> T; fun pick(&self, other: T, first: bool) -> T { if first { self.conv() } else { other } } } }
+struct A { x: i32; }
+impl A: Conv<i32> { fun conv(&self) -> i32 { self.x } }
+generic<U> { struct P { v: U; } }
+![entry] pub fun main() { let a = A { x: 5 }; exit(a.pick(100, true) + a.pick(7, false)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+generic<T> reqs T: Add(self, T) -> T { trait Sum { fun a(&self) -> T; fun b(&self) -> T; fun sum(&self) -> T { self.a() + self.b() } } }
+struct A { x: i32; }
+impl A: Sum<i32> { fun a(&self) -> i32 { self.x } fun b(&self) -> i32 { 2 } }
+![entry] pub fun main() { let a = A { x: 7 }; exit(a.sum()); }
+"#,
+		),
+		(
+			24,
+			r#"
+![C] fun exit(code: i32);
+generic<N: usize> { trait Arr { fun get(&self) -> i32; fun times(&self) -> i32 { self.get() * (N as i32) } } }
+struct A { x: i32; }
+impl A: Arr<8> { fun get(&self) -> i32 { self.x } }
+![entry] pub fun main() { let a = A { x: 3 }; exit(a.times()); }
+"#,
+		),
+		(
+			60,
+			r#"
+![C] fun exit(code: i32);
+use core::option::*;
+generic<T> { trait Src { type E; fun get(&self) -> ?T; fun wrap(&self, e: E) -> E; fun or(&self, d: T) -> T { match self.get() { Some(v) => v, None => d } } fun e2(&self, e: E) -> E { self.wrap(self.wrap(e)) } } }
+generic<T> reqs T: core::marker::Copy { struct B { v: T; ok: bool; } impl B<T>: Src<T> { type E = i64; fun get(&self) -> ?T { if self.ok { Option::<T>::Some(self.v) } else { Option::<T>::None } } fun wrap(&self, e: i64) -> i64 { e + 1 } } }
+![entry] pub fun main() { let a = B::<i32> { v: 40, ok: true }; let b = B::<u8> { v: 1, ok: false }; exit(a.or(1) + b.or(16) as i32 + b.e2(2) as i32); }
+"#,
+		),
+		(
+			4,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { trait Src { type E; fun wrap(&self, e: E) -> E; fun e2(&self, e: E) -> E { self.wrap(self.wrap(e)) } } }
+generic<T> { struct B { v: T; } impl B<T>: Src<T> { type E = i64; fun wrap(&self, e: i64) -> i64 { e + 1 } } }
+![entry] pub fun main() { let b = B::<u8> { v: 1 }; exit(b.e2(2) as i32); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+
+#[test]
+fn e2e_generic_methods_calling_themselves() {
+	let env = QwTestEnv::new("generic_methods_calling_themselves");
+	let src = r#"
+![C] fun exit(code: i32);
+generic<T> {
+	struct V { x: T; }
+	impl V<T> {
+		fun m(&self, n: i32) -> i32 { if n == 0 { ret 7; } let o = V::<i32> { x: 1 }; o.m(n - 1) }
+	}
+}
+![entry] pub fun main() { let v = V::<i64> { x: 1 }; exit(v.m(3)); }
+"#;
+	assert_eq!(env.compile_and_run(src), 7);
+	let src = r#"
+![C] fun exit(code: i32);
+generic<T> { struct V { x: ^T; n: i32; } impl V<T> { fun m(&self) -> i32 { let o = V::<V<T>> { x: unsafe { self as ^V<T> }, n: 0 }; o.m() } } }
+![entry] pub fun main() { let x = 1; let v = V::<i32> { x: unsafe { x.& as ^i32 }, n: 1 }; exit(v.m()); }
+"#;
+	env.check_err(src, "E00a5");
+}
+
+
+#[test]
+fn e2e_dyn_supertraits() {
+	let env = QwTestEnv::new("dyn_supertraits");
+	for (code, src) in [
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+trait T1 { fun g(&self) -> i32; } impl i32: T1 { fun g(&self) -> i32 { self.^ } }
+![entry] pub fun main() { let a = 7; exit((a.& as &dyn T1).g()); }
+"#,
+		),
+		(
+			50,
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; fun a2(&self) -> i32 { self.a() * 2 } }
+trait B { fun b(&uniq self, n: i32); }
+trait C: A, B { fun c(&self) -> i32; }
+trait D: C { fun d(&self) -> i32; }
+struct S { x: i32; pad: i64; }
+impl S: A { fun a(&self) -> i32 { self.x } }
+impl S: B { fun b(&uniq self, n: i32) { self.x += n; } }
+impl S: C { fun c(&self) -> i32 { 10 } }
+impl S: D { fun d(&self) -> i32 { 20 } }
+fun f(o: &uniq dyn D) -> i32 { o.b(3); o.a() + o.a2() + o.c() + o.d() - 1 }
+![entry] pub fun main() { var s = S { x: 4, pad: 1 }; let r = f(s.&uniq as &uniq dyn D); exit(r); }
+"#,
+		),
+		(
+			12,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { trait Get { fun get(&self) -> T; } trait Both: Get<T> { fun two(&self) -> T; } }
+generic<T> reqs T: core::marker::Copy { struct W { v: T; } impl W<T>: Get<T> { fun get(&self) -> T { self.v } } impl W<T>: Both<T> { fun two(&self) -> T { self.v } } }
+fun f(o: &dyn Both<i32>) -> i32 { o.get() + o.two() }
+![entry] pub fun main() { let w = W::<i32> { v: 6 }; exit(f(w.& as &dyn Both<i32>)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+trait It { fun get(&self) -> i32; }
+impl u8: It { fun get(&self) -> i32 { 4 } } impl (i32, i32): It { fun get(&self) -> i32 { self.0 + self.1 } }
+fun g(d: &dyn It) -> i32 { d.get() }
+generic<T> reqs T: It { fun f(t: &T) -> i32 { g(t as &dyn It) } }
+![entry] pub fun main() { let a: u8 = 1; let b = (2, 3); exit(f::<u8>(a.&) + f::<(i32, i32)>(b.&)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E0021",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; } trait B { fun a(&self) -> i32; } trait C: A, B { fun c(&self) -> i32; }
+fun f(o: &dyn C) -> i32 { o.a() }
+![entry] pub fun main() { }
+"#,
+		),
+		(
+			"E0085",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a() -> i32; } trait C: A { fun c(&self) -> i32; }
+fun f(o: &dyn C) -> i32 { o.c() }
+![entry] pub fun main() { }
+"#,
+		),
+		(
+			"E0085",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self, o: &Self) -> i32; }
+fun f(o: &dyn A) -> i32 { 1 }
+![entry] pub fun main() { }
+"#,
+		),
+		(
+			"E0017",
+			r#"
+![C] fun exit(code: i32);
+trait It { fun get(&uniq self) -> i32; }
+struct A { x: i32; } impl A: It { fun get(&uniq self) -> i32 { self.x += 1; self.x } }
+![entry] pub fun main() { let a = A { x: 7 }; let d = a.& as &uniq dyn It; exit(d.get()); }
+"#,
+		),
+		(
+			"E0016",
+			r#"
+![C] fun exit(code: i32);
+trait It { fun get(&self) -> i32; }
+![entry] pub fun main() { let a = 7; let d = a.& as &dyn It; }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_dyn_associated_types() {
+	let env = QwTestEnv::new("dyn_associated_types");
+	for (code, src) in [
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+trait It { type Out; fun get(&self) -> Out; }
+struct A { x: i32; } impl A: It { type Out = i32; fun get(&self) -> i32 { self.x } }
+![entry] pub fun main() { let a = A { x: 7 }; let d = a.& as &dyn It(&self) -> i32; exit(d.get()); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct A { x: i32; } impl A: Add(&self, i32) -> i32 { type Output = i32; fun add(&self, o: i32) -> i32 { self.x + o } }
+![entry] pub fun main() { let a = A { x: 6 }; let d = a.& as &dyn Add(&self, i32) -> i32; exit(d.add(1)); }
+"#,
+		),
+		(
+			7,
+			r#"
+![C] fun exit(code: i32);
+use core::ops::*;
+struct A { x: i32; } impl A: Add(&self, i32) -> i32 { type Output = i32; fun add(&self, o: i32) -> i32 { self.x + o } }
+fun f(d: &dyn Add(&self, i32) -> i32) -> i32 { d + 1 }
+![entry] pub fun main() { let a = A { x: 6 }; exit(f(a.& as &dyn Add(&self, i32) -> i32)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+struct Up { n: i32; }
+impl Up: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if self.n >= 3 { ret Option::<i32>::None; } self.n += 1; Option::<i32>::Some(self.n) } }
+fun sum(it: &uniq dyn Iterator(&uniq self) -> ?i32) -> i32 { var s = 0; loop { match it.next() { Some(v) => { s += v; }, None => { break; } } } s }
+![entry] pub fun main() { var u = Up { n: 0 }; exit(sum(u.&uniq as &uniq dyn Iterator(&uniq self) -> ?i32)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+struct Up { n: i32; }
+impl Up: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if self.n >= 3 { ret Option::<i32>::None; } self.n += 1; Option::<i32>::Some(self.n) } }
+fun sum(it: &uniq dyn Iterator(&uniq self) -> ?i32) -> i32 { var s = 0; for x in it { s += x; } s }
+![entry] pub fun main() { var u = Up { n: 0 }; exit(sum(u.&uniq as &uniq dyn Iterator(&uniq self) -> ?i32)); }
+"#,
+		),
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+struct Up { n: i32; }
+impl Up: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if self.n >= 3 { ret Option::<i32>::None; } self.n += 1; Option::<i32>::Some(self.n) } }
+generic<I> reqs I: Iterator(&uniq self) -> ?i32 { fun sum(it: &uniq I) -> i32 { var s = 0; loop { match it.next() { Some(v) => { s += v; }, None => { break; } } } s } }
+![entry] pub fun main() { var u = Up { n: 0 }; exit(sum::<Up>(u.&uniq)); }
+"#,
+		),
+		(
+			5,
+			r#"
+![C] fun exit(code: i32);
+trait It { type Out; fun get(&self, k: Out) -> Out; }
+struct A { x: i32; } impl A: It { type Out = i32; fun get(&self, k: i32) -> i32 { self.x + k } }
+![entry] pub fun main() { let a = A { x: 3 }; let d = a.& as &dyn It(&self, i32) -> i32; exit(d.get(2)); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E00a6",
+			r#"
+![C] fun exit(code: i32);
+trait It { type Out; fun get(&self) -> Out; }
+struct A { x: i32; } impl A: It { type Out = i32; fun get(&self) -> i32 { self.x } }
+![entry] pub fun main() { let a = A { x: 7 }; let d = a.& as &dyn It; exit(d.get()); }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+trait It { type Out; fun get(&self) -> Out; }
+struct A { x: i32; } impl A: It { type Out = i32; fun get(&self) -> i32 { self.x } }
+![entry] pub fun main() { let a = A { x: 7 }; let d = a.& as &dyn It(&self) -> i64; }
+"#,
+		),
+		(
+			"E000c",
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+generic<I> reqs I: Iterator(&uniq self) -> ?i32 { fun sum(it: &uniq I) -> i32 { 1 } }
+![entry] pub fun main() { var u = (0 as i64)..(3 as i64); exit(sum::<core::iter::Range<i64>>(u.&uniq)); }
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_overlapping_impls() {
+	let env = QwTestEnv::new("overlapping_impls");
+	for (code, src) in [
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; } trait B {}
+struct S { v: i32; }
+generic<T> reqs T: B { impl T: A { fun a(&self) -> i32 { 1 } } }
+impl i32: B {}
+impl S: A { fun a(&self) -> i32 { 2 } }
+![entry] pub fun main() { let s = S { v: 1 }; let i = 1; exit(s.a() + i.a()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; }
+generic<T> { struct V { v: T; } }
+impl V<i64>: A { fun a(&self) -> i32 { 1 } }
+impl V<i32>: A { fun a(&self) -> i32 { 2 } }
+![entry] pub fun main() { let a = V::<i32> { v: 1 }; let b = V::<i64> { v: 1 }; exit(a.a() + b.a()); }
+"#,
+		),
+		(
+			3,
+			r#"
+![C] fun exit(code: i32);
+generic<T> { trait From { fun from(&self) -> T; } }
+struct S { v: i32; }
+impl S: From<i32> { fun from(&self) -> i32 { 1 } }
+impl S: From<i64> { fun from(&self) -> i64 { 2 } }
+![entry] pub fun main() { exit(3); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+	for (code, src) in [
+		(
+			"E00a7",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; }
+struct S { v: i32; }
+generic<T> { impl T: A { fun a(&self) -> i32 { 1 } } }
+impl S: A { fun a(&self) -> i32 { 2 } }
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E00a7",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; } trait B {}
+struct S { v: i32; }
+generic<T> reqs T: B { impl T: A { fun a(&self) -> i32 { 1 } } }
+impl S: B {}
+impl S: A { fun a(&self) -> i32 { 2 } }
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E00a7",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; }
+generic<T> { struct V { v: T; } impl V<T>: A { fun a(&self) -> i32 { 1 } } }
+impl V<i32>: A { fun a(&self) -> i32 { 2 } }
+![entry] pub fun main() {}
+"#,
+		),
+		(
+			"E00a7",
+			r#"
+![C] fun exit(code: i32);
+trait A { fun a(&self) -> i32; } trait B {} trait C {}
+generic<T> reqs T: B { impl T: A { fun a(&self) -> i32 { 1 } } }
+generic<T> reqs T: C { impl T: A { fun a(&self) -> i32 { 1 } } }
+![entry] pub fun main() {}
+"#,
+		),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+
+#[test]
+fn e2e_for_over_borrowed_iterator() {
+	let env = QwTestEnv::new("for_over_borrowed_iterator");
+	for (code, src) in [
+		(
+			6,
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+struct Up { n: i32; }
+impl Up: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if self.n >= 3 { ret Option::<i32>::None; } self.n += 1; Option::<i32>::Some(self.n) } }
+fun sum(it: &uniq Up) -> i32 { var s = 0; for x in it { s += x; } s }
+![entry] pub fun main() { var u = Up { n: 0 }; exit(sum(u.&uniq)); }
+"#,
+		),
+		(
+			9,
+			r#"
+![C] fun exit(code: i32);
+use core::iter::*; use core::option::*;
+struct Up { n: i32; }
+impl Up: Iterator { type Item = i32; fun next(&uniq self) -> ?i32 { if self.n >= 5 { ret Option::<i32>::None; } self.n += 1; Option::<i32>::Some(self.n) } }
+![entry] pub fun main() { var u = Up { n: 0 }; var s = 0; for x in u.&uniq { if x == 2 { break; } s += x; } for x in u.&uniq { if x == 3 { s += x; } if x == 5 { s += x; } } exit(s); }
+"#,
+		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+/// Default methods and method tables of the traits of another crate.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_traits_of_another_crate() {
+	let env = QwTestEnv::new("traits_of_another_crate");
+	let lib = r#"
+pub trait Shape { fun area(&self) -> i32; fun twice(&self) -> i32 { half(self.area()) * 4 } }
+fun half(n: i32) -> i32 { n / 2 }
+pub trait Named: Shape { fun id(&self) -> i32; }
+generic<T> { pub trait Get { type Key; fun get(&self, k: Key) -> T; fun either(&self, k: Key, a: bool, d: T) -> T { if a { self.get(k) } else { d } } } }
+pub struct Square { pub a: i32; }
+impl Square: Shape { fun area(&self) -> i32 { self.a * self.a } }
+impl Square: Named { fun id(&self) -> i32 { 1 } }
+pub fun show(n: &dyn Named) -> i32 { n.twice() + n.id() }
+"#;
+	let app = r#"
+use lib::*;
+![C] fun exit(code: i32);
+struct Room { a: i32; }
+impl Room: Shape { fun area(&self) -> i32 { self.a } }
+impl Room: Named { fun id(&self) -> i32 { 2 } }
+impl Room: Get<i64> { type Key = u8; fun get(&self, k: u8) -> i64 { k as i64 } }
+![entry] pub fun main() {
+	let (r, s) = (Room { a: 4 }, Square { a: 2 });
+	if r.twice() != 8 { exit(1); }
+	if show(r.& as &dyn Named) != 10 { exit(2); }
+	if show(s.& as &dyn Named) != 9 { exit(3); }
+	if r.either(7, true, 1) + r.either(7, false, 1) != 8 { exit(4); }
+	exit(42);
+}
+"#;
+	assert_eq!(env.run_with_lib(lib, app), 42);
+}
+
+/// A generic of a library uses what the library keeps to itself, and items of the same name in two
+/// modules stay apart also when a use comes before them.
+#[test]
+#[cfg(target_os = "linux")]
+fn e2e_private_items_behind_generics() {
+	let env = QwTestEnv::new("private_items_behind_generics");
+	let lib = r#"
+fun half(n: i32) -> i32 { n / 2 }
+let K: i32 = 5;
+var G: i32 = 7;
+pub mod m1 { pub fun f() -> i32 { 1 } }
+pub mod m2 { pub fun f() -> i32 { 2 } }
+fun early() -> i32 { m1::f() + m2::f() }
+struct Hid { x: i32; }
+impl Hid { fun mk(x: i32) -> Hid { Hid { x: x } } fun get(&self) -> i32 { self.x } }
+generic<T> { pub fun g(x: T, n: i32) -> i32 { let h = Hid::mk(1); half(n) + K + h.get() + unsafe { G } } }
+"#;
+	let app = r#"
+use lib::*;
+![C] fun exit(code: i32);
+![entry] pub fun main() { exit(g::<i32>(1, 8) + m2::f() * 10 + m1::f()); }
+"#;
+	assert_eq!(env.run_with_lib(lib, app), 38);
+}

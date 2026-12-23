@@ -25,7 +25,7 @@ use super::{
 	operator_p,
 	variant_p::VariantLow,
 };
-use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, OpUse, TypeMatch};
+use crate::{LangOp, Ctx, ExprLow, FunCtx, HiddenSpace, Infer, LoopCtx, OpUse, TypeMatch};
 
 
 // Loop
@@ -246,14 +246,7 @@ fn into_iter(
 	}
 
 	let this = operator_p::op_self(ctx, sum, fun, iter, pos)?;
-	let (callee, ety) = HiddenSpace::op_call(ctx, sum, fun, ret, &[this], pos)?;
-	let args = ctx.cre.extra(&[this]);
-	Success(MatchLow::expr(
-		ctx,
-		hir::ExprKind::Call { callee, args },
-		pos,
-		ety,
-	))
+	LangOp::call(ctx, sum, (fun, ret), &[this], pos)
 }
 
 /// `for pattern in iter { body } else { elsb }`, lowered to
@@ -310,10 +303,23 @@ pub fn low_for(
 				)
 			)
 		})?;
-	let self_ty = HiddenSpace::ref_ty(ctx, place, iter_ty, true);
+	// Each `next` borrows the iterator itself again, also when only a reference to it is walked.
+	let (place, place_ty) = match ctx.get(iter_ty).kind {
+		hir::TypeKind::Ref { kind, ism, .. } => {
+			let target = hir::Expr {
+				kind: hir::ExprKind::Deref(place, false),
+				category: ExprCategory::lvalue(ism),
+				pos,
+				ety: kind,
+			};
+			(target.push(ctx.cre), kind)
+		}
+		_ => (place, iter_ty),
+	};
+	let self_ty = HiddenSpace::ref_ty(ctx, place, place_ty, true);
 	let self_ref = MatchLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
-	let (next_fun, next_ret) = HiddenSpace::op_call(ctx, sum, next_fun, next_ret, &[self_ref], pos)?;
-	let next_ret = ctx.resolve_infer(next_ret);
+	let call = LangOp::call(ctx, sum, (next_fun, next_ret), &[self_ref], pos)?;
+	let next_ret = ctx.resolve_infer(ctx.cre.get(call).ety);
 	let (Some(item_ty), Some(some)) = (
 		VariantLow::option_inner(ctx, next_ret),
 		VariantLow::case_of(ctx, next_ret, LangKey::CaseSome),
@@ -327,16 +333,6 @@ pub fn low_for(
 			)
 		);
 	};
-	let args = ctx.cre.extra(&[self_ref]);
-	let call = MatchLow::expr(
-		ctx,
-		hir::ExprKind::Call {
-			callee: next_fun,
-			args,
-		},
-		pos,
-		next_ret,
-	);
 	let next_local = ctx.loc.insert_hidden(ctx.sin.sid_core(), next_ret, pos);
 	let init_next = MatchLow::expr(
 		ctx,

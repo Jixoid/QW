@@ -153,10 +153,14 @@ pub enum TypeKind {
 		methods: ThingRng, /* NamedType => fun name: type */
 		types: ThingRng,   /* Name | NamedType => using (= type)?; */
 		reqs: TypeRng,
+		/// A generic over `Self` and the parameters of the trait, with the methods that have a
+		/// default body; an impl without one of them gets an instance.
+		defaults: Option<ItemId>,
 		path: DefPathId,
 	},
 	/// Dynamic trait object (`dyn Trait`, used behind `&dyn Trait` / `&uniq dyn Trait`).
-	DynTrait(TypeId),
+	/// The list has the associated types it fixes, `dyn Next(&self) -> i32`.
+	DynTrait(TypeId, ThingRng /* NamedType */),
 
 	TraitFrom {
 		trait_ty: TypeId,
@@ -193,6 +197,44 @@ pub enum TypeKind {
 }
 
 
+/// A method that can be called through `&dyn Trait`.
+#[derive(Debug, Copy, Clone)]
+pub struct DynMethod {
+	/// The trait that declares it: the one after `dyn` or one that it requires.
+	pub trait_ty: TypeId,
+	pub name: Sid,
+	pub fun: TypeId,
+}
+
+impl DynMethod {
+	/// The methods of `dyn trait_ty` in the order of its method table: its own, then those of
+	/// each trait it requires.
+	pub fn all<'a>(
+		krate: &dyn Fn(crate::CID) -> &'a crate::Krate,
+		trait_ty: TypeId,
+	) -> Vec<DynMethod> {
+		let owner = krate(trait_ty.cid());
+		let TypeKind::ItemTrait { methods, reqs, .. } = owner.get(trait_ty).kind else {
+			return vec![];
+		};
+		let mut all: Vec<_> = krate(methods.cid())
+			.extra_get(methods)
+			.filter_map(|id| match *krate(id.cid()).get(id) {
+				crate::Thing::NamedType(name, fun) => Some(DynMethod {
+					trait_ty,
+					name,
+					fun,
+				}),
+				_ => None,
+			})
+			.collect();
+		for req in krate(reqs.cid()).extra_get(reqs) {
+			all.extend(Self::all(krate, req));
+		}
+		all
+	}
+}
+
 impl TypeKind {
 	pub fn path(&self) -> Option<DefPathId> {
 		match *self {
@@ -214,11 +256,13 @@ impl TypeKind {
 				methods,
 				types,
 				reqs,
+				defaults,
 				..
 			} => TypeKind::ItemTrait {
 				methods,
 				types,
 				reqs,
+				defaults,
 				path: new,
 			},
 			TypeKind::ItemEnum { repr, values, .. } => TypeKind::ItemEnum {

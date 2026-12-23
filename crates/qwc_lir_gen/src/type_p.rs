@@ -89,13 +89,8 @@ impl TypeLow {
 			Tuple(rng) => Self::low_tuple(ctx, sum, rng, id.cid())?,
 			ItemTuple { fields: rng, .. } => Self::low_tuple(ctx, sum, rng, id.cid())?,
 
-			ItemTrait { methods: rng, .. } => Self::low_iface(ctx, sum, rng)?,
-			DynTrait(trait_ty) => {
-				let hir::TypeKind::ItemTrait { methods: rng, .. } = ctx.get(trait_ty).kind else {
-					unreachable!()
-				};
-				Self::low_iface(ctx, sum, rng)?
-			}
+			ItemTrait { .. } => Self::low_iface(ctx, sum, id)?,
+			DynTrait(trait_ty, _) => Self::low_iface(ctx, sum, trait_ty)?,
 
 			TraitFrom { hidden, .. } => Self::low_trait_from(ctx, sum, hidden)?,
 
@@ -450,10 +445,10 @@ impl TypeLow {
 		.push_ok(ctx.cre)
 	}
 
-	fn low_iface(ctx: &mut Ctx, sum: &mut Summary, rng: hir::ThingRng) -> Status<mir::TypeId> {
+	fn low_iface(ctx: &mut Ctx, sum: &mut Summary, trait_ty: hir::TypeId) -> Status<mir::TypeId> {
 		let arch_int_ty = ctx.tin.ty_arch_int();
 		let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-		let count = rng.count() as usize;
+		let count = hir::DynMethod::all(&|cid| ctx.get_krate(cid), trait_ty).len();
 		let mut fields = Vec::with_capacity(3 + count);
 		fields.push(arch_int_ty);
 		fields.push(arch_int_ty);

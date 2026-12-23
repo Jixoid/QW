@@ -122,8 +122,14 @@ pub struct CacheMap {
 	/// The instances of a template that was open when they were made; they get their parts once it
 	/// has its own.
 	pub(crate) open_insts: Vec<crate::OpenInst>,
+	/// The functions whose body is being lowered or not lowered yet, and their instances.
+	pub(crate) open_fns: FxHashSet<hir::ItemId>,
+	pub(crate) open_fn_insts: Vec<crate::OpenFn>,
+	/// The default methods of the traits whose body is not lowered yet.
+	pub(crate) default_bodies: Vec<crate::DefaultBody>,
 	/// How many instances are being made inside each other.
 	pub(crate) spec_depth: u32,
+	pub(crate) fn_depth: u32,
 
 	pub(crate) unsafe_level: usize,
 	pub(crate) relaxed_level: usize,
@@ -168,6 +174,8 @@ pub struct CacheMap {
 	/// once all its items are lowered.
 	pub(crate) generic_items: FxHashMap<hir::ItemId, hir::ItemId>,
 	pub(crate) generic_types: FxHashMap<hir::TypeId, hir::ItemId>,
+	/// The crate, module or generic block each item is written in.
+	pub(crate) item_scopes: FxHashMap<ast::ItemId, ast::AnyId>,
 	/// The generic block each item written in one belongs to.
 	pub(crate) generic_blocks: FxHashMap<ast::ItemId, ast::ItemId>,
 	/// The scope each impl is declared in; an impl lowered from a lookup elsewhere takes it.
@@ -560,7 +568,20 @@ impl<'ast, 'hir, 'loc, 'imod> Ctx<'ast, 'hir, 'loc, 'imod> {
 
 			// Trait
 			hir::TypeKind::ItemTrait { path, .. } => self.nominal_name(sum, path),
-			hir::TypeKind::DynTrait(inner) => format!("dyn {}", self.type_name(sum, inner)),
+			hir::TypeKind::DynTrait(inner, types) => {
+				let types = self
+					.extra_get(types)
+					.filter_map(|id| match *self.get(id) {
+						hir::Thing::NamedType(name, ty) => Some(format!(
+							" ({} = {})",
+							self.sin.str(name),
+							self.type_name(sum, ty)
+						)),
+						_ => None,
+					})
+					.collect::<String>();
+				format!("dyn {}{types}", self.type_name(sum, inner))
+			}
 
 			hir::TypeKind::TraitFrom { trait_ty, hidden } => format!(
 				"{} $({})",
@@ -730,6 +751,10 @@ impl<'ast, 'imod> HGen {
 			seen_in: FxHashMap::default(),
 			open_types: FxHashMap::default(),
 			open_insts: vec![],
+			open_fns: FxHashSet::default(),
+			open_fn_insts: vec![],
+			default_bodies: vec![],
+			fn_depth: 0,
 			spec_depth: 0,
 			unsafe_level: 0,
 			relaxed_level: 0,
@@ -755,6 +780,7 @@ impl<'ast, 'imod> HGen {
 			generic_headers: FxHashMap::default(),
 			generic_items: FxHashMap::default(),
 			generic_types: FxHashMap::default(),
+			item_scopes: FxHashMap::default(),
 			generic_blocks: FxHashMap::default(),
 			impl_containers: FxHashMap::default(),
 			scope_paths: FxHashMap::default(),
@@ -803,8 +829,8 @@ impl<'ast, 'imod> HGen {
 		};
 
 		// Start
-		if let Success(Some(root)) = ItemLow::low(
-			&mut Ctx {
+		{
+			let ctx = &mut Ctx {
 				cre: &mut cre,
 				tin: &mut tin,
 				cmap: &mut cmap,
@@ -820,14 +846,16 @@ impl<'ast, 'imod> HGen {
 				loc: &mut loc,
 				path: root_path,
 				dialect,
-			},
-			&mut sum,
-			root,
-		) {
-			cre.set_root(root);
+			};
+			crate::DefaultMethods::low_bodies(ctx, &mut sum);
+			if let Success(Some(root)) = ItemLow::low(ctx, &mut sum, root) {
+				ctx.cre.set_root(root);
+			}
+			crate::DefaultMethods::low_bodies(ctx, &mut sum);
 		}
 
 		Self::reexports(&mut cre, &cmap, scp);
+		cre.mark_reached();
 
 		crate::infer_lit::zonk_krate(
 			&mut cre,
@@ -871,6 +899,7 @@ impl<'ast, 'imod> HGen {
 		}
 		crate::LangOp::check_literals(ctx, &mut sum);
 		crate::Bounds::check_reqs(ctx, &mut sum);
+		crate::Bounds::check_overlaps(ctx, &mut sum);
 		crate::Bounds::check_markers(ctx, &mut sum);
 
 		crate::dialect_p::DialectCheck {
@@ -976,8 +1005,9 @@ impl<'ast, 'imod> HGen {
 	) -> Result<FxHashMap<hir::TypeId, TypeMethods>, ()> {
 		let mut type_impls: FxHashMap<hir::TypeId, TypeMethods> = FxHashMap::default();
 
-		if let ast::ItemKind::Krate(rng) = ctx.src.get(ctx.src.root().unwrap()).kind {
-			TypeLow::note_generic_blocks(ctx, rng, None);
+		let root = ctx.src.root().unwrap();
+		if let ast::ItemKind::Krate(rng) = ctx.src.get(root).kind {
+			TypeLow::note_generic_blocks(ctx, rng, root.to_any(), None);
 			ItemLow::traits_first(ctx, sum, rng);
 		}
 
@@ -1019,13 +1049,20 @@ impl<'ast, 'imod> HGen {
 			};
 
 
+			let defaults = trait_ty.map_or(vec![], |ty| crate::DefaultMethods::names(ctx, ty));
+
 			// Reg
 			let reg = |tyfuns: &mut TypeMethods| -> Result<(), Message> {
 				if let Some(trait_ty) = trait_ty
 					&& tyfuns.traits.insert(trait_ty, item).is_some()
 				{
+					let scratch = &mut Summary::new();
+					let names = [
+						&ctx.type_name(scratch, trait_ty)[..],
+						&ctx.type_name(scratch, type_ty),
+					];
 					return Err(Message::error(
-						DUPLICATE_IDENTIFIER,
+						TRAIT_X_HAS_ANOTHER_IMPL_FOR_X.args(&names),
 						Label::new_pos(trait_span.unwrap()),
 					));
 				}
@@ -1048,6 +1085,12 @@ impl<'ast, 'imod> HGen {
 						if !list.contains(&item) {
 							list.push(item);
 						}
+					}
+				}
+				for &sid in &defaults {
+					let list = tyfuns.methods.entry(sid).or_default();
+					if !list.contains(&item) {
+						list.push(item);
 					}
 				}
 

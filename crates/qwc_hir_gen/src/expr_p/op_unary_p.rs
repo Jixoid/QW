@@ -328,15 +328,5 @@ fn low_unary_op(
 	}
 
 	let this = op_self(ctx, sum, op_fun, val, it.pos)?;
-	let (op_fun, op_ret) = HiddenSpace::op_call(ctx, sum, op_fun, op_ret, &[this], it.pos)?;
-	hir::Expr {
-		kind: hir::ExprKind::Call {
-			callee: op_fun,
-			args: ctx.cre.extra(&[this]),
-		},
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety: op_ret,
-	}
-	.push_ok(ctx.cre)
+	LangOp::call(ctx, sum, (op_fun, op_ret), &[this], it.pos)
 }

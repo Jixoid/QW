@@ -267,6 +267,11 @@ pub fn low_resolved_kind(
 							.current_trait
 							.last()
 							.expect("associated type outside trait");
+						if let Some(&self_ty) = ctx.cmap.self_ty.last()
+							&& let hir::TypeKind::GenericType { .. } = ctx.get(self_ty).kind
+						{
+							return Status::Success(crate::Bounds::project(ctx, sum, self_ty, trait_ty, idx));
+						}
 						hir::Type {
 							kind: hir::TypeKind::AssociatedType { trait_ty, idx },
 							layout: hir::Layout::DSAT,
@@ -330,6 +335,12 @@ pub fn low_resolved_kind(
 						let item = ctx.src.extra_get(ctn).find(
 							|&item| matches!(ctx.src.get(item).kind, ast::ItemKind::ItemTy(ty) if ty == kind),
 						);
+						if let ast::TypeKind::Trait { .. } = ctx.src.get(kind).kind
+							&& let Some(item) = item
+						{
+							let lscp = ctx.scp.get(&generic.to_any()).unwrap();
+							ItemLow::low(ctx!(lscp -> ctx), sum, item)?;
+						}
 						let lscp = item
 							.and_then(|item| ctx.scp.get(&item.to_any()))
 							.unwrap_or_else(|| ctx.scp.get(&generic.to_any()).unwrap());

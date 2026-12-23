@@ -229,7 +229,8 @@ impl AnalysisState {
 		}
 
 		let mut trait_ty = ty;
-		if let hir::TypeKind::DynTrait(inner) = self.hir_deps.get(trait_ty.cid()).get(trait_ty).kind {
+		if let hir::TypeKind::DynTrait(inner, _) = self.hir_deps.get(trait_ty.cid()).get(trait_ty).kind
+		{
 			trait_ty = inner;
 		}
 		let cre = self.hir_deps.get(trait_ty.cid());

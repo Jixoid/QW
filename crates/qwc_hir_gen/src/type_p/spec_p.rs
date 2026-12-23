@@ -14,9 +14,7 @@ use qwc_hir::{self as hir, LangKey, PushOkApi};
 use qwc_diagnostic::{Applicability, Label, Message, Status, Suggestion, Summary, msg::*, ret_err};
 use qwc_resolve::{self as resolve, Resolver};
 
-use crate::{
-	Ctx, FunCtx, ItemLow, Specialization, TypeLow, expr_p::operator_p::instantiate_poly_mut,
-};
+use crate::{Ctx, FunCtx, ItemLow, Specialization, TypeLow, expr_p::operator_p::instantiate_poly_mut};
 
 
 pub fn low_specialize(
@@ -152,15 +150,18 @@ pub fn low_sam(
 			receiver != ast::SamReceiver::RefPoly
 		} else {
 			matches!(
-			(receiver, self_kind.map(|st| ctx.get(st).kind)),
-			(ast::SamReceiver::ByValue, Some(hir::TypeKind::GenericSelfType))
-				| (ast::SamReceiver::Ref, Some(hir::TypeKind::Ref { ism: false, .. }))
-				| (
+				(receiver, self_kind.map(|st| ctx.get(st).kind)),
+				(
+					ast::SamReceiver::ByValue,
+					Some(hir::TypeKind::GenericSelfType)
+				) | (
+					ast::SamReceiver::Ref,
+					Some(hir::TypeKind::Ref { ism: false, .. })
+				) | (
 					ast::SamReceiver::RefUniq,
 					Some(hir::TypeKind::Ref { ism: true, .. })
 						| Some(hir::TypeKind::Ref { poly_mut: true, .. }),
-				)
-				| (
+				) | (
 					ast::SamReceiver::RefPoly,
 					Some(hir::TypeKind::Ref { poly_mut: true, .. }),
 				)
@@ -232,13 +233,19 @@ pub fn low_sam(
 
 	let Some(generic) = generic_opt else {
 		// Non-generic SAM trait: verify parameter & return types match directly.
+		let mut fixed = vec![];
 		for (&mty, &sty) in method_param_tys.iter().zip(&supplied_args) {
-			crate::TypeMatch::matches(ctx, sum, mty, sty, it.pos, None)?;
+			if !crate::Bounds::fits_ret(ctx, mty, sty, &mut fixed) {
+				crate::TypeMatch::matches(ctx, sum, mty, sty, it.pos, None)?;
+			}
 		}
-		if !matches!(
-			ctx.get(method_ret_ty).kind,
-			hir::TypeKind::AssociatedType { .. }
-		) {
+		let fits = ret.is_none()
+			&& matches!(
+				ctx.get(method_ret_ty).kind,
+				hir::TypeKind::AssociatedType { .. }
+			)
+			|| crate::Bounds::fits_ret(ctx, method_ret_ty, supplied_ret, &mut fixed);
+		if !fits {
 			crate::TypeMatch::matches(ctx, sum, method_ret_ty, supplied_ret, it.pos, None)?;
 		}
 		return Status::Success(trait_ty);
@@ -310,10 +317,8 @@ pub fn low_sam(
 				ret_err!(
 					sum,
 					Message::error(
-						FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED.args(&[
-							&gen_count.to_string(),
-							&spec_args.len().to_string(),
-						]),
+						FUNCTION_TAKES_X_ARGUMENTS_BUT_X_WERE_SUPPLIED
+							.args(&[&gen_count.to_string(), &spec_args.len().to_string(),]),
 						Label::new_pos(it.pos)
 					)
 				);
@@ -329,27 +334,28 @@ impl TypeLow {
 	pub(crate) fn note_generic_blocks(
 		ctx: &mut Ctx,
 		items: ast::ItemRng,
+		scope: ast::AnyId,
 		block: Option<ast::ItemId>,
 	) {
 		for id in ctx.src.extra_get(items) {
+			ctx.cmap.item_scopes.insert(id, scope);
 			if let Some(block) = block {
 				ctx.cmap.generic_blocks.insert(id, block);
 			}
 			match ctx.src.get(id).kind {
 				ast::ItemKind::Module(rng) | ast::ItemKind::ModuleFile(rng, ..) => {
-					Self::note_generic_blocks(ctx, rng, None)
+					Self::note_generic_blocks(ctx, rng, id.to_any(), None)
 				}
-				ast::ItemKind::Generic { ctn, .. } => Self::note_generic_blocks(ctx, ctn, Some(id)),
+				ast::ItemKind::Generic { ctn, .. } => {
+					Self::note_generic_blocks(ctx, ctn, id.to_any(), Some(id))
+				}
 				_ => {}
 			}
 		}
 	}
 
 	/// What the name `id` stands for, without reporting an unknown one.
-	fn named_kind(
-		ctx: &Ctx,
-		id: ast::TypeId,
-	) -> Option<resolve::ScopeKind> {
+	fn named_kind(ctx: &Ctx, id: ast::TypeId) -> Option<resolve::ScopeKind> {
 		let mut scratch = Summary::new();
 		let resolver = Resolver::new(ctx.scp, ctx.sin, ctx.lscp, ctx.ideps, ctx.imods);
 		let found = match ctx.src.get(id).kind {

@@ -58,6 +58,7 @@ pub struct StrInterner {
 	sid_lang: Sid,
 
 	sid_self: Sid,
+	sid_self_type: Sid,
 
 	sid_add: Sid,
 	sid_sub: Sid,
@@ -189,6 +190,10 @@ impl StrInterner {
 	}
 	pub fn sid_self(&self) -> Sid {
 		self.sid_self
+	}
+	/// `Self`
+	pub fn sid_self_type(&self) -> Sid {
+		self.sid_self_type
 	}
 
 	pub fn sid_add(&self) -> Sid {
@@ -361,6 +366,7 @@ impl Default for StrInterner {
 			sid_lang: Sid::from(rodeo.get_or_intern_static("lang").into_inner()),
 
 			sid_self: Sid::from(rodeo.get_or_intern_static("self").into_inner()),
+			sid_self_type: Sid::from(rodeo.get_or_intern_static("Self").into_inner()),
 
 			sid_add: Sid::from(rodeo.get_or_intern_static("add").into_inner()),
 			sid_sub: Sid::from(rodeo.get_or_intern_static("sub").into_inner()),

@@ -18,7 +18,7 @@ use qwc_hir::{self as hir, ItemAttr};
 use qwc_lir::{self as mir, PushOkApi};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 
-use crate::{BlokLow, Ctx, TypeLow, FunBuilder, Layouter, expr_p::ExprLow};
+use crate::{BlokLow, Ctx, TypeLow, FunBuilder, expr_p::ExprLow};
 
 
 fn tier_suffix(tier: mir::SimdTier) -> &'static str {
@@ -124,12 +124,9 @@ impl SymbLow {
 			Function { kind, expr } => Some(Self::low_function(ctx, sum, id, it, kind, expr)?),
 
 			Impl {
-				type_ty,
-				trait_ty,
-				methods,
-				..
+				trait_ty, methods, ..
 			} => {
-				Self::low_impl(ctx, sum, it, type_ty, trait_ty, methods)?;
+				Self::low_impl(ctx, sum, trait_ty.is_some(), methods)?;
 				None
 			}
 
@@ -582,95 +579,63 @@ impl SymbLow {
 	fn low_impl(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		it: &hir::Item,
-		struct_ty: hir::TypeId,
-		trait_ty: Option<hir::TypeId>,
+		is_trait: bool,
 		methods: hir::ItemRng,
 	) -> Status<()> {
-		let is_iface = trait_ty
-			.map(|id| {
-				!ctx
-					.dialect
-					.contains(qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES)
-					&& is_dyn_compatible_trait(ctx, id)
-			})
-			.unwrap_or(false);
-		let is_trait = trait_ty.is_some();
-		// Only a value with a size stands behind a `&dyn`.
-		let is_iface = is_iface
-			&& !matches!(
-				ctx.get(struct_ty).kind,
-				hir::TypeKind::Str | hir::TypeKind::Slice(_) | hir::TypeKind::DynTrait(_)
-			);
-
-		let mut method_symbs = vec![];
-
 		for id in ctx.src.extra_get(methods) {
-			if let Some(&mir_id) = ctx.cmap.cache_item.get(&id) {
-				if let Some(symb_id) = mir_id {
-					method_symbs.push(symb_id);
-				}
-				continue;
-			}
-			let it = ctx.src.get(id);
-			let mir_id = if let hir::ItemKind::Function {
-				kind,
-				expr: Some(expr),
-			} = it.kind
-				&& !it.attr.contains(hir::ItemAttr::Template)
-			{
-				let symb_id = Self::low_method_sym(ctx, sum, id, it, kind, expr, is_trait)?;
-				method_symbs.push(symb_id);
-				Some(symb_id)
-			} else {
-				None
-			};
-			ctx.cmap.cache_item.insert(id, mir_id);
+			Self::low_impl_method(ctx, sum, id, is_trait)?;
 		}
-
-		if is_iface {
-			let struct_mir_ty = TypeLow::low(ctx, sum, struct_ty)?;
-			let struct_type = ctx.cre.get(struct_mir_ty);
-			let size = struct_type.layout.size().unwrap_or(0);
-			let align = struct_type.layout.align().unwrap_or(1) as u64;
-
-			let vmt_sym_name = format!(
-				"vmt_{}",
-				ManglerQW::generate(ctx.src, ctx.deps, ctx.sin, it.path)
-			);
-			let table = ctx.cre.extra(&method_symbs);
-
-			let arch_int_ty = ctx.tin.ty_arch_int();
-			let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-
-			let mut vmt_fields = vec![arch_int_ty, arch_int_ty, ptr_ty];
-			for _ in 0..method_symbs.len() {
-				vmt_fields.push(ptr_ty);
-			}
-
-			let rng = ctx.cre.extra(&vmt_fields);
-			let struct_kind = mir::TypeKind::Struct(rng, mir::StructRule::NATURAL);
-			let ety = mir::Type {
-				kind: struct_kind,
-				layout: Layouter::layout(sum, &struct_kind, ctx.tin.layinfo, ctx.cre)?,
-			}
-			.push(ctx.cre);
-
-			let vmt_id = mir::Symbol {
-				name: ctx.cre.sym(&vmt_sym_name),
-				kind: mir::SymbolKind::Vmt { size, align, table },
-				stat: mir::SymbolStat::Private,
-				ety,
-				shader: None,
-			}
-			.push(ctx.cre);
-			ctx
-				.cmap
-				.cache_vmt
-				.insert((struct_ty, trait_ty.unwrap()), vmt_id);
-		}
-
 		Success(())
+	}
+
+	fn low_impl_method(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: hir::ItemId,
+		is_trait: bool,
+	) -> Status<Option<mir::SymbId>> {
+		if let Some(&symb) = ctx.cmap.cache_item.get(&id) {
+			return Success(symb);
+		}
+		let it = ctx.src.get(id);
+		let symb = if let hir::ItemKind::Function {
+			kind,
+			expr: Some(expr),
+		} = it.kind
+			&& !it.attr.contains(hir::ItemAttr::Template)
+		{
+			Some(Self::low_method_sym(
+				ctx, sum, id, it, kind, expr, is_trait,
+			)?)
+		} else {
+			None
+		};
+		ctx.cmap.cache_item.insert(id, symb);
+		Success(symb)
+	}
+
+	/// The impl of exactly these two types, of this crate or a dependency.
+	fn find_impl(
+		ctx: &Ctx,
+		type_ty: hir::TypeId,
+		trait_ty: hir::TypeId,
+	) -> Option<(hir::ItemId, hir::ItemRng)> {
+		std::iter::once(ctx.src)
+			.chain(ctx.deps.iter())
+			.find_map(|krate| {
+				krate
+					.impl_items()
+					.into_iter()
+					.find_map(|id| match krate.get(id).kind {
+						hir::ItemKind::Impl {
+							type_ty: ty,
+							trait_ty: Some(of),
+							methods,
+							..
+						} if ty == type_ty && of == trait_ty => Some((id, methods)),
+						_ => None,
+					})
+			})
 	}
 
 	pub fn get_or_low_vmt(
@@ -683,117 +648,55 @@ impl SymbLow {
 			return Success(symb_id);
 		}
 
-		let found = ctx
-			.src
-			.impl_items()
-			.into_iter()
-			.find_map(|id| match ctx.src.get(id).kind {
-				hir::ItemKind::Impl {
-					type_ty: s,
-					trait_ty: Some(i),
-					methods,
-					..
-				} if s == struct_ty && i == iface_ty => Some((id, methods)),
-				_ => None,
+		// The methods in the order `TypeLow::low_iface` gives them slots
+		let mut table = vec![];
+		for method in hir::DynMethod::all(&|cid| ctx.get_krate(cid), iface_ty) {
+			let found = Self::find_impl(ctx, struct_ty, method.trait_ty).and_then(|(_, methods)| {
+				hir_krate(ctx, methods.cid())
+					.extra_get(methods)
+					.find(|&id| ctx.get(id).name == Some(method.name))
 			});
-		if let Some((id, methods)) = found {
-			let it = ctx.src.get(id);
-			Self::low_impl(ctx, sum, it, struct_ty, Some(iface_ty), methods)?;
-			return Success(
-				*ctx
-					.cmap
-					.cache_vmt
-					.get(&(struct_ty, iface_ty))
-					.expect("vmt must be cached"),
-			);
+			let id = found.expect("the impl behind a `&dyn` must exist");
+			let symb = if id.cid() == ctx.src.cid() {
+				Self::low_impl_method(ctx, sum, id, true)?
+			} else {
+				Self::low(ctx, sum, id)?
+			};
+			table.push(symb.expect("a method behind a `&dyn` must have a symbol"));
 		}
 
-		// Search dependency crates for cross-crate iface impl
-		let mut candidate_cids = vec![struct_ty.cid()];
-		if iface_ty.cid() != struct_ty.cid() {
-			candidate_cids.push(iface_ty.cid());
+		let ty = TypeLow::low(ctx, sum, struct_ty)?;
+		let layout = ctx.cre.get(ty).layout;
+		let size = layout.size().unwrap_or(0);
+		let align = layout.align().unwrap_or(1) as u64;
+
+		let base = match Self::find_impl(ctx, struct_ty, iface_ty) {
+			Some((id, _)) => ManglerQW::generate(
+				hir_krate(ctx, id.cid()),
+				ctx.deps,
+				ctx.sin,
+				ctx.get(id).path,
+			),
+			None => ctx.cmap.cache_vmt.len().to_string(),
+		};
+		let table = ctx.cre.extra(&table);
+		let vmt_id = mir::Symbol {
+			name: ctx.cre.sym(&format!("vmt_{base}")),
+			kind: mir::SymbolKind::Vmt { size, align, table },
+			stat: mir::SymbolStat::Private,
+			ety: TypeLow::low(ctx, sum, iface_ty)?,
+			shader: None,
 		}
-		for cid in candidate_cids {
-			if cid == ctx.src.cid() {
-				continue;
-			}
-			let dep_krate = ctx.get_krate(cid);
-			let found = dep_krate.impl_items().into_iter().find_map(|impl_id| {
-				if let hir::ItemKind::Impl {
-					type_ty: s,
-					trait_ty: Some(i),
-					methods,
-					..
-				} = dep_krate.get(impl_id).kind
-					&& s == struct_ty
-					&& i == iface_ty
-				{
-					Some((impl_id, methods))
-				} else {
-					None
-				}
-			});
-
-			if let Some((impl_id, methods)) = found {
-				let method_ids: Vec<hir::ItemId> = ctx.get_krate(cid).extra_get(methods).collect();
-				let mut method_symbs = Vec::with_capacity(method_ids.len());
-				for mid in method_ids {
-					if let Some(sym_id) = Self::low(ctx, sum, mid)? {
-						method_symbs.push(sym_id);
-					}
-				}
-
-				let struct_mir_ty = TypeLow::low(ctx, sum, struct_ty)?;
-				let struct_type = ctx.cre.get(struct_mir_ty);
-				let size = struct_type.layout.size().unwrap_or(0);
-				let align = struct_type.layout.align().unwrap_or(1) as u64;
-
-				let impl_path = ctx.get(impl_id).path;
-				let vmt_sym_name = format!(
-					"vmt_{}",
-					ManglerQW::generate(ctx.get_krate(cid), ctx.deps, ctx.sin, impl_path)
-				);
-				let table = ctx.cre.extra(&method_symbs);
-
-				let arch_int_ty = ctx.tin.ty_arch_int();
-				let ptr_ty = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-
-				let mut vmt_fields = vec![arch_int_ty, arch_int_ty, ptr_ty];
-				for _ in 0..method_symbs.len() {
-					vmt_fields.push(ptr_ty);
-				}
-
-				let rng = ctx.cre.extra(&vmt_fields);
-				let struct_kind = mir::TypeKind::Struct(rng, mir::StructRule::NATURAL);
-				let ety = mir::Type {
-					kind: struct_kind,
-					layout: Layouter::layout(sum, &struct_kind, ctx.tin.layinfo, ctx.cre)?,
-				}
-				.push(ctx.cre);
-
-				let vmt_id = mir::Symbol {
-					name: ctx.cre.sym(&vmt_sym_name),
-					kind: mir::SymbolKind::Vmt { size, align, table },
-					stat: mir::SymbolStat::Private,
-					ety,
-					shader: None,
-				}
-				.push(ctx.cre);
-				ctx.cmap.cache_vmt.insert((struct_ty, iface_ty), vmt_id);
-				return Success(vmt_id);
-			}
-		}
-
-		panic!(
-			"VMT not found for struct {:?} and iface {:?}",
-			struct_ty, iface_ty
-		);
+		.push(ctx.cre);
+		ctx.cmap.cache_vmt.insert((struct_ty, iface_ty), vmt_id);
+		Success(vmt_id)
 	}
 }
 
 
 fn convert_vis(it: &hir::Item) -> mir::SymbolStat {
 	match it.vis {
+		hir::ItemVis::Private if it.attr.contains(hir::ItemAttr::Reached) => mir::SymbolStat::Internal,
 		hir::ItemVis::Private => mir::SymbolStat::Private,
 
 		hir::ItemVis::Public(svis) => match svis {
@@ -872,30 +775,6 @@ fn compute_param_aliases(
 			}
 		})
 		.collect()
-}
-
-fn is_dyn_compatible_trait(ctx: &Ctx, trait_ty: hir::TypeId) -> bool {
-	let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
-		return false;
-	};
-	let krate = ctx.get_krate(trait_ty.cid());
-	let mut any = false;
-	for mid in krate.extra_get(methods) {
-		any = true;
-		let hir::Thing::NamedType(_, fn_ty) = *krate.get(mid) else {
-			return false;
-		};
-		let hir::TypeKind::Fun { self_kind, ret, .. } = ctx.get(fn_ty).kind else {
-			return false;
-		};
-		if !self_kind.is_some_and(|st| matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. })) {
-			return false;
-		}
-		if matches!(ctx.get(ret).kind, hir::TypeKind::GenericSelfType) {
-			return false;
-		}
-	}
-	any
 }
 
 fn hir_krate<'a>(ctx: &'a Ctx, cid: hir::CID) -> &'a hir::Krate {

@@ -142,12 +142,12 @@ impl Bounds {
 
 				// `T: Add(self, T) -> T` fixes the associated type `add` returns.
 				let mut types = vec![];
-				if let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(id).kind
-					&& let Some(idx) = Self::returned_assoc(ctx, trait_ty)
-				{
-					let name = Self::assoc_names(ctx, trait_ty)[idx as usize];
+				if let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(id).kind {
 					let ret = TypeLow::low(ctx, sum, ret)?;
-					types.push(hir::Thing::NamedType(name, ret).push(ctx.cre));
+					let names = Self::assoc_names(ctx, trait_ty);
+					for (idx, ty) in Self::returned_assocs(ctx, trait_ty, ret) {
+						types.push(hir::Thing::NamedType(names[idx as usize], ty).push(ctx.cre));
+					}
 				}
 				let types = ctx.cre.extra(&types);
 
@@ -197,6 +197,55 @@ impl Bounds {
 				&ctx.type_name(sum, self_ty),
 			]);
 			sum.add(Message::error(msg, Label::new_pos(pos)));
+		}
+	}
+
+	/// Reports the impls of this crate for whose type another impl gives the same trait.
+	pub fn check_overlaps(ctx: &mut Ctx, sum: &mut Summary) {
+		let mut written = ctx.cmap.written_impls.clone();
+		written.sort_by_key(|&(.., pos)| pos.start());
+		for (at, &(ty, trait_ty, pos)) in written.iter().enumerate() {
+			let base = ctx.type_path(trait_ty).map(|path| ctx.base_path(path));
+			let mut others = written[..at]
+				.iter()
+				.map(|&(ty, trait_ty, _)| (ty, trait_ty))
+				.collect_vec();
+			others.extend(
+				Self::impls(ctx, base)
+					.into_iter()
+					.filter(|(.., item)| matches!(item, ImplRef::Hir(id) if id.cid() != ctx.cre.cid()))
+					.map(|(ty, trait_ty, _)| (ty, trait_ty)),
+			);
+			let taken = others.into_iter().any(|other| {
+				Self::covers(ctx, sum, other, (ty, trait_ty))
+					|| Self::covers(ctx, sum, (ty, trait_ty), other)
+			});
+			if taken {
+				let names = [&ctx.type_name(sum, trait_ty)[..], &ctx.type_name(sum, ty)];
+				let msg = TRAIT_X_HAS_ANOTHER_IMPL_FOR_X.args(&names);
+				sum.add(Message::error(msg, Label::new_pos(pos)));
+			}
+		}
+	}
+
+	/// Whether the impl `wide` is also one for the type and trait of the impl `narrow`.
+	fn covers(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		wide: (hir::TypeId, hir::TypeId),
+		narrow: (hir::TypeId, hir::TypeId),
+	) -> bool {
+		let path = |ctx: &Ctx, ty| ctx.type_path(ty).map(|path| ctx.base_path(path));
+		if path(ctx, wide.1) != path(ctx, narrow.1) {
+			return false;
+		}
+		match GenericImpl::bind_impl(ctx, wide, narrow) {
+			Some((Some(generic), args)) => {
+				// What a parameter does not require may still hold for a type given for it.
+				let open = GenericImpl::generic_in(ctx, narrow.0).is_some();
+				open || Self::satisfied(ctx, sum, generic, &args)
+			}
+			_ => false,
 		}
 	}
 
@@ -565,6 +614,53 @@ impl Bounds {
 		true
 	}
 
+	/// Pushes the impls the method table of `ty` as `dyn trait_ty` is made of.
+	pub fn materialize_dyn(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId, trait_ty: hir::TypeId) {
+		let traits = Self::dyn_methods(ctx, trait_ty)
+			.into_iter()
+			.map(|method| method.trait_ty)
+			.unique()
+			.collect_vec();
+		for trait_ty in traits {
+			Self::materialize(ctx, sum, ty, trait_ty);
+		}
+	}
+
+	/// The associated types of `ty` are those the target `&dyn Trait` fixes.
+	pub fn check_dyn_types(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		target: hir::TypeId,
+		pos: Span,
+	) -> Status<()> {
+		let hir::TypeKind::Ref { kind, .. } = ctx.get(target).kind else {
+			unreachable!()
+		};
+		let hir::TypeKind::DynTrait(trait_ty, types) = ctx.get(kind).kind else {
+			unreachable!()
+		};
+		let names = Self::assoc_names(ctx, trait_ty);
+		for id in ctx.extra_get(types).collect_vec() {
+			let hir::Thing::NamedType(name, want) = *ctx.get(id) else {
+				unreachable!()
+			};
+			let idx = names.iter().position(|&n| n == name).unwrap();
+			let found = Self::assoc(ctx, sum, ty, trait_ty, idx as u32);
+			if found.is_none_or(|found| !Self::same(ctx, want, found)) {
+				let found = found.map_or("_".to_string(), |ty| ctx.type_name(sum, ty));
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[&ctx.type_name(sum, want), &found]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+		}
+		Success(())
+	}
+
 	/// Pushes the `Copy` and `Drop` impls of every generic instance this crate uses.
 	pub fn materialize_marked(ctx: &mut Ctx, sum: &mut Summary) {
 		let traits: Vec<_> = [LangKey::TraitCopy, LangKey::TraitDrop]
@@ -687,6 +783,12 @@ impl Bounds {
 				.find_map(|bound| named(ctx, bound.types?));
 		}
 
+		if let hir::TypeKind::DynTrait(of, types) = ctx.get(ty).kind
+			&& Self::same(ctx, of, trait_ty)
+		{
+			return named(ctx, types);
+		}
+
 		let Some(found) = Self::find_impl(ctx, sum, ty, trait_ty) else {
 			let (ty, trait_ty) = Self::through_ref(ctx, sum, ty, trait_ty)?;
 			return Self::assoc(ctx, sum, ty, trait_ty, idx);
@@ -702,21 +804,178 @@ impl Bounds {
 		})
 	}
 
-	/// Which associated type of `trait_ty` its first method returns, if it is one.
-	pub fn returned_assoc(ctx: &Ctx, trait_ty: hir::TypeId) -> Option<u32> {
-		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
-			return None;
+	/// The associated types of `trait_ty` that its first method fixes by returning `ret`.
+	pub fn returned_assocs(
+		ctx: &Ctx,
+		trait_ty: hir::TypeId,
+		ret: hir::TypeId,
+	) -> Vec<(u32, hir::TypeId)> {
+		let method = Self::dyn_methods(ctx, trait_ty)
+			.into_iter()
+			.next()
+			.filter(|method| method.trait_ty == trait_ty);
+		let Some(hir::DynMethod { fun, .. }) = method else {
+			return vec![];
 		};
-		let hir::Thing::NamedType(_, fun) = *ctx.get(ctx.extra_get(methods).next()?) else {
-			return None;
+		let hir::TypeKind::Fun { ret: pat, .. } = ctx.get(fun).kind else {
+			return vec![];
 		};
-		let hir::TypeKind::Fun { ret, .. } = ctx.get(fun).kind else {
-			return None;
-		};
-		match ctx.get(ret).kind {
-			hir::TypeKind::AssociatedType { idx, .. } => Some(idx),
-			_ => None,
+		let mut found = vec![];
+		if !Self::fits_ret(ctx, pat, ret, &mut found) {
+			return vec![];
 		}
+		found
+	}
+
+	/// Whether `ret` is `pat` with the associated types in `found`.
+	pub fn fits_ret(
+		ctx: &Ctx,
+		pat: hir::TypeId,
+		ret: hir::TypeId,
+		found: &mut Vec<(u32, hir::TypeId)>,
+	) -> bool {
+		use hir::TypeKind as K;
+
+		match (ctx.get(pat).kind, ctx.get(ret).kind) {
+			(K::AssociatedType { idx, .. }, _) => {
+				if let Some(&(_, known)) = found.iter().find(|&&(i, _)| i == idx) {
+					return Self::same(ctx, known, ret);
+				}
+				found.push((idx, ret));
+				true
+			}
+			(
+				K::Ref {
+					kind: p, ism: m, ..
+				},
+				K::Ref {
+					kind: r, ism: n, ..
+				},
+			)
+			| (
+				K::Ptr {
+					kind: p, ism: m, ..
+				},
+				K::Ptr {
+					kind: r, ism: n, ..
+				},
+			) if m == n => Self::fits_ret(ctx, p, r, found),
+			(K::Slice(p), K::Slice(r)) => Self::fits_ret(ctx, p, r, found),
+			(K::Tuple(p), K::Tuple(r)) if p.count() == r.count() => ctx
+				.extra_get(p)
+				.zip(ctx.extra_get(r))
+				.all(|(p, r)| Self::fits_ret(ctx, p, r, found)),
+			_ => match (Self::instance_of(ctx, pat), Self::instance_of(ctx, ret)) {
+				(Some((p, p_args)), Some((r, r_args))) if p == r && p_args.len() == r_args.len() => {
+					p_args.into_iter().zip(r_args).all(|(p, r)| {
+						if p.kind() == hir::id::NodeKind::Type && r.kind() == hir::id::NodeKind::Type {
+							let (p, r) = (hir::TypeId::from_any(p), hir::TypeId::from_any(r));
+							return Self::fits_ret(ctx, p, r, found);
+						}
+						Self::same_arg(ctx, p, r)
+					})
+				}
+				_ => Self::same(ctx, pat, ret),
+			},
+		}
+	}
+
+	pub fn dyn_methods(ctx: &Ctx, trait_ty: hir::TypeId) -> Vec<hir::DynMethod> {
+		hir::DynMethod::all(&|cid| ctx.get_krate(cid), trait_ty)
+	}
+
+	/// Whether `Self` is in `ty`.
+	pub fn names_self(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		if ctx.get(ty).kind == hir::TypeKind::GenericSelfType {
+			return true;
+		}
+		if let Some(spec) = ctx.spec_of_type(ty) {
+			return spec.args.iter().any(|&arg| {
+				arg.kind() == hir::id::NodeKind::Type && Self::names_self(ctx, hir::TypeId::from_any(arg))
+			});
+		}
+		ctx.get(ty).kind.path().is_none()
+			&& Self::parts(ctx, ty)
+				.into_iter()
+				.any(|part| Self::names_self(ctx, part))
+	}
+
+	/// Whether two `dyn` fix their associated types alike.
+	pub fn same_types(ctx: &Ctx, a: hir::ThingRng, b: hir::ThingRng) -> bool {
+		let types = |rng| {
+			ctx
+				.extra_get(rng)
+				.filter_map(|id| match *ctx.get(id) {
+					hir::Thing::NamedType(name, ty) => Some((name, ty)),
+					_ => None,
+				})
+				.collect_vec()
+		};
+		let (a, b) = (types(a), types(b));
+		a.len() == b.len()
+			&& a
+				.iter()
+				.zip(&b)
+				.all(|(a, b)| a.0 == b.0 && Self::same(ctx, a.1, b.1))
+	}
+
+	/// The methods `sid` of the trait `of_trait` that `dyn_ty` has; `idx` is the slot in its
+	/// method table.
+	pub fn dyn_op_methods(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		dyn_ty: hir::TypeId,
+		sid: Sid,
+		of_trait: Option<hir::DefPathId>,
+		pos: Span,
+	) -> Vec<hir::ExprId> {
+		let hir::TypeKind::DynTrait(iface_ty, _) = ctx.get(dyn_ty).kind else {
+			return vec![];
+		};
+		let mut found = vec![];
+		for (idx, method) in Self::dyn_methods(ctx, iface_ty).into_iter().enumerate() {
+			let path = ctx
+				.type_path(method.trait_ty)
+				.map(|path| ctx.base_path(path));
+			if method.name != sid || path != of_trait {
+				continue;
+			}
+			let ety = Self::for_self(ctx, sum, method.fun, dyn_ty, method.trait_ty);
+			let callee = hir::Expr {
+				kind: hir::ExprKind::TraitMethod {
+					self_ty: dyn_ty,
+					trait_ty: method.trait_ty,
+					idx: idx as u32,
+					held: Self::returns_held(ctx, method.trait_ty, method.fun),
+				},
+				category: ExprCategory::RValue,
+				pos,
+				ety,
+			};
+			found.push(callee.push(ctx.cre));
+		}
+		found
+	}
+
+	/// The type of `method` when called through `dyn_ty`: `self` stays thin, as the method table
+	/// has it, and the associated types are the ones `dyn_ty` fixes.
+	pub fn dyn_fun(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		dyn_ty: hir::TypeId,
+		method: hir::DynMethod,
+	) -> hir::TypeId {
+		let hir::TypeKind::Fun {
+			self_kind: this, ..
+		} = ctx.get(method.fun).kind
+		else {
+			unreachable!()
+		};
+		let fun = Self::for_self(ctx, sum, method.fun, dyn_ty, method.trait_ty);
+		if let hir::TypeKind::Fun { self_kind, .. } = &mut ctx.cre.get_mut(fun).kind {
+			*self_kind = this;
+		}
+		fun
 	}
 
 	pub fn assoc_names(ctx: &Ctx, trait_ty: hir::TypeId) -> Vec<Sid> {
@@ -910,7 +1169,7 @@ impl Bounds {
 	}
 
 	/// The associated type `idx` of `trait_ty` for `self_ty`, which stays open for a parameter.
-	fn project(
+	pub fn project(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		self_ty: hir::TypeId,

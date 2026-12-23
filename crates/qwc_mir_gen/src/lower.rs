@@ -99,6 +99,17 @@ pub fn lower_instances(
 	sin: &StrInterner,
 	out: &mut qwc_mir::Krate,
 ) {
+	let defaults: rustc_hash::FxHashSet<_> = cre
+		.ids::<hir::Type>()
+		.filter_map(|id| match cre.get(id).kind {
+			TypeKind::ItemTrait { defaults, .. } => defaults.filter(|id| id.cid() == cre.cid()),
+			_ => None,
+		})
+		.collect();
+	for id in defaults {
+		lower_item(cre, deps, ty_info, sin, out, id, false);
+	}
+
 	let mut linear_methods = rustc_hash::FxHashMap::default();
 	for krate in deps.iter().chain([cre]) {
 		for id in krate.impl_items() {
@@ -1225,9 +1236,14 @@ fn lower_expr(
 		}
 
 		ExprKind::IfaceCall {
-			this, args, fn_ty, ..
+			this,
+			args,
+			fn_ty,
+			held,
+			..
 		} => {
 			let ret_lifetime = match ty_kind(cre, deps, fn_ty) {
+				_ if held => hir::Lifetime::Held,
 				TypeKind::Fun { ret, .. } => extract_return_lifetime(cre, deps, ret),
 				_ => hir::Lifetime::Elided,
 			};

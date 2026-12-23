@@ -21,7 +21,7 @@ use qwc_hir::{self as hir, PushOkApi};
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
-use crate::{Ctx, TypeLow, TypeMatch, ItemLow, item_p::read_attrs, ctx};
+use crate::{Ctx, DefaultMethods, TypeLow, TypeMatch, ItemLow, item_p::read_attrs, ctx};
 
 
 pub fn low_impl(
@@ -99,7 +99,7 @@ pub fn low_impl(
 					let (method_item, hir_kind, loc, fctx) = res?;
 					let unsized_self = matches!(
 						ctx.get(type_ty).kind,
-						hir::TypeKind::Slice(_) | hir::TypeKind::Str | hir::TypeKind::DynTrait(_)
+						hir::TypeKind::Slice(_) | hir::TypeKind::Str | hir::TypeKind::DynTrait(..)
 					);
 					if unsized_self
 						&& let hir::ItemKind::Function { kind, .. } = ctx.get(method_item).kind
@@ -153,6 +153,7 @@ pub fn low_impl(
 		}
 	}
 
+	let mut omitted = vec![];
 	let (methods, types) = if let Some(trait_ty) = trait_ty {
 		ctx
 			.cmap
@@ -167,11 +168,63 @@ pub fn low_impl(
 			trait_pos.unwrap(),
 			method_ids,
 			type_ids,
+			&mut omitted,
 		)?
 	} else {
 		let ids = method_ids.into_iter().map(|(_, id, ..)| id).collect_vec();
 		(ctx.cre.extra(&ids), hir::Rng::empty(ctx.cre.cid()))
 	};
+
+	// `impl T: Add(self, T) -> R` says what the associated type `add` returns is.
+	if let Some(trait_ty) = trait_ty
+		&& let Some(ast_trait) = ast_trait_ty
+		&& let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(ast_trait).kind
+	{
+		ctx.cmap.self_ty.push(type_ty);
+		let want = TypeLow::low(ctx, sum, ret);
+		ctx.cmap.self_ty.pop();
+		for (idx, want) in crate::Bounds::returned_assocs(ctx, trait_ty, want?) {
+			let id = ctx.extra_get(types).nth(idx as usize).unwrap();
+			let hir::Thing::NamedType(_, found) = *ctx.get(id) else {
+				unreachable!()
+			};
+			TypeMatch::matches(ctx, sum, want, found, ctx.src.get(ret).pos, None)?;
+		}
+	}
+
+	if let hir::ItemKind::Impl {
+		methods: m,
+		types: t,
+		..
+	} = &mut ctx.cre.get_mut(impl_item).kind
+	{
+		*m = methods;
+		*t = types;
+	}
+
+	// A default method may need the types of the impl, and its body the other methods.
+	let mut made = vec![];
+	let mut methods = methods;
+	if let Some(trait_ty) = trait_ty
+		&& !omitted.is_empty()
+	{
+		let lscp = ctx.lscp;
+		made = DefaultMethods::instances(
+			ctx!(lscp, impl_path -> ctx),
+			sum,
+			type_ty,
+			trait_ty,
+			&omitted,
+		);
+		let mut all = ctx.cre.extra_get(methods).collect_vec();
+		all.extend(made.iter().map(|&(_, item)| item));
+		let order = method_names(ctx, trait_ty);
+		all.sort_by_key(|&id| order.iter().position(|&n| Some(n) == ctx.cre.get(id).name));
+		methods = ctx.cre.extra(&all);
+		if let hir::ItemKind::Impl { methods: m, .. } = &mut ctx.cre.get_mut(impl_item).kind {
+			*m = methods;
+		}
+	}
 
 	if let Some(trait_ty) = trait_ty
 		&& let hir::TypeKind::ItemTrait { methods: of, .. } = ctx.get(trait_ty).kind
@@ -188,30 +241,6 @@ pub fn low_impl(
 		}
 	}
 
-	// `impl T: Add(self, T) -> R` says what the associated type `add` returns is.
-	let returned = trait_ty
-		.and_then(|trait_ty| crate::Bounds::returned_assoc(ctx, trait_ty))
-		.and_then(|idx| ctx.extra_get(types).nth(idx as usize));
-	if let Some(ast_trait) = ast_trait_ty
-		&& let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(ast_trait).kind
-		&& let Some(id) = returned
-		&& let hir::Thing::NamedType(_, found) = *ctx.get(id)
-	{
-		ctx.cmap.self_ty.push(type_ty);
-		let want = TypeLow::low(ctx, sum, ret);
-		ctx.cmap.self_ty.pop();
-		TypeMatch::matches(ctx, sum, want?, found, ctx.src.get(ret).pos, None)?;
-	}
-
-	if let hir::ItemKind::Impl {
-		methods: m,
-		types: t,
-		..
-	} = &mut ctx.cre.get_mut(impl_item).kind
-	{
-		*m = methods;
-		*t = types;
-	}
 
 	if let Some(container) = ctx.scp.get(&id.to_any()).and_then(|scope| scope.parent)
 		&& let container = ast::ItemId::from_any(container)
@@ -222,6 +251,8 @@ pub fn low_impl(
 			ctx.cmap.generic_items.insert(method, generic);
 		}
 	}
+
+	DefaultMethods::fill(ctx, sum, &made);
 
 	// Phase 2: Lower method bodies
 	{
@@ -237,6 +268,19 @@ pub fn low_impl(
 	Status::Success(impl_item)
 }
 
+fn method_names(ctx: &Ctx, trait_ty: hir::TypeId) -> Vec<Sid> {
+	let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+		return vec![];
+	};
+	ctx
+		.extra_get(methods)
+		.filter_map(|id| match *ctx.get(id) {
+			hir::Thing::NamedType(name, _) => Some(name),
+			_ => None,
+		})
+		.collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn low_impl_validate(
 	ctx: &mut Ctx,
@@ -247,6 +291,7 @@ fn low_impl_validate(
 	trait_span: Span,
 	implemented_methods: Vec<(Ident, hir::ItemId, ast::TypeId, Span)>,
 	implemented_types: Vec<(Ident, hir::TypeId, Span)>,
+	omitted: &mut Vec<Sid>,
 ) -> Status<(hir::ItemRng, hir::ThingRng)> {
 	let (trait_methods, trait_types, trait_reqs) = match ctx.get(trait_ty).kind {
 		hir::TypeKind::ItemTrait {
@@ -417,10 +462,17 @@ fn low_impl_validate(
 
 	// Missing Check
 	{
+		let defaults = DefaultMethods::names(ctx, trait_ty);
+		omitted.extend(
+			expected_methods
+				.iter()
+				.map(|&(sid, _)| sid)
+				.filter(|sid| !impl_method_map.contains_key(sid) && defaults.contains(sid)),
+		);
 		let missing = expected_methods
 			.iter()
 			.map(|(sid, _)| sid)
-			.filter(|&sid| !impl_method_map.contains_key(sid))
+			.filter(|&sid| !impl_method_map.contains_key(sid) && !omitted.contains(sid))
 			.map(|sid| format!("`{}`", ctx.sin.str(*sid)))
 			.collect_vec()
 			.into_boxed_slice();
@@ -470,7 +522,9 @@ fn low_impl_validate(
 
 	// Signature Matching
 	for (exp_sid, exp_fun) in &expected_methods {
-		let (_, method_id, pos) = impl_method_map.get(exp_sid).unwrap();
+		let Some((_, method_id, pos)) = impl_method_map.get(exp_sid) else {
+			continue;
+		};
 
 		let hir::ItemKind::Function { kind: act_fun, .. } = ctx.get(*method_id).kind else {
 			send_err!(
@@ -490,8 +544,9 @@ fn low_impl_validate(
 	// Order methods according to iface declaration order
 	let mut ordered_ids = Vec::with_capacity(expected_methods.len());
 	for (exp_sid, _) in &expected_methods {
-		let (_, method_id, _) = impl_method_map.get(exp_sid).unwrap();
-		ordered_ids.push(*method_id);
+		if let Some((_, method_id, _)) = impl_method_map.get(exp_sid) {
+			ordered_ids.push(*method_id);
+		}
 	}
 
 	let types = expected_types

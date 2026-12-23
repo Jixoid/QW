@@ -85,41 +85,32 @@ impl Point {
 
 A struct, tuple or `variant` may hold a reference or pointer to its own type (`struct List { v: i32; next: ^List; }`), but not a value of it, which would have no end.
 
-### Interfaces (`iface`)
-Interfaces define polymorphic contracts for dynamic dispatch. An interface may mandate both method signatures and dynamic property offsets:
-
-```qw
-iface Printable {
-  fun print();
-}
-
-struct Document {
-  title: [u8];
-}
-
-impl Document: Printable {
-  fun print() {
-    // Print implementation
-  }
-}
-```
-
-When accessed through an interface reference (`&Printable`), the compiler emits a **Fat Pointer** containing the address of the data and a pointer to the Virtual Method Table (VMT).
-
 ### Traits (`trait`)
-Traits define compile-time and runtime behavioral contracts that can be implemented for any existing type via `impl` blocks:
+
+A trait names methods and associated types that any type can be given with an `impl`:
 
 ```qw
-trait Equal {
-  fun equals(other: Self) -> bool;
+trait Shape {
+  fun area(&self) -> i32;
+  fun twice(&self) -> i32 { self.area() * 2 }   // default body
 }
 
-impl Point: Equal {
-  fun equals(other: Point) -> bool {
-    self.x == other.x && self.y == other.y
-  }
-}
+trait Named: Shape { fun id(&self) -> i32; }
+
+impl Square: Shape { fun area(&self) -> i32 { self.a * self.a } }
+impl Square: Named { fun id(&self) -> i32 { 1 } }
 ```
+
+- **Default methods:** a method with a body may be left out of an impl, which then has it as written in the trait. The body knows of `Self` only that it implements the trait and those the trait requires; it is checked once, even if no impl uses it. A trait open in its receiver (`generic<self>`) has none.
+- **One impl:** a type has at most one impl of a trait. An impl that another one covers is an error (`E00a7`): `impl S: A` beside `generic<T> { impl T: A }`, unless `reqs` keep the types apart. What a parameter does not require counts as possible, so two impls for every `T: B` and every `T: C` overlap.
+
+#### Dynamic dispatch (`&dyn Trait`)
+
+`x.& as &dyn Shape` is a fat pointer: the address of the value and that of the method table of its type (see [`abi-vmt.md`](../internals/abi-vmt.md)). Any type with a size that implements the trait can stand behind it; `&uniq dyn Shape` is made of a `&uniq`.
+
+- **Methods:** those of the trait and of every trait it requires. Two required traits with a method of the same name make it ambiguous (`E0021`). Each method must take `&self` or `&uniq self` and name `Self` nowhere else (`E0085`).
+- **Associated types** are named by what the method of the trait returns: `&dyn Add(&self, i32) -> i32`, `&uniq dyn Iterator(&uniq self) -> ?i32`. One that is left open is an error (`E00a6`), as is a value whose impl has another (`E000c`).
+- **Operators** and `for` work through such a reference: `d + 1`, `for x in it`.
 
 ### Enums & Bit Flags (`enum`, `flags`)
 - **`enum`**: Enumerated constants with implicit or explicit discriminant values:
@@ -437,7 +428,7 @@ generic<T> reqs T: Add(self, T) -> T {
 - **Associated types:** `T: Add<T>` says nothing of what `a + b` is, which is then `T::Output`, a type of its own. `T: Add(self, T) -> T` also requires `Output` to be `T`.
 - **Naming one:** `T::Out` is the associated type `Out` of the trait `T` is required to implement, and `Point::Out` that of the type `Point`. If more than one of the traits has the name, it is an error (`E00a3`).
 - **Borrows:** an associated type is the same for every borrow of `self`, so what `next(&uniq self) -> ?Item` returns borrows nothing of the iterator: items may be kept while it goes on. A method that returns a borrow of `self` there is an error (`E00a4`); what a shared reference or raw pointer in `self` points at may be returned. In a trait open in its receiver the associated types belong to the receiver, and may borrow it.
-- **Signature form:** `Trait(receiver, Args) -> Ret` names a trait with one method by the signature of that method. It gives the trait's type arguments and the associated type the method returns; without `-> Ret` that type stays open. The receiver is always written when the method has one (`E0099`). It repeats the one the trait declares (`E0088` if it differs; a `&?uniq self` method is named with `&`, `&uniq` or `&?uniq`), or chooses it when the trait leaves it open, as below.
+- **Signature form:** `Trait(receiver, Args) -> Ret` names a trait with one method by the signature of that method. It gives the trait's type arguments and the associated types in what the method returns (`Iterator(&uniq self) -> ?i32` gives `Item`); without `-> Ret` that type stays open. The receiver is always written when the method has one (`E0099`). It repeats the one the trait declares (`E0088` if it differs; a `&?uniq self` method is named with `&`, `&uniq` or `&?uniq`), or chooses it when the trait leaves it open, as below.
 - **At the use:** arguments that do not meet a requirement are rejected where they are written (`E0016`), also inside another generic, whose own `reqs` must promise the same.
 - **On an `impl`:** the impl exists only for the arguments that meet its block's requirements: with `generic<T> reqs T: Copy { impl Box<T>: Copy {} }`, `Box<i32>` is `Copy` and `Box<File>` is not. `?T`, `<T ! E>` and `Range<T>` are `Copy` this way.
 - **Copying:** a `T` is moved unless `reqs T: Copy`. Returning a field of `&self` by value or using a parameter twice needs it (`E007b`, `E0071`).

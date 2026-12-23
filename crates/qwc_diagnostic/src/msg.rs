@@ -440,6 +440,16 @@ pub const ASSOCIATED_TYPE_BORROWS_FROM_SELF: CodedMsg = CodedMsg::new(
 	0x00a4,
 	"what is returned borrows from `self`, but an associated type is the same for every borrow of it",
 );
+pub const DYN_X_LEAVES_X_OPEN: CodedMsg = CodedMsg::new(
+	0x00a6,
+	"`dyn {}` does not say what the associated type `{}` is; only what its one method returns can, as in `dyn Trait(&self) -> i32`",
+);
+pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
+	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
+pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(
+	0x00a5,
+	"the generic function `{}` needs instances without end",
+);
 pub const INT_WIDTH_X_IS_NOT_BETWEEN_1_AND_128: CodedMsg =
 	CodedMsg::new(0x008a, "integer width `{}` is not between 1 and 128");
 pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(

@@ -194,6 +194,7 @@ impl ExprLow {
 				method_idx,
 				fn_ty,
 				args,
+				..
 			} => Some(Self::low_iface_call(
 				ctx, sum, bbld, this, iface_ty, method_idx, fn_ty, args,
 			)?),

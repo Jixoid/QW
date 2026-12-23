@@ -9,7 +9,8 @@
 
 
 use qwc_hir::{
-	ExprId, ItemId, Krate, Layout, Lifetime, PushOkApi, Type, TypeAttr, TypeId, TypeKind, ViewMask,
+	ExprId, ItemId, Krate, Layout, Lifetime, PushOkApi, Rng, Type, TypeAttr, TypeId, TypeKind,
+	ViewMask,
 };
 use rustc_hash::FxHashMap;
 
@@ -222,7 +223,7 @@ impl TypeInterner {
 			Entry::Occupied(entry) => *entry.get(),
 			Entry::Vacant(entry) => {
 				let id = cre.push(Type {
-					kind: TypeKind::DynTrait(trait_ty),
+					kind: TypeKind::DynTrait(trait_ty, Rng::empty(cre.cid())),
 					layout: Layout::STATIC,
 					attr: TypeAttr::empty(),
 				});

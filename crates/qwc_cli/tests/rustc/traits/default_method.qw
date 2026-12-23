@@ -1,6 +1,5 @@
 //@ from: tests/ui/traits/default-method/trivial.rs
 //@ run
-//@ known-bug: a trait method cannot have a default body
 
 ![C] fun exit(code: i32);
 fun check(n: i32, ok: bool) { if !ok { exit(n); } }

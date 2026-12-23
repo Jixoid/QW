@@ -22,7 +22,7 @@ use qwc_hir::{self as hir, PushOkApi, Span, TypeAttr};
 
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
-use crate::{Ctx, ExprLow, FunCtx, HiddenSpace, Specialization};
+use crate::{Bounds, Ctx, ExprLow, FunCtx, HiddenSpace, Specialization};
 
 mod combinated_p;
 mod enum_p;
@@ -69,6 +69,55 @@ impl TypeLow {
 		match Specialization::low_args(ctx, sum, &fctx, generic, &[], Span::BUILTIN) {
 			Status::Success(args) => Specialization::spec_type(ctx, sum, generic, &args, kind),
 			_ => ty,
+		}
+	}
+
+	/// Lowers `id` anew the next time, for another `Self`; the types it names stay.
+	pub fn forget(ctx: &mut Ctx, id: ast::TypeId) {
+		use ast::TypeKind as K;
+
+		let mut work = vec![id];
+		while let Some(id) = work.pop() {
+			ctx.cmap.cache_type.remove(&id);
+			let params = |rng: ast::ThingRng| {
+				ctx
+					.src
+					.extra_get(rng)
+					.filter_map(|id| match ctx.src.get(id).kind {
+						ast::ThingKind::NamedType(_, ty) => Some(ty),
+						_ => None,
+					})
+			};
+			match ctx.src.get(id).kind {
+				K::Ptr { kind, .. }
+				| K::Ref { kind, .. }
+				| K::Vector(kind, _)
+				| K::VScale(kind)
+				| K::Array(kind, _)
+				| K::Slice(kind)
+				| K::Range(kind)
+				| K::Option(kind)
+				| K::Dyn(kind) => work.push(kind),
+				K::Result { sub, err } => work.extend([sub, err]),
+				K::Path(items) | K::TupleAnon(items) => work.extend(ctx.src.extra_get(items)),
+				K::Fun {
+					self_kind,
+					args,
+					ret,
+					..
+				} => work.extend(self_kind.into_iter().chain(params(args)).chain(ret)),
+				K::Spec { base, args } => {
+					work.push(base);
+					work.extend(
+						ctx
+							.src
+							.extra_any_get(args)
+							.filter(|arg| arg.kind() == ast::id::NodeKind::Type)
+							.map(ast::TypeId::from_any),
+					);
+				}
+				_ => {}
+			}
 		}
 	}
 
@@ -210,7 +259,7 @@ impl TypeLow {
 		inner: ast::TypeId,
 	) -> Status<hir::TypeId> {
 		let trait_ty = Self::low(ctx, sum, inner)?;
-		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
+		let hir::TypeKind::ItemTrait { .. } = ctx.get(trait_ty).kind else {
 			ret_err!(
 				sum,
 				Message::error(
@@ -219,33 +268,87 @@ impl TypeLow {
 				)
 			);
 		};
-		// Verify dyn-compatibility: every method must take `&self` / `&uniq self` and not return `Self`.
-		let krate = ctx.get_krate(trait_ty.cid());
-		let method_list: Vec<(qwc_string_interner::Sid, hir::TypeId)> = krate
-			.extra_get(methods)
-			.filter_map(|mid| match *krate.get(mid) {
-				hir::Thing::NamedType(name, fn_ty) => Some((name, fn_ty)),
-				_ => None,
-			})
-			.collect();
-		for (mname, fn_ty) in method_list {
-			let hir::TypeKind::Fun { self_kind, ret, .. } = ctx.get(fn_ty).kind else {
+
+		// Every method takes `&self` or `&uniq self`, and names `Self` nowhere else.
+		let methods = Bounds::dyn_methods(ctx, trait_ty);
+		for method in &methods {
+			let hir::TypeKind::Fun {
+				self_kind,
+				args,
+				ret,
+				..
+			} = ctx.get(method.fun).kind
+			else {
 				continue;
 			};
-			let has_ref_self =
+			let by_ref =
 				self_kind.is_some_and(|st| matches!(ctx.get(st).kind, hir::TypeKind::Ref { .. }));
-			let returns_self = matches!(ctx.get(ret).kind, hir::TypeKind::GenericSelfType);
-			if !has_ref_self || returns_self {
+			let names_self = ctx
+				.extra_get(args)
+				.filter_map(|id| match *ctx.get(id) {
+					hir::Thing::NamedType(_, ty) => Some(ty),
+					_ => None,
+				})
+				.chain([ret])
+				.any(|ty| Bounds::names_self(ctx, ty));
+			if !by_ref || names_self {
 				ret_err!(
 					sum,
 					Message::error(
-						TRAIT_NOT_DYN_COMPATIBLE.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(mname)]),
+						TRAIT_NOT_DYN_COMPATIBLE
+							.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(method.name)]),
 						Label::new_pos(pos)
 					)
 				);
 			}
 		}
-		Success(ctx.tin.ty_dyn_trait(ctx.cre, trait_ty))
+
+		// `dyn Next(&self) -> i32` fixes the associated type `next` returns.
+		let mut types = vec![];
+		if let ast::TypeKind::Sam { ret: Some(ret), .. } = ctx.src.get(inner).kind {
+			let ret = Self::low(ctx, sum, ret)?;
+			let names = Bounds::assoc_names(ctx, trait_ty);
+			for (idx, ty) in Bounds::returned_assocs(ctx, trait_ty, ret) {
+				types.push((names[idx as usize], ty));
+			}
+		}
+		let traits = methods
+			.iter()
+			.map(|m| m.trait_ty)
+			.chain([trait_ty])
+			.unique();
+		for of in traits {
+			let open = Bounds::assoc_names(ctx, of)
+				.into_iter()
+				.find(|name| of != trait_ty || !types.iter().any(|(n, _)| n == name));
+			if let Some(open) = open {
+				ret_err!(
+					sum,
+					Message::error(
+						DYN_X_LEAVES_X_OPEN.args(&[&ctx.type_name(sum, trait_ty), ctx.sin.str(open)]),
+						Label::new_pos(pos)
+					)
+				);
+			}
+		}
+		let types = types
+			.into_iter()
+			.map(|(name, ty)| hir::Thing::NamedType(name, ty).push(ctx.cre))
+			.collect_vec();
+		let types = ctx.cre.extra(&types);
+		Success(Self::dyn_trait(ctx, trait_ty, types))
+	}
+
+	pub fn dyn_trait(ctx: &mut Ctx, trait_ty: hir::TypeId, types: hir::ThingRng) -> hir::TypeId {
+		if types.count() == 0 {
+			return ctx.tin.ty_dyn_trait(ctx.cre, trait_ty);
+		}
+		hir::Type {
+			kind: hir::TypeKind::DynTrait(trait_ty, types),
+			layout: hir::Layout::STATIC,
+			attr: TypeAttr::empty(),
+		}
+		.push(ctx.cre)
 	}
 
 	/// Resolves partial borrow field list (`{data, uniq stat}`) against struct type `struct_ty`.
@@ -1057,7 +1160,9 @@ impl TypeMatch {
 				Status::Success(())
 			}
 
-			(hir::TypeKind::DynTrait(t1), hir::TypeKind::DynTrait(t2)) => {
+			(hir::TypeKind::DynTrait(t1, types1), hir::TypeKind::DynTrait(t2, types2))
+				if Bounds::same_types(ctx, types1, types2) =>
+			{
 				Self::matches(ctx, sum, t1, t2, pos, assoc_types)
 			}
 

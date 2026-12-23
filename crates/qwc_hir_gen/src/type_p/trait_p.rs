@@ -74,7 +74,10 @@ pub fn low_trait(
 	.push(ctx.cre);
 
 
-	let block = ctx.lscp.parent.filter(|p| p.kind() == ast::id::NodeKind::Item);
+	let block = ctx
+		.lscp
+		.parent
+		.filter(|p| p.kind() == ast::id::NodeKind::Item);
 	let receiver = match block.map(ast::ItemId::from_any) {
 		Some(block) if matches!(ctx.src.get(block).kind, ast::ItemKind::Generic { .. }) => {
 			let generic = ItemLow::generic_header(ctx, sum, block)?;
@@ -176,6 +179,7 @@ pub fn low_trait(
 			methods,
 			types,
 			reqs,
+			defaults: None,
 			path,
 		},
 		layout: hir::Layout::DSAT,
