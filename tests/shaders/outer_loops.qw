@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+![layout: scalar]
+struct Buf { pub total: i32; }
+
+![layout: scalar]
+struct Push { pub out: BufPtr<Buf>; }
+
+![compute(1)]
+pub fun main(![push_constant] pc: Push) {
+	var sum = 0;
+	for y in 0..8 `rows: {
+		for x in 0..8 {
+			if x == y { continue `rows; }
+			if x + y == 11 { break `rows; }
+			for z in 0..3 {
+				if z == 2 && x == 1 { continue `rows; }
+				if sum > 60 { break `rows; }
+				sum += z;
+			}
+			sum += x * y;
+		}
+		sum += 100;
+	}
+	var out = pc.out;
+	out.^.total = sum;
+}

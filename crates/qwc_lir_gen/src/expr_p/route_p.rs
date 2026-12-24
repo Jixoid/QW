@@ -14,7 +14,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir as hir;
 
-use crate::{Ctx, ExprLow, FunBuilder, RawTerminator};
+use crate::{Ctx, ExprLow, FunBuilder, LoopJump, RawTerminator};
 
 
 pub fn low_return(
@@ -46,20 +46,19 @@ pub fn low_break(
 		bbld.build_store(slot.into(), frame.result_ty, v);
 	}
 
-	RawTerminator::Jump(frame.exit_bb).terminate(bbld);
+	let jump = LoopJump {
+		target,
+		is_continue: false,
+	};
+	bbld.jump(jump, ctx.tin.ty_i32());
 
 	Success(())
 }
 
-pub fn low_continue(
-	_ctx: &mut Ctx,
-	_sum: &mut Summary,
-	bbld: &mut FunBuilder,
-	target: hir::LoopId,
-) -> Status<()> {
-	let continue_bb = bbld.loop_targets(target).continue_bb;
-
-	RawTerminator::Jump(continue_bb).terminate(bbld);
-
-	Success(())
+pub fn low_continue(ctx: &Ctx, bbld: &mut FunBuilder, target: hir::LoopId) {
+	let jump = LoopJump {
+		target,
+		is_continue: true,
+	};
+	bbld.jump(jump, ctx.tin.ty_i32());
 }

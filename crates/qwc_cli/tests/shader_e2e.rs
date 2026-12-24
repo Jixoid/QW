@@ -1929,3 +1929,15 @@ fn spirv_descriptor_arrays_in_functions() {
 	}
 	assert_eq!(sampled, 2, "{asm}");
 }
+
+/// A shader leaves only the innermost loop at once; `break` and `continue` of an outer one go
+/// through the end of each loop on the way.
+#[test]
+fn spirv_jumps_to_outer_loops() {
+	let env = ShaderTestEnv::new("outer_loops");
+	let asm = env.compile_validate_disasm_with(
+		include_str!("../../../tests/shaders/outer_loops.qw"),
+		&["--scalar-block-layout"],
+	);
+	assert_eq!(asm.matches("OpLoopMerge").count(), 3, "{asm}");
+}

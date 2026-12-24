@@ -430,3 +430,15 @@ fn hlsl_descriptor_arrays_in_functions() {
 		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
 	}
 }
+
+#[test]
+fn hlsl_jumps_to_outer_loops() {
+	let src = include_str!("../../../tests/shaders/outer_loops.qw");
+	let env = HlslTestEnv::new("outer_loops");
+	let hlsl = env.compile(src);
+	assert_eq!(hlsl.matches("for (;;)").count(), 3, "{hlsl}");
+	if has_dxc() {
+		let dxil = env.compile_dxil(src);
+		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+	}
+}

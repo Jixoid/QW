@@ -154,7 +154,7 @@ impl ExprLow {
 				None
 			}
 			Continue { target } => {
-				route_p::low_continue(ctx, sum, bbld, target)?;
+				route_p::low_continue(ctx, bbld, target);
 				None
 			}
 
@@ -903,6 +903,7 @@ impl ExprLow {
 					}
 				}),
 				result_ty: loop_ty,
+				passing: Vec::new(),
 			},
 		);
 
@@ -913,8 +914,6 @@ impl ExprLow {
 		if !bbld.is_current_terminated() {
 			bbld.terminate(RawTerminator::Jump(continue_bb));
 		}
-
-		bbld.leave_loop(id);
 
 		// If else block is present
 		if let Some(elsb) = elsb {
@@ -930,8 +929,8 @@ impl ExprLow {
 			}
 		}
 
-		// Switch to exit_bb
-		bbld.switch_to(exit_bb);
+		let int_ty = ctx.tin.ty_i32();
+		bbld.leave_loop(int_ty);
 
 		if let Some(slot) = result_slot {
 			let dest = bbld.build_load(slot, loop_ty);
