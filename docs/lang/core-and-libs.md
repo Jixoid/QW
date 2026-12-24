@@ -19,7 +19,7 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 
 ## 2. Primitive Types & Core Traits
 
-1. **Primitive Type System (`core::types`):** `bool`, `char`, `str`, pointer-sized integers (`isize`, `usize`), fixed-width integers (`i8`..`i128`, `u8`..`u128`), and floating-point types (`f16`..`f128`, omitted on `circt`) are in scope everywhere through the `core::types` prelude, as are `Option`, `Result` and their cases.
+1. **Primitive Type System (`core::types`):** `bool`, `char`, `str`, pointer-sized integers (`isize`, `usize`), fixed-width integers (`i8`..`i128`, `u8`..`u128`), and floating-point types (`f16`..`f128`, omitted on `circt`) are in scope everywhere through the `core::types` prelude, as are `Option`, `Result` and their cases, and the traits `Copy` and `Drop`.
 2. **Operator, Comparison & Conversion Traits (`core::ops`, `core::cmp`, `core::convert`):** Standard traits such as `core::ops::Add`, `core::cmp::PartialEq`, `core::cmp::Ordering`, and `core::convert::From`.
 3. **Optional & Error Types (`core::option`):** Declares `Option` and `Result` as generic variants backing `?T`, `<T ! E>`, `?`, and `!!`. On CIRCT (no references), traits that take references are not declared.
 

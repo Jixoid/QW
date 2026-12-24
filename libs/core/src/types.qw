@@ -72,6 +72,7 @@ pub using f128;
 
 
 pub use crate::option::{Option, Result, Option::{None, Some}, Result::{Ok, Err}};
+pub use crate::{marker::Copy, ops::Drop};
 
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub use crate::endian::{

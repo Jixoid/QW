@@ -19,7 +19,7 @@ use crate::{Ctx, Specialization, type_p::resolve_p};
 
 /// `![derive(Trait, ...)]`: an impl of each trait whose methods are bound to the operations
 /// `fn::<class>::<method>` of the type's class (`int`, `float`, `bool`, `char`, `enum`, `flags`), with `Self`, the trait's parameters and its
-/// associated types all being the type itself.
+/// associated types all being the type itself. A trait without methods is derived for any type.
 pub struct Derive;
 
 impl Derive {
@@ -62,13 +62,7 @@ impl Derive {
 			hir::TypeKind::Ptr { .. } => "ptr",
 			hir::TypeKind::ItemEnum { .. } => "enum",
 			hir::TypeKind::ItemFlag { .. } => "flags",
-			_ => ret_err!(
-				sum,
-				Message::error(
-					DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS,
-					Label::new_pos(attr.ident)
-				)
-			),
+			_ => "",
 		};
 
 		for t in traits.iter() {
@@ -118,6 +112,18 @@ impl Derive {
 				_ => None,
 			})
 			.collect();
+
+		if trait_methods.is_empty() {
+			ctx
+				.cmap
+				.written_impls
+				.push((self_ty, trait_ty, name.into()));
+		} else if class.is_empty() {
+			ret_err!(
+				sum,
+				Message::error(DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS, Label::new_pos(name))
+			);
+		}
 
 		let mut ops = Vec::with_capacity(trait_methods.len());
 		for (method, fun_ty) in trait_methods {

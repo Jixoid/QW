@@ -477,7 +477,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, bindin
     - `b.subgroup_all/any()` on `bool`.
 - **Methods on places reached through traits.** When a method takes `&uniq self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through the `&uniq self` impl.
 - **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
-- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`, and `p[i]` on a `BufPtr<[T]>`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
+- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`, and `p[i]` on a `BufPtr<[T]>`; it is `Copy`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
 
 ---
 

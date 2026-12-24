@@ -578,9 +578,10 @@ enum C { A, B }
 
 ## E0047
 
-`derive` binds operators to operations of the processor, so it works only on types that have them. Implement the trait for other types.
+`derive` binds the methods of a trait to operations of the processor, so it works only on types that have them. Implement the trait for other types. A trait without methods, such as `Copy`, can be derived for any type.
 
 ```qw
+use core::cmp::PartialEq;
 ![derive(PartialEq)]
 struct S { x: i32; }
 ```

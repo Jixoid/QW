@@ -13835,3 +13835,29 @@ fn e2e_core_methods() {
 "#;
 	assert_eq!(env.compile_and_run(src), 0);
 }
+
+#[test]
+fn e2e_derive_copy() {
+	let env = QwTestEnv::new("derive_copy");
+	let src = r#"
+![derive(Copy)]
+struct P { x: i32 = 3; y: i32 = 4; }
+generic<T> reqs T: Copy {
+	![derive(Copy)]
+	struct W { v: T; }
+}
+fun take(p: P) -> i32 { p.x + p.y }
+![entry] pub fun main() -> i32 {
+	let p = P {};
+	let w = W::<P> { v: p };
+	let v = w;
+	take(p) + take(w.v) + take(v.v)
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 21);
+
+	let part = "struct N { a: i32; }\n![derive(Copy)]\nstruct P { x: N; }\n";
+	env.check_err(part, "E0016");
+	let methods = "use core::cmp::PartialEq;\n![derive(PartialEq)]\nstruct P { x: i32; }\n";
+	env.check_err(methods, "E0047");
+}

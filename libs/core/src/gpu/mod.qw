@@ -943,6 +943,7 @@ impl vec4<f32> {
 // A buffer device address seen as a pointer to `T`; `p.^` reads and writes through it.
 generic<T> {
 	![cfg(arch = "gpu")]
+	![derive(Copy)]
 	pub struct BufPtr { raw: ^:5 mut T; }
 }
 

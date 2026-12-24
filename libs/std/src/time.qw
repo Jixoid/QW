@@ -9,15 +9,13 @@
 
 use sys::Time;
 use core::cmp::*;
-use core::marker::Copy;
 use core::ops::*;
 use core::option::*;
 
 
 /// A length of time, in nanoseconds.
+![derive(Copy)]
 pub struct Duration { nanos: u64; }
-
-impl Duration: Copy {}
 
 impl Duration {
 	pub fun from_nanos(n: u64) -> Duration { Duration { nanos: n } }
@@ -40,9 +38,8 @@ impl Duration: Add(self, Duration) -> Duration {
 
 
 /// A moment of the run of this program, to measure time with.
+![derive(Copy)]
 pub struct Instant { nanos: u64; }
-
-impl Instant: Copy {}
 
 impl Instant {
 	pub fun now() -> Instant { Instant { nanos: Time::monotonic() } }

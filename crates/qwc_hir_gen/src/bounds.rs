@@ -174,12 +174,10 @@ impl Bounds {
 
 	/// Reports the written type arguments that do not meet the requirements of their generic.
 	pub fn check_reqs(ctx: &mut Ctx, sum: &mut Summary) {
-		let mut reported = false;
 		while let Some(check) = ctx.cmap.req_checks.pop() {
 			let Some(unmet) = Self::unmet(ctx, sum, check.generic, &check.args) else {
 				continue;
 			};
-			reported = true;
 			let msg = match unmet {
 				Unmet::Trait { ty, trait_ty } => X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
 					"trait",
@@ -194,11 +192,11 @@ impl Bounds {
 			sum.add(Message::error(msg, Label::new_pos(check.pos)));
 		}
 
-		// A method no impl gives follows from an unmet requirement, which says it better.
+		// A method no impl gives follows from an unmet requirement or a broken impl, which say it better.
+		if sum.sumerr() != 0 {
+			return;
+		}
 		for (self_ty, trait_ty, pos) in std::mem::take(&mut ctx.cmap.missing_methods) {
-			if reported {
-				break;
-			}
 			let msg = X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
 				"trait",
 				&ctx.type_name(sum, trait_ty),
