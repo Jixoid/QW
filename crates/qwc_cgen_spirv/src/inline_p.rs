@@ -169,7 +169,7 @@ impl InlineLow {
 				unreachable!()
 			};
 			let unit = matches!(cre.get(ret).kind, TypeKind::Unit);
-			let mut cctx = FunCtx::new((!unit).then_some(ret));
+			let mut cctx = FunCtx::new(callee, (!unit).then_some(ret));
 			for &blk in &cblocks {
 				for inst in cre.extra_get(cre.get(blk).insts) {
 					InstLow::low_alloca(b, cre, ty_low, &mut cctx, inst)?;

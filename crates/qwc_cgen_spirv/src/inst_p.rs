@@ -221,9 +221,6 @@ impl InstLow {
 					Some(_) => b.copy_logical(res_ty, None, loaded).map_err(err)?,
 					None => loaded,
 				};
-				if fctx.nonuniform.contains(&target_ptr) {
-					Self::mark_nonuniform(b, m, fctx, loaded);
-				}
 				Some(Res {
 					word: loaded,
 					ty: res_ty,
@@ -331,7 +328,6 @@ impl InstLow {
 				let ty = ty_low.low(b, cre, kind)?;
 				let val_w = val!(val, Some(kind));
 				let res = b.copy_object(ty, None, val_w).map_err(err)?;
-				Self::mark_nonuniform(b, m, fctx, res);
 				Res::val(res, ty)
 			}
 
@@ -669,9 +665,6 @@ impl InstLow {
 					}
 					None => Self::int_cast(b, ty_low, val_w, src_ty, res_ty, signed)?,
 				};
-				if fctx.nonuniform.contains(&val_w) {
-					Self::mark_nonuniform(b, m, fctx, res);
-				}
 				Res::val(res, res_ty)
 			}
 
@@ -847,6 +840,11 @@ impl InstLow {
 			}
 		};
 
+		if let (Some(dest), Some(res)) = (it.dest, &res)
+			&& m.nonuniform.has(fctx.sym, Value::SSA(dest))
+		{
+			Self::mark_nonuniform(b, m, fctx, res.word);
+		}
 		Self::bind(fctx, it.dest, res)
 	}
 
@@ -1110,10 +1108,13 @@ impl InstLow {
 		res.map_err(err)
 	}
 
-	fn mark_nonuniform(b: &mut Builder, m: &mut ModCtx, fctx: &mut FunCtx, word: Word) {
+	/// Once for each word: a cast that changes nothing gives the word it was made from.
+	pub fn mark_nonuniform(b: &mut Builder, m: &mut ModCtx, fctx: &mut FunCtx, word: Word) {
+		if !fctx.nonuniform.insert(word) {
+			return;
+		}
 		b.decorate(word, rspirv::spirv::Decoration::NonUniform, []);
 		m.capability(Capability::ShaderNonUniform);
-		fctx.nonuniform.insert(word);
 	}
 
 	fn bind(fctx: &mut FunCtx, dest: Option<mir::SSA>, res: Option<Res>) -> Result<(), String> {

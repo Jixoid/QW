@@ -1914,6 +1914,18 @@ pub fun main(![loc = 0] uv: vec2, ![push_constant] pc: Push) -> ![loc = 0] vec4 
 #[test]
 fn spirv_descriptor_arrays_in_functions() {
 	let env = ShaderTestEnv::new("descriptor_arrays");
-	let spv = env.compile_spirv(include_str!("../../../tests/shaders/descriptor_arrays.qw"));
-	assert_spirv_valid_with(&spv, &["--scalar-block-layout"]);
+	let asm = env.compile_validate_disasm_with(
+		include_str!("../../../tests/shaders/descriptor_arrays.qw"),
+		&["--scalar-block-layout"],
+	);
+	let mut sampled = 0;
+	for line in asm.lines().filter(|line| line.contains("OpSampledImage ")) {
+		let word = line.trim().split(' ').next().unwrap();
+		assert!(
+			asm.contains(&format!("OpDecorate {word} NonUniform")),
+			"{word} is not marked:\n{asm}"
+		);
+		sampled += 1;
+	}
+	assert_eq!(sampled, 2, "{asm}");
 }

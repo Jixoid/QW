@@ -464,7 +464,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, bindin
 - **Textures (`core::gpu`, GPU targets: SPIR-V & HLSL).**
   - Types: `Texture2D`, `TextureCube`, `Sampler`, and the storage image `RWTexture2D<F>` with a format `F` from `core::gpu::format` (`rgba8`, `rgba8_snorm`, `rgba16f`, `rgba32f`, `r32f`, `r32ui`, `r32i`; E006e otherwise).
   - A `![group, binding]` parameter takes one by value, or an array of them by reference (`&[Texture2D]`, `&[Texture2D; 4]`). A runtime array has no `.len()`.
-  - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`).
+  - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`). What is computed from the result counts as different too, also behind variables and calls.
   - Methods: `sample`, `sample_lod`, `sample_lod_offset` (constant offset), `sample_grad`, `sample_cmp`, `gather` (constant component), `fetch` and `size`; `load`, `store` and `size` on storage images. `sample` and `sample_cmp` belong to fragment shaders (E0069).
   - A local holding a texture is set once.
 - **Compute shaders.**

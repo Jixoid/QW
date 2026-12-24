@@ -46,6 +46,7 @@ pub struct ModCtx {
 	pub capabilities: Vec<Capability>,
 	/// Functions emitted in place of each call; see `InlineLow`.
 	pub inline: rustc_hash::FxHashSet<mir::SymbId>,
+	pub nonuniform: mir::NonUniform,
 	/// The pipeline variables of each entry point.
 	pub entries: FxHashMap<mir::SymbId, crate::entry_p::EntryIo>,
 	/// Struct types already decorated `Block`.
@@ -64,6 +65,7 @@ impl ModCtx {
 			blocks: Default::default(),
 			entries: FxHashMap::default(),
 			inline: Default::default(),
+			nonuniform: Default::default(),
 			glsl: None,
 		}
 	}
@@ -84,6 +86,7 @@ impl ModCtx {
 
 
 pub struct FunCtx {
+	pub sym: mir::SymbId,
 	pub ssa_map: FxHashMap<mir::SSA, Word>,
 	pub ssa_ty: FxHashMap<mir::SSA, Word>,
 	pub ssa_ptr: FxHashMap<mir::SSA, PtrInfo>,
@@ -102,8 +105,9 @@ pub struct FunCtx {
 }
 
 impl FunCtx {
-	pub fn new(ret_ty: Option<mir::TypeId>) -> Self {
+	pub fn new(sym: mir::SymbId, ret_ty: Option<mir::TypeId>) -> Self {
 		Self {
+			sym,
 			ssa_map: FxHashMap::default(),
 			ssa_ty: FxHashMap::default(),
 			ssa_ptr: FxHashMap::default(),
@@ -194,7 +198,10 @@ impl ValueLow {
 
 			Const::Bool(v) => Ok(ty_low.constant_bool(b, *v)),
 
-			Const::Int { bits: bits @ (8 | 16 | 32 | 64), val } => {
+			Const::Int {
+				bits: bits @ (8 | 16 | 32 | 64),
+				val,
+			} => {
 				let (ty, w, s) = int_ty(b, ty_low, *bits as u32)?;
 				Ok(int_constant(b, ty_low, ty, w, s, *val as u64))
 			}

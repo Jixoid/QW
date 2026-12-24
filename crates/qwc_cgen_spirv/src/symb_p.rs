@@ -153,7 +153,7 @@ impl SymbLow {
 			.map_err(err)?;
 
 		let is_void = matches!(cre.get(ret).kind, TypeKind::Unit);
-		let mut fctx = FunCtx::new((!is_void).then_some(ret));
+		let mut fctx = FunCtx::new(sym_id, (!is_void).then_some(ret));
 		fctx.entry = is_entry.then_some(sym_id);
 
 		// Parameters. `()` parameters are dropped from the signature but keep their index.
@@ -173,6 +173,10 @@ impl SymbLow {
 			}
 			let arg_w = ty_low.low(b, cre, arg_id)?;
 			let param_w = b.function_parameter(arg_w).map_err(err)?;
+			let param = mir::Value::Param(fctx.param_map.len() as u32);
+			if m.nonuniform.has(sym_id, param) {
+				InstLow::mark_nonuniform(b, m, &mut fctx, param_w);
+			}
 			fctx.param_map.push(param_w);
 			fctx.param_ty.push(arg_w);
 			fctx.param_ptr.push(ptr_info_of_type(cre, arg_id)?);

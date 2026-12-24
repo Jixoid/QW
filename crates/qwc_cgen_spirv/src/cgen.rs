@@ -67,6 +67,7 @@ impl ICodeGen for GenSpirV {
 		// Pass 1: ids for every symbol, so functions can refer to each other in any order
 		SymbLow::declare_symbols(&mut b, mir, &mut m)?;
 		InlineLow::find(mir, &mut m)?;
+		m.nonuniform = mir::NonUniform::find(mir);
 
 		// Pass 2: module-level variables, then function bodies
 		SymbLow::define_globals(&mut b, mir, &mut ty_low, &mut m)?;

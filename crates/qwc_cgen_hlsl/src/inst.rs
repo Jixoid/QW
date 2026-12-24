@@ -15,7 +15,7 @@ use qwc_lir::{
 };
 use rustc_apfloat::Float;
 use qwc_target::GpuAddrSpace;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use crate::{
 	bda::{BdaHelpers, BufKind},
@@ -70,6 +70,7 @@ pub enum DescriptorKind {
 
 pub struct ModCtx<'a> {
 	pub cre: &'a mir::Krate,
+	pub nonuniform: mir::NonUniform,
 	pub types: HlslTypes,
 	pub bda: BdaHelpers,
 	pub globals: FxHashMap<SymbId, (String, TypeId, u16)>,
@@ -90,6 +91,7 @@ impl<'a> ModCtx<'a> {
 	pub fn new(cre: &'a mir::Krate) -> Self {
 		Self {
 			cre,
+			nonuniform: mir::NonUniform::find(cre),
 			types: HlslTypes::new(),
 			bda: BdaHelpers::new(),
 			globals: FxHashMap::default(),
@@ -132,12 +134,12 @@ impl<'a> ModCtx<'a> {
 
 
 pub struct FunCtx {
+	pub sym: SymbId,
 	pub ssa: FxHashMap<u32, String>,
 	pub ssa_ty: FxHashMap<u32, TypeId>,
 	pub ptrs: FxHashMap<u32, HlslPtr>,
 	pub params: Vec<(String, TypeId)>,
 	pub param_ptrs: FxHashMap<u32, HlslPtr>,
-	pub nonuniform: FxHashSet<u32>,
 	pub builtins: FxHashMap<mir::Builtin, String>,
 	pub is_entry: bool,
 	pub entry_outputs: Vec<mir::IoValue>,
@@ -146,14 +148,14 @@ pub struct FunCtx {
 }
 
 impl FunCtx {
-	pub fn new(is_entry: bool) -> Self {
+	pub fn new(sym: SymbId, is_entry: bool) -> Self {
 		Self {
+			sym,
 			ssa: FxHashMap::default(),
 			ssa_ty: FxHashMap::default(),
 			ptrs: FxHashMap::default(),
 			params: Vec::new(),
 			param_ptrs: FxHashMap::default(),
-			nonuniform: FxHashSet::default(),
 			builtins: FxHashMap::default(),
 			is_entry,
 			entry_outputs: Vec::new(),
@@ -272,10 +274,6 @@ impl FunCtx {
 			}
 			Value::Const(c) => Err(format!("HLSL: constant {c:?} cannot be dereferenced")),
 		}
-	}
-
-	pub fn is_nonuniform(&self, v: Value) -> bool {
-		matches!(v, Value::SSA(s) if self.nonuniform.contains(&s.get()))
 	}
 }
 
@@ -700,7 +698,7 @@ pub fn emit_inst(
 			};
 			let base = fctx.ptr_of(m, target)?;
 			let mut idx_expr = fctx.value_expr(m, idx)?;
-			let is_nu = fctx.is_nonuniform(idx) || fctx.is_nonuniform(target);
+			let is_nu = m.nonuniform.has(fctx.sym, idx) || m.nonuniform.has(fctx.sym, target);
 			match base {
 				HlslPtr::Local { expr, pointee } => {
 					let access = match cre.get(pointee).kind {
@@ -807,7 +805,6 @@ pub fn emit_inst(
 		E::NonUniform { kind, val } => {
 			if let Some(dest) = inst.dest {
 				let e = fctx.value_expr(m, val)?;
-				fctx.nonuniform.insert(dest.get());
 				fctx.ssa.insert(dest.get(), e);
 				fctx.ssa_ty.insert(dest.get(), kind);
 			}
@@ -952,11 +949,6 @@ pub fn emit_inst(
 			val,
 			signed: _,
 		} => {
-			if fctx.is_nonuniform(val)
-				&& let Some(d) = inst.dest
-			{
-				fctx.nonuniform.insert(d.get());
-			}
 			let v = fctx.value_expr(m, val)?;
 			let ty = m.types.ty_name(cre, kind)?;
 			bind(m, fctx, format!("{ty}({v})"), kind, out)?;

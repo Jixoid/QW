@@ -14,11 +14,13 @@ mod exprs;
 pub mod id;
 mod krate;
 mod layout;
+mod nonuniform;
 mod symbol;
 mod types;
 
 pub use krate::{Krate, PushApi, GetApi, SimdTier};
 pub use layout::*;
+pub use nonuniform::NonUniform;
 pub use {types::*, symbol::*, exprs::*, blocks::*};
 pub use id::{
 	PushOkApi, AnyId, TypeId, SymbId, InstId, BlokId, ValueId, AnyRng, Rng, TypeRng, SymbRng,

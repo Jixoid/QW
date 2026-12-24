@@ -22,8 +22,16 @@ generic<T> reqs T: Copy {
 	}
 }
 
+// The caller says that the index and the texture differ between pixels.
+fun at(tex: &[Texture2D], smp: &[Sampler], id: u32, uv: vec2) -> vec4 {
+	tex[id as usize].sample(smp[0], uv)
+}
+
+fun of(tex: Texture2D, smp: Sampler, uv: vec2) -> vec4 { tex.sample(smp, uv) }
+
 fun look(tex: &[Texture2D], smp: &[Sampler], id: u32, uv: vec2) -> vec4 {
-	tex[id.nonuniform() as usize].sample(smp[0], uv)
+	let id = id.nonuniform();
+	at(tex, smp, id, uv) + of(tex[id as usize], smp[0], uv)
 }
 
 fun tinted(pc: Push, tex: &[Texture2D], smp: &[Sampler], uv: vec2) -> vec4 {

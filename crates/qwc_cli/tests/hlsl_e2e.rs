@@ -418,7 +418,13 @@ fn hlsl_descriptor_arrays_in_functions() {
 	let src = include_str!("../../../tests/shaders/descriptor_arrays.qw");
 	let env = HlslTestEnv::new("descriptor_arrays");
 	let hlsl = env.compile(src);
-	assert!(hlsl.contains("ResourceDescriptorHeap"), "{hlsl}");
+	assert_eq!(
+		hlsl
+			.matches("ResourceDescriptorHeap[NonUniformResourceIndex(uint(")
+			.count(),
+		2,
+		"{hlsl}"
+	);
 	if has_dxc() {
 		let dxil = env.compile_dxil(src);
 		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
