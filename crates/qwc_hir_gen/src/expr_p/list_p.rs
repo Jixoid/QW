@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir as hir;
 
-use super::match_p::Step;
+use super::pattern_p::Step;
 use crate::Ctx;
 
 
@@ -131,7 +131,7 @@ impl List {
 		Success(Some(out))
 	}
 
-	fn mismatch<T>(
+	pub fn mismatch<T>(
 		ctx: &Ctx,
 		sum: &mut Summary,
 		what: &str,

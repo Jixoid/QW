@@ -1074,11 +1074,6 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 				);
 				eprintln!(
 					"    {}: {}",
-					"patt".cyan(),
-					humanize_size(ast_cre.size_used::<ast::Patt>())
-				);
-				eprintln!(
-					"    {}: {}",
 					"field".cyan(),
 					humanize_size(ast_cre.size_used::<ast::Field>())
 				);

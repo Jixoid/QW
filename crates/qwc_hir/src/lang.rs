@@ -74,6 +74,7 @@ lang_keys! {
 	Type "type::Option" => TypeOption,
 	Type "type::Result" => TypeResult,
 	Type "type::Range" => TypeRange,
+	Type "type::RangeInclusive" => TypeRangeInclusive,
 	Type "type::UnsafeCell" => TypeUnsafeCell,
 	Type "type::NonZero" => TypeNonZero,
 	Type "type::NonNull" => TypeNonNull,

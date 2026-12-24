@@ -583,3 +583,75 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 	gpu.dispatch(&spirv, c"main", &[], &[out], [4, 1, 1]);
 	assert_eq!(gpu.buffers[out].read::<u32>(0, 4), vec![500, 101, 14, 16]);
 }
+
+/// Conditions that can fail in several places leave a loop, which a shader has to have in order.
+#[test]
+fn run_let_conditions() {
+	let Some(mut gpu) = gpu("run_let_conditions") else {
+		return;
+	};
+	let spirv = compile(
+		"let_conditions",
+		r#"
+use core::gpu::*;
+struct Ray { at: f32; hit: ?u32; }
+fun find(n: u32) -> ?u32 { if n > 1 { n * 2 } }
+fun grow(r: &uniq Ray) { if let Ray { hit: Some(h), .. } = r { h.^ += 1; } }
+fun pick(n: u32) -> u32 {
+	if let Some(a) = find(n) && a > 4 && let Some(b) = find(a - 5) { a + b } else { 100 + n }
+}
+fun kind(n: ?u32) -> u32 {
+	match n { Some(1 | 2) => 1, Some(k) if k > 5 => k, Some(3..=5) => 3, Some(_) => 9, None => 7 }
+}
+fun sum(n: u32) -> u32 {
+	var left = n;
+	var sum = 0_u32;
+	while let Some(a) = find(left) {
+		left -= 1;
+		if let Some(b) = find(left) && b == 4 { continue; } else if a > 9 { break; }
+		sum += a;
+	}
+	sum
+}
+fun early(n: u32) -> u32 { let Some(a) = find(n) else { ret 50; }; a + (find(0) else 1) }
+![compute(1)]
+pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding = 0] out: &uniq [u32]) {
+	let n = gid.x;
+	var ray = Ray { at: 1.0, hit: find(n) };
+	grow(ray.&uniq);
+	let at = n as usize * 5;
+	out[at] = pick(n);
+	out[at + 1] = kind(if n > 0 { n });
+	out[at + 2] = sum(n);
+	out[at + 3] = early(n);
+	out[at + 4] = ray.hit else 0;
+}
+"#,
+	);
+
+	let out = gpu.buffer(4 * 5 * 8);
+	gpu.dispatch(&spirv, c"main", &[], &[out], [8, 1, 1]);
+	let find = |n: u32| (n > 1).then_some(n * 2);
+	let mut want = vec![];
+	for n in 0..8 {
+		want.push(match find(n) {
+			Some(a) if a > 4 && find(a - 5).is_some() => a + (a - 5) * 2,
+			_ => 100 + n,
+		});
+		want.push([7, 1, 1, 3, 3, 3, 6, 7][n as usize]);
+		let (mut left, mut sum) = (n, 0);
+		while let Some(a) = find(left) {
+			left -= 1;
+			if find(left) == Some(4) {
+				continue;
+			} else if a > 9 {
+				break;
+			}
+			sum += a;
+		}
+		want.push(sum);
+		want.push(find(n).map_or(50, |a| a + 1));
+		want.push(find(n).map_or(0, |a| a + 1));
+	}
+	assert_eq!(gpu.buffers[out].read::<u32>(0, 40), want);
+}

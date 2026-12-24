@@ -795,7 +795,11 @@ fun f() { let (a, .., b, ..) = (1, 2, 3); }
 The language has this syntax, but the compiler cannot build it yet.
 
 ```qw
-fun f() { for i in 0..=3 {} }
+fun f() {
+  var a = 1;
+  var b = 2;
+  a <- b;
+}
 ```
 
 ## E0060
@@ -1478,4 +1482,63 @@ The runtime starts the program by calling its `![entry]` function with nothing. 
 ```qw
 ![entry]
 pub fun main() -> bool { true }
+```
+
+## E00b1
+
+`let` in the condition of an `if` or `while` holds when the pattern fits. Other conditions may follow or precede it with `&&`, but behind `||` its names would have no value.
+
+```qw
+fun f(o: ?i32) -> bool { if let Some(x) = o || true { x > 0 } else { false } }
+```
+
+## E00b2
+
+A pattern in `let`, `for` or a closure has to fit every value of the type, since nothing says what happens otherwise. Say it with `else`, or look at the value with `if let` or `match`.
+
+```qw
+fun f(o: ?i32) -> i32 {
+  let Some(x) = o;
+  x
+}
+```
+
+## E00b3
+
+After `let pattern = value else { .. }` the names of the pattern have values, so the `else` cannot go on to what follows it.
+
+```qw
+fun f(o: ?i32) -> i32 {
+  let Some(x) = o else { 5 };
+  x
+}
+```
+
+## E00b4
+
+What follows a pattern with `|` uses its names whichever side fits, so both sides bind the same ones.
+
+```qw
+variant Shape { Circle(i32), Square(i32) }
+fun f(s: Shape) -> i32 { match s { Circle(r) | Square(side) => r } }
+```
+
+## E00b5
+
+The pattern of a struct names each field, so that a new one is not overlooked. `..` at the end stands for the others.
+
+```qw
+struct Point { x: i32; y: i32; }
+fun f(p: Point) -> i32 {
+  let Point { x } = p;
+  x
+}
+```
+
+## E00b6
+
+A pattern with parentheses is a case of the matched `variant`, and there is none of this name.
+
+```qw
+fun f(o: ?i32) -> i32 { match o { Som(x) => x, _ => 0 } }
 ```

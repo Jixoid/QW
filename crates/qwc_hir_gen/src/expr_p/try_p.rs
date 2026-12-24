@@ -18,7 +18,11 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 use qwc_ast as ast;
 
-use super::variant_p::VariantLow;
+use super::{
+	Coerce,
+	pattern_p::{PatLow, Place, Step},
+	variant_p::VariantLow,
+};
 use crate::{Ctx, ExprLow, FunCtx, TypeMatch};
 
 
@@ -48,6 +52,66 @@ impl TryLow {
 		Self::low(ctx, fctx, sum, it, val, true)
 	}
 
+	/// The case of `ty` that `!!`, `?` and `else` take the value of.
+	fn present_of(ctx: &Ctx, sum: &mut Summary, ty: hir::TypeId, pos: Span) -> Status<u32> {
+		let Some(case) = VariantLow::present(ctx, ty) else {
+			let name = ctx.type_name(sum, ty);
+			ret_err!(
+				sum,
+				Message::error(X_HAS_NO_PRESENT_CASE.args(&[&name]), Label::new_pos(pos))
+			);
+		};
+		Success(case)
+	}
+
+	/// `lhs else rhs`
+	pub fn or_else(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		it: &ast::Expr,
+		lhs: ast::ExprId,
+		rhs: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let val = ExprLow::low(ctx, fctx, sum, lhs)?;
+		Self::present_or(ctx, fctx, sum, it, val, rhs)
+	}
+
+	/// What is present in `val`, or `rhs`.
+	pub fn present_or(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		it: &ast::Expr,
+		val: hir::ExprId,
+		rhs: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let pos = it.pos;
+		let ty = ctx.resolve_infer(ctx.cre.get(val).ety);
+		let case = Self::present_of(ctx, sum, ty, ctx.cre.get(val).pos)?;
+		let out_ty = VariantLow::payload(ctx, ty, case);
+
+		let rhs = ExprLow::low_as(ctx, fctx, sum, rhs, Some(out_ty))?;
+		let rhs = Coerce::to(ctx, sum, out_ty, rhs, ctx.cre.get(rhs).pos)?;
+
+		let (root, keep) = PatLow::keep(ctx, val, ty, pos);
+		let place = Place::of(root);
+		let whole = PatLow::place(ctx, &place, pos);
+		let kind = hir::ExprKind::VariantIs { val: whole, case };
+		let cond = PatLow::expr(ctx, kind, pos, ctx.prims.ty_bool);
+		let then = PatLow::place(ctx, &place.with(Step::Payload(case)), pos);
+		let kind = hir::ExprKind::If {
+			cond,
+			then,
+			elsb: Some(rhs),
+		};
+		let value = PatLow::expr(ctx, kind, pos, out_ty);
+		Success(match keep {
+			Some(keep) => PatLow::block(ctx, &[keep], Some(value), pos),
+			None => value,
+		})
+	}
+
 	fn low(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
@@ -60,17 +124,8 @@ impl TryLow {
 		let val = ExprLow::low(ctx, fctx, sum, val)?;
 		let ty = ctx.resolve_infer(ctx.cre.get(val).ety);
 
-		let cases = VariantLow::cases(ctx, ty).unwrap_or_default();
-		let Some(present) = cases
-			.iter()
-			.position(|&(lang, _)| matches!(lang, Some(LangKey::CaseSome | LangKey::CaseOk)))
-		else {
-			let name = ctx.type_name(sum, ty);
-			ret_err!(
-				sum,
-				Message::error(X_HAS_NO_PRESENT_CASE.args(&[&name]), Label::new_pos(pos))
-			);
-		};
+		let present = Self::present_of(ctx, sum, ty, pos)? as usize;
+		let cases = VariantLow::cases(ctx, ty).unwrap();
 		let out_ty = cases[present].1;
 
 		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), ty, pos);

@@ -12,7 +12,7 @@ use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
-use super::let_p::LetPattern;
+use super::{let_p::LetPattern, pattern_p::PatLow, try_p::TryLow};
 use crate::{Ctx, ExprLow, TypeLow, FunCtx, expr_p::Coerce};
 
 
@@ -128,7 +128,7 @@ pub fn low_let(
 	fctx: &FunCtx,
 	sum: &mut Summary,
 	it: &ast::Expr,
-	item: ast::PattId,
+	item: ast::ExprId,
 	kind: Option<ast::TypeId>,
 	init: Option<ast::ExprId>,
 	ism: bool,
@@ -151,7 +151,7 @@ pub fn low_let(
 		ret_err!(
 			sum,
 			Message::error(
-				VARIABLE_REQUIRES_INITIALIZER.args(&[&patt_text(ctx, item)]),
+				VARIABLE_REQUIRES_INITIALIZER.args(&[ctx.src.get(item).pos.str(ctx.far)]),
 				Label::new_pos(it.pos)
 			)
 		);
@@ -160,7 +160,20 @@ pub fn low_let(
 		Some(kind) => Some(TypeLow::low(ctx, sum, kind)?),
 		None => None,
 	};
-	let mut init_hir = ExprLow::low_as(ctx, fctx, sum, init, want)?;
+	let (mut init_hir, elsb) = match ctx.src.get(init).kind {
+		// `else` belongs to the `let` if the pattern is one for the value before it.
+		ast::ExprKind::Else { lhs, rhs } => {
+			let lhs_hir = ExprLow::low(ctx, fctx, sum, lhs)?;
+			let ty = ctx.resolve_infer(ctx.cre.get(lhs_hir).ety);
+			if PatLow::is_for_present(ctx, item, ty) {
+				let of = ctx.src.get(init);
+				(TryLow::present_or(ctx, fctx, sum, of, lhs_hir, rhs)?, None)
+			} else {
+				(lhs_hir, Some(rhs))
+			}
+		}
+		_ => (ExprLow::low_as(ctx, fctx, sum, init, want)?, None),
+	};
 	let init_ty = ctx.cre.get(init_hir).ety;
 
 	let (kind, pos) = if let (Some(kind), Some(kind_ty)) = (kind, want) {
@@ -196,8 +209,13 @@ pub fn low_let(
 		);
 	}
 
-	let ast::Patt::One(span) = *ctx.src.get(item) else {
-		let lets = LetPattern::low(ctx, sum, item, init_hir, kind, ism, it.pos)?;
+	let name = match ctx.src.get(item).kind {
+		ast::ExprKind::Nick(name) if elsb.is_none() => Some(name),
+		_ => None,
+	};
+	let Some(span) = name else {
+		let val = (init_hir, kind);
+		let lets = LetPattern::low(ctx, fctx, sum, item, val, elsb, ism, it.pos)?;
 		let stmt = ctx.cre.extra(&lets);
 		return hir::Expr {
 			kind: hir::ExprKind::Block { stmt, expr: None },
@@ -244,24 +262,4 @@ pub fn low_let(
 		ety: ctx.prims.ty_unit,
 	}
 	.push_ok(ctx.cre)
-}
-
-
-/// The source form of a pattern, for messages.
-fn patt_text(ctx: &Ctx, id: ast::PattId) -> String {
-	let list = |rng| {
-		ctx
-			.src
-			.extra_get(rng)
-			.map(|sub| patt_text(ctx, sub))
-			.collect::<Vec<_>>()
-			.join(", ")
-	};
-	match *ctx.src.get(id) {
-		ast::Patt::One(name) => name.str(ctx.far).to_string(),
-		ast::Patt::Under => "_".to_string(),
-		ast::Patt::Rest => "..".to_string(),
-		ast::Patt::Tuple(rng) => format!("({})", list(rng)),
-		ast::Patt::Array(rng) => format!("[{}]", list(rng)),
-	}
 }

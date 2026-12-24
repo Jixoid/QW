@@ -83,8 +83,9 @@ pub(crate) struct Guide {
 	pub(crate) if_blocks: FxHashSet<usize>,
 	/// The commas between generic arguments, which are no brackets to the lexer.
 	pub(crate) angled: FxHashSet<usize>,
-	/// Where words like `>>=` are the end of generic arguments and a `=`.
-	pub(crate) glued: Vec<usize>,
+	/// What the text lacks, by its place: a space where words like `>>=` are the end of generic
+	/// arguments and a `=`, and the `,` after a block in a `match`.
+	pub(crate) added: std::collections::BTreeMap<usize, char>,
 	/// The first word of the one item after `generic<..>`.
 	pub(crate) after_generic: FxHashSet<usize>,
 }
@@ -140,7 +141,7 @@ impl Guide {
 				WK::GtEq | WK::Gt2Eq if *depth > 0 && !infix => {
 					let len = src.str(at).len() - 1;
 					*depth = depth.saturating_sub(len);
-					self.glued.push(src.tokens[at].rng.start + len);
+					self.added.insert(src.tokens[at].rng.start + len, ' ');
 				}
 				WK::Comma if *depth > 0 => _ = self.angled.insert(at),
 				_ if Source::opens(kind) => depths.push(0),
@@ -519,10 +520,17 @@ impl Walk<'_> {
 					self.span(words, StretchKind::If);
 				}
 			}
-			ExprKind::Match { cond, .. } => {
+			ExprKind::Match { cond, arms } => {
 				let end = self.src.last_by(self.cre.get(cond).pos.range().end);
 				let at = end.and_then(|end| self.src.find(end + 1, WK::BraceL));
 				self.brace(at, Brace::List);
+				for arm in self.cre.extra_get(arms) {
+					let end = self.cre.get(arm).pos.range().end;
+					let next = self.src.last_by(end).map(|last| last + 1);
+					if next.is_some_and(|at| !self.src.is(at, WK::Comma) && !self.src.is(at, WK::BraceR)) {
+						self.this.added.insert(end, ',');
+					}
+				}
 			}
 			ExprKind::FieldCreate { brace_span, .. } => {
 				let at = self.start(brace_span);
@@ -564,6 +572,8 @@ impl Walk<'_> {
 			| ExprKind::Exchange { .. }
 			| ExprKind::NamedArg { .. }
 			| ExprKind::Let { .. }
+			| ExprKind::LetCond { .. }
+			| ExprKind::Else { .. }
 			| ExprKind::Return { .. }
 			| ExprKind::Break { .. }
 			| ExprKind::Continue { .. }

@@ -1001,13 +1001,13 @@ pub fun main() {
 	let s_res_niche = core::size_of::<<bool ! SmallErr>>();
 	let a_i64 = core::align_of::<i64>();
 
-	// 4 + 1 + 8 + 4 + 1 + 8 = 26
+	// Both sides of a `Result` have an address: 4 + 1 + 8 + 4 + 2 + 8 = 27
 	let total = s_i32 + s_opt_bool + s_opt_ref + s_res_never + s_res_niche + a_i64;
 	exit(total as i32);
 }
 "#,
 	);
-	assert_eq!(code, 26);
+	assert_eq!(code, 27);
 }
 
 #[test]
@@ -3503,7 +3503,6 @@ fn e2e_let_pattern_errors() {
 		("fun g() { let [a, b, c] = [1, 2]; }", "E005d"),
 		("fun g() { let (a, .., b, ..) = (1, 2, 3); }", "E005e"),
 		("fun g() { let .. = 1; }", "E005e"),
-		("fun g() { for i in 0..=3 {} }", "E005f"),
 		("fun g() { var a = 1; var b = 2; a <- b; }", "E005f"),
 	] {
 		env.check_err(body, code);
@@ -13417,5 +13416,155 @@ fn e2e_hints_where_a_type_does_not_fit() {
 		("fun f(a: f32, b: i32) -> f32 { a * b }", "`x as f32`"),
 	] {
 		env.check_err(src, hint);
+	}
+}
+
+
+/// `if let`, `while let`, `let .. else`, `else` and the conditions of `match` arms.
+#[test]
+fn e2e_let_conditions() {
+	let env = QwTestEnv::new("let_conditions");
+	let src = r#"
+![C] fun exit(code: i32);
+struct Tally { live: i32; dropped: i32; }
+struct Note { at: ^mut Tally; n: i32; }
+impl Note {
+	fun new(at: ^mut Tally, n: i32) -> Note { unsafe { at.^.live += 1; } Note { at, n } }
+}
+impl Note: core::ops::Drop {
+	fun drop(self) { unsafe { self.at.^.live -= 1; self.at.^.dropped += self.n; } }
+}
+fun find(at: ^mut Tally, n: i32) -> ?Note { if n > 0 { Note::new(at, n) } }
+
+fun chain(at: ^mut Tally, n: i32, m: i32) -> i32 {
+	if let Some(a) = find(at, n) && a.n > 1 && let Some(b) = find(at, m) && b.n > a.n {
+		a.n * 10 + b.n
+	} else if n < 0 {
+		90
+	} else {
+		99
+	}
+}
+fun first(at: ^mut Tally, n: i32) -> i32 {
+	let Some(a) = find(at, n) else { ret 50; };
+	let b = find(at, n - 1) else { ret a.n; };
+	a.n + b.n
+}
+fun kind(x: ?i32, big: bool) -> i32 {
+	match x {
+		Some(1 | 2) => 1,
+		Some(n) if n > 10 && big => n,
+		Some(n) if let Some(m) = half(n) => m,
+		Some(3..=9) => 3,
+		Some(_) => 4,
+		None => 5,
+	}
+}
+fun half(n: i32) -> ?i32 { if n % 2 == 0 { n / 2 } }
+/// The moved value goes only one way.
+fun keep(at: ^mut Tally, a: Note, x: ?i32) -> Note {
+	if let Some(n) = x && n > 5 { a } else { Note { n: 7, ..Note::new(at, a.n) } }
+}
+
+fun test(ok: bool, code: i32) { if !ok { unsafe { exit(code); } } }
+
+![entry] pub fun main() -> i32 {
+	var tally = Tally { live: 0, dropped: 0 };
+	let at = unsafe { tally.&uniq as ^mut Tally };
+	test(chain(at, 2, 3) == 23, 1);
+	test(chain(at, 1, 3) == 99, 2);
+	test(chain(at, 3, 2) == 99, 3);
+	test(chain(at, 3, 0) == 99, 4);
+	test(chain(at, -1, 0) == 90, 5);
+	test(tally.live == 0 && tally.dropped == 14, 6);
+	test(first(at, 0) == 50 && first(at, 1) == 1 && first(at, 4) == 7, 7);
+	test(tally.live == 0 && tally.dropped == 22, 8);
+
+	test(kind(2, true) == 1 && kind(15, true) == 15 && kind(16, false) == 8, 9);
+	test(kind(5, true) == 3 && kind(11, false) == 4 && kind(None, true) == 5, 10);
+
+	var left = 4;
+	var sum = 0;
+	while let Some(a) = find(at, left) && a.n != 1 {
+		left -= 1;
+		if a.n == 3 { continue; }
+		sum += a.n;
+	}
+	test(sum == 6 && left == 1 && tally.live == 0, 11);
+	test((half(8) else 0) + (half(7) else half(6) else 1) == 7, 12);
+	test({ let n = half(3) else 9; n } == 9, 13);
+
+	tally.dropped = 0;
+	test(keep(at, Note::new(at, 5), 6).n == 5 && tally.dropped == 5, 14);
+	test(tally.live == 0, 15);
+	0
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 0);
+
+	for (src, code) in [
+		("fun f(o: ?i32) { if let Some(x) = o || true { } }", "E00b1"),
+		("fun f(o: ?i32) -> i32 { let Some(x) = o; x }", "E00b2"),
+		("fun f(o: ?i32) -> i32 { let Some(x) = o else { 5 }; x }", "E00b3"),
+		("fun f(o: ?i32) -> i32 { match o { Som(x) => x, _ => 0 } }", "E00b6"),
+		("fun f(o: ?i32) -> i32 { match o { Some(x) if x > 1 => x, None => 0 } }", "E0058"),
+		("fun f(o: ?i32) -> i32 { if let Some(x) = o { } x }", "E0006"),
+		("fun f(o: i32) -> i32 { o else 5 }", "E005a"),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+#[test]
+fn e2e_patterns_of_structs_and_references() {
+	let env = QwTestEnv::new("patterns_of_structs_and_references");
+	let src = r#"
+enum Color { Red, Green, Blue }
+struct Pen { color: Color; size: i32; tip: ?i32; }
+struct Text { n: i32; }
+variant Shape { Dot, Line(Text), Box(Text, i32) }
+generic<T> { struct Pair { a: T; b: T; } }
+
+fun code(p: &Pen) -> i32 {
+	match p {
+		Pen { color: Red, .. } => 1,
+		Pen { color: Green | Blue, size, tip: Some(t) } => size.^ + t.^,
+		Pen { size: 5..=9, .. } => 2,
+		Pen { size, .. } => size.^,
+	}
+}
+fun measure(s: &Shape) -> i32 {
+	match s { Dot => 0, Line(t) | Box(t, 0) => t.n, Box(t, n) => t.n * n.^ }
+}
+fun grow(s: &uniq Shape) {
+	if let Line(t) | Box(t, _) = s { t.n += 1; }
+}
+fun why(r: &<bool ! Color>) -> &Color { match r { Err(e) => e, Ok(_) => ret why(r) } }
+fun name(c: Color) -> i32 { match c { Red => 1, Green => 2, Blue => 3 } }
+
+![entry] pub fun main() -> i32 {
+	let size = 4;
+	let pen = Pen { color: Color::Green, size, tip: 3 };
+	var sum = code(pen.&) + code(Pen { color: Color::Red, ..pen }.&);
+	sum += code(Pen { tip: None, ..pen }.&) + code(Pen { size: 6, tip: None, ..pen }.&);
+	var s = Shape::Box(Text { n: 2 }, 3);
+	grow(s.&uniq);
+	sum += measure(s.&) + measure(Shape::Line(Text { n: 1 }).&);
+	let Pair { a, b: (c, _) } = Pair::<(i32, i32)> { a: (1, 2), b: (3, 4) };
+	let Pair { a: x, .. } = Pair { b: 1, ..Pair::<i64> { a: 8, b: 9 } };
+	let bad: <bool ! Color> = Err(Color::Blue);
+	sum + a.0 + c + x as i32 + name(why(bad.&).^)
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 14 + 10 + 15);
+
+	for (src, code) in [
+		("struct P { x: i32; y: i32; } fun f(p: P) -> i32 { let P { x } = p; x }", "E00b5"),
+		("variant V { A(i32), B(i32) } fun f(v: V) -> i32 { match v { A(x) | B(y) => 1 } }", "E00b4"),
+		("enum E { A, B } fun f(e: E) -> i32 { match e { A => 1 } }", "E0058"),
+		("struct P { x: i32; } struct Q { x: i32; } fun f(q: Q) -> P { P { ..q } }", "E000c"),
+		("struct P { x: i32; } fun f(p: P) { let P { z, .. } = p; }", "E0012"),
+	] {
+		env.check_err(src, code);
 	}
 }

@@ -665,16 +665,18 @@ fun two_digits(a, b: u8) -> <u8 ! ParseError> {
 - **Operators** (on any variant whose cases are bound to the `case::` keys):
   - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
   - **`!!` (Force Unwrap):** the present value; traps if absent.
-  - A type without a present case cannot use either (`E005a`).
+  - **`else`:** the present value, or the value after `else`: `find(k) else 0`, `find(k) else { ret 1; }`.
+  - A type without a present case cannot use them (`E005a`).
+- **Looking inside:** `if let Some(x) = value { .. }`, `while let Some(x) = next() { .. }` and `match` (see [`syntax.md`](syntax.md)).
 - **Methods** (`libs/core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
 - **Layout:** `?&T` and `?NonNull<T>` are one pointer, `?NonZero<T>` is as large as `T`, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ### Ranges and iterators (`core::iter`)
 
-- `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `..=` is not supported yet (`E005f`).
+- `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `start..=end` is a `RangeInclusive<T>`, whose values include `end`.
 - `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&uniq self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
 - A value that is no iterator is asked for one with `into_iter` of `trait::IntoIterator`, a trait open in its receiver. `core` implements it for references to arrays and slices: `for x in a.&` gives a `&T` for each element, `for x in a.&uniq` a `&uniq T`. An array itself is not walked, only a reference to it.
-- `Range<T>` implements `Iterator` for every integer type.
+- `Range<T>` and `RangeInclusive<T>` implement `Iterator` where `T` is `core::iter::Step`, `Copy` and `PartialOrd`. Every integer type is a `Step`, whose `after` gives the next number up.
 
 ---
 

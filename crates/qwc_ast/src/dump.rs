@@ -17,8 +17,8 @@ use qwc_string_interner::StrInterner;
 
 use crate::{
 	AnyId, Attribute, BinaryOp, DefPath, DefPathId, Expr, ExprId, ExprKind, Field, FieldId,
-	FieldKind, FunAttrs, Item, ItemId, ItemKind, Krate, Patt, PattId, Thing, ThingId, ThingKind,
-	Type, TypeId, TypeKind, UnaryOp, Visibility,
+	FieldKind, FunAttrs, Item, ItemId, ItemKind, Krate, Thing, ThingId, ThingKind, Type, TypeId,
+	TypeKind, UnaryOp, Visibility,
 	attrs::AttrKind,
 	id::{AstId, NodeKind, SpecAny},
 };
@@ -847,6 +847,7 @@ impl DumpHandler for Expr {
 			ExprKind::FieldCreate {
 				lhs,
 				fields,
+				rest,
 				brace_span: _,
 			} => {
 				lhs.dump(cre, sin, far, f, indent)?;
@@ -862,6 +863,10 @@ impl DumpHandler for Expr {
 
 					expr.dump(cre, sin, far, f, indent)?;
 					write!(f, "{}", ",".bright_black())?;
+				}
+				if let Some(rest) = rest {
+					write!(f, "{}", op(".."))?;
+					rest.dump(cre, sin, far, f, indent)?;
 				}
 
 				write!(f, "}}")?;
@@ -1190,6 +1195,19 @@ impl DumpHandler for Expr {
 				}
 			}
 
+			ExprKind::LetCond { patt, init } => {
+				write!(f, "{} ", kw("let"))?;
+				patt.dump(cre, sin, far, f, indent)?;
+				write!(f, " {} ", op("="))?;
+				init.dump(cre, sin, far, f, indent)?;
+			}
+
+			ExprKind::Else { lhs, rhs } => {
+				lhs.dump(cre, sin, far, f, indent)?;
+				write!(f, " {} ", kw("else"))?;
+				rhs.dump(cre, sin, far, f, indent)?;
+			}
+
 			ExprKind::Return { label, val } => {
 				write!(f, "{}", "ret".cyan().bold())?;
 				if let Some(lbl) = label {
@@ -1253,61 +1271,6 @@ impl DumpHandler for Expr {
 				expr.dump(cre, sin, far, f, indent)?;
 				write!(f, " {} ", "as".yellow())?;
 				kind.dump(cre, sin, far, f, indent)?;
-			}
-		}
-
-		Ok(())
-	}
-}
-
-impl DumpHandler for Patt {
-	fn dump(
-		&self,
-		cre: &Krate,
-		sin: &StrInterner,
-		far: &Files,
-		f: &mut fmt::Formatter,
-		indent: usize,
-	) -> fmt::Result {
-		match self {
-			Patt::One(ident) => {
-				write!(f, "{}", name(ident.str(far)))?;
-			}
-
-			Patt::Under => {
-				write!(f, "{}", punct("_"))?;
-			}
-
-			Patt::Rest => {
-				write!(f, "{}", op(".."))?;
-			}
-
-			Patt::Tuple(rng) => {
-				write!(f, "(")?;
-				let mut first = true;
-				for id in cre.extra_get(*rng) {
-					if !first {
-						write!(f, ", ")?;
-					}
-					first = false;
-
-					id.dump(cre, sin, far, f, indent)?;
-				}
-				write!(f, ")")?;
-			}
-
-			Patt::Array(rng) => {
-				write!(f, "[")?;
-				let mut first = true;
-				for id in cre.extra_get(*rng) {
-					if !first {
-						write!(f, ", ")?;
-					}
-					first = false;
-
-					id.dump(cre, sin, far, f, indent)?;
-				}
-				write!(f, "]")?;
 			}
 		}
 
@@ -1502,8 +1465,12 @@ impl DumpHandler for Thing {
 				write!(f, ")")?;
 			}
 
-			ThingKind::MatchArm(pat_expr, body_expr) => {
+			ThingKind::MatchArm(pat_expr, guard, body_expr) => {
 				pat_expr.dump(cre, sin, far, f, indent)?;
+				if let Some(guard) = guard {
+					write!(f, " {} ", kw("if"))?;
+					guard.dump(cre, sin, far, f, indent)?;
+				}
 				write!(f, " => ")?;
 				body_expr.dump(cre, sin, far, f, indent)?;
 			}
@@ -1689,7 +1656,6 @@ macro_rules! impl_dump_id {
 impl_dump_id!(ItemId, Item);
 impl_dump_id!(TypeId, Type);
 impl_dump_id!(ExprId, Expr);
-impl_dump_id!(PattId, Patt);
 impl_dump_id!(FieldId, Field);
 impl_dump_id!(ThingId, Thing);
 impl_dump_id!(DefPathId, DefPath);
@@ -1707,7 +1673,6 @@ impl DumpHandler for (AstId<SpecAny>, NodeKind) {
 			NodeKind::Item => ItemId::new_from(*self).dump(cre, sin, far, f, indent),
 			NodeKind::Type => TypeId::new_from(*self).dump(cre, sin, far, f, indent),
 			NodeKind::Expr => ExprId::new_from(*self).dump(cre, sin, far, f, indent),
-			NodeKind::Patt => PattId::new_from(*self).dump(cre, sin, far, f, indent),
 			NodeKind::Field => FieldId::new_from(*self).dump(cre, sin, far, f, indent),
 			NodeKind::Thing => ThingId::new_from(*self).dump(cre, sin, far, f, indent),
 			NodeKind::DefPath => DefPathId::new_from(*self).dump(cre, sin, far, f, indent),

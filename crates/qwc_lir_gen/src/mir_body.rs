@@ -831,15 +831,9 @@ fn lower_place_ptr(
 			(hmir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
 				let shape = crate::VariantShape::of(ctx, sum, cur_ty)?;
 				let cty = crate::niche::variant_payloads(ctx, cur_ty)[*case as usize];
-				let cty_lir = TypeLow::low(ctx, sum, cty)?;
-				if is_zst_hir(ctx, cty) || ctx.cre.get(cty_lir).layout.is_zst() {
-					cur_ptr = Value::Const(lir::Const::Unit);
-				} else {
-					let payload_val = shape.payload(ctx, fbld, cur_ptr, *case);
-					let slot = fbld.build_alloca(cty_lir);
-					fbld.build_store(slot, cty_lir, payload_val);
-					cur_ptr = slot;
-				}
+				cur_ptr = shape
+					.payload_place(ctx, fbld, cur_ptr, *case)
+					.unwrap_or(Value::Const(lir::Const::Unit));
 				cur_ty = cty;
 			}
 			_ => panic!("unsupported MIR projection {proj:?} on {cur_kind:?}"),

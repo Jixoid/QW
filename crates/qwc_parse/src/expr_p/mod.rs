@@ -41,6 +41,8 @@ bitflags! {
 		/// The expression is a statement: its block ends it, unless `.`, `::`, `!!`, `?` or `as`
 		/// follows.
 		const STATEMENT = 8;
+		/// `let pattern = value` may stand here, as a condition.
+		const LET = 16;
 	}
 }
 
@@ -54,6 +56,31 @@ impl ExprParser {
 
 	pub fn rest_read_expr(ctx: &mut Ctx, rest: ExprRestriction) -> Status<ExprId> {
 		Self::rest_read_expr_sub(ctx, rest, 0)
+	}
+
+
+	/// `if` and `while` conditions.
+	pub fn read_cond(ctx: &mut Ctx) -> Status<ExprId> {
+		Self::rest_read_expr(ctx, ExprRestriction::NO_FIELD_INIT | ExprRestriction::LET)
+	}
+
+	/// A literal with its sign, `_` or `..`.
+	pub fn read_literal(ctx: &mut Ctx) -> Status<ExprId> {
+		Self::rest_read_expr_sub(ctx, ExprRestriction::NO_FIELD_INIT, 85)
+	}
+
+	/// `a::b::<T>::c`
+	pub fn read_path(ctx: &mut Ctx) -> Status<ExprId> {
+		let start = ctx.lex.peek(ctx.sum)?;
+		let rest = ExprRestriction::NO_FIELD_INIT;
+		let mut lhs = match start.kind() {
+			WK::SelfB => literal_p::pre_self_big(ctx, rest)?,
+			_ => literal_p::pre_nick_no_field_init(ctx)?,
+		};
+		while ctx.lex.peek(ctx.sum)?.kind() == WK::Colon2 {
+			lhs = postfix_p::post_scope_spec(ctx, start.into(), lhs, rest)?;
+		}
+		Success(lhs)
 	}
 
 
@@ -94,6 +121,7 @@ impl ExprParser {
 			WK::Relaxed => block_p::pre_relaxed(ctx)?,
 			WK::Volatile => block_p::pre_volatile(ctx)?,
 
+			WK::Let if rest.contains(ExprRestriction::LET) => condition_p::pre_let_cond(ctx, rest)?,
 			WK::Let | WK::Var => block_p::pre_let(ctx)?,
 
 			// Loop
@@ -154,7 +182,7 @@ impl ExprParser {
 		let paren = first == WK::ParenL;
 		let blok = rest.contains(ExprRestriction::STATEMENT) && !paren;
 		let blok = (blok && ctx.cre.get(lhs).is_like_blok()).then_some(lhs);
-		let rest = rest - ExprRestriction::STATEMENT;
+		let mut rest = rest - ExprRestriction::STATEMENT;
 
 		// Post Unary
 		loop {
@@ -207,6 +235,9 @@ impl ExprParser {
 				_ => break,
 			};
 
+			if op_tok.kind() != WK::Amp2 {
+				rest -= ExprRestriction::LET;
+			}
 			let rhs = Self::rest_read_expr_sub(ctx, rest, r_bp)?;
 
 			let kind = match helper::parse_binary_op(op_tok.kind()) {
@@ -224,6 +255,7 @@ impl ExprParser {
 					op_span: op_tok.into(),
 				},
 				BinOp::Exchange => ExprKind::Exchange { lhs, rhs },
+				BinOp::Else => ExprKind::Else { lhs, rhs },
 			};
 
 			lhs = Expr {

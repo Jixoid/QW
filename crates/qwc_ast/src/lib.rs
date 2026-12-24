@@ -18,16 +18,15 @@ pub mod id;
 mod ident;
 mod items;
 mod krate;
-mod patts;
 mod things;
 mod types;
 
 pub use krate::{Krate, IdentSave, PushApi, GetApi, AttachNode};
 pub use id::{
-	AnyId, TypeId, ExprId, ItemId, FieldId, ThingId, PattId, PushOkApi, Rng, AnyRng, TypeRng,
-	ExprRng, ItemRng, FieldRng, ThingRng, PattRng, DefPathId, DefPathRng,
+	AnyId, TypeId, ExprId, ItemId, FieldId, ThingId, PushOkApi, Rng, AnyRng, TypeRng, ExprRng,
+	ItemRng, FieldRng, ThingRng, DefPathId, DefPathRng,
 };
 pub use {ident::Ident, attrs::Attribute, attrs::AttrKind, dump::Dump};
 pub use cfg::{CfgCtx, eval_cfg_attrs, filter_cfg_fields, filter_cfg_items, test_attr};
-pub use {items::*, fields::*, types::*, exprs::*, patts::*, things::*};
+pub use {items::*, fields::*, types::*, exprs::*, things::*};
 pub use defpath::DefPath;

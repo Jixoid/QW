@@ -34,7 +34,7 @@ pub fn pre_closure(ctx: &mut Ctx, rest: ExprRestriction) -> Status<ExprId> {
 		}
 
 		let word = lex.peek(sum)?;
-		let item = PattParser::read_patt(ctx!(cre, sin, far, lex, sum, side))?;
+		let item = PattParser::read_one(ctx!(cre, sin, far, lex, sum, side))?;
 		let kind = if lex.peek(sum)?.kind() == WK::Colon {
 			lex.bump(sum)?;
 			Some(TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?)

@@ -50,9 +50,12 @@ impl Formatter {
 	pub fn format(text: &str) -> Result<String, Refusal> {
 		let mut cre = Self::parse(text).map_err(Refusal::Broken)?;
 		let mut now = text.to_string();
-		let glued = Guide::new(&Source::new(text), &cre).glued;
-		if !glued.is_empty() {
-			glued.iter().rev().for_each(|&at| now.insert(at, ' '));
+		let added = Guide::new(&Source::new(text), &cre).added;
+		if !added.is_empty() {
+			added
+				.iter()
+				.rev()
+				.for_each(|(&at, &sign)| now.insert(at, sign));
 			cre = Self::parse(&now).map_err(|_| Refusal::Changed)?;
 		}
 		// A block that had to open can let the code around it close up, so once may not be enough.

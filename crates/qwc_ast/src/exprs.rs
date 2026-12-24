@@ -11,7 +11,7 @@
 use qwc_diagnostic::Span;
 use qwc_string_interner::Sid;
 
-use crate::{ExprId, ExprRng, Ident, PattId, ThingRng, TypeId, id::AnyRng};
+use crate::{ExprId, ExprRng, Ident, ThingRng, TypeId, id::AnyRng};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,7 +88,7 @@ pub enum ExprKind {
 
 	/// `_`, only in a pattern.
 	Wildcard,
-	/// `..`, only in a list of patterns.
+	/// `..`, only in a list of patterns or the fields of one.
 	Rest,
 
 	// Lit
@@ -138,7 +138,8 @@ pub enum ExprKind {
 		elsb: Option<ExprId>,
 	},
 	ForIn {
-		vars: PattId,
+		/// A pattern.
+		vars: ExprId,
 		iter: ExprId,
 		blok: ExprId,
 		elsb: Option<ExprId>,
@@ -176,6 +177,8 @@ pub enum ExprKind {
 	FieldCreate {
 		lhs: ExprId,
 		fields: ThingRng,
+		/// `..old` after the fields; `..` alone in a pattern.
+		rest: Option<ExprId>,
 		brace_span: Span,
 	},
 
@@ -204,10 +207,21 @@ pub enum ExprKind {
 
 	// Variable
 	Let {
-		item: PattId,
+		/// A pattern.
+		item: ExprId,
 		kind: Option<TypeId>,
 		init: Option<ExprId>,
 		ism: bool,
+	},
+	/// `let pattern = init` as a condition, or as a part of one behind `&&`.
+	LetCond {
+		patt: ExprId,
+		init: ExprId,
+	},
+	/// `lhs else rhs`: what is present in `lhs`, or `rhs`.
+	Else {
+		lhs: ExprId,
+		rhs: ExprId,
 	},
 
 	// Manage

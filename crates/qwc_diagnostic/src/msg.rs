@@ -476,6 +476,25 @@ pub const ENTRY_TAKES_NOTHING_AND_GIVES_A_CODE: CodedMsg = CodedMsg::new(
 	0x00b0,
 	"the `![entry]` function takes nothing and gives nothing or an `i32`, the exit code",
 );
+pub const LET_ONLY_BETWEEN_AND: CodedMsg =
+	CodedMsg::new(0x00b1, "`let` as a condition stands alone or between `&&`");
+pub const PATTERN_MAY_NOT_FIT_X: CodedMsg = CodedMsg::new(
+	0x00b2,
+	"this pattern does not fit every `{}`; add `else { .. }` after the value, or use `if let`",
+);
+pub const ELSE_OF_LET_HAS_TO_LEAVE: CodedMsg = CodedMsg::new(
+	0x00b3,
+	"the `else` of a `let` has to leave the block, as with `ret`, `break` or `continue`",
+);
+pub const ALTERNATIVES_BIND_OTHER_NAMES: CodedMsg = CodedMsg::new(
+	0x00b4,
+	"the patterns on both sides of `|` have to bind the same names",
+);
+pub const PATTERN_LEAVES_OUT_THE_FIELDS_X: CodedMsg = CodedMsg::new(
+	0x00b5,
+	"the pattern leaves out {}; write `..` for the fields it does not look at",
+);
+pub const NOT_FOUND_CASE_X_IN_X: CodedMsg = CodedMsg::new(0x00b6, "`{}` is not a case of `{}`");
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(

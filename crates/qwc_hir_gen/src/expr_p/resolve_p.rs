@@ -250,7 +250,7 @@ fn low_member(
 }
 
 /// `ty::name`: a function of the type or a value it lists.
-fn low_assoc(
+pub fn low_assoc(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	ty: hir::TypeId,

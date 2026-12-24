@@ -185,7 +185,7 @@ pub fn pre_let(ctx: &mut Ctx) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
 
-	let item = PattParser::read_patt(ctx!(cre, sin, far, lex, sum, side))?;
+	let item = PattParser::read(ctx!(cre, sin, far, lex, sum, side))?;
 
 	let kind = if lex.peek(sum)?.kind() == WK::Colon {
 		lex.bump(sum)?;

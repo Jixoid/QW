@@ -37,7 +37,7 @@ generic<T> {
 
 		// The value, or `default` when there is none.
 		pub fun unwrap_or(self, default: T) -> T {
-			match self { Some(v) => v, None => default }
+			self else default
 		}
 	}
 }
@@ -70,7 +70,7 @@ generic<T, E> {
 
 		// The value, or `default` when this is an error.
 		pub fun unwrap_or(self, default: T) -> T {
-			match self { Ok(v) => v, Err(_) => default }
+			self else default
 		}
 
 		pub fun ok(self) -> ?T {

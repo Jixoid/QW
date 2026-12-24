@@ -377,7 +377,7 @@ impl ClosureLow {
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
 		sum: &mut Summary,
-		(packed, tys, patts): (Option<hir::TypeId>, &[hir::TypeId], &[(ast::PattId, Span)]),
+		(packed, tys, patts): (Option<hir::TypeId>, &[hir::TypeId], &[(ast::ExprId, Span)]),
 		(body, ret): (ast::ExprId, Option<hir::TypeId>),
 	) -> Status<hir::ExprId> {
 		let mut stmts = vec![];
@@ -407,7 +407,16 @@ impl ClosureLow {
 				}
 				.push(ctx.cre)
 			};
-			stmts.extend(LetPattern::low(ctx, sum, patt, value, ty, false, pos)?);
+			stmts.extend(LetPattern::low(
+				ctx,
+				fctx,
+				sum,
+				patt,
+				(value, ty),
+				None,
+				false,
+				pos,
+			)?);
 		}
 
 		let pos = ctx.src.get(body).pos;

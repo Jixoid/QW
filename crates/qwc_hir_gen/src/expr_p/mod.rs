@@ -11,9 +11,9 @@
 use qwc_diagnostic::{
 	Applicability, Label, Message, Span, Status, Suggestion, Summary,
 	msg::{
-		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, PROPERTY_IS_NOT_A_PLACE, USE_TURBOFISH_FOR_TYPE_ARGUMENTS,
-		REST_ONLY_ONCE_INSIDE_A_LIST, WILDCARD_OUTSIDE_PATTERN, X_IS_NOT_A_VALUE_HERE,
-		X_IS_NOT_SUPPORTED_YET,
+		GENERIC_X_REQUIRES_TYPE_ARGUMENTS, LET_ONLY_BETWEEN_AND, PROPERTY_IS_NOT_A_PLACE,
+		USE_TURBOFISH_FOR_TYPE_ARGUMENTS, REST_ONLY_ONCE_INSIDE_A_LIST, WILDCARD_OUTSIDE_PATTERN,
+		X_IS_NOT_A_VALUE_HERE, X_IS_NOT_SUPPORTED_YET,
 	},
 	ret_err,
 };
@@ -41,8 +41,10 @@ mod block_p;
 mod cast_p;
 mod closure_p;
 mod coerce_p;
+mod cond_p;
 mod condition_p;
 mod const_p;
+mod cover_p;
 mod helper;
 mod let_p;
 mod list_p;
@@ -51,6 +53,7 @@ mod match_p;
 mod named_p;
 mod op_unary_p;
 pub(crate) mod operator_p;
+mod pattern_p;
 mod prop_p;
 mod resolve_p;
 mod route_p;
@@ -436,6 +439,11 @@ impl ExprLow {
 			},
 			Prop { target, name } => prop_p::PropLow::get(ctx, fctx, sum, it, target, name)?,
 			Match { cond, arms } => match_p::MatchLow::low(ctx, fctx, sum, it, cond, arms, want)?,
+			Else { lhs, rhs } => try_p::TryLow::or_else(ctx, fctx, sum, it, lhs, rhs)?,
+			LetCond { .. } => ret_err!(
+				sum,
+				Message::error(LET_ONLY_BETWEEN_AND, Label::new_pos(it.pos))
+			),
 			Wildcard => ret_err!(
 				sum,
 				Message::error(WILDCARD_OUTSIDE_PATTERN, Label::new_pos(it.pos))
@@ -453,8 +461,9 @@ impl ExprLow {
 			FieldCreate {
 				lhs,
 				fields,
+				rest,
 				brace_span,
-			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, fields, brace_span, want)?,
+			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, (fields, rest), brace_span, want)?,
 			Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng)?,
 
 			Cast { expr, kind } => cast_p::low_cast(ctx, fctx, sum, it, expr, kind)?,

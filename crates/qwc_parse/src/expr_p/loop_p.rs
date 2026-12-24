@@ -42,10 +42,7 @@ pub fn pre_while(ctx: &mut Ctx) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
 
-	let cond = ExprParser::rest_read_expr(
-		ctx!(cre, sin, far, lex, sum, side),
-		ExprRestriction::NO_FIELD_INIT,
-	)?;
+	let cond = ExprParser::read_cond(ctx!(cre, sin, far, lex, sum, side))?;
 
 	let blok = ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?;
 
@@ -69,7 +66,7 @@ pub fn pre_for(ctx: &mut Ctx) -> Status<ExprId> {
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let start = lex.get(sum)?;
 
-	let vars = PattParser::read_patt(ctx!(cre, sin, far, lex, sum, side))?;
+	let vars = PattParser::read_one(ctx!(cre, sin, far, lex, sum, side))?;
 
 	lex.get(sum)?.expect_kind(sum, WK::In)?;
 

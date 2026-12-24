@@ -41,13 +41,9 @@ pub enum VariantEncoding {
 	Single { variant: u8 },
 
 	/// Zero-overhead niche encoding: `data_variant` is stored directly in its own layout;
-	/// the other variant is encoded into `niche` at `niche.offset` using `payload_count`
-	/// consecutive invalid bit patterns starting at `niche.start`.
-	Niche {
-		data_variant: u8,
-		niche: Niche,
-		payload_count: u128,
-	},
+	/// the other one, which carries nothing, is the invalid bit pattern `niche.start` at
+	/// `niche.offset`. A value it carried would have no address for a reference to it.
+	Niche { data_variant: u8, niche: Niche },
 
 	/// Explicit tag + payload (fallback when no niche fits).
 	/// - Both ZST => `bool` (1 byte).
@@ -91,28 +87,6 @@ pub fn is_uninhabited(ctx: &Ctx, ty: hir::TypeId) -> bool {
 			}
 		}
 		_ => false,
-	}
-}
-
-/// If `ty` is a compact scalar/enum with a small finite set of values that can be
-/// embedded directly inside another type's niche, returns its value count.
-pub fn compact_cardinality(ctx: &Ctx, ty: hir::TypeId) -> Option<u128> {
-	match ctx.get(ty).kind {
-		hir::TypeKind::Bool => Some(2),
-		hir::TypeKind::ItemEnum { values, .. } => {
-			let krate = ctx.get_krate(ty.cid());
-			let mut vals: Vec<u128> = Vec::new();
-			for fid in krate.extra_get(values) {
-				if let hir::Thing::NamedConst(_, cons) = *krate.get(fid) {
-					vals.push(cons.int_bits().unwrap_or(0));
-				}
-			}
-			vals.sort_unstable();
-			vals.dedup();
-			let count = vals.len() as u128;
-			(count > 0).then_some(count)
-		}
-		_ => None,
 	}
 }
 
@@ -361,22 +335,11 @@ fn remaining_niche_after_encoding(
 	match enc {
 		VariantEncoding::Uninhabited => None,
 		VariantEncoding::Single { .. } => single_niche,
-		VariantEncoding::Niche {
-			niche,
-			payload_count,
-			..
-		} => {
-			if niche.count > payload_count {
-				Some(Niche {
-					offset: niche.offset,
-					bits: niche.bits,
-					start: niche.start + payload_count,
-					count: niche.count - payload_count,
-				})
-			} else {
-				None
-			}
-		}
+		VariantEncoding::Niche { niche, .. } => (niche.count > 1).then(|| Niche {
+			start: niche.start + 1,
+			count: niche.count - 1,
+			..niche
+		}),
 		VariantEncoding::Direct { tag_size: 1 } => Some(Niche {
 			offset: 0,
 			bits: 8,
@@ -455,7 +418,6 @@ pub fn encode_two_case(
 				return Success(VariantEncoding::Niche {
 					data_variant: 0,
 					niche,
-					payload_count: 1,
 				});
 			}
 			return Success(VariantEncoding::Direct { tag_size: 1 });
@@ -465,7 +427,6 @@ pub fn encode_two_case(
 				return Success(VariantEncoding::Niche {
 					data_variant: 1,
 					niche,
-					payload_count: 1,
 				});
 			}
 			return Success(VariantEncoding::Direct { tag_size: 1 });
@@ -473,39 +434,7 @@ pub fn encode_two_case(
 		(false, false) => {}
 	}
 
-	// Both variants are non-ZST: check if one is a compact scalar/enum that fits inside the other's niche.
-	let sub_niche = niche_of(ctx, sum, sub)?;
-	let err_niche = niche_of(ctx, sum, err)?;
-	let sub_card = compact_cardinality(ctx, sub);
-	let err_card = compact_cardinality(ctx, err);
-
-	let fit_err_in_sub = match (sub_niche, err_card) {
-		(Some(n), Some(k)) if n.count >= k => Some(VariantEncoding::Niche {
-			data_variant: 0,
-			niche: n,
-			payload_count: k,
-		}),
-		_ => None,
-	};
-	let fit_sub_in_err = match (err_niche, sub_card) {
-		(Some(n), Some(k)) if n.count >= k => Some(VariantEncoding::Niche {
-			data_variant: 1,
-			niche: n,
-			payload_count: k,
-		}),
-		_ => None,
-	};
-
-	match (fit_err_in_sub, fit_sub_in_err) {
-		(Some(e0), Some(e1)) => {
-			let s0 = ctx.cre.get(sub_mir).layout.size().unwrap_or(u64::MAX);
-			let s1 = ctx.cre.get(err_mir).layout.size().unwrap_or(u64::MAX);
-			Success(if s0 <= s1 { e0 } else { e1 })
-		}
-		(Some(e0), None) => Success(e0),
-		(None, Some(e1)) => Success(e1),
-		(None, None) => Success(VariantEncoding::Direct { tag_size: 1 }),
-	}
+	Success(VariantEncoding::Direct { tag_size: 1 })
 }
 
 /// Lowers a variant of two cases carrying `sub` and `err` into its bit-packed `mir::TypeId`.
@@ -924,15 +853,9 @@ mod tests {
 		let (_, enc) = check(res_never_never, None, None);
 		assert_eq!(enc, VariantEncoding::Uninhabited);
 
-		// <bool ! Enum(3)> -> 1 byte (3 enum values embedded inside bool's niche!)
-		let (_, enc) = check(res_bool_enum, Some(1), Some(1));
-		assert!(matches!(
-			enc,
-			VariantEncoding::Niche {
-				payload_count: 3,
-				..
-			}
-		));
+		// <bool ! Enum(3)> -> 2 bytes: both have an address
+		let (_, enc) = check(res_bool_enum, Some(2), Some(1));
+		assert!(matches!(enc, VariantEncoding::Direct { .. }));
 
 		// <i32 ! i64> -> 16 bytes, align 8 (Direct)
 		let (_, enc) = check(res_i32_i64, Some(16), Some(8));

@@ -266,13 +266,17 @@ pub(crate) fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::Blok
 		stack.push((blk_id, true));
 
 		// Successors are pushed in reverse so they are visited in order.
-		let succs: Vec<mir::BlokId> = match &cre.get(blk_id).term {
+		let mut succs: Vec<mir::BlokId> = match &cre.get(blk_id).term {
 			mir::Terminator::Jump(to) => vec![*to],
 			mir::Terminator::Branch {
 				then_bb, else_bb, ..
 			} => vec![*then_bb, *else_bb],
 			mir::Terminator::Return(..) | mir::Terminator::Unreachable | mir::Terminator::Trap => vec![],
 		};
+		// The way back to the head of a loop has to be there even if no round ends.
+		if let Some(mir::Merge::Loop { continue_bb, .. }) = cre.get(blk_id).merge {
+			succs.push(continue_bb);
+		}
 		for succ in succs.into_iter().rev() {
 			if !visited.contains(&succ) {
 				stack.push((succ, false));

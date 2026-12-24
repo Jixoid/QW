@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use qwc_ast as ast;
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
@@ -16,147 +17,135 @@ use qwc_diagnostic::{
 	ret_err,
 };
 use qwc_hir as hir;
-use qwc_ast as ast;
 
 use super::{
-	list_p::List,
-	match_p::{MatchLow, Place, Root},
+	cover_p::Cover,
+	pattern_p::{Pat, PatLow, Place, Root},
 };
-use crate::Ctx;
+use crate::{Ctx, ExprLow, FunCtx};
 
 
-/// `let (a, b) = x;` and `let [a, .., z] = x;`: the value goes into a hidden local and each
-/// name is bound to the part of it at its place.
-pub struct LetPattern {
-	ism: bool,
-	pos: Span,
-	lets: Vec<hir::ExprId>,
-}
+/// `let (a, b) = x;` and `let Some(a) = x else { ret; };`: the value goes into a hidden local
+/// and each name is bound to the part of it at its place.
+pub struct LetPattern;
 
 impl LetPattern {
-	/// The statements that bind the names, for the block the pattern stands in.
+	/// The statements that bind the names, for the block the pattern stands in. `elsb` is what
+	/// happens to a value that does not fit; without one every value has to.
+	#[allow(clippy::too_many_arguments)]
 	pub fn low(
 		ctx: &mut Ctx,
+		fctx: &FunCtx,
 		sum: &mut Summary,
-		patt: ast::PattId,
-		init: hir::ExprId,
-		ty: hir::TypeId,
+		patt: ast::ExprId,
+		(init, ty): (hir::ExprId, hir::TypeId),
+		elsb: Option<ast::ExprId>,
 		ism: bool,
 		pos: Span,
 	) -> Status<Vec<hir::ExprId>> {
-		let mut this = Self {
-			ism,
-			pos,
-			lets: vec![],
+		let pat = PatLow::read(ctx, fctx, sum, patt, ty)?;
+		let is_path = PatLow::is_path(ctx, init);
+		let init = match is_path {
+			true => init,
+			// The block ends the temporaries of `init` with the statement.
+			false => PatLow::block(ctx, &[], Some(init), pos),
 		};
-		// Like in a `match`, what a place holds is only taken by the names bound to it.
-		if MatchLow::is_path(ctx, init) {
-			let root = Place {
-				root: Root::Expr(init),
-				steps: vec![],
-			};
-			this.bind(ctx, sum, patt, &root, ty)?;
-			return Success(this.lets);
-		}
+		let (root, keep) = PatLow::keep(ctx, init, ty, pos);
+		let place = Place::of(root);
+		let mut lets = Vec::from_iter(keep);
 
-		// The block ends the temporaries of `init` with the statement.
-		let stmt = ctx.cre.extra::<hir::Expr>(&[]);
-		let init_ty = ctx.cre.get(init).ety;
-		let init = MatchLow::expr(
-			ctx,
-			hir::ExprKind::Block {
-				stmt,
-				expr: Some(init),
-			},
-			pos,
-			init_ty,
-		);
-		let local = ctx.loc.insert_hidden(ctx.sin.sid_core(), ty, pos);
-		let unit = ctx.prims.ty_unit;
-		let hidden = MatchLow::expr(ctx, hir::ExprKind::Let { local, init }, pos, unit);
-		this.lets.push(hidden);
-		let root = Place {
-			root: Root::Local(local),
-			steps: vec![],
-		};
-		this.bind(ctx, sum, patt, &root, ty)?;
-		// What no name took ends here.
-		let rest = MatchLow::place(ctx, &root, pos);
-		this.lets.push(rest);
-		Success(this.lets)
+		if let Some(elsb) = elsb {
+			lets.extend(Self::check(ctx, fctx, sum, &place, ty, &pat, elsb, pos)?);
+		} else {
+			Self::always_fits(ctx, sum, patt, &pat, ty)?;
+		}
+		lets.extend(Self::binds(ctx, sum, &place, ty, &pat, ism)?);
+		if elsb.is_none()
+			&& let Root::Local(_) = root
+		{
+			// What no name took ends here.
+			lets.push(PatLow::place(ctx, &place, pos));
+		}
+		Success(lets)
 	}
 
 	/// The statements that bind the names to the parts of what is at `place`.
 	pub fn of_place(
 		ctx: &mut Ctx,
+		fctx: &FunCtx,
 		sum: &mut Summary,
-		patt: ast::PattId,
+		patt: ast::ExprId,
 		place: &Place,
 		ty: hir::TypeId,
-		pos: Span,
 	) -> Status<Vec<hir::ExprId>> {
-		let mut this = Self {
-			ism: false,
-			pos,
-			lets: vec![],
-		};
-		this.bind(ctx, sum, patt, place, ty)?;
-		Success(this.lets)
+		let pat = PatLow::read(ctx, fctx, sum, patt, ty)?;
+		Self::always_fits(ctx, sum, patt, &pat, ty)?;
+		Self::binds(ctx, sum, place, ty, &pat, false)
 	}
 
-	fn bind(
-		&mut self,
+	fn binds(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		patt: ast::PattId,
 		place: &Place,
 		ty: hir::TypeId,
-	) -> Status<()> {
-		let ty = ctx.resolve_infer(ty);
-		match *ctx.src.get(patt) {
-			ast::Patt::One(name) => {
-				let init = MatchLow::place(ctx, place, self.pos);
-				let local = ctx.loc.insert(name.sid(), ty, self.ism, name);
-				let it = MatchLow::expr(
-					ctx,
-					hir::ExprKind::Let { local, init },
-					self.pos,
-					ctx.prims.ty_unit,
-				);
-				self.lets.push(it);
-				Success(())
-			}
-			ast::Patt::Under => Success(()),
-			ast::Patt::Rest => ret_err!(
-				sum,
-				Message::error(REST_ONLY_ONCE_INSIDE_A_LIST, Label::new_pos(self.pos))
-			),
-			ast::Patt::Tuple(rng) => {
-				let list = List::tuple(ctx, sum, ty, self.pos)?;
-				self.bind_list(ctx, sum, rng, place, &list)
-			}
-			ast::Patt::Array(rng) => {
-				let list = List::array(ctx, sum, ty, self.pos)?;
-				self.bind_list(ctx, sum, rng, place, &list)
-			}
-		}
+		pat: &Pat,
+		ism: bool,
+	) -> Status<Vec<hir::ExprId>> {
+		let mut binds = vec![];
+		PatLow::binds(ctx, sum, place, ty, pat, None, &mut binds)?;
+		Success(PatLow::lets(ctx, binds, ism))
 	}
 
-	fn bind_list(
-		&mut self,
+	/// `elsb`, which leaves the block, for a value that does not fit.
+	#[allow(clippy::too_many_arguments)]
+	fn check(
 		ctx: &mut Ctx,
+		fctx: &FunCtx,
 		sum: &mut Summary,
-		subs: ast::PattRng,
 		place: &Place,
-		list: &List,
-	) -> Status<()> {
-		let subs: Vec<_> = ctx.src.extra_get(subs).collect();
-		let is_rest = |&sub: &ast::PattId| matches!(ctx.src.get(sub), ast::Patt::Rest);
-		let rests: Vec<bool> = subs.iter().map(is_rest).collect();
-		for (sub, idx) in list.spread(ctx, sum, &rests, self.pos)? {
-			let (step, ty) = list.part(idx);
-			self.bind(ctx, sum, subs[sub], &place.with(step), ty)?;
+		ty: hir::TypeId,
+		pat: &Pat,
+		elsb: ast::ExprId,
+		pos: Span,
+	) -> Status<Option<hir::ExprId>> {
+		let leave = ExprLow::low(ctx, fctx, sum, elsb)?;
+		if ctx.cre.get(leave).ety != ctx.prims.ty_never {
+			ret_err!(
+				sum,
+				Message::error(
+					ELSE_OF_LET_HAS_TO_LEAVE,
+					Label::new_pos(ctx.src.get(elsb).pos)
+				)
+			);
 		}
-		Success(())
+		let Some(cond) = PatLow::test(ctx, sum, place, ty, pat, pos)? else {
+			return Success(None);
+		};
+		let kind = hir::ExprKind::If {
+			cond,
+			then: PatLow::block(ctx, &[], None, pos),
+			elsb: Some(leave),
+		};
+		Success(Some(PatLow::expr(ctx, kind, pos, ctx.prims.ty_unit)))
+	}
+
+	fn always_fits(
+		ctx: &Ctx,
+		sum: &mut Summary,
+		patt: ast::ExprId,
+		pat: &Pat,
+		ty: hir::TypeId,
+	) -> Status<()> {
+		if Cover::all(ctx, &[pat], ty) {
+			return Success(());
+		}
+		let name = ctx.type_name(sum, ty);
+		ret_err!(
+			sum,
+			Message::error(
+				PATTERN_MAY_NOT_FIT_X.args(&[&name]),
+				Label::new_pos(ctx.src.get(patt).pos)
+			)
+		)
 	}
 }

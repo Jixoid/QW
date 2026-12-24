@@ -144,7 +144,7 @@ impl LangBind {
 	}
 
 	/// `type::vecN` is a struct of N fields of one type; `type::matN` one of N `type::vecN` fields;
-	/// `type::Range` one of its start and end.
+	/// `type::Range` one of its start and end, `type::RangeInclusive` has a `bool` after them.
 	fn check_shape(
 		ctx: &Ctx,
 		sum: &mut Summary,
@@ -159,6 +159,7 @@ impl LangBind {
 			(Some(len), _) => (len, None),
 			(_, Some(len)) => (len, key.mat_column()),
 			_ if key == LangKey::TypeRange => (2, None),
+			_ if key == LangKey::TypeRangeInclusive => (3, None),
 			_ => return Status::Success(()),
 		};
 		let hir::ItemKind::Using { kind } = ctx.cre.get(item).kind else {
@@ -179,11 +180,17 @@ impl LangBind {
 			_ => vec![],
 		};
 		let fits = fields.len() == len as usize
-			&& fields.iter().all(|&ty| ty == fields[0])
+			&& match key {
+				LangKey::TypeRangeInclusive => fields[0] == fields[1] && fields[2] == ctx.prims.ty_bool,
+				_ => fields.iter().all(|&ty| ty == fields[0]),
+			}
 			&& column.is_none_or(|column| ctx.lang_type_of(fields[0]) == Some(column));
 		if !fits {
 			let expected = match column {
 				Some(column) => format!("a struct of {len} `{}` fields", column.name()),
+				None if key == LangKey::TypeRangeInclusive => {
+					"a struct of two fields of one type and a `bool`".to_string()
+				}
 				None => format!("a struct of {len} fields of one type"),
 			};
 			ret_err!(

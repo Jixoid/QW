@@ -208,12 +208,12 @@ impl ExprLow {
 			}
 			VariantIs { val, case } => {
 				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
-				let slot = Self::low_to_slot(ctx, sum, bbld, val, shape.ty())?;
+				let slot = Self::low_place(ctx, sum, bbld, val)?;
 				Some(shape.is(ctx, bbld, slot, case))
 			}
 			VariantPayload { val, case } => {
 				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
-				let slot = Self::low_to_slot(ctx, sum, bbld, val, shape.ty())?;
+				let slot = Self::low_place(ctx, sum, bbld, val)?;
 				Some(shape.payload(ctx, bbld, slot, case))
 			}
 			VariantCtor { .. } => unreachable!("a case constructor is only called"),
@@ -770,7 +770,7 @@ impl ExprLow {
 		expr: hir::ExprId,
 	) -> Status<Value> {
 		let expr_obj = ctx.src.get(expr);
-		if expr_obj.category.is_lvalue() {
+		if expr_obj.category.is_lvalue() || Self::has_place(ctx, bbld, expr) {
 			let target = Self::low_lval(ctx, sum, bbld, expr)?;
 			Success(target)
 		} else {
@@ -971,6 +971,23 @@ impl ExprLow {
 		}
 	}
 
+	fn has_place(ctx: &Ctx, bbld: &FunBuilder, mut id: hir::ExprId) -> bool {
+		loop {
+			id = match ctx.src.get(id).kind {
+				hir::ExprKind::LocalRef(local) => {
+					return matches!(
+						bbld.get_local(local),
+						Some(crate::builder::LocalBinding::StackSlot(_))
+					);
+				}
+				hir::ExprKind::Deref(..) => return true,
+				hir::ExprKind::Field { target, .. } => target,
+				hir::ExprKind::VariantPayload { val, .. } => val,
+				_ => return false,
+			};
+		}
+	}
+
 	/// Whether an access to the place `id` is volatile (reaches memory through a volatile deref).
 	pub fn is_volatile(ctx: &Ctx, mut id: hir::ExprId) -> bool {
 		loop {
@@ -1067,6 +1084,13 @@ impl ExprLow {
 			Deref(inner, _) => {
 				let ptr_val = ExprLow::low(ctx, sum, bbld, inner)?.unwrap();
 				Success(ptr_val)
+			}
+
+			VariantPayload { val, case } => {
+				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
+				let slot = Self::low_place(ctx, sum, bbld, val)?;
+				let place = shape.payload_place(ctx, bbld, slot, case);
+				Success(place.unwrap_or(Value::Const(mir::Const::Unit)))
 			}
 
 			_ if it.category == hir::ExprCategory::RValue => {
@@ -1504,14 +1528,17 @@ impl ExprLow {
 
 
 	// Field Access
-	/// The value of `id` in a fresh stack slot.
-	fn low_to_slot(
+	/// Where the value of `id` is: its place, or a fresh stack slot if it has none.
+	fn low_place(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		bbld: &mut FunBuilder,
 		id: hir::ExprId,
-		ty: mir::TypeId,
 	) -> Status<Value> {
+		if Self::has_place(ctx, bbld, id) {
+			return Self::low_lval(ctx, sum, bbld, id);
+		}
+		let ty = TypeLow::low(ctx, sum, ctx.src.get(id).ety)?;
 		let val = ExprLow::low(ctx, sum, bbld, id)?.unwrap();
 		let slot = bbld.build_alloca(ty);
 		bbld.build_store(slot, ty, val);

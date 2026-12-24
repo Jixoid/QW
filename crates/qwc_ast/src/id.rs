@@ -10,7 +10,7 @@
 
 use std::{marker::PhantomData, num::NonZeroU32};
 
-use crate::{DefPath, Expr, Field, Item, Krate, Patt, PushApi, Thing, Type};
+use crate::{DefPath, Expr, Field, Item, Krate, PushApi, Thing, Type};
 use qwc_diagnostic::Status;
 
 
@@ -77,7 +77,6 @@ impl<T: AstKind> From<AstId<T>> for AnyId {
 pub type TypeId = AstId<Type>;
 pub type ExprId = AstId<Expr>;
 pub type ItemId = AstId<Item>;
-pub type PattId = AstId<Patt>;
 pub type FieldId = AstId<Field>;
 pub type ThingId = AstId<Thing>;
 pub type DefPathId = AstId<DefPath>;
@@ -127,7 +126,6 @@ impl<T: AstKind> Rng<T> {
 pub type TypeRng = Rng<Type>;
 pub type ExprRng = Rng<Expr>;
 pub type ItemRng = Rng<Item>;
-pub type PattRng = Rng<Patt>;
 pub type FieldRng = Rng<Field>;
 pub type ThingRng = Rng<Thing>;
 pub type DefPathRng = Rng<DefPath>;
@@ -223,7 +221,6 @@ pub enum NodeKind {
 	Type,
 	Expr,
 	Item,
-	Patt,
 	Thing,
 	Field,
 	DefPath,
@@ -252,11 +249,6 @@ impl AstKind for Expr {
 impl AstKind for Item {
 	fn kind() -> NodeKind {
 		NodeKind::Item
-	}
-}
-impl AstKind for Patt {
-	fn kind() -> NodeKind {
-		NodeKind::Patt
 	}
 }
 impl AstKind for Field {

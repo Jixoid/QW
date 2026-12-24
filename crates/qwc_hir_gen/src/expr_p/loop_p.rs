@@ -21,7 +21,8 @@ use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
 use super::{
 	Coerce, helper,
 	let_p::LetPattern,
-	match_p::{MatchLow, Place, Root, Step},
+	cond_p::Cond,
+	pattern_p::{PatLow, Place, Root, Step},
 	operator_p,
 	variant_p::VariantLow,
 };
@@ -114,33 +115,26 @@ pub fn low_while(
 	blok: ast::ExprId,
 	elsb: Option<ast::ExprId>,
 ) -> Status<hir::ExprId> {
-	let cond_ast = ctx.src.get(cond);
-	let cond = ExprLow::low(ctx, fctx, sum, cond)?;
-	let cond_ty = ctx.cre.get(cond).ety;
-
-	if cond_ty != ctx.prims.ty_bool {
-		let found_ty = ctx.type_name(sum, cond_ty);
-		ret_err!(
-			sum,
-			Message::error(
-				EXPECTED_BUT_FOUND.args(&["bool", &found_ty]),
-				Label::new(cond_ast.pos, EXPECTED_X.args(&["bool"])),
-			)
-		);
-	}
-
 	let id = new_loop_id(ctx);
 
-	fctx.loops.borrow_mut().push(LoopCtx {
+	let lctx = LoopCtx {
 		id,
 		label: block_label(ctx, blok),
 		ret_ty: None,
 		opt_ty: false,
 		breaks: Vec::new(),
-	});
-	let blok_res = ExprLow::low(ctx, fctx, sum, blok);
-	let lctx = fctx.loops.borrow_mut().pop().unwrap();
-	let blok = blok_res?;
+	};
+	// The condition is looked at in every round, but it is not a part of the loop to leave.
+	ctx.loc.push_scope(it.pos);
+	let round = (|| {
+		let cond = Cond::read(ctx, fctx, sum, cond)?;
+		fctx.loops.borrow_mut().push(lctx);
+		let blok = ExprLow::low(ctx, fctx, sum, blok);
+		let lctx = fctx.loops.borrow_mut().pop().unwrap();
+		Success((cond, blok?, lctx))
+	})();
+	ctx.loc.pop_scope();
+	let (cond, blok, lctx) = round?;
 	let elsb = elsb
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
 		.transpose()?;
@@ -161,37 +155,19 @@ pub fn low_while(
 
 
 	// Desugar
-	let brk = hir::Expr {
-		kind: hir::ExprKind::Break {
+	let mut miss = |ctx: &mut Ctx| {
+		let kind = hir::ExprKind::Break {
 			target: id,
 			val: None,
-		},
-		category: hir::ExprCategory::RValue,
-		pos: it.pos,
-		ety: ctx.prims.ty_never,
+		};
+		Some(PatLow::expr(ctx, kind, it.pos, ctx.prims.ty_never))
 	};
-	let brk = ctx.cre.push(brk);
-
-	let if_expr = hir::Expr {
-		kind: hir::ExprKind::If {
-			cond,
-			then: blok,
-			elsb: Some(brk),
-		},
-		category: hir::ExprCategory::RValue,
-		pos: it.pos,
-		ety: ctx.prims.ty_unit,
-	};
-	let if_expr = ctx.cre.push(if_expr);
+	let blok = cond.choose(ctx, blok, &mut miss, ctx.prims.ty_unit, it.pos);
 
 
 	// Post
 	let this = hir::Expr {
-		kind: hir::ExprKind::Loop {
-			id,
-			blok: if_expr,
-			elsb,
-		},
+		kind: hir::ExprKind::Loop { id, blok, elsb },
 		category: hir::ExprCategory::RValue,
 		pos: it.pos,
 		ety,
@@ -258,7 +234,7 @@ pub fn low_for(
 	fctx: &FunCtx,
 	sum: &mut Summary,
 	it: &ast::Expr,
-	vars: ast::PattId,
+	vars: ast::ExprId,
 	iter: ast::ExprId,
 	blok: ast::ExprId,
 	elsb: Option<ast::ExprId>,
@@ -270,7 +246,7 @@ pub fn low_for(
 	let iter_local = ctx
 		.loc
 		.insert_hidden_as(ctx.sin.sid_core(), iter_ty, true, pos);
-	let init_iter = MatchLow::expr(
+	let init_iter = PatLow::expr(
 		ctx,
 		hir::ExprKind::Let {
 			local: iter_local,
@@ -317,7 +293,7 @@ pub fn low_for(
 		_ => (place, iter_ty),
 	};
 	let self_ty = HiddenSpace::ref_ty(ctx, place, place_ty, true);
-	let self_ref = MatchLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
+	let self_ref = PatLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
 	let call = LangOp::call(ctx, sum, (next_fun, next_ret), &[self_ref], pos)?;
 	let next_ret = ctx.resolve_infer(ctx.cre.get(call).ety);
 	let (Some(item_ty), Some(some)) = (
@@ -334,7 +310,7 @@ pub fn low_for(
 		);
 	};
 	let next_local = ctx.loc.insert_hidden(ctx.sin.sid_core(), next_ret, pos);
-	let init_next = MatchLow::expr(
+	let init_next = PatLow::expr(
 		ctx,
 		hir::ExprKind::Let {
 			local: next_local,
@@ -359,12 +335,12 @@ pub fn low_for(
 			steps: vec![],
 		};
 		let item = root.with(Step::Payload(some));
-		let binds = LetPattern::of_place(ctx, sum, vars, &item, item_ty, pos)?;
+		let binds = LetPattern::of_place(ctx, fctx, sum, vars, &item, item_ty)?;
 		let body = ExprLow::low(ctx, fctx, sum, blok)?;
 		let body_ty = ctx.cre.get(body).ety;
 		TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, body_ty, pos, None)?;
 		let stmt = ctx.cre.extra(&binds);
-		Success(MatchLow::expr(
+		Success(PatLow::expr(
 			ctx,
 			hir::ExprKind::Block {
 				stmt,
@@ -389,7 +365,7 @@ pub fn low_for(
 	)?;
 	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
 
-	let next = MatchLow::place(
+	let next = PatLow::place(
 		ctx,
 		&Place {
 			root: Root::Local(next_local),
@@ -397,7 +373,7 @@ pub fn low_for(
 		},
 		pos,
 	);
-	let cond = MatchLow::expr(
+	let cond = PatLow::expr(
 		ctx,
 		hir::ExprKind::VariantIs {
 			val: next,
@@ -406,7 +382,7 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_bool,
 	);
-	let brk = MatchLow::expr(
+	let brk = PatLow::expr(
 		ctx,
 		hir::ExprKind::Break {
 			target: id,
@@ -415,7 +391,7 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_never,
 	);
-	let step = MatchLow::expr(
+	let step = PatLow::expr(
 		ctx,
 		hir::ExprKind::If {
 			cond,
@@ -426,7 +402,7 @@ pub fn low_for(
 		ctx.prims.ty_unit,
 	);
 	let stmt = ctx.cre.extra(&[init_next]);
-	let blok = MatchLow::expr(
+	let blok = PatLow::expr(
 		ctx,
 		hir::ExprKind::Block {
 			stmt,
@@ -435,7 +411,7 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_unit,
 	);
-	let lop = MatchLow::expr(ctx, hir::ExprKind::Loop { id, blok, elsb }, pos, ety);
+	let lop = PatLow::expr(ctx, hir::ExprKind::Loop { id, blok, elsb }, pos, ety);
 
 	let stmt = ctx.cre.extra(&[init_iter]);
 	hir::Expr {
@@ -480,7 +456,7 @@ fn block_label(ctx: &Ctx, blok: ast::ExprId) -> Option<Span> {
 }
 
 /// Allocates a new `hir::LoopId`, unique in this crate
-fn new_loop_id(ctx: &mut Ctx) -> hir::LoopId {
+pub fn new_loop_id(ctx: &mut Ctx) -> hir::LoopId {
 	let id = hir::LoopId(ctx.cmap.next_loop_id);
 	ctx.cmap.next_loop_id += 1;
 	id

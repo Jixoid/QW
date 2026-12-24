@@ -302,3 +302,16 @@ fn broken_code_is_left() {
 	assert!(matches!(Formatter::format("fun f( {"), Err(Refusal::Broken(_))));
 	assert!(matches!(Formatter::format("fun f() { \"a }"), Err(Refusal::Broken(_))));
 }
+
+#[test]
+fn patterns_and_conditions() {
+	becomes(
+		"fun f() {\nif  let  Some(x)=o&&x>1{a();}else if let 1|2=n{b();}\nwhile let Some( y )=o{}\nlet Some(z)=o  else{ret;};\nlet w=o  else  5;\nlet P{x,y:_,..}=P{x,y:2,..p};\nfor i in 0..=5{}\n}",
+		"fun f() {\n\tif let Some(x) = o && x > 1 { a(); } else if let 1 | 2 = n { b(); }\n\twhile let Some(y) = o {}\n\tlet Some(z) = o else { ret; };\n\tlet w = o else 5;\n\tlet P { x, y: _, .. } = P { x, y: 2, ..p };\n\tfor i in 0..=5 {}\n}\n",
+	);
+	// The `,` after a block is added.
+	becomes(
+		"fun f() { match o {\nSome(1..=3)|None=>{a();}Some(n)if n>4&&let Some(k)=m=>k,_=>{}}\n}",
+		"fun f() {\n\tmatch o {\n\t\tSome(1..=3) | None => { a(); },\n\t\tSome(n) if n > 4 && let Some(k) = m => k,\n\t\t_ => {},\n\t}\n}\n",
+	);
+}

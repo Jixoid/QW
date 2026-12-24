@@ -232,21 +232,40 @@ pub fn post_field_create(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<Expr
 	ctx!(ctx => cre, sin, far, lex, sum, side);
 	let s = lex.get(sum)?;
 
+	let mut rest = None;
 	let fields = {
 		let mut vec = vec![];
 
 		loop {
-			if lex.peek(sum)?.kind() == WK::BraceR {
-				lex.bump(sum)?;
-				break;
+			let start = lex.peek(sum)?;
+			match start.kind() {
+				WK::BraceR => {
+					lex.bump(sum)?;
+					break;
+				}
+				WK::Dot2 => {
+					lex.bump(sum)?;
+					rest = Some(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?);
+					if lex.peek(sum)?.kind() == WK::Comma {
+						lex.bump(sum)?;
+					}
+					lex.get(sum)?.expect_kind(sum, WK::BraceR)?;
+					break;
+				}
+				_ => {}
 			}
 
-			let start = lex.peek(sum)?;
-
 			let name = lex.get(sum)?.ident(sum, sin, far)?;
-			lex.get(sum)?.expect_kind(sum, WK::Colon)?;
-			let expr = ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?;
-
+			let expr = if lex.peek(sum)?.kind() == WK::Colon {
+				lex.bump(sum)?;
+				ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?
+			} else {
+				Expr {
+					pos: name.into(),
+					kind: ExprKind::Nick(name),
+				}
+				.push(cre)
+			};
 
 			vec.push(
 				Thing {
@@ -274,6 +293,7 @@ pub fn post_field_create(ctx: &mut Ctx, start: Span, lhs: ExprId) -> Status<Expr
 		kind: ExprKind::FieldCreate {
 			lhs,
 			fields,
+			rest,
 			brace_span: lex.pos_extend(s),
 		},
 	}

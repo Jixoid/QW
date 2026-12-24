@@ -23,6 +23,7 @@ use rustc_hash::FxHashMap;
 
 use super::helper;
 use super::named_p::NamedArgs;
+use super::pattern_p::{PatLow, Place, Step};
 use crate::{
 	GenericImpl, Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
 	expr_p::{Coerce, const_p},
@@ -60,7 +61,7 @@ pub fn low_binary(
 
 		Overlap => low_binary_overlap(ctx, sum, it, lhs, rhs)?,
 
-		Range => low_binary_range(ctx, sum, it, lhs, rhs)?,
+		Range | RangeEq => low_range_of(ctx, sum, it, lhs, rhs, ctx.prims.ty_i32)?,
 
 		_ => ret_err!(
 			sum,
@@ -153,6 +154,18 @@ fn low_binary_condition(
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<hir::ExprId> {
+	low_order(ctx, sum, it.pos, op, lhs, rhs)
+}
+
+/// `lhs op rhs` of lowered operands, for the operators that compare.
+pub fn low_order(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	pos: Span,
+	op: ast::BinaryOp,
+	lhs: hir::ExprId,
+	rhs: hir::ExprId,
+) -> Status<hir::ExprId> {
 	use ast::BinaryOp::*;
 	let (key, sid) = match op {
 		Eq => (LangKey::TraitPartialEq, ctx.sin.sid_eq()),
@@ -164,7 +177,7 @@ fn low_binary_condition(
 		_ => unreachable!(),
 	};
 
-	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Compare)
+	low_trait_op(ctx, sum, pos, key, sid, lhs, rhs, OpForm::Compare)
 }
 
 /// `lhs == rhs` of lowered operands.
@@ -543,16 +556,6 @@ fn low_binary_bit(
 }
 
 /// `start..end`, a `type::Range` of their type; two literals make a range of `i32` or `f32`.
-fn low_binary_range(
-	ctx: &mut Ctx,
-	sum: &mut Summary,
-	it: &ast::Expr,
-	lhs: hir::ExprId,
-	rhs: hir::ExprId,
-) -> Status<hir::ExprId> {
-	low_range_of(ctx, sum, it, lhs, rhs, ctx.prims.ty_i32)
-}
-
 /// `start..end`; two integer literals are of the type `int`.
 fn low_range_of(
 	ctx: &mut Ctx,
@@ -575,8 +578,19 @@ fn low_range_of(
 		TypeMatch::matches(ctx, sum, ty, elem, it.pos, None)?;
 	}
 	let elem = ctx.resolve_infer(lhs_ety);
-	let kind = crate::LangVariant::range(ctx, sum, elem, it.pos)?;
-	let fields = ctx.cre.extra(&[lhs, rhs]);
+	let ends = matches!(
+		it.kind,
+		ast::ExprKind::Binary {
+			op: ast::BinaryOp::RangeEq,
+			..
+		}
+	);
+	let kind = crate::LangVariant::range(ctx, sum, elem, ends, it.pos)?;
+	let mut fields = vec![lhs, rhs];
+	if ends {
+		fields.push(const_p::low_bool(ctx, it, false)?);
+	}
+	let fields = ctx.cre.extra(&fields);
 
 	hir::Expr {
 		kind: hir::ExprKind::CombinatedInit { kind, fields },
@@ -820,7 +834,7 @@ pub fn low_index(
 		let lowered = match ctx.src.get(id).kind {
 			// The ends of a range between `[` and `]` are indices.
 			ast::ExprKind::Binary {
-				op: ast::BinaryOp::Range,
+				op: ast::BinaryOp::Range | ast::BinaryOp::RangeEq,
 				lhs,
 				rhs,
 			} => {
@@ -1740,11 +1754,24 @@ pub fn low_field_create(
 	sum: &mut Summary,
 	it: &ast::Expr,
 	lhs: ast::ExprId,
-	fields: ast::ThingRng,
+	(fields, rest): (ast::ThingRng, Option<ast::ExprId>),
 	brace_span: Span,
 	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
+
+	// `..old` gives the fields that are not written.
+	let old = match rest {
+		Some(rest) => {
+			let val = ExprLow::low_as(ctx, fctx, sum, rest, want)?;
+			let ty = ctx.resolve_infer(ctx.cre.get(val).ety);
+			let pos = ctx.src.get(rest).pos;
+			let (root, keep) = PatLow::keep(ctx, val, ty, pos);
+			Some((Place::of(root), keep, ty, pos))
+		}
+		None => None,
+	};
+	let want = old.as_ref().map(|&(_, _, ty, _)| ty).or(want);
 
 	let hir::ExprKind::TypeOf { mut kind } = ctx.cre.get(lhs).kind else {
 		ret_err!(
@@ -1799,7 +1826,7 @@ pub fn low_field_create(
 
 
 	// Gived Keys
-	let gived_keys = {
+	let mut gived_keys = {
 		let mut gived_keys = FxHashMap::default();
 
 		for id in ctx.src.extra_get(fields) {
@@ -1857,7 +1884,32 @@ pub fn low_field_create(
 			.copied()
 			.collect();
 
-		if !missing_keys.is_empty() {
+		if let Some((place, _, ty, pos)) = &old {
+			let is_it = match generic {
+				Some(_) => ctx
+					.spec_of_type(*ty)
+					.is_some_and(|spec| spec.origin == hir::SpecOrigin::Type(kind)),
+				None => *ty == kind,
+			};
+			if !is_it {
+				let (want, found) = (ctx.type_name(sum, kind), ctx.type_name(sum, *ty));
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[&want, &found]),
+						Label::new_pos(*pos)
+					)
+				);
+			}
+			for sid in missing_keys {
+				let idx = keys[&sid].0;
+				if !Privacy::sees_field(ctx, *ty, idx) {
+					return Privacy::refuse(sum, ctx.sin.str(sid), *pos);
+				}
+				let val = PatLow::place(ctx, &place.with(Step::Field(idx)), *pos);
+				gived_keys.insert(sid, (*pos, val));
+			}
+		} else if !missing_keys.is_empty() {
 			let mut emsg = String::new();
 
 			for sid in missing_keys {
@@ -1913,8 +1965,11 @@ pub fn low_field_create(
 		pos: it.pos,
 		ety: kind,
 	};
-
-	Success(ctx.cre.push(this))
+	let this = ctx.cre.push(this);
+	Success(match old.and_then(|(_, keep, ..)| keep) {
+		Some(keep) => PatLow::block(ctx, &[keep], Some(this), it.pos),
+		None => this,
+	})
 }
 
 

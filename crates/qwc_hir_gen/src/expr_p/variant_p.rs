@@ -44,6 +44,14 @@ impl VariantLow {
 			.map(|case| case as u32)
 	}
 
+	/// The case of `ty` whose value `!!`, `?` and `else` give.
+	pub fn present(ctx: &Ctx, ty: hir::TypeId) -> Option<u32> {
+		Self::cases(ctx, ty)?
+			.iter()
+			.position(|&(lang, _)| matches!(lang, Some(LangKey::CaseSome | LangKey::CaseOk)))
+			.map(|case| case as u32)
+	}
+
 	/// `T` of `?T`: `ty` has a case bound to `case::none` and one to `case::some`.
 	pub fn option_inner(ctx: &Ctx, ty: hir::TypeId) -> Option<hir::TypeId> {
 		Self::case_of(ctx, ty, LangKey::CaseNone)?;

@@ -9,10 +9,10 @@
 
 
 use qwc_ast as ast;
-use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
-use qwc_hir::{self as hir, ExprCategory, PushOkApi};
+use qwc_diagnostic::{Status, Summary};
+use qwc_hir as hir;
 
-use super::{helper, variant_p::VariantLow};
+use super::{cond_p::Cond, helper, variant_p::VariantLow};
 use crate::{ExprLow, Ctx, FunCtx};
 
 
@@ -28,23 +28,14 @@ pub fn low_if(
 	elsb: Option<ast::ExprId>,
 	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
-	let cond_ast = ctx.src.get(cond);
-	let cond = ExprLow::low(ctx, fctx, sum, cond)?;
-	let cond_ty = (ctx.cre.get(cond) as &hir::Expr).ety;
-
-	if cond_ty != ctx.prims.ty_bool {
-		let found_ty = ctx.type_name(sum, cond_ty);
-		ret_err!(
-			sum,
-			Message::error(
-				EXPECTED_BUT_FOUND.args(&["bool", &found_ty]),
-				Label::new(cond_ast.pos, EXPECTED_X.args(&["bool"])),
-			)
-		);
-	}
-
-
-	let then = ExprLow::low_branch(ctx, fctx, sum, then, want)?;
+	ctx.loc.push_scope(it.pos);
+	let cond = Cond::read(ctx, fctx, sum, cond);
+	let then = match cond.is_success() {
+		true => ExprLow::low_branch(ctx, fctx, sum, then, want),
+		false => Status::Fail,
+	};
+	ctx.loc.pop_scope();
+	let (cond, then) = (cond?, then?);
 
 	let elsb = match elsb {
 		Some(id) => Some(ExprLow::low_branch(ctx, fctx, sum, id, want)?),
@@ -76,11 +67,11 @@ pub fn low_if(
 	};
 
 	// Post
-	hir::Expr {
-		kind: hir::ExprKind::If { cond, then, elsb },
-		category: ExprCategory::RValue,
-		pos: it.pos,
-		ety,
-	}
-	.push_ok(ctx.cre)
+	Status::Success(match elsb {
+		Some(elsb) => {
+			let always = Cond { steps: vec![] };
+			Cond::first_of(ctx, vec![(cond, then), (always, elsb)], ety, it.pos)
+		}
+		None => cond.choose(ctx, then, &mut |_| None, ety, it.pos),
+	})
 }

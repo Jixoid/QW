@@ -326,17 +326,18 @@ Statement     <- VarDecl
 
 Expression    <- AssignmentExpr
 
-AssignmentExpr<- LogicalOrExpr ( AssignOp Spacing LogicalOrExpr )*
+AssignmentExpr<- ElseExpr ( AssignOp Spacing ElseExpr )*
 AssignOp      <- "="
                / "+=" / "-=" / "*=" / "/=" / "%=" 
                / "<<=" / ">>=" / "&=" / "|=" / "^=" / "&&=" / "||=" / "^^="
 
+ElseExpr      <- LogicalOrExpr ( Else ElseExpr )?
 LogicalOrExpr <- LogicalXorExpr ( "||" Spacing LogicalXorExpr )*
 LogicalXorExpr<- LogicalAndExpr ( "^^" Spacing LogicalAndExpr )*
 LogicalAndExpr<- EqualityExpr ( "&&" Spacing EqualityExpr )*
 EqualityExpr  <- RelationalExpr ( ( "==" / "!=" / "><" ) Spacing RelationalExpr )*
 RelationalExpr<- RangeExpr ( ( "<=" / ">=" / "<" / ">" ) Spacing RangeExpr )*
-RangeExpr     <- BitOrExpr ( ".." Spacing BitOrExpr )*
+RangeExpr     <- BitOrExpr ( ( "..=" / ".." ) Spacing BitOrExpr )*
 BitOrExpr     <- BitXorExpr ( '|' Spacing BitXorExpr )*
 BitXorExpr    <- BitAndExpr ( '^' Spacing BitAndExpr )*
 BitAndExpr    <- ShiftExpr ( '&' Spacing ShiftExpr )*
@@ -363,8 +364,8 @@ PostfixExpr   <- PrimaryExpr (
                  / StructInitBlock                        # Struct Field Init
                  )*
 
-StructInitBlock <- '{' Spacing ( FieldInit ( ',' Spacing FieldInit )* ','? )? '}' Spacing
-FieldInit     <- Identifier ':' Spacing Expression
+StructInitBlock <- '{' Spacing ( FieldInit ( ',' Spacing FieldInit )* ','? )? ( ".." Spacing Expression ','? )? '}' Spacing
+FieldInit     <- Identifier ( ':' Spacing Expression )?    # `x` is `x: x`
 
 PrimaryExpr   <- IntegerLiteral
                / FloatLiteral
@@ -395,6 +396,10 @@ Operands, arguments and field initializers are evaluated from left to right, in 
 
 `if`, `match`, a loop or a block at the start of a statement ends it: what follows its `}` begins the next one, so `if c { ret 0; } -x` returns `-x`. Only `.`, `::`, `!!`, `?` and `as` go on with it. Elsewhere such a block is a value like any other: `let a = if c { 1 } else { 2 } - x;`.
 
+`S { x, y: 2, ..old }` gives the fields that are named, and takes the others from `old`, a value of the same type. Only the fields that are taken are moved out of `old`. A type with `Drop` cannot be taken apart this way.
+
+`value else other` is the value inside a `?T` or `<T ! E>`, and `other` if there is none. `other` is evaluated only then, and it may leave instead: `let n = parse(s) else { ret 0; };`. It chains: `a else b else 0`.
+
 A closure reaches as far as its expression does: `|x| x + 1` is one closure. What it is and what it holds is in [`type-system.md`](type-system.md).
 
 A function call takes `CallArgs`: positional arguments first, then `name: value` for named parameters.
@@ -414,15 +419,21 @@ ControlExpr   <- IfExpr
                / RelaxedExpr
                / VolatileExpr
 
-IfExpr        <- If Expression CodeBlock ( Else ( IfExpr / CodeBlock ) )?
+IfExpr        <- If Condition CodeBlock ( Else ( IfExpr / CodeBlock ) )?
+Condition     <- ConditionPart ( "&&" Spacing ConditionPart )*
+ConditionPart <- Let Pattern '=' Spacing EqualityExpr / Expression
 MatchExpr     <- Match Expression '{' Spacing MatchArm* '}' Spacing
-MatchArm      <- Pattern "=>" Spacing Expression ( ',' Spacing / & '}' )
+MatchArm      <- Pattern ( If Condition )? "=>" Spacing ( CodeBlock ','? / Expression ( ',' Spacing / & '}' ) )
 ```
+
+A `let` in a condition holds if the pattern fits, and the names it binds are there in the parts after it and in the block: `if let Some(x) = find(k) && x > 3 { .. }`. Parts are joined only by `&&` (`E00b1`). What the parts bind ends before the `else` begins.
+
+The `if` of an arm is asked after its pattern fits; if it does not hold, the next arms are tried. An arm with an `if` covers nothing.
 
 `match` tries its arms in order and its value is the value of the first arm whose pattern fits. The arms must cover every value of the matched type (`E0058`); `_` or a name covers all. Matching on a place (`match self.^`) looks at the value where it is: only a pattern that binds a value that is not `Copy` moves it. An `if` without `else` whose block has a value of type `T`, and a loop that is left both with and without a value, have the type `?T`.
 
 ```peg
-WhileExpr     <- While Expression CodeBlock ( Else CodeBlock )?
+WhileExpr     <- While Condition CodeBlock ( Else CodeBlock )?
 LoopExpr      <- Loop CodeBlock ( Else CodeBlock )?
 ForExpr       <- For Pattern In Expression CodeBlock ( Else CodeBlock )?
 
@@ -437,32 +448,61 @@ VolatileExpr  <- Volatile CodeBlock
 
 A label stands before the body of a loop: `` loop `outer: { ... } ``, `` while c `outer: { ... } ``. `` break `outer `` leaves that loop and `` continue `outer `` starts its next round; without a label they mean the innermost one. A label that names no enclosing loop is an error (`E00a0`).
 
-`for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` (see [`type-system.md`](type-system.md)).
+`for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` and `0..=n`, which includes `n`, a `RangeInclusive` (see [`type-system.md`](type-system.md)).
 
 ---
 
 ## 9. Patterns
 
-Patterns are used in variable bindings (`let`, `var`), function parameters, and `match` arms:
+Patterns stand in `let`, `var`, `for`, the parameters of closures, conditions and `match` arms:
 
 ```peg
-Pattern       <- Identifier                               # Variable Bind
+Pattern       <- OnePattern ( '|' Spacing OnePattern )*   # One of them
+OnePattern    <- Identifier                               # Variable Bind
                / '_' Spacing                              # Wildcard Ignored
                / ".." Spacing                             # Rest Pattern
                / '(' Spacing PatternList? ')' Spacing     # Tuple Pattern
                / '[' Spacing PatternList? ']' Spacing     # Array Pattern
                / Path ( '(' Spacing PatternList? ')' )?   # Variant Case
-               / Expression                               # Value, compared with `==`
+               / Path '{' Spacing ( FieldPattern ( ',' Spacing FieldPattern )* ','? )? ( ".." ','? )? '}' Spacing
+               / Literal ( ( "..=" / ".." ) Spacing Literal )?   # Value or range of values
+
+FieldPattern  <- Identifier ( ':' Spacing Pattern )?      # `x` is `x: x`
 
 Path          <- Identifier ( "::" Spacing Identifier )*
 PatternList   <- Pattern ( ',' Spacing Pattern )* ','? Spacing
 ```
 
-A `let` or `var` pattern must take every value apart: a tuple pattern needs a tuple (`let (a, b) = (1, 2);`), an array pattern an array of known length (`let [first, .., last] = arr;`), otherwise `E005c`. The pattern needs one sub-pattern per value (`E005d`), unless one `..` stands for the ones left out; `..` is only allowed once, inside a list (`E005e`). `_` ignores a value, and with `var` every name is mutable. Case and value patterns are only for `match`, where tuple and array patterns may hold any pattern: `match (a, b) { (Some(x), _) => x, (None, 0) => 1, (..) => 2 }`. `..` also stands for values of a case (`Rect(w, ..)`).
+- **Names.** A name that is a case of the matched `variant` or a member of the matched `enum` is that case, written alone (`Some(x)`, `Red`) or with its path (`Shape::Rect(w, h)`). Any other single name binds the value; with `var` it is mutable. `_` ignores the value and is only allowed in a pattern (`E0057`).
+- **Parts.** A tuple pattern needs a tuple, an array pattern an array of known length (`E005c`), a case one pattern for every value it carries (`E0059`), and all of them one pattern per value (`E005d`). One `..` stands for those left out (`E005e`): `[first, .., last]`, `Rect(w, ..)`.
+- **Structs.** `Point { x, y: 0 }` names every field, or ends with `..` (`E00b5`).
+- **Values.** A literal or a constant is compared with the type's `PartialEq`, a range `1..5` or `'a'..='z'` with its `PartialOrd`.
+- **One of several.** `Line(n) | Box(n, _)` fits if one side does. All sides bind the same names (`E00b4`).
 
-The arms of a `match` must cover every value together (`E0058`); patterns inside cases, tuples and arrays count.
+```qw
+struct Pen { size: i32; tip: ?i32; }
 
-In a `match` arm, a name that is a case of the matched variant is that case; any other name binds the value. A case pattern is written by its name alone (`Some(x)`) or with the variant's path (`Shape::Rect(w, h)`), and it must give a pattern for every value the case carries (`E0059`). Any other expression is a value pattern, compared with the type's `PartialEq`. `_` is only allowed in a pattern (`E0057`).
+fun cost(pen: Pen) -> i32 {
+  match pen {
+    Pen { size: 0, .. } => 0,
+    Pen { tip: Some(1 | 2), size } => size,
+    Pen { tip: Some(n), size } if n < size => size - n,
+    Pen { size: 1..=9, .. } => 1,
+    _ => 2,
+  }
+}
+```
+
+A pattern goes through references: matching a `&T` or `&uniq T` with the pattern of a `T` binds references of the same kind to the parts, so `match self { Line(n) => .. }` with a `&self` gives `n: &i32` and moves nothing. Matching a place (`match self.^`) looks at the value where it is; only a name that binds a value that is not `Copy` moves it.
+
+The arms of a `match` have to cover every value (`E0058`); parts, enums and alternatives count. The pattern of a `let` has to fit every value (`E00b2`), or has an `else` that leaves (`E00b3`):
+
+```qw
+fun first(items: &[i32], at: ?usize) -> i32 {
+  let Some(at) = at else { ret 0; };
+  items[at]
+}
+```
 
 ---
 
@@ -474,19 +514,20 @@ The table below summarizes all QW binary and unary operators from lowest to high
 | :---: | :--- | :--- | :---: |
 | **1 (Lowest)** | `=` | Assignment | Right-to-Left |
 | | `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`, `&=`, `\|=`, `^=`, `&&=`, `\|\|=`, `^^=` | Compound assignment | Right-to-Left |
-| **2** | `\|\|` | Logical OR | Left-to-Right |
-| **3** | `^^` | Logical XOR | Left-to-Right |
-| **4** | `&&` | Logical AND | Left-to-Right |
-| **5** | `==`, `!=`, `><` | Equality, inequality, common bits of two `flags` | Left-to-Right |
-| **6** | `<`, `>`, `<=`, `>=` | Order | Left-to-Right |
-| **7** | `..` | Range without its end | Left-to-Right |
-| **8** | `\|` | Bitwise OR | Left-to-Right |
-| **9** | `^` | Bitwise XOR | Left-to-Right |
-| **10** | `&` | Bitwise AND | Left-to-Right |
-| **11** | `<<`, `>>` | Shifts | Left-to-Right |
-| **12** | `+`, `-`, `+\|`, `-\|` | Addition, subtraction; the forms with `\|` stop at the limits of the type | Left-to-Right |
-| **13** | `*`, `/`, `%`, `*\|` | Multiplication, division, remainder; `*\|` stops at the limits | Left-to-Right |
-| **14** | `-`, `+`, `!` before a value | Negation, identity, NOT | Right-to-Left |
-| **15 (Highest)** | `.`, `::`, `()`, `[]`, `{ fields }`, `as`, `?`, `!!`, `.&`, `.^`, `.:` after a value | Member, scope, call, index, struct value, cast, try, unwrap, address-of, dereference, property | Left-to-Right |
+| **2** | `else` | The value inside a `?T` or `<T ! E>`, or another | Right-to-Left |
+| **3** | `\|\|` | Logical OR | Left-to-Right |
+| **4** | `^^` | Logical XOR | Left-to-Right |
+| **5** | `&&` | Logical AND | Left-to-Right |
+| **6** | `==`, `!=`, `><` | Equality, inequality, common bits of two `flags` | Left-to-Right |
+| **7** | `<`, `>`, `<=`, `>=` | Order | Left-to-Right |
+| **8** | `..`, `..=` | Range without and with its end | Left-to-Right |
+| **9** | `\|` | Bitwise OR | Left-to-Right |
+| **10** | `^` | Bitwise XOR | Left-to-Right |
+| **11** | `&` | Bitwise AND | Left-to-Right |
+| **12** | `<<`, `>>` | Shifts | Left-to-Right |
+| **13** | `+`, `-`, `+\|`, `-\|` | Addition, subtraction; the forms with `\|` stop at the limits of the type | Left-to-Right |
+| **14** | `*`, `/`, `%`, `*\|` | Multiplication, division, remainder; `*\|` stops at the limits | Left-to-Right |
+| **15** | `-`, `+`, `!` before a value | Negation, identity, NOT | Right-to-Left |
+| **16 (Highest)** | `.`, `::`, `()`, `[]`, `{ fields }`, `as`, `?`, `!!`, `.&`, `.^`, `.:` after a value | Member, scope, call, index, struct value, cast, try, unwrap, address-of, dereference, property | Left-to-Right |
 
-`&&`, `||` and `^^` take only `bool`. The signs `<-`, `->` between values, `..=` and `>=<` can be parsed, but are not supported yet (`E005f`).
+`&&`, `||` and `^^` take only `bool`. The signs `<-`, `->` between values and `>=<` can be parsed, but are not supported yet (`E005f`).

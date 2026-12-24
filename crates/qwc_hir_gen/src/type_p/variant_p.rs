@@ -41,14 +41,19 @@ impl LangVariant {
 		Self::spec(ctx, sum, LangKey::TypeResult, &[ok, err], pos)
 	}
 
-	/// `elem..elem`
+	/// `elem..elem`, or `elem..=elem` when `ends`.
 	pub fn range(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		elem: hir::TypeId,
+		ends: bool,
 		pos: Span,
 	) -> Status<hir::TypeId> {
-		Self::spec(ctx, sum, LangKey::TypeRange, &[elem], pos)
+		let key = match ends {
+			true => LangKey::TypeRangeInclusive,
+			false => LangKey::TypeRange,
+		};
+		Self::spec(ctx, sum, key, &[elem], pos)
 	}
 
 	fn spec(

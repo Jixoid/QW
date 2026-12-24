@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use super::cmp::{PartialEq, PartialOrd};
 use super::marker::*;
 use super::option::*;
 
@@ -20,8 +21,20 @@ generic<T> {
 	}
 }
 
+// `start..=end`: the values from `start` up to `end`, which is one of them.
+generic<T> {
+	![lang = "type::RangeInclusive"]
+	pub struct RangeInclusive {
+		pub start: T;
+		pub end: T;
+		// The end was given.
+		done: bool;
+	}
+}
+
 generic<T> reqs T: Copy {
 	impl Range<T>: Copy {}
+	impl RangeInclusive<T>: Copy {}
 }
 
 // What `for` walks over: each `next` gives the following item, or none at the end.
@@ -40,122 +53,44 @@ generic<self> {
 	}
 }
 
-impl Range<i8>: Iterator {
-	type Item = i8;
-	fun next(&uniq self) -> ?i8 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
+
+/// The numbers a range counts through.
+pub trait Step {
+	/// The next number up.
+	fun after(self) -> Self;
 }
 
-impl Range<i16>: Iterator {
-	type Item = i16;
-	fun next(&uniq self) -> ?i16 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
+impl i8: Step { fun after(self) -> i8 { self + 1 } }
+impl i16: Step { fun after(self) -> i16 { self + 1 } }
+impl i32: Step { fun after(self) -> i32 { self + 1 } }
+impl i64: Step { fun after(self) -> i64 { self + 1 } }
+impl i128: Step { fun after(self) -> i128 { self + 1 } }
+impl isize: Step { fun after(self) -> isize { self + 1 } }
+impl u8: Step { fun after(self) -> u8 { self + 1 } }
+impl u16: Step { fun after(self) -> u16 { self + 1 } }
+impl u32: Step { fun after(self) -> u32 { self + 1 } }
+impl u64: Step { fun after(self) -> u64 { self + 1 } }
+impl u128: Step { fun after(self) -> u128 { self + 1 } }
+impl usize: Step { fun after(self) -> usize { self + 1 } }
 
-impl Range<i32>: Iterator {
-	type Item = i32;
-	fun next(&uniq self) -> ?i32 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
+generic<T> reqs T: Step + Copy + PartialOrd<T> {
+	impl Range<T>: Iterator {
+		type Item = T;
+		fun next(&uniq self) -> ?T {
+			if self.start >= self.end { ret None; }
+			let v = self.start;
+			self.start = v.after();
+			v
+		}
 	}
-}
 
-impl Range<i64>: Iterator {
-	type Item = i64;
-	fun next(&uniq self) -> ?i64 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<i128>: Iterator {
-	type Item = i128;
-	fun next(&uniq self) -> ?i128 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<isize>: Iterator {
-	type Item = isize;
-	fun next(&uniq self) -> ?isize {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<u8>: Iterator {
-	type Item = u8;
-	fun next(&uniq self) -> ?u8 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<u16>: Iterator {
-	type Item = u16;
-	fun next(&uniq self) -> ?u16 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<u32>: Iterator {
-	type Item = u32;
-	fun next(&uniq self) -> ?u32 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<u64>: Iterator {
-	type Item = u64;
-	fun next(&uniq self) -> ?u64 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<u128>: Iterator {
-	type Item = u128;
-	fun next(&uniq self) -> ?u128 {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
-	}
-}
-
-impl Range<usize>: Iterator {
-	type Item = usize;
-	fun next(&uniq self) -> ?usize {
-		if self.start >= self.end { ret None; }
-		let v = self.start;
-		self.start = v + 1;
-		Some(v)
+	impl RangeInclusive<T>: Iterator {
+		type Item = T;
+		fun next(&uniq self) -> ?T {
+			if self.done || self.start > self.end { ret None; }
+			let v = self.start;
+			if v == self.end { self.done = true; } else { self.start = v.after(); }
+			v
+		}
 	}
 }

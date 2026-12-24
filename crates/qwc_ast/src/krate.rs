@@ -24,7 +24,7 @@ use qwc_string_interner::{Sid, StrInterner};
 
 use crate::{
 	AnyId, AnyRng, Attribute, DefPath, DefPathId, Expr, ExprId, Field, FieldId, Ident, Item, ItemId,
-	Patt, PattId, Thing, ThingId, Type, TypeId,
+	Thing, ThingId, Type, TypeId,
 	id::{AstId, AstKind, NodeKind, Rng, SpecAny},
 };
 
@@ -38,7 +38,6 @@ pub struct Krate {
 	list_type: Arena<Type>,
 	list_expr: Arena<Expr>,
 	list_item: Arena<Item>,
-	list_patt: Arena<Patt>,
 	list_fiel: Arena<Field>,
 	list_thig: Arena<Thing>,
 	list_path: Arena<DefPath>,
@@ -171,7 +170,6 @@ impl Krate {
 		Self::size_used::<Type>(self)
 			+ Self::size_used::<Expr>(self)
 			+ Self::size_used::<Item>(self)
-			+ Self::size_used::<Patt>(self)
 			+ Self::size_used::<Field>(self)
 			+ Self::size_used::<Thing>(self)
 			+ Self::size_used::<DefPath>(self)
@@ -182,7 +180,6 @@ impl Krate {
 		Self::size_alloc::<Type>(self)
 			+ Self::size_alloc::<Expr>(self)
 			+ Self::size_alloc::<Item>(self)
-			+ Self::size_alloc::<Patt>(self)
 			+ Self::size_alloc::<Field>(self)
 			+ Self::size_alloc::<Thing>(self)
 			+ Self::size_alloc::<DefPath>(self)
@@ -327,22 +324,6 @@ impl GetApi for ItemId {
 	}
 }
 
-impl PushApi<Patt> for Patt {
-	fn push(krate: &mut Krate, obj: Self) -> PattId {
-		PattId::new(u32::try_from(krate.list_patt.push(obj)).unwrap())
-	}
-}
-
-impl GetApi for PattId {
-	type Node = Patt;
-	fn get(krate: &Krate, id: Self) -> &Self::Node {
-		&krate.list_patt[id.idx() as usize]
-	}
-	fn get_mut(krate: &mut Krate, id: Self) -> &mut Self::Node {
-		&mut krate.list_patt[id.idx() as usize]
-	}
-}
-
 impl PushApi<Field> for Field {
 	fn push(krate: &mut Krate, obj: Self) -> FieldId {
 		FieldId::new(u32::try_from(krate.list_fiel.push(obj)).unwrap())
@@ -442,15 +423,6 @@ impl SizeApi for Item {
 	}
 	fn size_alloc(cre: &Krate) -> usize {
 		size_of::<Self>() * cre.list_item.allocated_len()
-	}
-}
-
-impl SizeApi for Patt {
-	fn size_used(cre: &Krate) -> usize {
-		size_of::<Self>() * cre.list_patt.len()
-	}
-	fn size_alloc(cre: &Krate) -> usize {
-		size_of::<Self>() * cre.list_patt.allocated_len()
 	}
 }
 

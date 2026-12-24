@@ -28,6 +28,9 @@ pub fn get_infix_bp(op: WK) -> Option<(u8, u8)> {
 		Lt2Eq | Gt2Eq | AmpEq | PipeEq | CaretEq | Amp2Eq | Pipe2Eq | Caret2Eq | AddEq | SubEq
 		| MulEq | DivEq | RemEq => Some((11, 10)),
 
+		// The value of what is absent (a else b else c)
+		Else => Some((13, 12)),
+
 		// Pipe Stream (a -> b -> c)
 		ArrowRight => Some((15, 16)),
 
@@ -160,6 +163,7 @@ pub fn parse_binary_op(op: WK) -> BinOp {
 		// Special
 		WK::Eq => BinOp::Assign,
 		WK::ArrowLeft => BinOp::Exchange,
+		WK::Else => BinOp::Else,
 
 		_ => unreachable!("unknown binary operator: {:?}", op),
 	}
@@ -171,4 +175,5 @@ pub enum BinOp {
 	AssignOp(BinaryOp),
 	Assign,
 	Exchange,
+	Else,
 }

@@ -1044,6 +1044,8 @@ fn lower_expr(
 			elsb,
 		} => {
 			let head_bb = bld.new_block(span);
+			// The one way back to the head, there even if no round ends.
+			let next_bb = bld.new_block(span);
 			let exit_bb = bld.new_block(span);
 			let has_val = !matches!(ty_kind(cre, deps, ty), TypeKind::Unit | TypeKind::Never);
 			let dest = if has_val {
@@ -1056,14 +1058,14 @@ fn lower_expr(
 			bld.switch_to(head_bb);
 			bld.set_merge(MergeInfo::Loop {
 				merge_bb: exit_bb,
-				continue_bb: head_bb,
+				continue_bb: next_bb,
 			});
 
 			let scope_depth = bld.scope_depth();
 			bld.push_loop(
 				loop_id,
 				LoopTarget {
-					continue_bb: head_bb,
+					continue_bb: next_bb,
 					break_bb: exit_bb,
 					break_dest: dest.clone(),
 					scope_depth,
@@ -1072,8 +1074,10 @@ fn lower_expr(
 
 			let _ = lower_scoped(cre, deps, ty_info, bld, blok);
 			if !bld.is_terminated() {
-				bld.terminate(TerminatorKind::Goto(head_bb), span);
+				bld.terminate(TerminatorKind::Goto(next_bb), span);
 			}
+			bld.switch_to(next_bb);
+			bld.terminate(TerminatorKind::Goto(head_bb), span);
 
 			bld.pop_loop(loop_id);
 			bld.switch_to(exit_bb);

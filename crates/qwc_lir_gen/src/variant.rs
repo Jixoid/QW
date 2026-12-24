@@ -57,7 +57,6 @@ impl VariantShape {
 			VariantEncoding::Niche {
 				data_variant,
 				niche,
-				payload_count,
 			} => {
 				if case == data_variant as u32 {
 					let (kind, val) = if matches!(ctx.cre.get(payload_ty).kind, mir::TypeKind::Bool)
@@ -70,14 +69,8 @@ impl VariantShape {
 					bbld.build_store(slot, kind, val);
 				} else {
 					let (niche_ty, start) = Self::niche_const(ctx, niche);
-					let code = if payload_count > 1 {
-						let raw = Self::int_cast(bbld, niche_ty, val);
-						Self::int_op(bbld, mir::IntArithmeticOp::Add, niche_ty, raw, start)
-					} else {
-						start
-					};
 					let ptr = Self::niche_ptr(ctx, bbld, slot, niche);
-					bbld.build_store(ptr, niche_ty, code);
+					bbld.build_store(ptr, niche_ty, start);
 				}
 			}
 			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
@@ -100,29 +93,16 @@ impl VariantShape {
 			VariantEncoding::Niche {
 				data_variant,
 				niche,
-				payload_count,
 			} => {
 				let (niche_ty, start) = Self::niche_const(ctx, niche);
 				let ptr = Self::niche_ptr(ctx, bbld, slot, niche);
 				let code = bbld.build_load(ptr, niche_ty);
-				let is_data = case == data_variant as u32;
-				if payload_count > 1 {
-					let off = Self::int_op(bbld, mir::IntArithmeticOp::Sub, niche_ty, code, start);
-					let count = mir::Const::int(niche.bits, payload_count).into();
-					let op = if is_data {
-						mir::IntConditionOp::GtEq
-					} else {
-						mir::IntConditionOp::Lt
-					};
-					Self::int_cmp(bbld, op, niche_ty, off, count)
+				let op = if case == data_variant as u32 {
+					mir::IntConditionOp::Ne
 				} else {
-					let op = if is_data {
-						mir::IntConditionOp::Ne
-					} else {
-						mir::IntConditionOp::Eq
-					};
-					Self::int_cmp(bbld, op, niche_ty, code, start)
-				}
+					mir::IntConditionOp::Eq
+				};
+				Self::int_cmp(bbld, op, niche_ty, code, start)
 			}
 			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
 				let (tag_ty, tag) = self.tag(ctx, case);
@@ -135,31 +115,28 @@ impl VariantShape {
 
 	/// The payload of the value in `slot`, which is case `case`.
 	pub fn payload(&self, ctx: &mut Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
-		let payload_ty = self.payloads[case as usize];
+		match self.payload_place(ctx, bbld, slot, case) {
+			Some(ptr) => bbld.build_load(ptr, self.payloads[case as usize]),
+			None => Value::Const(mir::Const::Unit),
+		}
+	}
+
+	/// Where the payload of the value in `slot`, which is case `case`, is; none if it has no size.
+	pub fn payload_place(
+		&self,
+		ctx: &Ctx,
+		bbld: &mut FunBuilder,
+		slot: Value,
+		case: u32,
+	) -> Option<Value> {
 		if self.is_zst(ctx, case) {
-			return Value::Const(mir::Const::Unit);
+			return None;
 		}
 		match self.enc {
-			VariantEncoding::Uninhabited => Value::Const(mir::Const::Unit),
-			VariantEncoding::Single { .. } => bbld.build_load(slot, payload_ty),
-			VariantEncoding::Niche {
-				data_variant,
-				niche,
-				..
-			} => {
-				if case == data_variant as u32 {
-					bbld.build_load(slot, payload_ty)
-				} else {
-					let (niche_ty, start) = Self::niche_const(ctx, niche);
-					let ptr = Self::niche_ptr(ctx, bbld, slot, niche);
-					let code = bbld.build_load(ptr, niche_ty);
-					let raw = Self::int_op(bbld, mir::IntArithmeticOp::Sub, niche_ty, code, start);
-					Self::int_cast(bbld, payload_ty, raw)
-				}
-			}
+			VariantEncoding::Uninhabited => None,
+			VariantEncoding::Single { .. } | VariantEncoding::Niche { .. } => Some(slot),
 			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
-				let ptr = self.payload_ptr(bbld, slot);
-				bbld.build_load(ptr, payload_ty)
+				Some(self.payload_ptr(bbld, slot))
 			}
 		}
 	}
@@ -228,26 +205,6 @@ impl VariantShape {
 				kind,
 				val,
 				signed: false,
-			})
-			.unwrap()
-			.into()
-	}
-
-	fn int_op(
-		bbld: &mut FunBuilder,
-		op: mir::IntArithmeticOp,
-		kind: mir::TypeId,
-		lhs: Value,
-		rhs: Value,
-	) -> Value {
-		bbld
-			.emit(mir::Expr::IntArithmetic {
-				op,
-				flg: mir::IntArithmeticFlg::Overflow,
-				flg2: mir::IntArithmeticFlg2::Unsigned,
-				kind,
-				lhs,
-				rhs,
 			})
 			.unwrap()
 			.into()
