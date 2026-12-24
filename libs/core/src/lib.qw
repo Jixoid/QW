@@ -15,7 +15,9 @@ pub mod cmp;
 pub mod convert;
 pub mod prim;
 pub mod option;
+![cfg(not(arch = "circt"))]
 pub mod iter;
+![cfg(not(arch = "circt"))]
 pub mod gpu;
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub mod endian;

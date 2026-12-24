@@ -23,7 +23,7 @@ generic<T> {
 			UnsafeCell::<T> { value: value }
 		}
 
-		![cfg(not(arch = "gpu"))]
+		![cfg(not(any(arch = "gpu", arch = "circt")))]
 		pub fun get(&self) -> ^mut T {
 			unsafe { self.value.& as ^T as ^mut T }
 		}

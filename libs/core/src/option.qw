@@ -27,10 +27,12 @@ generic<T> reqs T: Copy {
 
 generic<T> {
 	impl Option<T> {
+		![cfg(not(arch = "circt"))]
 		pub fun is_some(&self) -> bool {
 			match self.^ { Some(_) => true, None => false }
 		}
 
+		![cfg(not(arch = "circt"))]
 		pub fun is_none(&self) -> bool { !self.is_some() }
 
 		// The value, or `default` when there is none.
@@ -58,10 +60,12 @@ generic<T, E> reqs T: Copy, E: Copy {
 
 generic<T, E> {
 	impl Result<T, E> {
+		![cfg(not(arch = "circt"))]
 		pub fun is_ok(&self) -> bool {
 			match self.^ { Ok(_) => true, Err(_) => false }
 		}
 
+		![cfg(not(arch = "circt"))]
 		pub fun is_err(&self) -> bool { !self.is_ok() }
 
 		// The value, or `default` when this is an error.
