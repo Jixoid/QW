@@ -155,12 +155,7 @@ impl ExprLow {
 		sum: &mut Summary,
 		id: ast::ExprId,
 	) -> Status<hir::ExprId> {
-		let ret = Self::low_open(ctx, fctx, sum, id)?;
-		if matches!(ctx.cre.get(ret).kind, hir::ExprKind::GenericRaw { .. }) {
-			return Self::needs_args(ctx, sum, ret);
-		}
-		Self::check_fun_value(ctx, sum, ret)?;
-		Status::Success(ret)
+		Self::low_as(ctx, fctx, sum, id, None)
 	}
 
 	/// Reports a function without an address used as a value: a built-in one, or any on a target
@@ -195,7 +190,8 @@ impl ExprLow {
 		Status::Success(())
 	}
 
-	/// `id` as a value of the type `want`: a closure takes its parameters from it.
+	/// `id` where a value of the type `want` is expected. That fixes what `id` leaves open: the
+	/// parameters of a closure, the type arguments of a generic. The caller matches the types.
 	pub fn low_as(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
@@ -208,7 +204,37 @@ impl ExprLow {
 		{
 			return ClosureLow::low(ctx, fctx, sum, id, Some(want));
 		}
-		Self::low(ctx, fctx, sum, id)
+		let mut ret = Self::low_open(ctx, fctx, sum, id, want)?;
+		if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(ret).kind {
+			let hir::Expr { ety, pos, .. } = *ctx.cre.get(kind);
+			let want = want.map(|want| (ety, want));
+			let Some(args) = Specialization::infer_args(ctx, sum, generic, &[], want, pos) else {
+				return Self::needs_args(ctx, sum, ret);
+			};
+			ret = Specialization::spec_expr(ctx, sum, generic, &args, kind);
+		}
+		Self::check_fun_value(ctx, sum, ret)?;
+		Status::Success(ret)
+	}
+
+	/// `id` as one of several values, each turned into what `want` takes.
+	pub fn low_branch(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+		want: Option<hir::TypeId>,
+	) -> Status<hir::ExprId> {
+		let it = Self::low_as(ctx, fctx, sum, id, want)?;
+		let Some(want) = want else {
+			return Status::Success(it);
+		};
+		// A branch without a value is an absent one.
+		let is_unit = ctx.cre.get(it).ety == ctx.prims.ty_unit;
+		Status::Success(match VariantLow::option_inner(ctx, want) {
+			Some(inner) if is_unit && inner != ctx.prims.ty_unit => VariantLow::none_after(ctx, want, it),
+			_ => Coerce::toward_param(ctx, want, it),
+		})
 	}
 
 	/// `id`, which may be a generic function whose arguments are not given.
@@ -217,8 +243,9 @@ impl ExprLow {
 		fctx: &FunCtx,
 		sum: &mut Summary,
 		id: ast::ExprId,
+		want: Option<hir::TypeId>,
 	) -> Status<hir::ExprId> {
-		let ret = Self::low_allow_generic(ctx, fctx, sum, id)?;
+		let ret = Self::low_allow_generic(ctx, fctx, sum, id, want)?;
 		Status::Success(Self::apply_defaults(ctx, fctx, sum, ret))
 	}
 
@@ -236,7 +263,23 @@ impl ExprLow {
 				.find(|c| !c.is_ascii_whitespace())
 				== Some(&b'<')
 		};
-		let replacement = if followed_by_lt {
+		// The arguments of `Vec::new` and `Option::None` are those of the type.
+		let member = match ctx.cre.get(id).kind {
+			hir::ExprKind::GenericRaw { generic, kind } => {
+				let hir::ItemKind::GenericNS { rng, .. } = ctx.get(generic).kind else {
+					unreachable!()
+				};
+				let of = hir::ExprKind::GlobalRef;
+				let kind = ctx.cre.get(kind).kind;
+				!ctx.extra_get(rng).any(|item| kind == of(item))
+			}
+			_ => false,
+		};
+		let replacement = if let Some((ty, name)) = text.rsplit_once("::")
+			&& member
+		{
+			format!("{ty}::<...>::{name}")
+		} else if followed_by_lt {
 			format!("{text}::")
 		} else {
 			format!("{text}::<...>")
@@ -298,6 +341,7 @@ impl ExprLow {
 		fctx: &FunCtx,
 		sum: &mut Summary,
 		id: ast::ExprId,
+		want: Option<hir::TypeId>,
 	) -> Status<hir::ExprId> {
 		if let Some(&id) = ctx.cmap.cache_expr.get(&id) {
 			return Status::Success(id);
@@ -332,12 +376,12 @@ impl ExprLow {
 			String(_, sid) => const_p::low_string(ctx, it, sid)?,
 			Char(span, sid) => const_p::low_char(ctx, sum, it, span, sid)?,
 
-			Array(args) => const_p::low_array(ctx, sum, fctx, it, args)?,
-			Tuple(args) => const_p::low_tuple(ctx, sum, fctx, it, args)?,
-			Propagate(args, count) => const_p::low_propagate(ctx, sum, fctx, it, args, count)?,
+			Array(args) => const_p::low_array(ctx, sum, fctx, it, args, want)?,
+			Tuple(args) => const_p::low_tuple(ctx, sum, fctx, it, args, want)?,
+			Propagate(args, count) => const_p::low_propagate(ctx, sum, fctx, it, args, count, want)?,
 
 			// Block
-			Block { rng, expr, .. } => block_p::low_block(ctx, fctx, sum, it, rng, expr)?,
+			Block { rng, expr, .. } => block_p::low_block(ctx, fctx, sum, it, rng, expr, want)?,
 			Let {
 				item,
 				kind,
@@ -346,7 +390,7 @@ impl ExprLow {
 			} => block_p::low_let(ctx, fctx, sum, it, item, kind, init, ism)?,
 
 			// Condition
-			If { cond, then, elsb } => condition_p::low_if(ctx, fctx, sum, it, cond, then, elsb)?,
+			If { cond, then, elsb } => condition_p::low_if(ctx, fctx, sum, it, cond, then, elsb, want)?,
 
 			// Loop
 			Loop { blok, elsb } => loop_p::low_loop(ctx, fctx, sum, it, blok, elsb)?,
@@ -371,7 +415,7 @@ impl ExprLow {
 				sum,
 				Message::error(PROPERTY_IS_NOT_A_PLACE, Label::new_pos(it.pos))
 			),
-			Unary { op, val } => op_unary_p::low_unary(ctx, fctx, sum, op, it, val)?,
+			Unary { op, val } => op_unary_p::low_unary(ctx, fctx, sum, op, it, val, want)?,
 			Binary { op, lhs, rhs } => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs)?,
 
 			Assign { lhs, rhs, op_span } => match ctx.src.get(lhs).kind {
@@ -391,7 +435,7 @@ impl ExprLow {
 				_ => operator_p::low_assign_op(ctx, fctx, sum, it, op, lhs, rhs, op_span)?,
 			},
 			Prop { target, name } => prop_p::PropLow::get(ctx, fctx, sum, it, target, name)?,
-			Match { cond, arms } => match_p::MatchLow::low(ctx, fctx, sum, it, cond, arms)?,
+			Match { cond, arms } => match_p::MatchLow::low(ctx, fctx, sum, it, cond, arms, want)?,
 			Wildcard => ret_err!(
 				sum,
 				Message::error(WILDCARD_OUTSIDE_PATTERN, Label::new_pos(it.pos))
@@ -401,7 +445,7 @@ impl ExprLow {
 				Message::error(REST_ONLY_ONCE_INSIDE_A_LIST, Label::new_pos(it.pos))
 			),
 
-			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args)?,
+			Call { callee, args } => operator_p::low_call(ctx, fctx, sum, it, callee, args, want)?,
 			Closure { .. } => ClosureLow::low(ctx, fctx, sum, id, None)?,
 			NamedArg { .. } => unreachable!("the parser makes these only among call arguments"),
 			Index { callee, args } => operator_p::low_index(ctx, fctx, sum, it, callee, args, false)?,
@@ -410,7 +454,7 @@ impl ExprLow {
 				lhs,
 				fields,
 				brace_span,
-			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, fields, brace_span)?,
+			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, fields, brace_span, want)?,
 			Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng)?,
 
 			Cast { expr, kind } => cast_p::low_cast(ctx, fctx, sum, it, expr, kind)?,
@@ -418,9 +462,9 @@ impl ExprLow {
 			Spec { callee, args } => spec_p::low_specialize(ctx, fctx, sum, it, callee, args)?,
 
 			// Scope
-			Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok)?,
-			Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok)?,
-			Volatile(blok) => scope_p::low_volatile(ctx, fctx, sum, it, blok)?,
+			Unsafe(blok) => scope_p::low_unsafe(ctx, fctx, sum, blok, want)?,
+			Relaxed(blok) => scope_p::low_relaxed(ctx, fctx, sum, blok, want)?,
+			Volatile(blok) => scope_p::low_volatile(ctx, fctx, sum, it, blok, want)?,
 
 			_ => {
 				let what = match it.kind {

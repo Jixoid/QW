@@ -75,6 +75,11 @@ fn dump(dmp: &Dump, lscp: &Scope, indent: usize, f: &mut fmt::Formatter) -> fmt:
 					writeln!(f, "{} {}{}", kw("expr"), name(name_str), punct(";"))?;
 				}
 
+				ScopeKindAst::Member(..) => {
+					write_indent(f, indent)?;
+					writeln!(f, "{} {}{}", kw("case"), name(name_str), punct(";"))?;
+				}
+
 				ScopeKindAst::ExprParam(..) => {
 					write_indent(f, indent)?;
 					writeln!(f, "{} {}{}", kw("param"), name(name_str), punct(";"))?;
@@ -92,6 +97,12 @@ fn dump(dmp: &Dump, lscp: &Scope, indent: usize, f: &mut fmt::Formatter) -> fmt:
 					writeln!(f, "{} {}{} {{", kw("imod"), kw("mod"), name(name_str))?;
 					write_indent(f, indent)?;
 					writeln!(f, "}}")?;
+				}
+
+				ScopeKindHir::Member(..) => {
+					write_indent(f, indent)?;
+					let (imod, case) = (kw("imod"), kw("case"));
+					writeln!(f, "{imod} {case} {}{}", name(name_str), punct(";"))?;
 				}
 
 				ScopeKindHir::Type(..) => {

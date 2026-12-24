@@ -35,7 +35,9 @@ impl qwc_serial::Decoder for CID {
 	fn decode(ctx: &mut qwc_serial::DecodeCtx) -> Result<Self, qwc_serial::DecodeErr> {
 		let mut raw = u16::decode(ctx)?;
 		if let Some(remap) = ctx.cid_remap {
-			let known = usize::from(raw).checked_sub(1).and_then(|idx| remap.get(idx));
+			let known = usize::from(raw)
+				.checked_sub(1)
+				.and_then(|idx| remap.get(idx));
 			raw = *known.ok_or(qwc_serial::DecodeErr::ImpossibleData)?;
 		}
 		let nz = NonZero::<u16>::new(raw).ok_or(qwc_serial::DecodeErr::ImpossibleData)?;
@@ -511,6 +513,23 @@ impl Krate {
 	}
 
 	/// The names each namespace exports through `pub use`; a loaded crate has them in its exports.
+	/// The names of the cases of an `enum`, `flags` or `variant`.
+	pub fn member_names(&self, ty: crate::TypeId) -> Option<Vec<Sid>> {
+		use crate::{Thing, TypeKind};
+
+		let (TypeKind::ItemEnum { values: rng, .. }
+		| TypeKind::ItemFlag { values: rng, .. }
+		| TypeKind::ItemVariant { cases: rng, .. }) = self.get(ty).kind
+		else {
+			return None;
+		};
+		let name = |id| match *self.get(id) {
+			Thing::NamedConst(name, _) | Thing::Case(name, ..) => name,
+			_ => unreachable!(),
+		};
+		Some(self.extra_get(rng).map(name).collect())
+	}
+
 	pub fn reexports(&self) -> &[(ItemId, Sid, crate::ReExport)] {
 		match &self.data {
 			KrateData::Eager(eager) => &eager.reexports,

@@ -71,7 +71,7 @@ Attribute     <- Identifier ':' Spacing Identifier        # ![layout: std430]
 
 An unknown attribute is an error (`E0003`).
 
-- **`![entry]`**: The function the program starts with. It is `pub` (`E001b`), takes nothing, and gives nothing or an `i32`, the exit code.
+- **`![entry]`**: The function the program starts with. It is `pub` (`E001b`), takes nothing, and gives nothing or an `i32`, the exit code (`E00b0`).
 - **`![test]`**: A test that `qw test` runs (see [`cli-and-config.md`](cli-and-config.md#25-qw-test)).
 - **`![cfg(...)]`**: Leaves the item, or the method of a trait or impl, out unless the condition holds: `os = "linux"`, `arch = "x86_64"` (`"gpu"` for all shader targets), `abi`, `vendor`, `pointer_width = "64"`, `endian = "little"`, `feature = "name"` (a `feat` of `qw.conf`), `unix`, `windows`, `test`, and `all(...)`, `any(...)`, `not(...)` of these.
 - **`![C]`**: The function has the C calling convention and its plain name as symbol. Without a body it is one of another object or library.
@@ -248,6 +248,8 @@ UseList       <- '{' Spacing ( UsePath ( ',' Spacing UsePath )* ','? )? '}' Spac
 
 An item, field or method written without a visibility can be used in the module that declares it and in the modules inside it. `priv` says the same, `super` adds the module around it, `crate` the whole crate, and `pub` everything. Using it elsewhere is an error (`E00a2`), and `use m::*` leaves it out. A struct with a field that is private somewhere cannot be written there as `S { ... }`. `pub:` sets the visibility of the declarations after it.
 
+`use` brings names of a module into scope, and the cases of an `enum`, `flags` or `variant`: `use shapes::Color::{Red, Green as Go};`, `use Color::*;`. Every module starts with the names of `core::types` in scope, the primitive types and `Some`, `None`, `Ok` and `Err` among them; a name declared or imported in the module goes before one of these.
+
 A `pub use` re-exports what it imports: the names it binds are part of the module's exports, also for crates that depend on it (`pub use linux::{IO, Mem};` in `sys` makes `sys::IO` usable from `std`). A name defined in the module wins over a re-exported one. Only `pub` items and `pub use` names are exported: a crate that depends on another cannot name its private items or modules (`E0006`), though a `pub use` can export a private item under the module's own path.
 
 ---
@@ -391,7 +393,7 @@ NamedArg      <- Identifier ':' Spacing Expression
 
 Operands, arguments and field initializers are evaluated from left to right, in the order they are written.
 
-`if`, `match`, a loop or a block at the start of a statement ends it: a `(` or `[` after its `}` begins the next one. An operator goes on with it, so `if c { ret 0; } -x` is a subtraction; write a `;` before the `-`.
+`if`, `match`, a loop or a block at the start of a statement ends it: what follows its `}` begins the next one, so `if c { ret 0; } -x` returns `-x`. Only `.`, `::`, `!!`, `?` and `as` go on with it. Elsewhere such a block is a value like any other: `let a = if c { 1 } else { 2 } - x;`.
 
 A closure reaches as far as its expression does: `|x| x + 1` is one closure. What it is and what it holds is in [`type-system.md`](type-system.md).
 

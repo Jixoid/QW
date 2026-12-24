@@ -112,7 +112,7 @@ pub const FLOATS_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
 );
 pub const GENERIC_X_REQUIRES_TYPE_ARGUMENTS: CodedMsg = CodedMsg::new(
 	0x0033,
-	"generic `{}` cannot be used without explicit type arguments",
+	"`{}` needs type arguments, and they do not follow from how it is used",
 );
 pub const X_IS_NOT_GENERIC: CodedMsg =
 	CodedMsg::new(0x0034, "`{}` is not generic and takes no type arguments");
@@ -472,6 +472,10 @@ pub const TEST_IS_NOT_A_PLAIN_FUNCTION: CodedMsg = CodedMsg::new(
 	0x00ae,
 	"`![test]` is only for functions of a module, without parameters, result and generics",
 );
+pub const ENTRY_TAKES_NOTHING_AND_GIVES_A_CODE: CodedMsg = CodedMsg::new(
+	0x00b0,
+	"the `![entry]` function takes nothing and gives nothing or an `i32`, the exit code",
+);
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");
 pub const X_NEEDS_INSTANCES_WITHOUT_END: CodedMsg = CodedMsg::new(
@@ -487,13 +491,16 @@ pub const ATOMIC_ORDERING_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(
 pub const ORDERING_X_IS_NOT_VALID_FOR_X: CodedMsg =
 	CodedMsg::new(0x008c, "ordering `{}` is not valid for {}");
 pub const X_NEEDS_X_FOUND_X: CodedMsg = CodedMsg::new(0x008d, "`{}` needs {}, but found `{}`");
+pub const VALUE_OF_X_IS_NOT_USED: CodedMsg =
+	CodedMsg::new(0x00af, "the value of this block, of type `{}`, is not used");
 pub const VALUE_MOVED_HERE: FmtMsg = FmtMsg::new("value moved here");
 pub const BORROW_OCCURS_HERE: FmtMsg = FmtMsg::new("borrow occurs here");
 pub const BORROW_LATER_USED_HERE: FmtMsg = FmtMsg::new("borrow later used here");
 
 
 // Non Coded Messages
-pub const FILE_FINISHED: CodedMsg = CodedMsg::new_str("file finished");
+pub const FILE_FINISHED: CodedMsg = CodedMsg::new_str("the file ends too early");
+pub const X_IS_NEVER_CLOSED: CodedMsg = CodedMsg::new_str("this `{}` is never closed");
 pub const EXPECTED_IDENTIFIER: CodedMsg = CodedMsg::new_str("expected identifier");
 pub const EXPECTED_IDENTIFIER_AFTER: CodedMsg =
 	CodedMsg::new_str("expected identifier after: `{}`");
@@ -580,5 +587,14 @@ pub const ARGUMENT_X_IS_MISSING: FmtMsg = FmtMsg::new("argument `{}` is missing"
 pub const ICE_MESSAGE: FmtMsg = FmtMsg::new("ICE: {}");
 pub const ICE_EXPECTED_BUT_FOUND: FmtMsg = FmtMsg::new("ICE: expected `{}`, but found `{}`");
 pub const ERROR_X: FmtMsg = FmtMsg::new("error: {}");
+pub const WRITE_AS_A_FLOAT: FmtMsg =
+	FmtMsg::new("a number without a point is an integer; write it as `2.0`");
+pub const READ_THE_REFERENCE: FmtMsg =
+	FmtMsg::new("this is a reference; `.^` is the value it refers to, as in `x.^`");
+pub const TAKE_A_REFERENCE: FmtMsg = FmtMsg::new("`.{}` takes a reference, as in `x.{}`");
+pub const NUMBERS_ARE_NOT_CONVERTED: FmtMsg =
+	FmtMsg::new("numbers are converted only where it is written, as in `x as {}`");
+pub const ASSIGN_THROUGH_THE_REFERENCE: FmtMsg =
+	FmtMsg::new("to change the value the reference refers to, write `x.^ = ..`");
 pub const VALUE_IS_HERE: FmtMsg = FmtMsg::new("value is here");
 pub const THIS_WILL_BE_IGNORED: FmtMsg = FmtMsg::new("this will be ignored");

@@ -81,6 +81,7 @@ pub enum Step {
 pub struct MatchLow;
 
 impl MatchLow {
+	#[allow(clippy::too_many_arguments)]
 	pub fn low(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
@@ -88,6 +89,7 @@ impl MatchLow {
 		it: &ast::Expr,
 		cond: ast::ExprId,
 		arms: ast::ThingRng,
+		want: Option<hir::TypeId>,
 	) -> Status<hir::ExprId> {
 		let scrut = ExprLow::low(ctx, fctx, sum, cond)?;
 		let scrut_ty = ctx.resolve_infer(ctx.cre.get(scrut).ety);
@@ -109,7 +111,7 @@ impl MatchLow {
 
 			ctx.loc.push_scope(ctx.src.get(arm).pos);
 			let test = Self::test(ctx, sum, &root, scrut_ty, &pat, scrut_pos);
-			let then = Self::arm(ctx, fctx, sum, &root, scrut_ty, &pat, body);
+			let then = Self::arm(ctx, fctx, sum, &root, scrut_ty, &pat, body, want);
 			ctx.loc.pop_scope();
 			let (test, then) = (test?, then?);
 			lowered.push((pat, test, then));
@@ -200,6 +202,7 @@ impl MatchLow {
 	}
 
 	/// The body of one arm with its bindings in front.
+	#[allow(clippy::too_many_arguments)]
 	fn arm(
 		ctx: &mut Ctx,
 		fctx: &FunCtx,
@@ -208,6 +211,7 @@ impl MatchLow {
 		ty: hir::TypeId,
 		pat: &Pat,
 		body: ast::ExprId,
+		want: Option<hir::TypeId>,
 	) -> Status<hir::ExprId> {
 		let pos = ctx.src.get(body).pos;
 
@@ -225,7 +229,7 @@ impl MatchLow {
 			));
 		}
 
-		let body = ExprLow::low(ctx, fctx, sum, body)?;
+		let body = ExprLow::low_branch(ctx, fctx, sum, body, want)?;
 		let then = if lets.is_empty() {
 			body
 		} else {

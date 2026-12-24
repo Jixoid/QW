@@ -23,8 +23,15 @@ pub struct File {
 }
 
 impl File {
+	/// How many zeros follow the source, so that the lexer can look ahead.
+	const PAD: usize = 8;
+
 	pub fn fpath(&self) -> &str {
 		&self.fpath
+	}
+	/// The source, without what the lexer has after its end.
+	pub fn src(&self) -> &[u8] {
+		&self.map[..self.map.len() - Self::PAD]
 	}
 	pub fn map(&self) -> &[u8] {
 		&self.map
@@ -47,7 +54,7 @@ impl Files {
 	}
 
 	pub fn add_buffer(&mut self, fpath: &Path, mut map: Vec<u8>) -> u16 {
-		map.resize(map.len() + 8, 0);
+		map.resize(map.len() + File::PAD, 0);
 
 		let fi = File {
 			fid: u16::try_from(self.arena.len()).unwrap(),

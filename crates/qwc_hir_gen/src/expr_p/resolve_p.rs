@@ -18,8 +18,9 @@ use qwc_diagnostic::{
 };
 use qwc_hir::{self as hir, ExprCategory, PushOkApi, TypeAttr};
 use qwc_resolve::{self as resolve, Resolver};
+use qwc_string_interner::Sid;
 
-use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx, infer_p::Infer};
+use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx, infer_p::Infer, GenericImpl};
 
 
 // Resolve
@@ -232,6 +233,22 @@ pub fn low_path(
 }
 
 
+/// A case that a `use` brought into scope, of the type `kind`.
+fn low_member(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	it: &ast::Expr,
+	kind: resolve::ScopeKind,
+	lscp: &resolve::Scope,
+	name: Sid,
+) -> Status<hir::ExprId> {
+	let ty = crate::type_p::resolve_p::low_resolved_kind(ctx, sum, it.pos, kind, lscp)?;
+	let ty = TypeLow::apply_defaults(ctx, sum, ty);
+	let (off, len, fid) = it.pos.to();
+	let name = Ident::new(off, len, fid, name);
+	low_assoc(ctx, sum, ty, name, it.pos)
+}
+
 /// `ty::name`: a function of the type or a value it lists.
 fn low_assoc(
 	ctx: &mut Ctx,
@@ -242,7 +259,20 @@ fn low_assoc(
 ) -> Status<hir::ExprId> {
 	let found = Infer::lookup_static_method(ctx, sum, ty, name.sid(), pos)?;
 	ctx.note_callee(name, found);
-	Success(found)
+	let hir::TypeKind::GenericRaw { generic, .. } = ctx.get(ty).kind else {
+		return Success(found);
+	};
+	// Of a type whose arguments are left out: the use of it fixes them.
+	let it = *ctx.cre.get(found);
+	let generic = GenericImpl::generic_in(ctx, it.ety).unwrap_or(generic);
+	hir::Expr {
+		kind: hir::ExprKind::GenericRaw {
+			generic,
+			kind: found,
+		},
+		..it
+	}
+	.push_ok(ctx.cre)
 }
 
 pub fn low_resolved(
@@ -320,6 +350,14 @@ pub fn low_resolved(
 						Label::new_pos(it.pos)
 					)
 				);
+			}
+
+			resolve::ScopeKindAst::Member(item, generic, name) => {
+				let kind = match generic {
+					Some(ty) => resolve::ScopeKindAst::GenericType(item, ty),
+					None => resolve::ScopeKindAst::Type(item),
+				};
+				return low_member(ctx, sum, it, resolve::ScopeKind::Ast(kind), lscp, name);
 			}
 
 			resolve::ScopeKindAst::Module(..) => {
@@ -475,6 +513,15 @@ pub fn low_resolved(
 				};
 
 				ctx.cre.push(this)
+			}
+
+			resolve::ScopeKindHir::Member(generic, ty, idx) => {
+				let kind = match generic {
+					Some(generic) => resolve::ScopeKindHir::GenericType(generic, ty),
+					None => resolve::ScopeKindHir::Type(ty),
+				};
+				let name = ctx.get_krate(ty.cid()).member_names(ty).unwrap()[idx as usize];
+				return low_member(ctx, sum, it, resolve::ScopeKind::Hir(kind), lscp, name);
 			}
 
 			resolve::ScopeKindHir::Module(..) => {

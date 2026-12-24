@@ -19,7 +19,9 @@ use qwc_lir::{self as mir, PushOkApi};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 use qwc_target::DialectOption;
 
-use crate::{BlokLow, Ctx, TypeLow, FunBuilder, expr_p::ExprLow};
+use crate::{
+	BlokLow, Ctx, TypeLow, FunBuilder, RawTerminator, Layouter, builder::ExprEmit, expr_p::ExprLow,
+};
 
 
 fn tier_suffix(tier: mir::SimdTier) -> &'static str {
@@ -237,9 +239,7 @@ impl SymbLow {
 		kind: hir::TypeId,
 		expr: Option<hir::ExprId>,
 	) -> Status<mir::SymbId> {
-		let mut sym = if it.attr.contains(ItemAttr::Entry) {
-			String::from("qw_entry")
-		} else if it.attr.is_bare_mangling() {
+		let mut sym = if it.attr.is_bare_mangling() {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
 			} else {
@@ -323,9 +323,10 @@ impl SymbLow {
 
 		if it.attr.contains(ItemAttr::SimdDispatch)
 			&& shader.is_none()
-			&& !ctx.dialect.intersects(
-				DialectOption::DENY_STACK | DialectOption::SPECIFIED_ADDRESS_SPACES,
-			) {
+			&& !ctx
+				.dialect
+				.intersects(DialectOption::DENY_STACK | DialectOption::SPECIFIED_ADDRESS_SPACES)
+		{
 			let saved_bits = ctx.simd_bits;
 			let tiers = [
 				("sse2", 128u32, mir::SimdTier::Sse2),
@@ -384,8 +385,58 @@ impl SymbLow {
 		if let Some(stage) = shader {
 			Self::entry_point(ctx, sum, id, kind, symb, stage)?;
 		}
+		if it.attr.contains(ItemAttr::Entry)
+			&& active_tier.is_none()
+			&& ctx.src.cid() == ctx.home.cid()
+			&& !ctx
+				.dialect
+				.intersects(DialectOption::DENY_STACK | DialectOption::SPECIFIED_ADDRESS_SPACES)
+		{
+			Self::start(ctx, sum, symb, ety)?;
+		}
 
 		Success(symb)
+	}
+
+	/// The function `qw_entry` that the runtime starts. It calls `main`, whose type is `ety`, and
+	/// gives the exit code: what `main` gives if that is a number, else 0.
+	fn start(ctx: &mut Ctx, sum: &mut Summary, main: mir::SymbId, ety: mir::TypeId) -> Status<()> {
+		let mir::TypeKind::Fun { args, ret } = ctx.cre.get(ety).kind else {
+			unreachable!()
+		};
+		let gives_code = matches!(ctx.cre.get(ret).kind, mir::TypeKind::Int { .. });
+
+		let mut fbld = FunBuilder::new(ctx);
+		let code = mir::Expr::Call {
+			callee: mir::Value::GlobalRef(main),
+			args: mir::ValueRng::empty(),
+		}
+		.emit(&mut fbld);
+		let code = match code {
+			Some(code) if gives_code => code.into(),
+			_ => mir::Const::Int { bits: 32, val: 0 }.into(),
+		};
+		RawTerminator::Return(Some(code)).terminate(&mut fbld);
+		let (entry, blocks) = fbld.finish(ctx.cre, false);
+
+		let kind = mir::TypeKind::Fun {
+			args,
+			ret: ctx.tin.ty_i32(),
+		};
+		let ety = mir::Type {
+			kind,
+			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
+		}
+		.push(ctx.cre);
+		let _: mir::SymbId = mir::Symbol {
+			name: ctx.cre.sym("qw_entry"),
+			stat: mir::SymbolStat::Export,
+			ety,
+			shader: None,
+			kind: mir::SymbolKind::Function { entry, blocks },
+		}
+		.push(ctx.cre);
+		Success(())
 	}
 
 	/// The pipeline values of the shader entry point `id`, from its attributes in HIR.

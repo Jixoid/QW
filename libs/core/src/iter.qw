@@ -43,119 +43,119 @@ generic<self> {
 impl Range<i8>: Iterator {
 	type Item = i8;
 	fun next(&uniq self) -> ?i8 {
-		if self.start >= self.end { ret Option::<i8>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<i8>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<i16>: Iterator {
 	type Item = i16;
 	fun next(&uniq self) -> ?i16 {
-		if self.start >= self.end { ret Option::<i16>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<i16>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<i32>: Iterator {
 	type Item = i32;
 	fun next(&uniq self) -> ?i32 {
-		if self.start >= self.end { ret Option::<i32>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<i32>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<i64>: Iterator {
 	type Item = i64;
 	fun next(&uniq self) -> ?i64 {
-		if self.start >= self.end { ret Option::<i64>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<i64>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<i128>: Iterator {
 	type Item = i128;
 	fun next(&uniq self) -> ?i128 {
-		if self.start >= self.end { ret Option::<i128>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<i128>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<isize>: Iterator {
 	type Item = isize;
 	fun next(&uniq self) -> ?isize {
-		if self.start >= self.end { ret Option::<isize>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<isize>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<u8>: Iterator {
 	type Item = u8;
 	fun next(&uniq self) -> ?u8 {
-		if self.start >= self.end { ret Option::<u8>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<u8>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<u16>: Iterator {
 	type Item = u16;
 	fun next(&uniq self) -> ?u16 {
-		if self.start >= self.end { ret Option::<u16>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<u16>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<u32>: Iterator {
 	type Item = u32;
 	fun next(&uniq self) -> ?u32 {
-		if self.start >= self.end { ret Option::<u32>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<u32>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<u64>: Iterator {
 	type Item = u64;
 	fun next(&uniq self) -> ?u64 {
-		if self.start >= self.end { ret Option::<u64>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<u64>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<u128>: Iterator {
 	type Item = u128;
 	fun next(&uniq self) -> ?u128 {
-		if self.start >= self.end { ret Option::<u128>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<u128>::Some(v)
+		Some(v)
 	}
 }
 
 impl Range<usize>: Iterator {
 	type Item = usize;
 	fun next(&uniq self) -> ?usize {
-		if self.start >= self.end { ret Option::<usize>::None; }
+		if self.start >= self.end { ret None; }
 		let v = self.start;
 		self.start = v + 1;
-		Option::<usize>::Some(v)
+		Some(v)
 	}
 }

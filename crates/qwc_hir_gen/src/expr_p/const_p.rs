@@ -379,17 +379,28 @@ pub fn low_char(
 
 // Array
 /// The elements of a `[..]` literal and their common type.
+/// What a list for `want` holds.
+fn wanted_elem(ctx: &Ctx, want: Option<hir::TypeId>) -> Option<hir::TypeId> {
+	match ctx.get(ctx.resolve_infer(want?)).kind {
+		hir::TypeKind::Array(elem, _) | hir::TypeKind::Slice(elem) | hir::TypeKind::Vector(elem, _) => {
+			Some(elem)
+		}
+		_ => None,
+	}
+}
+
 fn low_items(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	fctx: &FunCtx,
 	args: ast::ExprRng,
+	elem: Option<hir::TypeId>,
 ) -> Status<(hir::ExprRng, hir::TypeId)> {
 	let mut items = vec![];
 	let mut rety: Option<hir::TypeId> = None;
 
 	for rid in ctx.src.extra_get(args) {
-		let id = ExprLow::low(ctx, fctx, sum, rid)?;
+		let id = ExprLow::low_branch(ctx, fctx, sum, rid, elem)?;
 		let ty = ctx.cre.get(id).ety;
 
 		if let Some(expected_ty) = rety {
@@ -445,8 +456,10 @@ pub fn low_array(
 	fctx: &FunCtx,
 	it: &ast::Expr,
 	args: ast::ExprRng,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
-	let (items, elem) = low_items(ctx, sum, fctx, args)?;
+	let want = wanted_elem(ctx, want);
+	let (items, elem) = low_items(ctx, sum, fctx, args, want)?;
 	let len = push_len(ctx, it, items.count() as u64);
 	let kind = hir::ExprKind::Const(Const::Array(elem, items));
 	push_seq(ctx, it, kind, elem, len)
@@ -458,10 +471,18 @@ pub fn low_tuple(
 	fctx: &FunCtx,
 	it: &ast::Expr,
 	args: ast::ExprRng,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
+	let wants = match want.map(|want| (want, ctx.get(ctx.resolve_infer(want)).kind)) {
+		Some((want, hir::TypeKind::Tuple(items))) => {
+			ctx.get_krate(want.cid()).extra_get(items).collect()
+		}
+		_ => vec![],
+	};
 	let mut items = vec![];
-	for id in ctx.src.extra_get(args) {
-		items.push(ExprLow::low(ctx, fctx, sum, id)?);
+	for (at, id) in ctx.src.extra_get(args).enumerate() {
+		let want = wants.get(at).copied();
+		items.push(ExprLow::low_branch(ctx, fctx, sum, id, want)?);
 	}
 	let tys: Vec<hir::TypeId> = items.iter().map(|&id| ctx.cre.get(id).ety).collect();
 
@@ -493,9 +514,11 @@ pub fn low_propagate(
 	it: &ast::Expr,
 	args: ast::ExprRng,
 	count: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
+	let want = wanted_elem(ctx, want);
 	let (count_hir, val) = TypeLow::low_count(ctx, sum, count)?;
-	let (items, elem) = low_items(ctx, sum, fctx, args)?;
+	let (items, elem) = low_items(ctx, sum, fctx, args, want)?;
 	let per_round = items.count() as u64;
 
 	let (count, len) = match val {

@@ -11,7 +11,7 @@
 use qwc_lir::{self as mir, SymbolKind, Terminator, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{LoopControl, StorageClass, Word};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
 	inst_p::{InstLow, ptr_info_of_type},
@@ -23,6 +23,7 @@ use crate::{
 
 /// SPIR-V's logical addressing cannot pass a pointer to a uniform or storage buffer to a call,
 /// so a function that takes or returns one is not emitted: each call is replaced by its body.
+/// The same goes for one called with a pointer into a variable, as `f(s.x.&)`.
 pub struct InlineLow;
 
 /// The value an inlined call results in.
@@ -56,7 +57,65 @@ impl InlineLow {
 				m.inline.insert(sym_id);
 			}
 		}
-		Ok(())
+		loop {
+			let found = Self::with_inner_pointers(cre, m)?;
+			if found.is_empty() {
+				return Ok(());
+			}
+			m.inline.extend(found);
+		}
+	}
+
+	/// The functions called with a pointer to a part of a variable and not marked yet. What an
+	/// inlined function passes on from its own parameters may be one as well.
+	fn with_inner_pointers(cre: &mir::Krate, m: &ModCtx) -> Result<Vec<mir::SymbId>, String> {
+		let mut found = vec![];
+		for &sym in m.symbols.keys() {
+			let Some((_, blocks)) = Self::blocks_of(cre, sym) else {
+				continue;
+			};
+			let insts = || {
+				blocks
+					.iter()
+					.flat_map(|&blk| cre.extra_get(cre.get(blk).insts))
+					.map(|inst| cre.get(inst))
+			};
+			let vars: FxHashSet<_> = insts()
+				.filter(|it| matches!(it.kind, mir::Expr::StackAlloca { .. }))
+				.filter_map(|it| it.dest)
+				.collect();
+
+			for it in insts() {
+				let mir::Expr::Call {
+					callee: Value::GlobalRef(callee),
+					args,
+				} = it.kind
+				else {
+					continue;
+				};
+				let TypeKind::Fun { args: tys, .. } = cre.get(cre.get(callee).ety).kind else {
+					continue;
+				};
+				if m.inline.contains(&callee) || Self::blocks_of(cre, callee).is_none() {
+					continue;
+				}
+				for (arg, ty) in cre.extra_get(args).zip(cre.extra_get(tys)) {
+					let TypeKind::Ptr { space, .. } = cre.get(ty).kind else {
+						continue;
+					};
+					let inner = match *cre.get(arg) {
+						Value::SSA(ssa) => !vars.contains(&ssa),
+						Value::Param(_) => m.inline.contains(&sym),
+						_ => false,
+					};
+					if inner && storage_class(space)? == StorageClass::Function {
+						found.push(callee);
+						break;
+					}
+				}
+			}
+		}
+		Ok(found)
 	}
 
 	/// Whether `blk` calls a function to inline.

@@ -181,6 +181,22 @@ impl GenericImpl {
 		}
 	}
 
+	/// The arguments of `generic` that make its result `pat` the type `want`; none if it cannot be.
+	pub fn bind_result(
+		ctx: &Ctx,
+		generic: hir::ItemId,
+		pat: hir::TypeId,
+		want: hir::TypeId,
+		binds: &mut Vec<Option<hir::AnyId>>,
+	) -> bool {
+		let mut tried = binds.clone();
+		let fits = Self::unify(ctx, generic, pat, want, &mut tried);
+		if fits {
+			*binds = tried;
+		}
+		fits
+	}
+
 	/// Whether the requirements of the block of an impl of `pat` hold for `ty`.
 	pub fn applies(ctx: &mut Ctx, sum: &mut Summary, pat: hir::TypeId, ty: hir::TypeId) -> bool {
 		match Self::args(ctx, pat, ty) {
@@ -200,6 +216,13 @@ impl GenericImpl {
 	pub(crate) fn generic_in_expr(ctx: &Ctx, id: hir::ExprId) -> Option<hir::ItemId> {
 		let mut found = None;
 		Self::params_in_expr(ctx, id, &mut |generic, _| found = found.or(Some(generic)));
+		found
+	}
+
+	/// Whether `ty` names a parameter of `generic`.
+	pub fn names(ctx: &Ctx, ty: hir::TypeId, generic: hir::ItemId) -> bool {
+		let mut found = false;
+		Self::params_in(ctx, ty, &mut |of, _| found |= of == generic);
 		found
 	}
 

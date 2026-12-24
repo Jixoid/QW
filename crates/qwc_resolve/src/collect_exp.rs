@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::Summary;
-use qwc_hir::{AnyId, Deps, Item, ItemAttr, ItemId, ItemKind, ItemVis, Krate, ReExport};
+use qwc_hir::{AnyId, Deps, Item, ItemAttr, ItemId, ItemKind, ItemVis, Krate, ReExport, TypeId};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 
 use qwc_string_interner::StrInterner;
@@ -69,9 +69,7 @@ impl<'a> ExportCollector<'a> {
 
 	fn add_symbol(&mut self, id: ItemId) {
 		let it = self.cre.get(id);
-		let is_function = matches!(it.kind, ItemKind::Function { .. });
 		let sym = match it.name {
-			_ if is_function && it.attr.contains(ItemAttr::Entry) => String::from("qw_entry"),
 			Some(name) if it.attr.is_bare_mangling() => self.sin.str(name).to_string(),
 			None if it.attr.is_bare_mangling() => {
 				ManglerBare::generate(self.cre, self.deps, self.sin, it.path)
@@ -79,6 +77,16 @@ impl<'a> ExportCollector<'a> {
 			_ => ManglerQW::generate(self.cre, self.deps, self.sin, it.path),
 		};
 		self.scp.add_symbol(id, sym);
+	}
+
+	/// Keeps the names of the cases of `ty`, for a `use` that names one.
+	fn note_members(&mut self, ty: TypeId) {
+		if ty.cid() == self.cre.cid()
+			&& let Some(names) = self.cre.member_names(ty)
+		{
+			let names = names.iter().map(|&name| self.sin.str(name).to_string());
+			self.scp.members.insert(ty, names.collect());
+		}
 	}
 
 	fn process_container(&mut self, container_id: AnyId) {
@@ -117,6 +125,7 @@ impl<'a> ExportCollector<'a> {
 						if let ItemKind::Using { kind } = sub.kind
 							&& let Some(sub_name) = sub.name
 						{
+							self.note_members(kind);
 							current_exports.insert(
 								self.sin.str(sub_name).to_string(),
 								ExportKind::GenericType(id, kind),
@@ -167,6 +176,9 @@ impl<'a> ExportCollector<'a> {
 				continue;
 			};
 			let name = self.sin.str(name_sid).to_string();
+			if let ExportKind::Type(ty) = kind {
+				self.note_members(ty);
+			}
 			current_exports.insert(name, kind);
 		}
 
@@ -177,6 +189,7 @@ impl<'a> ExportCollector<'a> {
 				ReExport::GenericType(generic, ty) => ExportKind::GenericType(generic, ty),
 				ReExport::Expr(id, ty) => ExportKind::Expr(id, ty),
 				ReExport::GenericExpr(generic, id, ty) => ExportKind::GenericExpr(generic, id, ty),
+				ReExport::Member(generic, ty, idx) => ExportKind::Member(generic, ty, idx),
 				ReExport::NameSpace(id) => ExportKind::NameSpace(id),
 			};
 			current_exports

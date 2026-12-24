@@ -67,8 +67,7 @@ main_stub:
 	// Girişi tetikle
 	bl qw_entry
 
-	// Çıkış kodunu 0 olarak ayarla
-	mov r0, #0
+	// Çıkış kodu qw_entry'nin verdiğidir
 	pop {fp, pc}
 .size main_stub, .-main_stub
 

@@ -19,8 +19,7 @@ _start:
 	// Tam hazır olmasa bile girişi tetikle
 	bl qw_entry
 
-	// 0 ile çıkış yap (Linux ARM EABI __NR_exit_group = 248, durum = 0)
-	mov r0, #0
+	// qw_entry'nin verdiği kodla çık (Linux ARM EABI __NR_exit_group = 248)
 	mov r7, #248
 	svc #0
 .size _start, .-_start

@@ -1462,3 +1462,20 @@ The closure of a default method is built for the trait and not for each type, so
 ![test]
 fun f() -> i32 { 1 }
 ```
+
+## E00af
+
+An `if`, `match` or block at the start of a statement ends with its `}`, so its value goes nowhere. Write `;` after it to drop the value, `let` or `ret` before it to use it, or parentheses around it to go on with an operator.
+
+```qw
+fun f(c: bool, x: i32) -> i32 { if c { 1 } else { 2 } - x }
+```
+
+## E00b0
+
+The runtime starts the program by calling its `![entry]` function with nothing. The `i32` it may give is the exit code of the program; without one the code is 0.
+
+```qw
+![entry]
+pub fun main() -> bool { true }
+```

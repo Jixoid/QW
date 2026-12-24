@@ -59,9 +59,6 @@ main_stub:
 
 	# Stack'i eski haline getir
 	addq $8, %rsp
-
-	# Çıkış kodunu 0 (başarılı) olarak ayarla
-	xorl %eax, %eax
 	ret
 .size main_stub, .-main_stub
 

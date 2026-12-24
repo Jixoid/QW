@@ -90,6 +90,11 @@ pub fn verify_assignable(
 			sum,
 			Message::error(CANNOT_ASSIGN_IMMUTABLE, Label::new_pos(op_span))
 				+ Label::new(lhs_ast.pos, CANNOT_ASSIGN_TO_THIS_EXPRESSION)
+				+ matches!(
+					ctx.get(lhs_hir.ety).kind,
+					hir::TypeKind::Ref { ism: true, .. }
+				)
+				.then_some(ASSIGN_THROUGH_THE_REFERENCE)
 		),
 
 		ExprCategory::LValueMut => Status::Success(()),

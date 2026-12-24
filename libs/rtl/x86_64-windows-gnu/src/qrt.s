@@ -22,8 +22,8 @@ mainCRTStartup:
 	# Tam hazır olmasa bile girişi tetikle
 	call qw_entry
 
-	# 0 ile çıkış yap (kernel32.dll ExitProcess(0))
-	xorl %ecx, %ecx
+	# qw_entry'nin verdiği kodla çık
+	movl %eax, %ecx
 	call ExitProcess
 
 	# Güvenlik mekanizması

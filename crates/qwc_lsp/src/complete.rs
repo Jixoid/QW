@@ -527,6 +527,7 @@ impl AnalysisState {
 					self.val_of_kind(kind)?
 				}
 				Namespace::Export(_, exp) => match *exp.get(last)? {
+					ExportKind::Member(_, ty, _) => Val::Value(ty),
 					ExportKind::Expr(_, ty) | ExportKind::GenericExpr(_, _, ty) => Val::Value(ty),
 					ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => Val::Type(ty),
 					ExportKind::NameSpace(_) => return None,
@@ -552,6 +553,7 @@ impl AnalysisState {
 			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
 				Some(Val::Type(ty))
 			}
+			ScopeKind::Hir(ScopeKindHir::Member(_, ty, _)) => Some(Val::Value(ty)),
 			ScopeKind::Ast(
 				ScopeKindAst::Expr(item) | ScopeKindAst::GenericExpr(_, item) | ScopeKindAst::Type(item),
 			) => self.val_of_ast_item(item),
@@ -708,6 +710,7 @@ impl AnalysisState {
 					_ => CompletionItemKind::FUNCTION,
 				}
 			}
+			ScopeKindAst::Member(..) => CompletionItemKind::ENUM_MEMBER,
 			ScopeKindAst::ExprParam(..) => CompletionItemKind::CONSTANT,
 			ScopeKindAst::Module(_) => CompletionItemKind::MODULE,
 			ScopeKindAst::Local(_) => CompletionItemKind::VARIABLE,
@@ -718,6 +721,7 @@ impl AnalysisState {
 		match kind {
 			ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty) => self.type_kind(ty),
 			ScopeKindHir::Expr(..) | ScopeKindHir::GenericExpr(..) => CompletionItemKind::FUNCTION,
+			ScopeKindHir::Member(..) => CompletionItemKind::ENUM_MEMBER,
 			ScopeKindHir::Module(_) => CompletionItemKind::MODULE,
 		}
 	}
@@ -726,6 +730,7 @@ impl AnalysisState {
 		match kind {
 			ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => self.type_kind(ty),
 			ExportKind::Expr(..) | ExportKind::GenericExpr(..) => CompletionItemKind::FUNCTION,
+			ExportKind::Member(..) => CompletionItemKind::ENUM_MEMBER,
 			ExportKind::NameSpace(_) => CompletionItemKind::MODULE,
 		}
 	}

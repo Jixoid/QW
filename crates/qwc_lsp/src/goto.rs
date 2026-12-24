@@ -101,7 +101,9 @@ impl AnalysisState {
 				Some(self.kind_def(kind).unwrap_or(span))
 			}
 			Namespace::Export(_, exp) => match *exp.get(last)? {
-				ExportKind::Type(ty) | ExportKind::GenericType(_, ty) => self.def_pos(ty.to_any()),
+				ExportKind::Type(ty) | ExportKind::GenericType(_, ty) | ExportKind::Member(_, ty, _) => {
+					self.def_pos(ty.to_any())
+				}
 				ExportKind::Expr(item, _)
 				| ExportKind::GenericExpr(_, item, _)
 				| ExportKind::NameSpace(item) => self.def_pos(item.to_any()),
@@ -125,9 +127,9 @@ impl AnalysisState {
 	fn kind_def(&self, kind: ScopeKind) -> Option<Span> {
 		match kind {
 			ScopeKind::Ast(_) => None,
-			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
-				self.def_pos(ty.to_any())
-			}
+			ScopeKind::Hir(
+				ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty) | ScopeKindHir::Member(_, ty, _),
+			) => self.def_pos(ty.to_any()),
 			ScopeKind::Hir(
 				ScopeKindHir::Expr(item, _)
 				| ScopeKindHir::GenericExpr(_, item, _)

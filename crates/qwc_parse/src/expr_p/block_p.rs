@@ -78,6 +78,7 @@ impl ExprParser {
 
 						(_, c) => {
 							if cre.get(ex_id).is_like_blok() {
+								cre.set_bare_stmt(ex_id);
 								ctn.push(ex_id);
 							} else {
 								let _ = c.panic_kind(sum, WK::Semicolon);

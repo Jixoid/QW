@@ -46,7 +46,7 @@ impl Want {
 		count: usize,
 	) -> Option<Self> {
 		let sum = &mut Summary::new();
-		let binds = Specialization::infer_binds(ctx, sum, generic, known);
+		let binds = Specialization::infer_binds(ctx, sum, generic, known, None);
 		if let Some((params, ret)) = ctx.sign_of(pat) {
 			let mut part = |ty| GenericImpl::with_binds(ctx, sum, generic, ty, &binds);
 			return Some(Self {

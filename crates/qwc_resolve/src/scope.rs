@@ -39,9 +39,9 @@ impl UseDef {
 	pub fn of_scope(kind: ScopeKind, place: Span) -> Self {
 		match kind {
 			ScopeKind::Ast(_) => Self::Place(place),
-			ScopeKind::Hir(ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty)) => {
-				Self::Node(ty.to_any())
-			}
+			ScopeKind::Hir(
+				ScopeKindHir::Type(ty) | ScopeKindHir::GenericType(_, ty) | ScopeKindHir::Member(_, ty, _),
+			) => Self::Node(ty.to_any()),
 			ScopeKind::Hir(
 				ScopeKindHir::Expr(item, _)
 				| ScopeKindHir::GenericExpr(_, item, _)
@@ -169,6 +169,10 @@ pub enum ScopeKindAst {
 	GenericExpr(ast::ItemId, ast::ItemId),
 	ExprParam(ast::ItemId, u32, ast::ThingId),
 
+	/// A case of an `enum`, `flags` or `variant`: the type as in `Type`, or with its block as in
+	/// `GenericType`.
+	Member(ast::ItemId, Option<ast::TypeId>, Sid),
+
 	Module(ast::ItemId),
 	Local(u32),
 }
@@ -181,6 +185,9 @@ pub enum ScopeKindHir {
 
 	Expr(hir::ItemId, hir::TypeId),
 	GenericExpr(hir::ItemId, hir::ItemId, hir::TypeId),
+
+	/// The case of a type at an index, and the generic block of that type.
+	Member(Option<hir::ItemId>, hir::TypeId, u32),
 
 	Module(hir::ItemId),
 }
@@ -330,6 +337,14 @@ impl Scope {
 			Entry::Vacant(entry) => {
 				entry.insert((ScopeKind::Ast(kind), ident.into()));
 			}
+		}
+	}
+
+	/// Makes room for `sid` from an import that is written out, which goes before the prelude.
+	pub fn hide_prelude(&mut self, sid: &Sid) {
+		if self.map.get(sid).is_some_and(|(_, span)| span.is_builtin()) {
+			self.map.remove(sid);
+			self.limits.remove(sid);
 		}
 	}
 

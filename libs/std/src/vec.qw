@@ -110,10 +110,10 @@ generic<T, A> reqs A: Allocator {
 
 		pub fun pop(&uniq self) -> ?T {
 			if self.len == 0 {
-				ret Option::<T>::None;
+				ret None;
 			}
 			self.len -= 1;
-			Option::<T>::Some(unsafe { self.at(self.len).^ })
+			Some(unsafe { self.at(self.len).^ })
 		}
 
 		/// Puts `value` at `i` and moves the elements from there on by one.
@@ -252,10 +252,10 @@ generic<T, A> reqs A: Allocator {
 		type Item = T;
 		fun next(&uniq self) -> ?T {
 			if self.at == self.end {
-				ret Option::<T>::None;
+				ret None;
 			}
 			self.at += 1;
-			Option::<T>::Some(unsafe { self.rest.at(self.at - 1).^ })
+			Some(unsafe { self.rest.at(self.at - 1).^ })
 		}
 	}
 

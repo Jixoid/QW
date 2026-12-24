@@ -425,6 +425,7 @@ impl ItemLow {
 		ctx.cmap.cache_item.insert(id, Some(item_id));
 		HiddenSpace::bind(ctx, hidden, item_id);
 		shader_p::ShaderIo::entry(ctx, sum, id, kind, item_id)?;
+		check_entry(ctx, sum, item_id, ctx.src.get(kind).pos)?;
 
 		if attr.contains(hir::ItemAttr::SimdDispatch) {
 			let hir::TypeKind::Fun {
@@ -502,7 +503,7 @@ impl ItemLow {
 				fctx.generic = Some(Self::generic_header(ctx, sum, around)?);
 			}
 
-			let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr);
+			let expr_hir = ExprLow::low_as(ctx!(loc loc -> ctx), &fctx, sum, expr, Some(ret));
 			ctx.cre.set_locals(item_id, loc.finish());
 			let expr_hir = expr_hir?;
 
@@ -686,14 +687,13 @@ impl ItemLow {
 		if fctx.generic.is_none() {
 			fctx.generic = ctx.cmap.generic_items.get(&method_item).copied();
 		}
-		let expr_hir = ExprLow::low(ctx!(loc loc -> ctx), &fctx, sum, expr);
-		ctx.cre.set_locals(method_item, loc.finish());
-		let expr_hir = expr_hir?;
-		let expr_ty = ctx.cre.get(expr_hir).ety;
-
 		let hir::TypeKind::Fun { ret, .. } = ctx.cre.get(hir_kind).kind else {
 			unreachable!()
 		};
+		let expr_hir = ExprLow::low_as(ctx!(loc loc -> ctx), &fctx, sum, expr, Some(ret));
+		ctx.cre.set_locals(method_item, loc.finish());
+		let expr_hir = expr_hir?;
+		let expr_ty = ctx.cre.get(expr_hir).ety;
 
 		// Trait Patch
 		let ret = if let hir::TypeKind::ItemTrait { .. } = ctx.get(ret).kind
@@ -735,6 +735,30 @@ impl ItemLow {
 	}
 }
 
+
+/// The runtime starts the `![entry]` function with nothing and takes an exit code.
+fn check_entry(ctx: &Ctx, sum: &mut Summary, item: hir::ItemId, pos: hir::Span) -> Status<()> {
+	let it = ctx.get(item);
+	let hir::ItemKind::Function { kind, .. } = it.kind else {
+		return Status::Success(());
+	};
+	let hir::TypeKind::Fun { args, ret, .. } = ctx.get(kind).kind else {
+		return Status::Success(());
+	};
+	let plain = ctx.extra_get(args).next().is_none()
+		&& (ret == ctx.prims.ty_i32
+			|| matches!(
+				ctx.get(ret).kind,
+				hir::TypeKind::Unit | hir::TypeKind::Never | hir::TypeKind::Error
+			));
+	if it.attr.contains(ItemAttr::Entry) && !plain {
+		ret_err!(
+			sum,
+			Message::error(ENTRY_TAKES_NOTHING_AND_GIVES_A_CODE, Label::new_pos(pos))
+		);
+	}
+	Status::Success(())
+}
 
 fn read_attrs(
 	ctx: &Ctx,

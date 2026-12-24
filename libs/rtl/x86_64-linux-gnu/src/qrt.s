@@ -20,9 +20,9 @@ _start:
 	# Tam hazır olmasa bile girişi tetikle
 	call qw_entry@PLT
 
-	# 0 ile çıkış yap
+	# qw_entry'nin verdiği kodla çık
+	movl %eax, %edi
 	movq $231, %rax
-	xorl %edi, %edi
     syscall
 .size _start, .-_start
 

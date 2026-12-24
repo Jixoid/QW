@@ -71,6 +71,8 @@ pub using f64;
 pub using f128;
 
 
+pub use crate::option::{Option, Result, Option::{None, Some}, Result::{Ok, Err}};
+
 ![cfg(not(any(arch = "gpu", arch = "circt")))]
 pub use crate::endian::{
 	u16be, u16le, i16be, i16le, u32be, u32le, i32be, i32le, u64be, u64le, i64be, i64le, u128be,

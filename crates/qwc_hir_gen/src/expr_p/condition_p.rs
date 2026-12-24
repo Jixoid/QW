@@ -12,11 +12,12 @@ use qwc_ast as ast;
 use qwc_diagnostic::{Label, Message, Status, Summary, msg::*, ret_err};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 
-use super::helper;
+use super::{helper, variant_p::VariantLow};
 use crate::{ExprLow, Ctx, FunCtx};
 
 
 // Condition
+#[allow(clippy::too_many_arguments)]
 pub fn low_if(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -25,6 +26,7 @@ pub fn low_if(
 	cond: ast::ExprId,
 	then: ast::ExprId,
 	elsb: Option<ast::ExprId>,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let cond_ast = ctx.src.get(cond);
 	let cond = ExprLow::low(ctx, fctx, sum, cond)?;
@@ -42,11 +44,15 @@ pub fn low_if(
 	}
 
 
-	let then = ExprLow::low(ctx, fctx, sum, then)?;
+	let then = ExprLow::low_branch(ctx, fctx, sum, then, want)?;
 
 	let elsb = match elsb {
-		Some(id) => Some(ExprLow::low(ctx, fctx, sum, id)?),
-		None => None,
+		Some(id) => Some(ExprLow::low_branch(ctx, fctx, sum, id, want)?),
+		// `if c { x }` is a `?T`, which is what is expected here.
+		None => want
+			.filter(|&want| ctx.cre.get(then).ety == want)
+			.and_then(|want| VariantLow::option_inner(ctx, want).map(|_| want))
+			.map(|want| VariantLow::none(ctx, want, it.pos)),
 	};
 
 	let ety = helper::find_duo_res_ty(
@@ -62,10 +68,10 @@ pub fn low_if(
 	)?;
 
 
-	let then = super::variant_p::VariantLow::fit(ctx, ety, Some(then), it.pos).unwrap();
+	let then = VariantLow::fit(ctx, ety, Some(then), it.pos).unwrap();
 	let elsb = match elsb {
-		Some(_) => super::variant_p::VariantLow::fit(ctx, ety, elsb, it.pos),
-		None if ety != ctx.prims.ty_unit => super::variant_p::VariantLow::fit(ctx, ety, None, it.pos),
+		Some(_) => VariantLow::fit(ctx, ety, elsb, it.pos),
+		None if ety != ctx.prims.ty_unit => VariantLow::fit(ctx, ety, None, it.pos),
 		None => None,
 	};
 

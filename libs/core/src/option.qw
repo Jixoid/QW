@@ -74,11 +74,11 @@ generic<T, E> {
 		}
 
 		pub fun ok(self) -> ?T {
-			match self { Ok(v) => Option::<T>::Some(v), Err(_) => Option::<T>::None }
+			match self { Ok(v) => Some(v), Err(_) => None }
 		}
 
 		pub fun err(self) -> ?E {
-			match self { Ok(_) => Option::<E>::None, Err(e) => Option::<E>::Some(e) }
+			match self { Ok(_) => None, Err(e) => Some(e) }
 		}
 	}
 }

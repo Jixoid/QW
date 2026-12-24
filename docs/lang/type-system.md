@@ -496,12 +496,15 @@ Type arguments are written differently depending on position:
 
 - **Type position:** plain angle brackets, `Pair<i32>`.
 - **Expression position:** turbofish `::<...>`, e.g. `Pair::<i32> { a: 1, b: 2 }` or `core::size_of::<Pair<i64>>()`. Without `::`, `name<T>` parses as a comparison and is rejected with `E0033`.
-- **In a call** they may be left out when the arguments give them: `max(a, 5)` is `max::<u8>(a, 5)` for a `u8`. A number takes the type the other arguments give, else `i32` or `f32`. A parameter no argument mentions has to be written, unless it has a default (`E0033`).
+- **Left out:** an expression needs no type arguments that follow from what it is given or from the type expected of it. That goes for a call (`max(a, 5)`, `Pair::new(1, 2)`), a struct literal (`Pair { a: 1, b: 2 }`), a case (`Some(5)`, `None`) and a generic function as a value.
+  - The given values count first, then the expected type, then number literals, which are `i32` or `f32` when nothing else says so, and last the defaults. What is still open has to be written (`E0033`).
+  - A type is expected where it is written down: the type of a `let`, of a parameter, field or element, the result of the function, the place assigned to. An `if`, `match`, block, tuple or `[..]` passes it on to its parts.
 
 ```qw
 generic<T> { struct Pair { a: T; b: T; } }
 
-let p: Pair<i64> = Pair::<i64> { a: 3, b: 4 };
+let p: Pair<i64> = Pair { a: 3, b: 4 };
+let q = Pair::<u8> { a: 3, b: 4 };
 ```
 
 Functions are made generic the same way; each distinct set of type arguments produces a separate, fully specialized copy (monomorphization):
@@ -522,7 +525,7 @@ let s: usize = core::size_of::<Pair<i64>>();
 ```
 
 - **Items of the same `generic` block** already use the block's parameters: call them without type arguments (`pass(x)`, not `pass::<T>(x)`, which is rejected with `E0034`). Recursion works the same way (`count(n - 1)`).
-- **Other generics** are called with explicit arguments, which may use the block's parameters: `id::<T>(x)`.
+- **Other generics** take arguments that may use the block's parameters: `id::<T>(x)`, or `id(x)`.
 - **Across crates:** generic functions of a dependency are instantiated in the crate that uses them.
 - **Default type arguments:** a type parameter can have a default, `generic<T = f32>`. Parameters with defaults come last (`E0039`), and a default may use earlier parameters only (`generic<A, B = A>`; otherwise `E003a`). Value parameters (`N: usize`) cannot have defaults (`E003b`). Missing trailing arguments are filled from the defaults, so `Pair` and `Pair<f32>` are the same type, and `size()` means `size::<f32>()` when every parameter has a default. Inside the generic block, bare names keep meaning the block's own parameters (`Box` is `Box<T>`), except in the header of an `impl`. Defaults work across crates.
 
@@ -638,29 +641,27 @@ Both are ordinary generic `variant`s of `core::option`: `Option<T>` with the cas
 - **Result Type (`<T ! E>`):** `Result<T, E>`, a value or an error. `<T !!>` cannot be an error.
 
 ```qw
-use core::option::{Option, Result};
-
 enum ParseError { NotADigit }
 
 fun find(items: &[i32], wanted: i32) -> ?usize {
   for i in 0..items.len() {
-    if items[i] == wanted { ret Option::<usize>::Some(i); }
+    if items[i] == wanted { ret i; }
   }
-  Option::<usize>::None
+  None
 }
 
 fun digit(c: u8) -> <u8 ! ParseError> {
-  if c < 48 || c > 57 { ret Result::<u8, ParseError>::Err(ParseError::NotADigit); }
-  Result::<u8, ParseError>::Ok(c - 48)
+  if c < 48 || c > 57 { ret Err(ParseError::NotADigit); }
+  Ok(c - 48)
 }
 
 fun two_digits(a, b: u8) -> <u8 ! ParseError> {
-  Result::<u8, ParseError>::Ok(digit(a)? * 10 + digit(b)?)
+  Ok(digit(a)? * 10 + digit(b)?)
 }
 ```
 
-- **Making one:** the type arguments are written, `Option::<usize>::Some(i)`. In a `match` the name of the case is enough, `Some(x) => x`.
-- **Implicit options:** an `if` without `else` that has a value, and a loop left both with and without a value, are `?T`; the value is wrapped as `Some`, the missing one is `None`. A named parameter of type `?T` takes a `T` the same way.
+- **Making one:** `Some(x)`, `None`, `Ok(x)` and `Err(e)` are in scope everywhere. The type arguments follow from the value and from the type that is expected; where neither gives them, as in `let a = None;`, they are written: `Option::<i32>::None`.
+- **Implicit options:** where a `?T` is expected, a `T` is taken as `Some` of it: `ret i;`, `let limit: ?i32 = 5;`, `player.target = enemy;`. An `if` without `else` that has a value, and a loop left both with and without a value, are `?T` themselves; the missing value is `None`. A `Result` is always written, `Ok(x)`.
 - **Operators** (on any variant whose cases are bound to the `case::` keys):
   - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
   - **`!!` (Force Unwrap):** the present value; traps if absent.

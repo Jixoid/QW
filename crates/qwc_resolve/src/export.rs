@@ -12,37 +12,27 @@ use qwc_hir::{AnyId, CID, ItemId, TypeId};
 use qwc_serial_macro::{Decode, Encode};
 use rustc_hash::FxHashMap;
 
+use crate::ScopeKindHir;
+
 
 #[derive(Clone, Encode, Decode)]
 pub struct ExportMap {
 	pub(crate) cid: CID,
 	pub(crate) root: Option<ItemId>,
 	pub(crate) map: FxHashMap<AnyId, Export>,
+	/// The cases of the types this crate declares.
+	pub(crate) members: FxHashMap<TypeId, Vec<String>>,
 	pub symbols: FxHashMap<ItemId, String>,
 }
 
 
 impl ExportMap {
-	#[cfg(feature = "unit-internal")]
-	pub fn from_raw(
-		cid: CID,
-		root: Option<ItemId>,
-		map: FxHashMap<AnyId, Export>,
-		symbols: FxHashMap<ItemId, String>,
-	) -> Self {
-		Self {
-			cid,
-			root,
-			map,
-			symbols,
-		}
-	}
-
 	pub fn new(cid: CID, root: Option<ItemId>) -> Self {
 		Self {
 			cid,
 			root,
 			map: FxHashMap::default(),
+			members: FxHashMap::default(),
 			symbols: FxHashMap::default(),
 		}
 	}
@@ -65,6 +55,11 @@ impl ExportMap {
 
 	pub fn get(&self, id: &AnyId) -> Option<&Export> {
 		self.map.get(id)
+	}
+
+	/// The names of the cases of `ty`, an `enum`, `flags` or `variant` of this crate.
+	pub fn members(&self, ty: TypeId) -> Option<&[String]> {
+		self.members.get(&ty).map(Vec::as_slice)
 	}
 
 	pub fn iter(&self) -> impl Iterator<Item = (&AnyId, &Export)> {
@@ -104,7 +99,23 @@ pub enum ExportKind {
 	Expr(ItemId, TypeId),
 	GenericExpr(ItemId, ItemId, TypeId),
 
+	/// The case of a type at an index, and the generic block of that type.
+	Member(Option<ItemId>, TypeId, u32),
+
 	NameSpace(ItemId),
+}
+
+impl From<ExportKind> for ScopeKindHir {
+	fn from(kind: ExportKind) -> Self {
+		match kind {
+			ExportKind::Type(ty) => Self::Type(ty),
+			ExportKind::GenericType(generic, ty) => Self::GenericType(generic, ty),
+			ExportKind::Expr(item, ty) => Self::Expr(item, ty),
+			ExportKind::GenericExpr(generic, item, ty) => Self::GenericExpr(generic, item, ty),
+			ExportKind::Member(generic, ty, idx) => Self::Member(generic, ty, idx),
+			ExportKind::NameSpace(item) => Self::Module(item),
+		}
+	}
 }
 
 

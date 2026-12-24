@@ -21,8 +21,7 @@ main:
 	// Frame pointer ve Return Address'i geri yükle
 	ldp x29, x30, [sp], #16
 
-	// 0 ile Çıkış yap
-	mov w0, #0
+	// qw_entry'nin verdiği kodla dön
 	ret
 .size main, .-main
 

@@ -13,10 +13,11 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 use qwc_ast as ast;
 
 use super::let_p::LetPattern;
-use crate::{ClosureLow, Ctx, ExprLow, TypeLow, FunCtx, expr_p::Coerce};
+use crate::{Ctx, ExprLow, TypeLow, FunCtx, expr_p::Coerce};
 
 
 // Block
+#[allow(clippy::too_many_arguments)]
 pub fn low_block(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -24,6 +25,7 @@ pub fn low_block(
 	it: &ast::Expr,
 	rng: ast::ExprRng,
 	expr: Option<ast::ExprId>,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	ctx.loc.push_scope(it.pos);
 
@@ -57,7 +59,13 @@ pub fn low_block(
 			stmt.push(hir_id);
 		}
 
-		if ctx.cre.get(hir_id).ety == ctx.prims.ty_never {
+		let ety = ctx.resolve_infer(ctx.cre.get(hir_id).ety);
+		let empty = [ctx.prims.ty_never, ctx.prims.ty_unit, ctx.prims.ty_error];
+		if ctx.src.is_bare_stmt(id) && !empty.contains(&ety) {
+			let msg = VALUE_OF_X_IS_NOT_USED.args(&[&ctx.type_name(sum, ety)]);
+			sum.add(Message::error(msg, Label::new_pos(ctx.src.get(id).pos)));
+		}
+		if ety == ctx.prims.ty_never {
 			unreachable = true;
 		}
 	}
@@ -76,7 +84,7 @@ pub fn low_block(
 	} else {
 		let expr_hir = match expr {
 			Some(id) => {
-				let e = ExprLow::low(ctx, fctx, sum, id);
+				let e = ExprLow::low_as(ctx, fctx, sum, id, want);
 				if e.is_fail() {
 					ctx.loc.pop_scope();
 					return Status::Fail;
@@ -148,18 +156,15 @@ pub fn low_let(
 			)
 		);
 	};
-	let is_closure = ClosureLow::params(ctx, init).is_some();
-	let want = match kind.filter(|_| is_closure) {
+	let want = match kind {
 		Some(kind) => Some(TypeLow::low(ctx, sum, kind)?),
 		None => None,
 	};
 	let mut init_hir = ExprLow::low_as(ctx, fctx, sum, init, want)?;
 	let init_ty = ctx.cre.get(init_hir).ety;
 
-	let (kind, pos) = if let Some(kind) = kind {
+	let (kind, pos) = if let (Some(kind), Some(kind_ty)) = (kind, want) {
 		let kind_pos = ctx.src.get(kind).pos;
-
-		let kind_ty = TypeLow::low(ctx, sum, kind)?;
 
 		if init_ty != kind_ty {
 			init_hir = Coerce::to(ctx, sum, kind_ty, init_hir, ctx.get(init_hir).pos)?;

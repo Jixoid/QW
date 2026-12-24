@@ -19,9 +19,6 @@ main:
 
     # Stack'i geri yükle
     addq $8, %rsp
-
-    # 0 ile Çıkış yap
-    xorl %eax, %eax
     ret
 .size main, .-main
 

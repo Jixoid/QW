@@ -21,9 +21,10 @@ pub fn low_unsafe(
 	fctx: &FunCtx,
 	sum: &mut Summary,
 	blok: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	ctx.cmap.unsafe_level += 1;
-	let blok = ExprLow::low(ctx, fctx, sum, blok);
+	let blok = ExprLow::low_as(ctx, fctx, sum, blok, want);
 	ctx.cmap.unsafe_level -= 1;
 
 	blok
@@ -34,9 +35,10 @@ pub fn low_relaxed(
 	fctx: &FunCtx,
 	sum: &mut Summary,
 	blok: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	ctx.cmap.relaxed_level += 1;
-	let blok = ExprLow::low(ctx, fctx, sum, blok);
+	let blok = ExprLow::low_as(ctx, fctx, sum, blok, want);
 	ctx.cmap.relaxed_level -= 1;
 
 	blok
@@ -48,6 +50,7 @@ pub fn low_volatile(
 	sum: &mut Summary,
 	it: &ast::Expr,
 	blok: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	if ctx
 		.dialect
@@ -62,7 +65,7 @@ pub fn low_volatile(
 		);
 	}
 	ctx.cmap.volatile_level += 1;
-	let blok = ExprLow::low(ctx, fctx, sum, blok);
+	let blok = ExprLow::low_as(ctx, fctx, sum, blok, want);
 	ctx.cmap.volatile_level -= 1;
 
 	blok

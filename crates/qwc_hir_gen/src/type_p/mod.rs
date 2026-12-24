@@ -28,6 +28,7 @@ mod combinated_p;
 mod enum_p;
 mod fun_p;
 mod helper;
+mod hint_p;
 pub(crate) mod int_p;
 mod nominal_p;
 pub(crate) mod resolve_p;
@@ -35,6 +36,7 @@ mod spec_p;
 mod trait_p;
 mod variant_p;
 pub use variant_p::LangVariant;
+pub use hint_p::TypeHint;
 
 
 pub struct TypeLow;
@@ -1322,13 +1324,16 @@ impl TypeMatch {
 				Status::Success(())
 			}
 
-			_ => ret_err!(
-				sum,
-				Message::error(
-					MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
-					Label::new_pos(pos)
+			_ => {
+				let hint = TypeHint::mismatch(ctx, sum, ty1, ty2);
+				ret_err!(
+					sum,
+					Message::error(
+						MISMATCHED_TYPES.args(&[&ctx.type_name(sum, ty1), &ctx.type_name(sum, ty2)]),
+						Label::new_pos(pos)
+					) + hint
 				)
-			),
+			}
 		}
 	}
 

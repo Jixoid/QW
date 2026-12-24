@@ -11,7 +11,8 @@
 use qwc_diagnostic::{Span, Status, Status::*, Summary};
 use qwc_hir::{self as hir, ExprCategory, PushOkApi};
 
-use crate::{TypeMatch, hgen::Ctx};
+use super::variant_p::VariantLow;
+use crate::{Bounds, TypeMatch, hgen::Ctx};
 
 
 /// A value where a type is expected.
@@ -52,8 +53,31 @@ impl Coerce {
 
 	/// `expr` turned into what the parameter type `want` takes, which is matched later.
 	pub fn toward_param(ctx: &mut Ctx, want: hir::TypeId, expr: hir::ExprId) -> hir::ExprId {
+		let expr = Self::present(ctx, want, expr);
 		let expr = Self::fill_empty(ctx, want, expr);
 		Self::toward(ctx, want, expr)
+	}
+
+	/// `expr` as the present value of `want`, if that is `?T` and `expr` a `T`.
+	fn present(ctx: &mut Ctx, want: hir::TypeId, expr: hir::ExprId) -> hir::ExprId {
+		let want = ctx.resolve_infer(want);
+		let Some(inner) = VariantLow::option_inner(ctx, want) else {
+			return expr;
+		};
+		let have = ctx.resolve_infer(ctx.cre.get(expr).ety);
+		let is_option = |ty| VariantLow::option_inner(ctx, ty).is_some();
+		if [ctx.prims.ty_never, ctx.prims.ty_error].contains(&have)
+			|| Bounds::same(ctx, want, have)
+			|| is_option(have) && !is_option(inner)
+		{
+			return expr;
+		}
+		let val = Self::toward_param(ctx, inner, expr);
+		let (ty, pos) = (ctx.cre.get(val).ety, ctx.cre.get(val).pos);
+		match TypeMatch::matches(ctx, &mut Summary::new(), inner, ty, pos, None) {
+			Success(()) => VariantLow::some(ctx, want, val),
+			Fail => expr,
+		}
 	}
 
 	/// `[]`, or a reference to it, with the elements `want` has.

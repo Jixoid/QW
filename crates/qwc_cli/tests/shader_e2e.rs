@@ -1880,3 +1880,33 @@ pub fun cs_main() {
 		"E0069",
 	);
 }
+
+#[test]
+fn spirv_method_of_a_field() {
+	let env = ShaderTestEnv::new("method_of_a_field");
+	env.compile_and_validate(
+		r#"
+use core::gpu::*;
+
+![layout: std430]
+pub struct Params { pub intensity: f32; pub k: f32; }
+![layout: std430]
+pub struct Push { pub time: f32; pub params: BufPtr<Params>; }
+
+struct In { v: f32; }
+impl In {
+	fun get(&self) -> f32 { self.v }
+	fun set(&uniq self, v: f32) { self.v = v; }
+	fun twice(&self) -> f32 { self.get() + self.get() }
+}
+struct Out { a: In; b: In; }
+
+![fragment]
+pub fun main(![loc = 0] uv: vec2, ![push_constant] pc: Push) -> ![loc = 0] vec4 {
+	var o = Out { a: In { v: uv.x }, b: In { v: 1.0 } };
+	o.b.set(o.a.twice());
+	vec4::new(pc.params.^.intensity, pc.params.^.k, o.b.get(), pc.time)
+}
+"#,
+	);
+}

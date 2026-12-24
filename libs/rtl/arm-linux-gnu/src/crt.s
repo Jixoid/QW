@@ -19,8 +19,7 @@ main:
 	// Girişi tetikle
 	bl qw_entry
 
-	// 0 ile çıkış yap
-	mov r0, #0
+	// qw_entry'nin verdiği kodla dön
 
 	// Frame pointer'ı geri yükle ve dön
 	pop {fp, pc}

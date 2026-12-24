@@ -73,10 +73,10 @@ generic<T> {
 		type Item = &T;
 		fun next(&uniq self) -> ?&T {
 			let rest = self.rest;
-			if rest.len() == 0 { ret Option::<&T>::None; }
+			if rest.len() == 0 { ret None; }
 			unsafe {
 				self.rest = from_raw::<T>(rest[1].& as ^T, rest.len() - 1);
-				Option::<&T>::Some(rest[0].&)
+				Some(rest[0].&)
 			}
 		}
 	}
@@ -90,11 +90,11 @@ generic<T> {
 		type Item = &uniq T;
 		fun next(&uniq self) -> ?&uniq T {
 			let len = self.rest.len();
-			if len == 0 { ret Option::<&uniq T>::None; }
+			if len == 0 { ret None; }
 			unsafe {
 				let first = self.rest.mut_ptr();
 				self.rest = from_raw_uniq::<T>(self.rest[1].&uniq as ^mut T, len - 1);
-				Option::<&uniq T>::Some(first.^.&uniq)
+				Some(first.^.&uniq)
 			}
 		}
 	}

@@ -1018,6 +1018,19 @@ impl<'ast, 'imod> HGen {
 					let id = item(&id)?;
 					hir::ReExport::GenericExpr(item(&generic)?, id, symbol(id)?)
 				}
+				resolve::ScopeKindAst::Member(id, generic, name) => {
+					let (of, ty) = match generic {
+						Some(ty) => (Some(item(&id)?), *cmap.cache_type.get(&ty)?),
+						None => {
+							let hir::ItemKind::Using { kind } = cre.get(item(&id)?).kind else {
+								return None;
+							};
+							(None, kind)
+						}
+					};
+					let idx = cre.member_names(ty)?.iter().position(|&n| n == name)?;
+					hir::ReExport::Member(of, ty, idx as u32)
+				}
 				resolve::ScopeKindAst::Module(id) => hir::ReExport::NameSpace(item(&id)?),
 				_ => return None,
 			},
@@ -1028,6 +1041,7 @@ impl<'ast, 'imod> HGen {
 				resolve::ScopeKindHir::GenericExpr(generic, id, ty) => {
 					hir::ReExport::GenericExpr(generic, id, ty)
 				}
+				resolve::ScopeKindHir::Member(of, ty, idx) => hir::ReExport::Member(of, ty, idx),
 				resolve::ScopeKindHir::Module(id) => hir::ReExport::NameSpace(id),
 			},
 		})

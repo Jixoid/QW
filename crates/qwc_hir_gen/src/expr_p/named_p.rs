@@ -19,7 +19,7 @@ use qwc_hir::{self as hir};
 use qwc_ast::{self as ast, Ident};
 
 use super::variant_p::VariantLow;
-use crate::{ClosureLow, Ctx, ExprLow, FunCtx, Want, expr_p::Coerce};
+use crate::{ClosureLow, GenericImpl, Ctx, ExprLow, FunCtx, Want, expr_p::Coerce};
 
 
 /// The arguments of a call, positional first, then `name: value`.
@@ -38,6 +38,13 @@ impl NamedArgs {
 		args: ast::ExprRng,
 	) -> Status<Self> {
 		let mut out: Vec<(Option<Ident>, hir::ExprId)> = Vec::with_capacity(args.count() as usize);
+		let (generic, target) = match ctx.cre.get(callee).kind {
+			hir::ExprKind::GenericRaw { generic, kind } => (Some(generic), kind),
+			_ => (None, callee),
+		};
+		let fn_ty = Self::fn_ty(ctx, target);
+		let takes_self = Self::takes_self(ctx, target);
+		let params = Self::params(ctx, fn_ty).map_or(vec![], |(params, _)| params);
 		let mut closures = vec![];
 		for id in ctx.src.extra_get(args) {
 			let it = ctx.src.get(id);
@@ -56,16 +63,17 @@ impl NamedArgs {
 				out.push((name, callee));
 				continue;
 			}
-			out.push((name, ExprLow::low(ctx, fctx, sum, value)?));
+			let param = match name {
+				Some(name) => params.iter().find(|(param, _)| *param == name.sid()),
+				None => (out.len().checked_sub(takes_self as usize)).and_then(|at| params.get(at)),
+			};
+			let want = param
+				.map(|&(_, ty)| ty)
+				.filter(|&ty| !generic.is_some_and(|of| GenericImpl::names(ctx, ty, of)));
+			out.push((name, ExprLow::low_as(ctx, fctx, sum, value, want)?));
 		}
 
 		let mut this = Self { args: out };
-		let (generic, fn_ty) = match ctx.cre.get(callee).kind {
-			hir::ExprKind::GenericRaw { generic, kind } => (Some(generic), ctx.cre.get(kind).ety),
-			hir::ExprKind::BoundSelfMethod { callee, .. } => (None, ctx.cre.get(callee).ety),
-			hir::ExprKind::BoundIfaceMethod { fn_ty, .. } => (None, fn_ty),
-			_ => (None, ctx.cre.get(callee).ety),
-		};
 		for (nth, &(at, id)) in closures.iter().enumerate() {
 			let param = this.slots(ctx, fn_ty)[at];
 			let param = param.map(|ty| VariantLow::option_inner(ctx, ty).unwrap_or(ty));
@@ -88,6 +96,32 @@ impl NamedArgs {
 		}
 
 		Success(this)
+	}
+
+	/// The function type `callee` is called with.
+	pub fn fn_ty(ctx: &mut Ctx, callee: hir::ExprId) -> hir::TypeId {
+		let it = ctx.cre.get(callee);
+		match it.kind {
+			hir::ExprKind::BoundSelfMethod { callee, .. } => ctx.cre.get(callee).ety,
+			hir::ExprKind::BoundIfaceMethod { fn_ty, .. } => fn_ty,
+			hir::ExprKind::VariantCtor { case } => VariantLow::ctor_ty(ctx, it.ety, case),
+			_ => it.ety,
+		}
+	}
+
+	/// Whether the first argument of `callee` is its receiver, as in `T::method(x)`.
+	fn takes_self(ctx: &Ctx, callee: hir::ExprId) -> bool {
+		let it = ctx.cre.get(callee);
+		!matches!(
+			it.kind,
+			hir::ExprKind::BoundSelfMethod { .. } | hir::ExprKind::BoundIfaceMethod { .. }
+		) && matches!(
+			ctx.get(it.ety).kind,
+			hir::TypeKind::Fun {
+				self_kind: Some(_),
+				..
+			}
+		)
 	}
 
 	pub fn positional(args: Vec<hir::ExprId>) -> Self {

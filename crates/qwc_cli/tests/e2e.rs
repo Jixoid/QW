@@ -7018,7 +7018,7 @@ fun f(v: math::vec2::Vec2) {}
 	);
 	let stderr = String::from_utf8_lossy(&out.stderr);
 	assert!(
-		stderr.contains("generic `math::vec2::Vec2` cannot be used"),
+		stderr.contains("`math::vec2::Vec2` needs type arguments"),
 		"{stderr}"
 	);
 	assert!(!stderr.contains("<raw"), "{stderr}");
@@ -12091,7 +12091,7 @@ fun f2(a: [i32; 2]) -> i32 { let z = if true { a } else { a }[0]; z }
 			9,
 			r#"
 ![C] fun exit(code: i32);
-fun f(a: i32) -> i32 { if a > 1 { 4 } else { 3 } + 5 }
+fun f(a: i32) -> i32 { (if a > 1 { 4 } else { 3 }) + 5 }
 ![entry] pub fun main() { exit(f(2)); }
 "#,
 		),
@@ -12103,7 +12103,29 @@ fun f(a: i32) -> i32 { if a > 1 { 4 } else { 3 } + 5 }
 fun f() -> i32 { let a = [5, 6]; { a }[0] }
 ![entry] pub fun main() { exit(f()); }
 "#;
-	env.check_err(src, "E000c");
+	env.check_err(src, "E00af");
+	env.check_err("fun f(a: i32) -> i32 { if a > 1 { 4 } else { 3 } + 5 }", "E00af");
+
+	let src = r#"
+![C] fun exit(code: i32);
+fun neg(c: bool, x: i32) -> i32 { if c { ret 1; } -x }
+fun at(c: bool, x: &i32) -> i32 { while c { } -x.^ }
+![entry] pub fun main() { let x = 9; exit(neg(true, 4) + neg(false, -4) + at(false, x.&) + 20); }
+"#;
+	assert_eq!(env.compile_and_run(src), 16);
+}
+
+#[test]
+fn e2e_brackets_that_are_not_closed() {
+	let env = QwTestEnv::new("brackets_that_are_not_closed");
+	for (src, at) in [
+		("fun f() {\n\tif true {\n\t\tlet a = 1;\n}\n", "\tif true {\n"),
+		("fun f() {\n\tif true {\n\t}\n", "fun f() {\n"),
+		("fun f(\n\ta: i32,\n", "fun f(\n"),
+	] {
+		env.check_err(src, "is never closed");
+		env.check_err(src, at);
+	}
 }
 
 
@@ -13235,4 +13257,165 @@ use lib::*;
 }
 "#;
 	assert_eq!(env.run_with_lib(lib, app), 42);
+}
+
+
+#[test]
+fn e2e_type_arguments_from_the_expected_type() {
+	let env = QwTestEnv::new("type_arguments_from_the_expected_type");
+	let src = r#"
+![C] fun exit(code: i32);
+generic<T> {
+	struct Pair { a: T; b: T; }
+	impl Pair<T> {
+		fun new(a: T, b: T) -> Pair<T> { Pair { a: a, b: b } }
+		fun nil() -> ?Pair<T> { None }
+	}
+	variant Tree { Leaf, Node(T, i32) }
+	fun id(x: T) -> T { x }
+}
+struct Slot { of: ?i64; }
+
+fun find(items: &[i32], wanted: i32) -> ?usize {
+	for i in 0_usize..items.len() {
+		if items[i] == wanted { ret i; }
+	}
+	None
+}
+fun pick(n: i32) -> ?i64 { match n { 0 => None, 1 => 7, 2 => (), _ => Some(3) } }
+fun check(c: bool) -> <i32 ! u8> { if c { ret Ok(3); } Err(1) }
+fun or(x: ?i64, by: i64) -> i64 { x.unwrap_or(by) }
+fun flat(c: bool, x: ?i64) -> ?i64 { if c { x } }
+
+![entry] pub fun main() {
+	let p = Pair { a: 3_u8, b: 4 };
+	let q: Pair<u8> = p;
+	let r: Pair<i64> = Pair::new(1, 2);
+	let n: ?Pair<i64> = Pair::nil();
+	let t: Tree<i64> = Tree::Node(3, 4);
+	let u = Tree::Node(1_u16, 2);
+	let v: Tree<u16> = u;
+	let f: fun(i32) -> i32 = id;
+	var s = Slot { of: 5 };
+	let a = or(s.of, 0);
+	s.of = None;
+	let b = or(s.of, 1);
+	s.of = 9;
+	let list: [?i64; 3] = [None, 2, Some(3)];
+	var sum = q.a as i64 + r.b + a + b + or(s.of, 0) + or(list[1], 0) + or(list[2], 0);
+	if n.is_none() { sum += 1; }
+	sum += match t { Leaf => 0, Node(x, _) => x };
+	sum += or(pick(0), 1) + or(pick(1), 0) + or(pick(2), 1) + or(pick(3), 0);
+	sum += or(flat(true, 1), 0) + or(flat(false, 1), 2) + or(4, 0);
+	sum += find([1, 2, 3].&, 3).unwrap_or(9) as i64 + f(1) as i64;
+	sum += check(true).unwrap_or(0) as i64 + check(false).unwrap_or(2) as i64;
+	exit(sum as i32);
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 56);
+
+	for (src, code) in [
+		("fun f() { let a = None; }", "E0033"),
+		("fun f() { let a = Some; }", "E0033"),
+		("fun f() -> ?i32 { true }", "E000c"),
+		("fun f() -> ?i32 { }", "E000c"),
+		("fun f() -> <i32 ! u8> { 5 }", "E000c"),
+		("generic<T> { struct B { v: i32; } } fun f() { let b = B { v: 3 }; }", "cannot use generic"),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// A branch without a value still runs when the other one has one.
+#[test]
+fn e2e_branch_without_a_value_runs() {
+	let env = QwTestEnv::new("branch_without_a_value_runs");
+	let src = r#"
+![C] fun exit(code: i32);
+fun note(n: &uniq i32) { n.^ += 1; }
+fun f(c: bool, n: &uniq i32) -> ?i32 { if c { 5 } else { note(n); } }
+![entry] pub fun main() {
+	var n = 0;
+	let a = f(false, n.&uniq);
+	let b = if a.is_some() { 5 } else { note(n.&uniq); };
+	let c = match n { 2 => { note(n.&uniq); }, _ => 9 };
+	exit(n * 10 + b.unwrap_or(1) + c.unwrap_or(2));
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 33);
+}
+
+#[test]
+fn e2e_use_of_the_cases_of_a_type() {
+	let env = QwTestEnv::new("use_of_the_cases_of_a_type");
+	let src = r#"
+![C] fun exit(code: i32);
+mod shapes {
+	pub enum Color { Red = 1, Green = 4 }
+	generic<T> { pub variant List { Nil, One(T) } }
+	pub flags Side { Left, Right }
+}
+mod user {
+	use super::shapes::{Color::*, List::{Nil, One as Single}, Side::Right};
+	use super::shapes::{Color, List, Side};
+	pub fun color() -> Color { Green }
+	pub fun list(c: bool) -> List<i32> { if c { Single(5) } else { Nil } }
+	pub fun side() -> Side { Right }
+}
+mod own {
+	pub variant Option { Some, Nope }
+	pub fun None() -> i32 { 3 }
+}
+use own::*;
+use own::Option::{Some, Nope};
+fun is_some(o: Option) -> i32 { match o { Some => 1, Nope => 0 } }
+
+![entry] pub fun main() {
+	let l = match user::list(true) { One(x) => x, Nil => 0 };
+	exit(user::color() as i32 + l + user::side() as i32 * 10 + is_some(Some) + None());
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 33);
+
+	for (src, what) in [
+		("enum C { Red } use C::Rad;", "`Rad` not found in `C`"),
+		("struct S { x: i32; } use S::x;", "expected module"),
+		("enum C { Red } use C::Red; fun f() -> Red { }", "expected `type`"),
+	] {
+		env.check_err(src, what);
+	}
+}
+
+#[test]
+fn e2e_entry_gives_the_exit_code() {
+	let env = QwTestEnv::new("entry_gives_the_exit_code");
+	for (src, code) in [
+		("![entry] pub fun main() -> i32 { 7 }", 7),
+		("![entry] pub fun main() { let x = 5; }", 0),
+		("![entry] pub fun main() -> i32 { if true { ret 3; } 4 }", 3),
+	] {
+		assert_eq!(env.compile_and_run(src), code);
+	}
+	for src in [
+		"![entry] pub fun main() -> bool { true }",
+		"![entry] pub fun main(a: i32) {}",
+	] {
+		env.check_err(src, "E00b0");
+	}
+}
+
+#[test]
+fn e2e_hints_where_a_type_does_not_fit() {
+	let env = QwTestEnv::new("hints_where_a_type_does_not_fit");
+	for (src, hint) in [
+		("fun f(v: &uniq i32) { v = 3; }", "write `x.^ = ..`"),
+		("fun f() { let x: f32 = 2; }", "write it as `2.0`"),
+		("fun f(a: f32) -> f32 { a * 2 }", "write it as `2.0`"),
+		("fun f(a: &f32, b: f32) -> f32 { a + b }", "`x.^`"),
+		("fun g(a: i32) {} fun f(x: &i32) { g(x); }", "`x.^`"),
+		("fun g(a: &uniq i32) {} fun f(x: i32) { g(x); }", "`x.&uniq`"),
+		("fun f(a: f32, b: i32) -> f32 { a * b }", "`x as f32`"),
+	] {
+		env.check_err(src, hint);
+	}
 }

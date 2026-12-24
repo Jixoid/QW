@@ -65,7 +65,7 @@ generic<A> reqs A: Allocator {
 	impl Vec<u8, A>: Write {
 		fun write(&uniq self, buf: &[u8]) -> ?usize {
 			self.extend(buf);
-			Option::<usize>::Some(buf.len())
+			Some(buf.len())
 		}
 	}
 }
@@ -95,7 +95,7 @@ generic<W> reqs W: Write {
 	impl BufWriter<W>: Write {
 		fun write(&uniq self, buf: &[u8]) -> ?usize {
 			if self.len == self.buf.len() && !self.flush() {
-				ret Option::<usize>::None;
+				ret None;
 			}
 			let room = self.buf.len() - self.len;
 			let count = if buf.len() < room { buf.len() } else { room };
@@ -103,7 +103,7 @@ generic<W> reqs W: Write {
 				self.buf[self.len + i] = buf[i];
 			}
 			self.len += count;
-			Option::<usize>::Some(count)
+			Some(count)
 		}
 	}
 

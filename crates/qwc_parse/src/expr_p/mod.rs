@@ -38,7 +38,8 @@ bitflags! {
 		const NO_INDEX = 2;
 		/// A `>` closes the list the expression is in, as in `f::<40>()`.
 		const NO_GT = 4;
-		/// The expression is a statement: a `(` or `[` after its block starts the next one.
+		/// The expression is a statement: its block ends it, unless `.`, `::`, `!!`, `?` or `as`
+		/// follows.
 		const STATEMENT = 8;
 	}
 }
@@ -182,6 +183,10 @@ impl ExprParser {
 
 				_ => break,
 			}
+		}
+
+		if blok == Some(lhs) {
+			return Success(lhs);
 		}
 
 		// Binary

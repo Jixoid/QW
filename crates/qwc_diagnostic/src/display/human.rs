@@ -78,7 +78,7 @@ impl<'a> fmt::Display for MessageHumanDisplay<'a> {
 		// Her dosya bloğunu sırayla çiz
 		for (idx, (fid, labels)) in file_groups.into_iter().enumerate() {
 			let file_ref = far.get(fid);
-			let file_content = match std::str::from_utf8(file_ref.map()) {
+			let file_content = match std::str::from_utf8(file_ref.src()) {
 				Ok(c) => c,
 				Err(_) => continue,
 			};
@@ -148,7 +148,7 @@ impl<'a> fmt::Display for MessageHumanDisplay<'a> {
 
 			for (fid, labels) in file_groups {
 				let file_ref = far.get(fid);
-				let file_content = match std::str::from_utf8(file_ref.map()) {
+				let file_content = match std::str::from_utf8(file_ref.src()) {
 					Ok(c) => c,
 					Err(_) => continue,
 				};

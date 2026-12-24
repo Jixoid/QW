@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{AnyId, Ident, Krate};
+use qwc_ast::{AnyId, Ident, ItemKind, Krate, ThingId, ThingKind, TypeKind};
 use qwc_diagnostic::{Applicability, Label, Message, Span, Suggestion, Summary, msg::*};
 use qwc_string_interner::{Sid, StrInterner};
 use strsim::damerau_levenshtein;
@@ -33,6 +33,7 @@ pub fn resolve_imports(
 
 	ImportResolver {
 		sin,
+		cre,
 		root_id,
 		imods,
 	}
@@ -42,6 +43,7 @@ pub fn resolve_imports(
 
 struct ImportResolver<'a, 'imod> {
 	sin: &'a mut StrInterner,
+	cre: &'a Krate,
 	root_id: AnyId,
 	imods: &'a [Imod<'imod>],
 }
@@ -155,6 +157,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 					} => {
 						let scope = scp.get_mut(&scope_id).unwrap();
 						let vis = scope.import[import_idx].vis;
+						scope.hide_prelude(&name);
 						match scope.insert_import(name, vis, kind, span) {
 							InsertResult::Inserted => {
 								progress = true;
@@ -178,7 +181,11 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 						is_fully_solved,
 					} => {
 						let scope = scp.get_mut(&scope_id).unwrap();
+						let written = !scope.import[import_idx].span.is_builtin();
 						for (name, kind, span) in items {
+							if written {
+								scope.hide_prelude(&name);
+							}
 							if !scope.contains_key(&name) {
 								scope.insert_import(name, scope.import[import_idx].vis, kind, span);
 								scope.import[import_idx].bound.push(name);
@@ -304,15 +311,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 			};
 
 			if is_last_segment && !glob {
-				let hir_kind = match export_kind {
-					ExportKind::Type(ty) => ScopeKindHir::Type(ty),
-					ExportKind::GenericType(item, ty) => ScopeKindHir::GenericType(item, ty),
-					ExportKind::Expr(item, ty) => ScopeKindHir::Expr(item, ty),
-					ExportKind::GenericExpr(gen_item, item, ty) => {
-						ScopeKindHir::GenericExpr(gen_item, item, ty)
-					}
-					ExportKind::NameSpace(item) => ScopeKindHir::Module(item),
-				};
+				let hir_kind = ScopeKindHir::from(export_kind);
 				return ResolveResult::Specific {
 					name: alias.map_or(seg_ident.sid(), |alias| alias.sid()),
 					kind: ScopeKind::Hir(hir_kind),
@@ -323,7 +322,10 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 					ExportKind::NameSpace(sub_item) => {
 						current_item = sub_item;
 					}
-					_ => return ResolveResult::Failed,
+					_ => {
+						let kind = ScopeKind::Hir(export_kind.into());
+						return self.of_type(kind, &segments[idx + 1..], glob, alias, span);
+					}
 				}
 			}
 		}
@@ -336,15 +338,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 
 			let mut items = Vec::new();
 			for (name_str, &export_kind) in exports.iter() {
-				let hir_kind = match export_kind {
-					ExportKind::Type(ty) => ScopeKindHir::Type(ty),
-					ExportKind::GenericType(item, ty) => ScopeKindHir::GenericType(item, ty),
-					ExportKind::Expr(item, ty) => ScopeKindHir::Expr(item, ty),
-					ExportKind::GenericExpr(gen_item, item, ty) => {
-						ScopeKindHir::GenericExpr(gen_item, item, ty)
-					}
-					ExportKind::NameSpace(item) => ScopeKindHir::Module(item),
-				};
+				let hir_kind = ScopeKindHir::from(export_kind);
 				let name_sid = self.sin.sid(name_str);
 				items.push((name_sid, ScopeKind::Hir(hir_kind), span));
 			}
@@ -360,6 +354,117 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 				span,
 			}
 		}
+	}
+
+	/// The cases of the type `kind`, an `enum`, `flags` or `variant`.
+	fn members(&mut self, kind: ScopeKind) -> Option<Vec<(Sid, ScopeKind)>> {
+		match kind {
+			ScopeKind::Ast(kind) => {
+				let (item, of, ty) = match kind {
+					ScopeKindAst::Type(item) => match self.cre.get(item).kind {
+						ItemKind::ItemTy(ty) => (item, None, ty),
+						_ => return None,
+					},
+					ScopeKindAst::GenericType(item, ty) => (item, Some(ty), ty),
+					_ => return None,
+				};
+				let (TypeKind::Enum { fields, .. }
+				| TypeKind::Flags { fields, .. }
+				| TypeKind::Variant { fields, .. }) = self.cre.get(ty).kind
+				else {
+					return None;
+				};
+				let case = |id: ThingId| {
+					let name = match self.cre.get(id).kind {
+						ThingKind::Name(name)
+						| ThingKind::NamedExpr(name, _)
+						| ThingKind::NamedExprList(name, _)
+						| ThingKind::NamedType(name, _)
+						| ThingKind::NamedTypeList(name, _) => name.sid(),
+						_ => return None,
+					};
+					Some((name, ScopeKind::Ast(ScopeKindAst::Member(item, of, name))))
+				};
+				Some(self.cre.extra_get(fields).filter_map(case).collect())
+			}
+			ScopeKind::Hir(kind) => {
+				let (of, ty) = match kind {
+					ScopeKindHir::Type(ty) => (None, ty),
+					ScopeKindHir::GenericType(generic, ty) => (Some(generic), ty),
+					_ => return None,
+				};
+				let holder = self.imods.iter().find(|im| im.expmap.cid() == ty.cid())?;
+				let names = holder.expmap.members(ty)?.iter().enumerate();
+				let case = |(idx, name): (usize, &String)| {
+					let kind = ScopeKindHir::Member(of, ty, idx as u32);
+					(self.sin.sid(name), ScopeKind::Hir(kind))
+				};
+				Some(names.map(case).collect())
+			}
+		}
+	}
+
+	/// What a `use` that goes on after the type `kind` names: `use Color::Red;`, `use Color::*;`.
+	fn of_type(
+		&mut self,
+		kind: ScopeKind,
+		rest: &[ImportSegment],
+		glob: bool,
+		alias: Option<Ident>,
+		span: Span,
+	) -> ResolveResult {
+		let Some(members) = self.members(kind) else {
+			return ResolveResult::Failed;
+		};
+		match *rest {
+			[] if glob => ResolveResult::Glob {
+				items: (members.into_iter())
+					.map(|(name, kind)| (name, kind, span))
+					.collect(),
+				is_fully_solved: true,
+			},
+			[ImportSegment::Name(name)] if !glob => {
+				let found = members.into_iter().find(|(sid, _)| *sid == name.sid());
+				found.map_or(ResolveResult::Failed, |(sid, kind)| {
+					ResolveResult::Specific {
+						name: alias.map_or(sid, |alias| alias.sid()),
+						kind,
+						span,
+					}
+				})
+			}
+			_ => ResolveResult::Failed,
+		}
+	}
+
+	/// Reports the `use` of a case that the type `kind`, written `of`, does not have.
+	fn report_member(
+		&mut self,
+		kind: ScopeKind,
+		of: Ident,
+		rest: &[ImportSegment],
+		sum: &mut Summary,
+	) -> bool {
+		let Some(members) = self.members(kind) else {
+			return false;
+		};
+		let Some(&ImportSegment::Name(name)) = rest.first() else {
+			return false;
+		};
+		let (input, of) = (self.sin.str(name.sid()), self.sin.str(of.sid()));
+		let pool: Vec<_> = (members.iter())
+			.map(|&(sid, _)| (self.sin.str(sid), ()))
+			.collect();
+		let sugg = find_did_you_mean(input, &pool).map(|(matched, _)| {
+			Suggestion::new(
+				DID_YOU_MEAN.args(&[matched]),
+				Applicability::MaybeIncorrect,
+				matched.to_string(),
+				Label::new(name, YOU_SAID.args(&[input])),
+			)
+		});
+		sum.add(Message::error(NOT_FOUND_IN_SCOPE.args(&[input, of]), Label::new_pos(name)) + sugg);
+		true
 	}
 
 	fn try_resolve_import(
@@ -442,7 +547,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 								}
 								return ResolveResult::Failed;
 							}
-							_ => return ResolveResult::Failed,
+							_ => return self.of_type(kind, &[], true, import.alias, import.span),
 						}
 					} else {
 						return ResolveResult::Specific {
@@ -471,7 +576,10 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 							}
 							return ResolveResult::Failed;
 						}
-						_ => return ResolveResult::Failed,
+						_ => {
+							let rest = &import.segments[next_seg_idx..];
+							return self.of_type(kind, rest, import.glob, import.alias, import.span);
+						}
 					}
 				}
 			}
@@ -523,7 +631,10 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 								}
 								return ResolveResult::Failed;
 							}
-							_ => return ResolveResult::Failed,
+							_ => {
+								let rest = &import.segments[(next_seg_idx + idx + 1)..];
+								return self.of_type(item_kind, rest, import.glob, import.alias, import.span);
+							}
 						}
 					}
 				}
@@ -559,7 +670,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 	}
 
 	fn report_unresolved_imod_import(
-		&self,
+		&mut self,
 		imod: &Imod<'_>,
 		segments: &[ImportSegment],
 		glob: bool,
@@ -605,10 +716,13 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 								current_item = sub_item;
 							}
 							_ => {
-								sum.add(Message::error(
-									EXPECTED_MODULE_IN_PATH,
-									Label::new_pos(seg_ident),
-								));
+								let kind = ScopeKind::Hir(export_kind.into());
+								if !self.report_member(kind, seg_ident, &segments[idx + 1..], sum) {
+									sum.add(Message::error(
+										EXPECTED_MODULE_IN_PATH,
+										Label::new_pos(seg_ident),
+									));
+								}
 								return;
 							}
 						}
@@ -642,7 +756,7 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 	}
 
 	fn report_unresolved_import(
-		&self,
+		&mut self,
 		scp: &ScopeMap,
 		importing_scope_id: AnyId,
 		import_idx: usize,
@@ -721,10 +835,13 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 								match kind {
 									ScopeKindAst::Module(mod_id) => mod_id.to_any(),
 									_ => {
-										sum.add(Message::error(
-											EXPECTED_MODULE_IN_PATH,
-											Label::new_pos(first_ident),
-										));
+										let rest = &import.segments[next_seg_idx..];
+										if !self.report_member(item, first_ident, rest, sum) {
+											sum.add(Message::error(
+												EXPECTED_MODULE_IN_PATH,
+												Label::new_pos(first_ident),
+											));
+										}
 										return;
 									}
 								}
@@ -829,10 +946,13 @@ impl<'a, 'imod> ImportResolver<'a, 'imod> {
 								return;
 							}
 							_ => {
-								sum.add(Message::error(
-									EXPECTED_MODULE_IN_PATH,
-									Label::new_pos(seg_ident),
-								));
+								let rest = &import.segments[(next_seg_idx + idx + 1)..];
+								if !self.report_member(item_kind, seg_ident, rest, sum) {
+									sum.add(Message::error(
+										EXPECTED_MODULE_IN_PATH,
+										Label::new_pos(seg_ident),
+									));
+								}
 								return;
 							}
 						}

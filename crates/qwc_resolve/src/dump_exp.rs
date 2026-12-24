@@ -91,6 +91,11 @@ fn dump(dmp: &Dump, exp: &Export, indent: usize, f: &mut fmt::Formatter) -> fmt:
 				writeln!(f, "}}")?;
 			}
 
+			ExportKind::Member(..) => {
+				write_indent(f, indent)?;
+				writeln!(f, "{} {}{}", kw("case"), name(name_str), punct(";"))?;
+			}
+
 			ExportKind::Type(..) => {
 				write_indent(f, indent)?;
 				writeln!(f, "{} {}{}", kw("type"), name(name_str), punct(";"))?;

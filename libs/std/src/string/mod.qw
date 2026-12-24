@@ -46,9 +46,9 @@ generic<A> reqs A: Allocator {
 		/// None if `bytes` is not UTF-8.
 		pub fun from_utf8(bytes: Vec<u8, A>) -> ?String<A> {
 			if !is_utf8(bytes.as_slice()) {
-				ret Option::<String<A>>::None;
+				ret None;
 			}
-			Option::<String<A>>::Some(String::<A> { bytes: bytes })
+			Some(String::<A> { bytes: bytes })
 		}
 
 		/// The length in bytes.
@@ -97,9 +97,9 @@ generic<A> reqs A: Allocator {
 /// `bytes` as text; none if it is not UTF-8.
 pub fun from_utf8(bytes: &[u8]) -> ?&str {
 	if !is_utf8(bytes) {
-		ret Option::<&str>::None;
+		ret None;
 	}
-	Option::<&str>::Some(as_str(bytes))
+	Some(as_str(bytes))
 }
 
 /// The bytes of `c` in UTF-8, written to `buf`.

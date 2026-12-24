@@ -23,9 +23,9 @@ _start:
 	# Tam hazır olmasa bile girişi tetikle
 	call qw_entry
 
-	# 0 ile çıkış yap (Linux i386 __NR_exit_group = 252, durum = 0)
+	# qw_entry'nin verdiği kodla çık
+	movl %eax, %ebx
 	movl $252, %eax
-	xorl %ebx, %ebx
 	int $0x80
 .size _start, .-_start
 

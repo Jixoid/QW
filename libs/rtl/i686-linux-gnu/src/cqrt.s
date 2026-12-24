@@ -61,9 +61,6 @@ main_stub:
 
 	# Stack'i geri yükle
 	addl $12, %esp
-
-	# Çıkış kodunu 0 olarak ayarla
-	xorl %eax, %eax
 	ret
 .size main_stub, .-main_stub
 

@@ -353,7 +353,7 @@ pub fn low_resolved_kind(
 				.push(ctx.cre)
 			}
 
-			resolve::ScopeKindAst::GenericExpr(..) => {
+			resolve::ScopeKindAst::GenericExpr(..) | resolve::ScopeKindAst::Member(..) => {
 				ret_err!(
 					sum,
 					Message::error(
@@ -386,6 +386,7 @@ pub fn low_resolved_kind(
 
 			resolve::ScopeKindHir::Expr(..)
 			| resolve::ScopeKindHir::GenericExpr(..)
+			| resolve::ScopeKindHir::Member(..)
 			| resolve::ScopeKindHir::Module(..) => {
 				ret_err!(
 					sum,

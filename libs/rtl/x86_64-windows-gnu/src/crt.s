@@ -18,6 +18,5 @@ main:
 
 	addq $40, %rsp
 
-	# 0 ile Çıkış yap
-	xorl %eax, %eax
+	# qw_entry'nin verdiği kodla dön
 	ret

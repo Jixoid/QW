@@ -12,11 +12,10 @@ use std::num::{NonZero, NonZeroU16};
 
 use qwc_arena::File;
 use qwc_diagnostic::{
-	Message, Span,
+	Label, Message, Span,
 	Status::{self, Success},
 	Summary,
 	msg::*,
-	ret_err,
 };
 
 use crate::{
@@ -30,6 +29,12 @@ pub struct Lexer<'a> {
 	off: usize,
 	cache: Option<(Word, usize)>,
 	fid: u16,
+	/// The brackets read and not closed yet.
+	open: Vec<Word>,
+	/// A `{` that a `}` further left than its line closed.
+	misplaced: Option<Word>,
+	/// Whether the end of the file was reported.
+	ended: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -89,7 +94,61 @@ impl<'a> Lexer<'a> {
 			off: 0,
 			cache: None,
 			fid: fi.fid(),
+			open: Vec::new(),
+			misplaced: None,
+			ended: false,
 		}
+	}
+
+	/// Keeps track of the brackets as `w` is read.
+	fn note(&mut self, w: Word) {
+		match w.kind() {
+			WK::BraceL | WK::ParenL | WK::BracketL => self.open.push(w),
+			WK::BraceR | WK::ParenR | WK::BracketR => {
+				let Some(start) = self.open.pop() else {
+					return;
+				};
+				let (close, first) = self.indent(w);
+				if w.kind() == WK::BraceR && first && close < self.indent(start).0 {
+					self.misplaced.get_or_insert(start);
+				}
+			}
+			_ => {}
+		}
+	}
+
+	/// How far the line of `w` is indented, and whether `w` is the first on it.
+	fn indent(&self, w: Word) -> (usize, bool) {
+		let before = &self.fi.map()[..w.off as usize];
+		let line = before
+			.iter()
+			.rposition(|&b| b == b'\n')
+			.map_or(0, |at| at + 1);
+		let blank = |b: &u8| matches!(b, b' ' | b'\t');
+		let len = self.fi.map()[line..]
+			.iter()
+			.take_while(|b| blank(b))
+			.count();
+		(len, before[line..].iter().all(blank))
+	}
+
+	/// Reports that the file ended too early, once.
+	fn end(&mut self, sum: &mut Summary) {
+		if std::mem::replace(&mut self.ended, true) {
+			return;
+		}
+		sum.add(match self.misplaced.or(self.open.last().copied()) {
+			Some(open) => Message::error(
+				X_IS_NEVER_CLOSED.args(&[self.str(open)]),
+				Label::new_pos(open),
+			),
+			None => {
+				let blank = |b: &u8| *b != 0 && !b.is_ascii_whitespace();
+				let end = self.fi.map().iter().rposition(blank).unwrap_or(0);
+				let pos = Span::new(end as u32, NonZeroU16::MIN, self.fid);
+				Message::error(FILE_FINISHED, Label::new_pos(pos))
+			}
+		});
 	}
 
 
@@ -99,9 +158,9 @@ impl<'a> Lexer<'a> {
 			None => {
 				let (w, o) = self.lex(self.off);
 
-				let w = match w {
-					Some(v) => v,
-					None => ret_err!(sum, Message::fatal(FILE_FINISHED)),
+				let Some(w) = w else {
+					self.end(sum);
+					return Status::Fail;
 				};
 
 				self.cache = Some((w, o));
@@ -120,7 +179,10 @@ impl<'a> Lexer<'a> {
 		};
 		match self.lex(off).0 {
 			Some(w) => Status::Success(w),
-			None => ret_err!(sum, Message::fatal(FILE_FINISHED)),
+			None => {
+				self.end(sum);
+				Status::Fail
+			}
 		}
 	}
 
@@ -147,38 +209,23 @@ impl<'a> Lexer<'a> {
 
 
 	pub fn get(&mut self, sum: &mut Summary) -> Status<Word> {
-		let t = match self.cache {
+		match self.get_safe() {
+			Some(w) => Status::Success(w),
 			None => {
-				let (w, o) = self.lex(self.off);
-				self.off = o;
-				w
+				self.end(sum);
+				Status::Fail
 			}
-			Some((w, o)) => {
-				self.off = o;
-				self.cache = None;
-				Some(w)
-			}
-		};
-
-		match t {
-			Some(r) => Status::Success(r),
-			None => ret_err!(sum, Message::fatal(FILE_FINISHED)),
 		}
 	}
 
 	pub fn get_safe(&mut self) -> Option<Word> {
-		match self.cache {
-			None => {
-				let (w, o) = self.lex(self.off);
-				self.off = o;
-				w
-			}
-			Some((w, o)) => {
-				self.off = o;
-				self.cache = None;
-				Some(w)
-			}
-		}
+		let (w, off) = match self.cache.take() {
+			Some((w, off)) => (Some(w), off),
+			None => self.lex(self.off),
+		};
+		self.off = off;
+		self.note(w?);
+		w
 	}
 
 	pub fn get_k(&mut self, sum: &mut Summary) -> Status<(WK, Word)> {
@@ -211,24 +258,8 @@ impl<'a> Lexer<'a> {
 
 
 	pub fn bump(&mut self, sum: &mut Summary) -> Status<()> {
-		match self.cache {
-			None => {
-				let (w, o) = self.lex(self.off);
-				self.off = o;
-
-				if w.is_none() {
-					ret_err!(sum, Message::fatal(FILE_FINISHED))
-				} else {
-					Status::Success(())
-				}
-			}
-			Some((.., o)) => {
-				self.off = o;
-				self.cache = None;
-
-				Status::Success(())
-			}
-		}
+		self.get(sum)?;
+		Status::Success(())
 	}
 
 

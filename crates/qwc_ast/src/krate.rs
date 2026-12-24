@@ -9,7 +9,7 @@
 
 
 use core::slice;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use qwc_arena::{Arena, Files};
 use qwc_diagnostic::{
@@ -47,6 +47,9 @@ pub struct Krate {
 
 	// Attribute
 	map_attr: FxHashMap<AnyId, Vec<Attribute>>,
+
+	/// The statements that no `;` ends.
+	bare_stmts: FxHashSet<ExprId>,
 }
 
 
@@ -58,6 +61,16 @@ impl Krate {
 
 	pub fn set_root(&mut self, id: ItemId) {
 		self.root = Some(id)
+	}
+
+
+	pub fn set_bare_stmt(&mut self, id: ExprId) {
+		self.bare_stmts.insert(id);
+	}
+
+	/// Whether the statement `id` ends with the `}` of its block and not with a `;`.
+	pub fn is_bare_stmt(&self, id: ExprId) -> bool {
+		self.bare_stmts.contains(&id)
 	}
 
 

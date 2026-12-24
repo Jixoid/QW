@@ -26,6 +26,7 @@ use crate::{
 
 
 // Unary
+#[allow(clippy::too_many_arguments)]
 pub fn low_unary(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -33,6 +34,7 @@ pub fn low_unary(
 	op: ast::UnaryOp,
 	it: &ast::Expr,
 	id: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	use ast::UnaryOp::*;
 
@@ -43,7 +45,7 @@ pub fn low_unary(
 			ism,
 			poly_mut,
 			view,
-		} => low_unary_ref(ctx, fctx, sum, it, id, ism, poly_mut, view),
+		} => low_unary_ref(ctx, fctx, sum, it, id, ism, poly_mut, view, want),
 
 		Not => low_unary_op(
 			ctx,
@@ -87,7 +89,7 @@ pub fn low_unary_deref(
 	id: ast::ExprId,
 	want_mut: bool,
 ) -> Status<hir::ExprId> {
-	let val = super::operator_p::low_place(ctx, fctx, sum, id, want_mut)?;
+	let val = super::operator_p::low_place(ctx, fctx, sum, id, want_mut, None)?;
 	err_bypass!(ctx, it.pos, val);
 
 	let val_ety = ctx.cre.get(val).ety;
@@ -183,6 +185,7 @@ fn low_unary_ref(
 	ism: bool,
 	poly_mut: bool,
 	view: Option<ast::ThingRng>,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	if ctx
 		.dialect
@@ -202,7 +205,11 @@ fn low_unary_ref(
 				.any(|tid| matches!(ctx.src.get(tid).kind, ast::ThingKind::ViewField(_, true)))
 		});
 
-	let id = super::operator_p::low_place(ctx, fctx, sum, id, need_mut_prelim)?;
+	let want = want.and_then(|want| match ctx.get(ctx.resolve_infer(want)).kind {
+		hir::TypeKind::Ref { kind, .. } => Some(kind),
+		_ => None,
+	});
+	let id = super::operator_p::low_place(ctx, fctx, sum, id, need_mut_prelim, want)?;
 	err_bypass!(ctx, ctx.cre.get(id).pos, id);
 
 	let ty = ctx.cre.get(id).ety;

@@ -18,8 +18,7 @@ _start:
 	// Tam hazır olmasa bile girişi tetikle
 	bl qw_entry
 
-	// 0 ile çıkış yap (AArch64 Linux __NR_exit_group = 94, kod = 0)
-	mov x0, #0
+	// qw_entry'nin verdiği kodla çık (AArch64 Linux __NR_exit_group = 94)
 	mov x8, #94
 	svc #0
 .size _start, .-_start

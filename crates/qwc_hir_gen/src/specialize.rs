@@ -16,7 +16,7 @@ use qwc_ast as ast;
 use rustc_hash::FxHashMap;
 
 use crate::{
-	Bounds, Ctx, ExprLow, FunCtx, HiddenSpace, ReqCheck, TypeLow,
+	VariantLow, Bounds, Ctx, ExprLow, FunCtx, HiddenSpace, ReqCheck, TypeLow,
 	expr_p::Coerce,
 	infer_lit::{PendingFloatLit, PendingIntLit},
 	generic_impl::GenericImpl,
@@ -238,10 +238,11 @@ impl<'a> Specialization<'a> {
 		sum: &mut Summary,
 		generic: hir::ItemId,
 		values: &[(hir::TypeId, hir::ExprId)],
+		want: Option<(hir::TypeId, hir::TypeId)>,
 		pos: Span,
 	) -> Option<Vec<hir::AnyId>> {
 		let params = Self::params(ctx, generic);
-		let binds = Self::infer_binds(ctx, sum, generic, values);
+		let binds = Self::infer_binds(ctx, sum, generic, values, want);
 
 		let mut args = vec![];
 		for (param, bind) in izip!(params, binds) {
@@ -258,12 +259,14 @@ impl<'a> Specialization<'a> {
 		Some(args)
 	}
 
-	/// The arguments of `generic` that the values fix, each given with its parameter type.
+	/// The arguments of `generic` that the values fix, each given with its parameter type, and
+	/// then the type of the result with the one expected of it.
 	pub fn infer_binds(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
 		generic: hir::ItemId,
 		values: &[(hir::TypeId, hir::ExprId)],
+		want: Option<(hir::TypeId, hir::TypeId)>,
 	) -> Vec<Option<hir::AnyId>> {
 		let mut binds = vec![None; Self::params(ctx, generic).len()];
 
@@ -277,6 +280,16 @@ impl<'a> Specialization<'a> {
 			.map(|(pat, value)| (pat, ctx.resolve_infer(ctx.cre.get(value).ety)))
 			.collect();
 		GenericImpl::bind_values(ctx, generic, &known, &mut binds);
+		if let Some((pat, want)) = want {
+			let want = ctx.resolve_infer(want);
+			let is_trait = matches!(ctx.get(want).kind, hir::TypeKind::ItemTrait { .. });
+			let inner = VariantLow::option_inner(ctx, want);
+			for want in [(!is_trait).then_some(want), inner].into_iter().flatten() {
+				if GenericImpl::bind_result(ctx, generic, pat, want, &mut binds) {
+					break;
+				}
+			}
+		}
 		for (pat, value) in open {
 			if let hir::TypeKind::GenericType { idx, .. } = ctx.get(pat).kind
 				&& matches!(binds.get(idx as usize), Some(Some(_)))

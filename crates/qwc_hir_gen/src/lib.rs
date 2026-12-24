@@ -21,10 +21,10 @@ mod infer_p;
 mod item_p;
 mod lang_op;
 mod privacy;
-mod uses;
 mod specialize;
 mod ty_interner;
 mod type_p;
+mod uses;
 
 use privacy::Privacy;
 use specialize::{Count, OpenFn, OpenInst, Specialization};
@@ -36,7 +36,7 @@ use atomic::AtomicLow;
 use bounds::{Bounds, ReqCheck};
 use hgen::{Ctx, FunCtx, LoopCtx, SpecInfo};
 use {
-	type_p::{LangVariant, TypeLow, TypeMatch},
+	type_p::{LangVariant, TypeHint, TypeLow, TypeMatch},
 	expr_p::{ClosureLow, ExprLow, VariantLow, Want},
 	item_p::{DefaultBody, DefaultMethods, Derive, ItemLow},
 	infer_p::{Infer, OpUse},

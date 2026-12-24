@@ -66,7 +66,6 @@ impl VariantLow {
 
 	/// No value of the option `ty`.
 	pub fn none(ctx: &mut Ctx, ty: hir::TypeId, pos: Span) -> hir::ExprId {
-		let case = Self::case_of(ctx, ty, LangKey::CaseNone).unwrap();
 		let payload = hir::Expr {
 			kind: hir::ExprKind::Const(hir::Const::Unit),
 			category: ExprCategory::RValue,
@@ -74,6 +73,13 @@ impl VariantLow {
 			ety: ctx.prims.ty_unit,
 		}
 		.push(ctx.cre);
+		Self::none_after(ctx, ty, payload)
+	}
+
+	/// No value of the option `ty`, once `unit` was evaluated.
+	pub fn none_after(ctx: &mut Ctx, ty: hir::TypeId, unit: hir::ExprId) -> hir::ExprId {
+		let case = Self::case_of(ctx, ty, LangKey::CaseNone).unwrap();
+		let (payload, pos) = (unit, ctx.cre.get(unit).pos);
 		hir::Expr {
 			kind: hir::ExprKind::VariantNew { case, payload },
 			category: ExprCategory::RValue,
@@ -100,7 +106,7 @@ impl VariantLow {
 		let val_ty = ctx.resolve_infer(ctx.cre.get(val).ety);
 		Some(
 			if val_ty == ctx.prims.ty_unit && inner != ctx.prims.ty_unit {
-				Self::none(ctx, ty, pos)
+				Self::none_after(ctx, ty, val)
 			} else if val_ty != ty && val_ty != ctx.prims.ty_never {
 				Self::some(ctx, ty, val)
 			} else {
@@ -120,6 +126,31 @@ impl VariantLow {
 			unreachable!()
 		};
 		payload
+	}
+
+	/// The type of `V::Case` as a function of what the case carries.
+	pub fn ctor_ty(ctx: &mut Ctx, ty: hir::TypeId, case: u32) -> hir::TypeId {
+		let payload = Self::payload(ctx, ty, case);
+		let fields: Vec<hir::TypeId> = match ctx.get(payload).kind {
+			hir::TypeKind::Tuple(rng) => ctx.get_krate(payload.cid()).extra_get(rng).collect(),
+			_ => vec![payload],
+		};
+		let name = ctx.sin.sid_core();
+		let args: Vec<_> = fields
+			.into_iter()
+			.map(|ty| hir::Thing::NamedType(name, ty).push(ctx.cre))
+			.collect();
+		hir::Type {
+			kind: hir::TypeKind::Fun {
+				self_kind: None,
+				args: ctx.cre.extra(&args),
+				ret: ty,
+				named: 0,
+			},
+			attr: hir::TypeAttr::empty(),
+			layout: hir::Layout::STATIC,
+		}
+		.push(ctx.cre)
 	}
 
 	/// `V::Case(a, b)`

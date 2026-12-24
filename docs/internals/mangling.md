@@ -32,7 +32,7 @@ The prefix `qw_`, the name of the crate, each module or type on the way, and the
 | `fun main` of the crate `app` | `qw_3app4main` |
 | `fun half` in the module `math` of `app` | `qw_3app4math4half` |
 | `fun open` in `impl File` | `qw_3app4File4open` |
-| The `![entry]` function | `qw_entry` |
+| What the runtime starts: calls the `![entry]` function and gives the exit code | `qw_entry` |
 
 An item with `![C]` or `![mangling: bare]` has its plain name as symbol. Parameters and results are not part of a name: functions cannot be overloaded.
 

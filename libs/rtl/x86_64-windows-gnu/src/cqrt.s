@@ -22,8 +22,8 @@ mainCRTStartup:
 	# Girişi tetikle
 	call qw_entry
 
-	# msvcrt exit(0) ile temiz çıkış yap
-	xorl %ecx, %ecx
+	# msvcrt exit ile, qw_entry'nin verdiği kodla çık
+	movl %eax, %ecx
 	call exit
 
 	# Güvenlik mekanizması
@@ -42,6 +42,5 @@ main_stub:
 
 	addq $40, %rsp
 
-	# 0 ile Çıkış yap
-	xorl %eax, %eax
+	# qw_entry'nin verdiği kodla dön
 	ret

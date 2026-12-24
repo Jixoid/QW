@@ -129,6 +129,8 @@ pub enum ReExport {
 	GenericType(ItemId, TypeId),
 	Expr(ItemId, TypeId),
 	GenericExpr(ItemId, ItemId, TypeId),
+	/// The case of a type at an index, and the generic block of that type.
+	Member(Option<ItemId>, TypeId, u32),
 	NameSpace(ItemId),
 }
 

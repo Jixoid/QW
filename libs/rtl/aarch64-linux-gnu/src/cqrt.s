@@ -58,8 +58,7 @@ main_stub:
 	// Frame pointer ve Return Address'i geri yükle
 	ldp x29, x30, [sp], #16
 
-	// Çıkış kodunu 0 (başarılı) olarak ayarla
-	mov w0, #0
+	// Çıkış kodu qw_entry'nin verdiğidir
 	ret
 .size main_stub, .-main_stub
 

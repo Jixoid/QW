@@ -24,9 +24,9 @@ use rustc_hash::FxHashMap;
 use super::helper;
 use super::named_p::NamedArgs;
 use crate::{
-	Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
+	GenericImpl, Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
 	expr_p::{Coerce, const_p},
-	FunCtx, Infer, OpUse, Privacy, Specialization,
+	FunCtx, Infer, OpUse, Privacy, Specialization, TypeHint,
 };
 
 
@@ -229,6 +229,7 @@ fn low_trait_op(
 
 	let (op_fun, op_ret) = Infer::lookup_op(ctx, sum, op_trt, lhs, Some(rhs), sid, OpUse::Value, pos)
 		.map_err(|| {
+			let hint = TypeHint::operand(ctx, sum, lhs_ety, rhs_ety);
 			send_err!(
 				sum,
 				Message::error(
@@ -242,7 +243,7 @@ fn low_trait_op(
 						&ctx.type_name(sum, lhs_ety),
 					]),
 					Label::new_pos(pos)
-				)
+				) + hint
 			)
 		})?;
 
@@ -681,8 +682,9 @@ pub fn low_assign(
 		);
 	}
 
-	let lhs_hir = low_place(ctx, fctx, sum, lhs, true)?;
-	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
+	let lhs_hir = low_place(ctx, fctx, sum, lhs, true, None)?;
+	let want = ctx.cre.get(lhs_hir).ety;
+	let rhs_hir = ExprLow::low_as(ctx, fctx, sum, rhs, Some(want))?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
 	helper::verify_assignable(ctx, sum, lhs, lhs_hir, op_span)?;
@@ -730,7 +732,7 @@ pub fn low_assign_op(
 		);
 	}
 
-	let lhs_hir = low_place(ctx, fctx, sum, lhs, true)?;
+	let lhs_hir = low_place(ctx, fctx, sum, lhs, true, None)?;
 	let rhs_hir = ExprLow::low(ctx, fctx, sum, rhs)?;
 	err_bypass!(ctx, it.pos, lhs_hir, rhs_hir);
 
@@ -810,7 +812,7 @@ pub fn low_index(
 	args: ast::ExprRng,
 	want_mut: bool,
 ) -> Status<hir::ExprId> {
-	let target = low_place(ctx, fctx, sum, callee, want_mut)?;
+	let target = low_place(ctx, fctx, sum, callee, want_mut, None)?;
 	err_bypass!(ctx, it.pos, target);
 
 	let mut arg_ids = Vec::with_capacity(args.count() as usize);
@@ -1190,6 +1192,7 @@ pub fn place_call(
 	Success(place)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn low_call(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -1197,15 +1200,18 @@ pub fn low_call(
 	it: &ast::Expr,
 	callee: ast::ExprId,
 	args: ast::ExprRng,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
-	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee)?;
+	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee, None)?;
 	let named = NamedArgs::low(ctx, fctx, sum, callee, args)?;
 	if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind {
 		for id in named.exprs() {
 			err_bypass!(ctx, it.pos, id);
 		}
-		let pairs = named.pairs(ctx, ctx.cre.get(kind).ety);
-		let Some(args) = Specialization::infer_args(ctx, sum, generic, &pairs, it.pos) else {
+		let fn_ty = NamedArgs::fn_ty(ctx, kind);
+		let pairs = named.pairs(ctx, fn_ty);
+		let want = want.and_then(|want| Some((ctx.sign_of(fn_ty)?.1, want)));
+		let Some(args) = Specialization::infer_args(ctx, sum, generic, &pairs, want, it.pos) else {
 			return ExprLow::needs_args(ctx, sum, callee);
 		};
 		callee = Specialization::spec_expr(ctx, sum, generic, &args, kind);
@@ -1727,6 +1733,7 @@ pub(crate) fn instantiate_poly_mut(
 
 
 // Field Create
+#[allow(clippy::too_many_arguments)]
 pub fn low_field_create(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -1735,10 +1742,11 @@ pub fn low_field_create(
 	lhs: ast::ExprId,
 	fields: ast::ThingRng,
 	brace_span: Span,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
 
-	let hir::ExprKind::TypeOf { kind } = ctx.cre.get(lhs).kind else {
+	let hir::ExprKind::TypeOf { mut kind } = ctx.cre.get(lhs).kind else {
 		ret_err!(
 			sum,
 			Message::error(
@@ -1748,15 +1756,16 @@ pub fn low_field_create(
 		)
 	};
 
-	if matches!(ctx.get(kind).kind, hir::TypeKind::GenericRaw { .. }) {
-		ret_err!(
-			sum,
-			Message::error(
-				CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION,
-				Label::new_pos(brace_span)
-			)
-		);
-	}
+	let generic = match ctx.get(kind).kind {
+		hir::TypeKind::GenericRaw {
+			generic,
+			kind: template,
+		} => {
+			kind = template;
+			Some(generic)
+		}
+		_ => None,
+	};
 
 
 	// Get Keys
@@ -1799,18 +1808,14 @@ pub fn low_field_create(
 			};
 
 			let want = keys.get(&name.sid()).map(|&(_, ty)| ty);
-			let mut expr = ExprLow::low_as(ctx, fctx, sum, expr, want)?;
-			let expr_ty = ctx.cre.get(expr).ety;
+			let want = want.filter(|&ty| !generic.is_some_and(|of| GenericImpl::names(ctx, ty, of)));
+			let expr = ExprLow::low_as(ctx, fctx, sum, expr, want)?;
 
-			if let Some(&(idx, field_ty)) = keys.get(&name.sid()) {
+			if let Some(&(idx, _)) = keys.get(&name.sid()) {
 				if !Privacy::sees_field(ctx, kind, idx) {
 					return Privacy::refuse(sum, name.str(ctx.far), name.into());
 				}
 				ctx.note_member(name, kind, name.sid());
-				let kind = field_ty;
-				if kind != expr_ty {
-					expr = Coerce::to(ctx, sum, kind, expr, ctx.cre.get(expr).pos)?;
-				}
 			} else {
 				ret_err!(
 					sum,
@@ -1872,12 +1877,33 @@ pub fn low_field_create(
 
 
 	// Resort
-	let sorted: Vec<hir::ExprId> = sort
+	let mut sorted: Vec<(hir::TypeId, hir::ExprId)> = sort
 		.iter()
-		.map(|sid| gived_keys.get(sid).unwrap().1)
+		.map(|sid| (keys[sid].1, gived_keys[sid].1))
 		.collect();
 
-	let fields = ctx.cre.extra(&sorted);
+	if let Some(generic) = generic {
+		let want = want.map(|want| (kind, want));
+		let Some(args) = Specialization::infer_args(ctx, sum, generic, &sorted, want, it.pos) else {
+			ret_err!(
+				sum,
+				Message::error(
+					CANNOT_USE_GENERIC_WITHOUT_SPECIALIZATION,
+					Label::new_pos(brace_span)
+				)
+			);
+		};
+		kind = Specialization::spec_type(ctx, sum, generic, &args, kind);
+		for (ty, _) in &mut sorted {
+			*ty = Specialization::spec_type(ctx, sum, generic, &args, *ty);
+		}
+	}
+
+	let mut values = vec![];
+	for (ty, expr) in sorted {
+		values.push(Coerce::to(ctx, sum, ty, expr, ctx.cre.get(expr).pos)?);
+	}
+	let fields = ctx.cre.extra(&values);
 
 
 	// Post
@@ -1913,6 +1939,7 @@ pub fn low_place(
 	sum: &mut Summary,
 	id: ast::ExprId,
 	want_mut: bool,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let it = ctx.src.get(id);
 	match it.kind {
@@ -1923,10 +1950,10 @@ pub fn low_place(
 		} if want_mut => super::op_unary_p::low_unary_deref(ctx, fctx, sum, it, val, true),
 		ast::ExprKind::Member(rng) if want_mut => {
 			let ids = ctx.src.extra_get(rng).collect_vec();
-			let head = low_place(ctx, fctx, sum, ids[0], true)?;
+			let head = low_place(ctx, fctx, sum, ids[0], true, None)?;
 			low_member_chain(ctx, sum, it, head, &ids[1..])
 		}
-		_ => ExprLow::low(ctx, fctx, sum, id),
+		_ => ExprLow::low_as(ctx, fctx, sum, id, want),
 	}
 }
 
