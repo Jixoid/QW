@@ -221,7 +221,7 @@ impl Builder<'_> {
 	}
 
 	fn run(&self, this: &Built) -> Result<(), Error> {
-		let exe = this.outdir.join("out");
+		let exe = exec::program_in(&this.outdir);
 		if !self.links(this, true) || !exe.is_file() {
 			return Err(Error::New | "the package has no program to run");
 		}

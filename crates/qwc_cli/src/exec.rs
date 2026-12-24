@@ -9,7 +9,7 @@
 
 
 use std::{
-	path::PathBuf,
+	path::{Path, PathBuf},
 	process::{Command, exit},
 };
 use owo_colors::OwoColorize;
@@ -53,6 +53,11 @@ pub fn find_binary(candidates: &[&str]) -> Option<PathBuf> {
 				.find(|path| path.is_file())
 		})
 	})
+}
+
+/// The program that a build for this system leaves in `outdir`.
+pub fn program_in(outdir: &Path) -> PathBuf {
+	outdir.join(format!("out{}", std::env::consts::EXE_SUFFIX))
 }
 
 pub fn launch_external(label: &str, candidates: &[&str], args: &[String]) -> ! {

@@ -22,7 +22,7 @@ use std::{
 };
 use owo_colors::OwoColorize;
 
-use crate::{BuildStartRoutine, BuildVariant, CodeModel, Error, OptLevel, RelocMode, build};
+use crate::{BuildStartRoutine, BuildVariant, CodeModel, Error, OptLevel, RelocMode, build, exec};
 
 
 pub struct TestInfo<'a> {
@@ -68,7 +68,7 @@ pub fn test(info: TestInfo) -> Result<bool, Error> {
 	}
 
 	Runner {
-		program: &dir.join("out"),
+		program: &exec::program_in(&dir),
 		tests: &tests,
 		left_out: all.len() - tests.len(),
 	}
