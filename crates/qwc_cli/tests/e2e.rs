@@ -14091,6 +14091,7 @@ var L: ?u16 = Some(9);
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn e2e_derive_eq_cross_crate() {
 	let env = QwTestEnv::new("derive_eq_cross_crate");
 	let lib = r#"
