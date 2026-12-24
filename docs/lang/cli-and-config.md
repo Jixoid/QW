@@ -16,8 +16,8 @@ qw <command> [OPTIONS]
 | :--- | :--- |
 | **`init`** | Initializes a new QW package with `qw.conf` and a starter `src/main.qw`. |
 | **`build`** | Compiles and links the package (or emits shader/HW artifacts for GPU/CIRCT targets) alongside its `.qwu` unit. |
-| **`run`** | Compiles, links, and executes the package natively. |
-| **`check`** | Rapidly verifies syntax, scoping, and type validity without generating code. |
+| **`run`** | Builds the package and runs its program. |
+| **`check`** | Reports the errors of the package without generating code. |
 | **`test`** | Builds the package's tests and runs each in a process of its own. |
 | **`clean`** | Removes generated build artifacts (`build/`). |
 | **`compile`** | Compiles a single crate directly (forwards remaining arguments to `qw-compiler`). |
@@ -60,15 +60,15 @@ qw build [OPTIONS]
 **Options:**
 - `--path <PATH>`: Path to the package root containing `qw.conf` (default: `.`).
 - `-O <LEVEL>`: Optimization level: `O0` (default), `O1`, `O2`, or `O3`.
-- `--variant <VARIANT>`: Build variant: `debug` (default), `release`, or `relwithdebinfo`.
-- `--target <TRIPLE>`: Target triple (e.g. `x86_64-linux-gnu`, `aarch64-linux-android`, `spirv64-unknown-vulkan`, `hlsl-unknown-directx`, `circt-unknown-mlir`).
+- `--variant <VARIANT>`: Build variant: `debug` (default), `release`, or `rel-with-deb-info`.
+- `--target <TRIPLE>`: Target triple (e.g. `x86_64-linux-gnu`, `aarch64-linux-android`, `spirv64-unknown-vulkan`, `hlsl-unknown-directx`, `dxil-unknown-directx`, `circt`).
 - `--start-routine <ROUTINE>`: Start routine for native executables: `crt`, `qrt`, or `cqrt` (default).
 - `--rtl <PATH>`: Override path to runtime start objects (`libs/rtl`).
 - `--reloc <MODE>`: Relocation mode: `pic` (default) or `static`.
 - `--mcmodel <MODEL>`: Code model: `small` (default), `medium`, `large`, or `kernel`.
 - `--dump <STAGES>`: Comma-separated list of compiler stages to dump (see [Section 3](#3-intermediate-representation-dumps---dump)).
 - `--timings`: Displays execution duration for each compilation phase.
-- `--usages`: Displays memory allocation and node counts across AST, HIR, and MIR arenas.
+- `--usages`: Displays memory allocation and node counts in the AST, HIR and LIR arenas.
 - `-v, --verbose`: Enables verbose compiler output. Can be passed multiple times (`-vv`) for granular phase metrics.
 
 ---
@@ -77,12 +77,16 @@ qw build [OPTIONS]
 
 Each package of the dependency graph is compiled once, after the packages it depends on. A package whose sources, `qw.conf`, options, compiler and dependencies are the same as in its last build is not compiled again; its warnings are shown again from `out.diag`. With `-v` such a package is listed as `Fresh`, and with `-vv` one that is compiled again is listed as `Stale` with the reason. The comparison uses file contents, not modification times. `qw clean` forces a full build.
 
+#### Packages for the GPU
+
+`qw build --target spirv64-unknown-vulkan` writes the shader module `out.spv`, `hlsl-unknown-directx` the source `out.hlsl`, and `dxil-unknown-directx` also has DXC compile it to `out.dxil`. Nothing is linked: the module of a package holds a copy of each function and constant it uses from other packages, so shaders can share libraries like any other code.
+
 Packages that depend on each other, and two packages with the same name, are errors.
 
 ---
 
 ### 2.3 `qw run`
-Compiles and links the package into a native executable and runs it immediately, returning its exit code:
+Builds the package for this computer and runs its program, whose exit code is that of `qw run`. A program that crashes is an error:
 
 ```bash
 qw run [OPTIONS]
@@ -93,7 +97,7 @@ Takes `--path`, `--timings`, `--usages`, `-v`/`--verbose`, and `--dump`.
 ---
 
 ### 2.4 `qw check`
-Runs Pass 1 (Lexing, Parsing, Scoping) and Pass 2 (HIR Lowering and Type Checking) without invoking MIR generation, codegen, or linking. Dependencies are built first if they changed, because the crate is checked against their `.qwu` units:
+Finds all errors a build would report, those of types, moves and borrows included, without generating code or linking. Dependencies are built first if they changed, because the crate is checked against their `.qwu` units:
 
 ```bash
 qw check [OPTIONS]
@@ -135,7 +139,7 @@ Tests, and items with `![cfg(test)]`, are part of the crate only here and in the
 ### 2.6 `qw clean`, `qw compile`, `qw explain`, `qw lsp`
 - **`qw clean [--path <PATH>]`**: Cleans generated `build/` outputs.
 - **`qw compile [ARGS...]`**: Passes all remaining arguments directly through to `qw-compiler` (useful for compiling standalone files or shaders with `--target`, `--link`, `--no-link`, `-o/--out`, `--dep NAME=PATH`, etc.). A unit that only a dependency needs is given with `--indirect-dep NAME=PATH`; the crate cannot name it.
-- **`qw explain <CODE>`**: Prints documentation for a diagnostic code (e.g. `qw explain E000c` or `qw explain 000c`).
+- **`qw explain <CODE>`**: Explains an error code and shows code that gives it (e.g. `qw explain E000c` or `qw explain 000c`).
 - **`qw fmt [ARGS...]`**: Launches the `qw-fmt` formatter (see [Section 8](#8-formatter)).
 - **`qw lsp [ARGS...]`**: Launches the `qw-lsp` Language Server Protocol binary (see [Section 7](#7-language-server)).
 
@@ -165,6 +169,7 @@ qw build --dump ast,hir,lir
 | **`scope`** | Scope Map | Lexical scopes, identifier bindings, and resolved import paths. |
 | **`hir`** | HIR Representation | High-level IR with resolved types, expressions, and namespace roots. |
 | **`export`** | Export Map | Public, private, and internal symbol visibility table. |
+| **`mir`** | MIR Bodies | Functions as basic blocks over places, with drops made explicit, as the borrow checker sees them. |
 | **`lir`** | LIR Control Flow Graph | Low-level SSA IR basic blocks, instructions, and memory layouts. |
 | **`target`** | Target Backend Output | Emitted backend IR/source (textual LLVM IR `out.ll`, SPIR-V disassembly, HLSL, or CIRCT MLIR). |
 
@@ -173,33 +178,35 @@ qw build --dump ast,hir,lir
 ## 4. Compiler Performance Profiling
 
 ### Timing Diagnostics (`--timings`)
-Passing `--timings` reports wall-clock execution time for each compilation pass:
+`--timings` shows how long the compilation took; with `-v` also each pass, and with `-vv` its parts:
 
 ```
-timings: 2.14ms
-  pass 1: 850µs
-    parse: 620µs
-    scope: 230µs
-  pass 2: 710µs
-    hgen: 540µs
-    export: 170µs
-  pass 3: 280µs
-    mgen: 280µs
-  pass 4: 300µs
-    cgen: 300µs
+timings: 2.62ms
+  pass 1: 50.04µs
+    parse: 36.66µs
+    scope: 13.38µs
+  pass 2: 34.10µs
+    hgen: 32.27µs
+    export: 1.83µs
+  pass 3: 74.96µs
+    mgen: 74.96µs
+  pass 4: 39.73µs
+    lgen: 39.73µs
+  pass 5: 2.42ms
+    cgen: 2.42ms
 ```
 
-### Memory & Arena Usage (`--usages -vv`)
-Passing `--usages` displays active node memory vs allocated arena capacity:
+### Memory & Arena Usage (`--usages`)
+`--usages` shows how much of the arenas is used, with `-v` and `-vv` in the same steps:
 
 ```
-usages: 34.20kb / 128.00kb
-  ast: 14.10kb / 64.00kb
-    type: 3.20kb
-    expr: 7.10kb
-    item: 2.40kb
-  hir: 11.30kb / 32.00kb
-  mir: 8.80kb / 32.00kb
+usages: 2.54kb / 23.00mb
+  ast: 563.00b / 9.00mb
+    type: 180.00b
+    expr: 96.00b
+    item: 224.00b
+  hir: 891.00b / 7.00mb
+  lir: 1.12kb / 7.00mb
 ```
 
 ---
@@ -247,13 +254,13 @@ my_project/
 │   └── network/
 │       └── mod.qw       # Nested directory module (declared via `mod network;`)
 └── build/               # Generated build artifacts (ignored in git)
-    └── debug/           # Variant directory (`debug`, `release`, `relwithdebinfo`)
+    └── debug/           # Variant directory; `<target>/debug/` with `--target` (`debug`, `release`, ...)
         ├── out.o        # Native object file (LLVM backend)
         ├── out.ll       # Emitted textual LLVM IR (when --dump target is passed)
         ├── out.qwu      # Compiled binary QW Unit
         ├── out.diag     # Warnings of the last build, shown again while it is unchanged
         ├── .stamp       # What the last build was made from
-        └── ...          # Linked executable, or `out.spv` / `out.hlsl` / `out.mlir`
+        └── ...          # Linked executable, or `out.spv` / `out.hlsl` / `out.dxil` / `out.mlir`
 ```
 
 ---

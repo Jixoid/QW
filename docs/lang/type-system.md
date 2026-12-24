@@ -1,6 +1,6 @@
 # QW Type System Specification
 
-This document provides a comprehensive reference for the QW type system, detailing primitive types, compound user-defined structures, pointer and reference semantics, collections, vectors, and casting rules.
+This document provides a comprehensive reference for the QW type system, covering primitive types, structs, traits, enums and variants, pointer and reference semantics, collections, vectors, and casting rules.
 
 ---
 
@@ -11,7 +11,7 @@ The QW type system is designed for high-performance systems programming:
 - **Static and Explicit:** All types are resolved at compile time during semantic analysis (`qwc_hir_gen`).
 - **Predictable Layouts:** Primitive and structural layouts follow deterministic alignment rules compatible with the C ABI and LLVM data layouts.
 - **Prefix Modifier Syntax:** Modifiers (`^`, `&`, `?`, `!`, `..`) are placed before the base type, ensuring clean readability from left to right.
-- **Duality of Dispatch:** Direct static calls on structures versus dynamic virtual dispatch via Fat Pointers (`{ data_ptr, vmt_ptr }`) on interfaces.
+- **Two kinds of dispatch:** a method call on a value of a known type is a direct call; one on a `&dyn Trait` goes through a method table.
 
 ---
 
@@ -53,8 +53,9 @@ All primitive types are declared in the `core` library (`libs/core/src/types.qw`
 
 ```qw
 struct IpHeader { len: u16be; checksum: u16be; }
+
+let header = IpHeader { len: u16be::from_native(20), checksum: u16be::from_native(0) };
 let len: u16 = header.len.to_native();
-let raw = u16be::from_native(20);
 ```
 
 They are structs of `core::endian` (in the prelude, not on GPU targets or CIRCT): copyable and comparable with `==`, without arithmetic and without conversion to native integers other than `to_native` and `from_native`. Those are inline, and swap bytes only where the target's byte order differs.
@@ -64,7 +65,7 @@ They are structs of `core::endian` (in the prelude, not on GPU targets or CIRCT)
 ## 3. Compound & User-Defined Types
 
 ### Structures (`struct`)
-Structures represent value-type product records. They support single inheritance of state, field definitions, constructors (`init`), destructors (`fini`), methods, and inline trait implementations:
+A struct is a value made of named fields. Its methods and associated functions are written in `impl` blocks:
 
 ```qw
 struct Point {
@@ -73,15 +74,26 @@ struct Point {
 }
 
 impl Point {
-  init new(x: f32, y: f32): x(x), y(y) {}
+  fun new(x: f32, y: f32) -> Point { Point { x: x, y: y } }
 
-  fun distance(other: Point) -> f32 {
+  fun distance_sq(&self, other: &Point) -> f32 {
     let dx = self.x - other.x;
     let dy = self.y - other.y;
-    ret (dx * dx + dy * dy);
+    dx * dx + dy * dy
   }
+
+  fun shift(&uniq self, by: f32) { self.x += by; }
 }
+
+var p = Point::new(1.0, 2.0);
+p.shift(3.0);
+let d = p.distance_sq(Point { x: 0.0, y: 0.0 }.&);
 ```
+
+- **The receiver** is the first parameter: `self` takes the value, `&self` borrows it and `&uniq self` borrows it to change it. A method with `&?uniq self` is written once for both borrows, and gives back the same kind it was called with. A function without a receiver is called through the type, `Point::new(..)`.
+- **Constructors** are ordinary functions, by custom named `new`. What happens when a value ends is in its `Drop` impl (see §4).
+- **Inside the braces** of a struct, methods may stand too, and impls of traits as `impl: Trait { ... }`.
+- A struct has no base struct. What types have in common is a trait.
 
 A struct, tuple or `variant` may hold a reference or pointer to its own type (`struct List { v: i32; next: ^List; }`), but not a value of it, which would have no end.
 
@@ -90,6 +102,8 @@ A struct, tuple or `variant` may hold a reference or pointer to its own type (`s
 A trait names methods and associated types that any type can be given with an `impl`:
 
 ```qw
+struct Square { a: i32; }
+
 trait Shape {
   fun area(&self) -> i32;
   fun twice(&self) -> i32 { self.area() * 2 }   // default body
@@ -132,12 +146,15 @@ impl Square: Named { fun id(&self) -> i32 { 1 } }
   ```
 - Operators on enums and flags come from trait impls, like any other type. `![derive(...)]` writes them: for each listed trait it adds an impl whose methods are bound to the operations `fn::enum::<method>` or `fn::flags::<method>`, with `Self`, the trait's parameters and its associated types all being the type itself. The operations are `eq`/`ne` for enums and `eq`/`ne`/`bitand`/`bitor`/`bitxor`/`not` (and the `_assign` forms) for flags; a trait with any other method cannot be derived (`E0048`). `!` on flags clears the bits no value defines. The overlap test `a >< b` is built in.
   ```qw
+  use core::{cmp::PartialEq, ops::*};
+
   ![derive(BitOr, BitAnd, Not, PartialEq)]
   flags Permissions { Read, Write, Execute }
 
   ![derive(PartialEq)]
   enum Status { Pending, Running }
   ```
+- `enum Name: u8 { ... }` and `flags Name: u8 { ... }` give the integer type the value is stored as.
 - **Ordering of primitives:** `core` implements `PartialOrd` for the integers, floats, `char` and raw pointers, and `Ord` for all of them but the floats. `lt`/`le`/`gt`/`ge` are bound to operations; `partial_cmp` and `cmp` have QW bodies (`libs/core/src/prim.qw`). On floats `partial_cmp` gives no value when either side is NaN.
 
 ### Variants (`variant`)
@@ -164,10 +181,16 @@ fun handle_event(e: WebEvent) {
 The name of a function is a value of a function type: a pointer to it that can be copied, stored and passed on. Names of parameters may be written, and mean nothing.
 
 ```qw
+fun add(a, b: i32) -> i32 { a + b }
+fun sub(a, b: i32) -> i32 { a - b }
+fun inc(x: i32) -> i32 { x + 1 }
 fun twice(f: fun(i32) -> i32, x: i32) -> i32 { f(f(x)) }
 
-let OPS: [fun(i32, i32) -> i32; 2] = [add, sub];
-let n = twice(inc, 5) + OPS[0](1, 2) + (table.apply)(3);
+struct Table { apply: fun(i32) -> i32; }
+
+let ops: [fun(i32, i32) -> i32; 2] = [add, sub];
+let table = Table { apply: inc };
+let n = twice(inc, 5) + ops[0](1, 2) + (table.apply)(3);
 ```
 
 - A method is a function whose first parameter is `self`: `S::get` is a `fun(&S) -> i32`.
@@ -186,6 +209,8 @@ generic<F, R> reqs F: Call(&self, (i32, i32)) -> R {
 	fun apply(f: F) -> R { f(3, 4) }
 }
 
+fun add(a, b: i32) -> i32 { a + b }
+
 let n = apply(add);
 ```
 
@@ -196,13 +221,22 @@ Functions of up to eight parameters implement `Call`. What implements it for `&s
 A closure is a function written in place that uses the variables around it. Each has a type of its own that implements `Call`.
 
 ```qw
+use core::ops::Call;
+
+generic<F> reqs F: Call(&uniq self, i32) -> () {
+  fun each(items: &[i32], f: F) {
+    var f = f;
+    for x in items { f(x.^); }
+  }
+}
+
 let n = 5;
 let add = |x: i32| x + n;
 let m = add(2);                            // 7
 
 var sum = 0;
-each(items, |x| { sum += x; });            // `x` as `each` calls it
-let neg = |x: i32| -> i32 { if x < 0 { ret x; } -x };
+each([1, 2, 3].&, |x| { sum += x; });      // `x` is what `each` calls it with
+let pos = |x: i32| -> i32 { if x < 0 { ret 0; } x };
 ```
 
 - **Parameters** without a type take it from where the closure is given: a parameter `F: Call(&self, T) -> R` of the called function, once the other arguments fix `T`, or a type `fun(A) -> R`. Elsewhere the type has to be written (`E00aa`). With another number of parameters than it is called with, it is an error (`E000f`).
@@ -234,29 +268,69 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
   ```
 - **Field access auto-dereferences:** `r.field` on a reference (`&T`, `&uniq T`, also nested `&&T`) is the same as `r.^.field`. Assigning through `&T` is rejected; `&uniq T` is required:
   ```qw
+  struct Point { x: f32; y: f32; }
+
   fun move_right(p: &uniq Point) {
     p.x = p.x + 1.0;            // same as p.^.x = p.^.x + 1.0
   }
   ```
   Raw pointers are **not** auto-dereferenced; use `p.^.field` inside `unsafe`.
 
+### Borrows
+While a value is borrowed with `&` it can be read but not changed or moved; while it is borrowed with `&uniq`, only that reference may use it (`E0076`). So a `&uniq` reference in use is the only one to its place (`E0075`). A borrow ends where the reference is used last. A reference cannot outlive what it points at (`E0077`).
+
+- **What a result borrows:** a returned reference borrows from every parameter it could come from. `&@x T` says that it is `x` alone, `&@(x, y) T` names several, and `&@self T` the receiver. The body is held to it (`E0078`), and the caller can use the other arguments again:
+  ```qw
+  fun first(x: &i32, y: &i32) -> &@x i32 { x }
+
+  let a = 1;
+  var b = 2;
+  let r = first(a.&, b.&);
+  b = 3;                        // `r` borrows only `a`
+  let n = r.^ + b;
+  ```
+- **Part of a struct:** `&{a, uniq b} T` is a reference to a `T` through which only the fields `a` and `b` can be used, `b` also to change it. Two that share no `uniq` field can exist at once. It is made with `x.&{a, uniq b}` or of a `&T` / `&uniq T` where one is expected, and may be a receiver: `fun tick(&{a, uniq b} self)`.
+  ```qw
+  struct State { data: i32; count: i32; }
+
+  impl State {
+    fun tick(&{data, uniq count} self) { self.count += self.data; }
+  }
+
+  var s = State { data: 2, count: 0 };
+  let d = s.&{data};
+  s.tick();                     // changes `count` while `data` is borrowed
+  let n = d.data;
+  ```
+
 ### Ownership, moves and `Drop`
 - A value has one owner. Using a value whose type is not `Copy` moves it, and the place it was in cannot be read again (`E0071`) until it is given a new value. A field, a tuple field and an array element at a constant index are moved on their own; the rest stays usable.
-- `Copy` can be implemented only if every field is `Copy` (`E0016`) and the type has no `Drop` impl (`E0074`).
+- `core::marker::Copy` can be implemented only if every field is `Copy` (`E0016`) and the type has no `Drop` impl (`E0074`).
 - A value cannot be moved out of a reference (`E007b`), a global (`E009f`), an array element whose index is known only at run time (`E009e`), or a type with a `Drop` impl.
 - A local is dropped at the end of its block, the last one first: its `Drop` impl runs, then its fields in the order they are declared. Parts that were moved away are left out, also when they were moved on some paths only.
 - Assigning drops the old value of the place: a local, a field, an element, a global, or what a reference points at. **Not** through a raw pointer, whose target may not hold a value yet.
 - A temporary lives until the end of its statement, or of the condition of an `if` or `while`. In `let r = f().&;` it lives as long as `r`.
 - `drop(self)` takes its value, so `x.drop()` drops `x` there and only there.
+- A value of a `![linear]` struct is not dropped by itself: every path has to hand it on, in the end to a method of the type that takes `self` (`E0072`).
+
+```qw
+use core::ops::Drop;
+
+struct Guard { depth: ^mut i32; }
+
+impl Guard: Drop {
+  fun drop(self) { unsafe { self.depth.^ -= 1; } }
+}
+```
 
 ### Address Spaces (`&:S T`, `^:S T`)
 - A reference or pointer may name the address space it points into: `&:1 i32`, `^:0 mut f32`. The space is a `u16` constant. On CPU targets there are no address spaces; a written one is ignored with a warning.
 - On SPIR-V every reference has a space. `x.&` takes the space of the place `x` names: a local or temporary is `Function`, a global `Private`, and a path through a reference (`r.^`, `r.field`, `a[i]`) stays in that reference's space.
 - **Hidden spaces.** In a function or method signature, a reference written without a space is a hidden generic parameter. Each call fixes it from its argument and calls the instance for that space, so code written for the CPU runs on the GPU unchanged:
-  ```qw
+  ```qw spirv64-unknown-vulkan
   fun read(p: &i32) -> i32 { p.^ }
 
-  var G: i32 = 7;
+  pub var G: i32 = 7;
 
   ![compute]
   pub fun cs_main() {
@@ -281,7 +355,9 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
   ```
 - **`volatile { ... }`**: Every load and store through a pointer or reference inside the block (`p.^`, `p.^.field`, `p.^[i]`) is volatile: it happens once, in order, and is not optimized away. Locals are not affected, nor are the functions the block calls. The block has the value of its last expression and does not replace `unsafe`. Not available in shaders.
   ```qw
-  let status = unsafe { volatile { reg.^ } };
+  fun status(reg: ^u32) -> u32 {
+    unsafe { volatile { reg.^ } }
+  }
   ```
 
 ---
@@ -335,12 +411,12 @@ var c = vec4::new(1.0, 0.5, 0.25, 1.0);
 c.:rg = c.:gr;                           // swizzle properties: xyzw, rgba, stpq
 ```
 
-Swizzles are generated properties (`libs/core/gen/swizzle.py`); those without a repeated component can be assigned. On GPU shader targets (`cfg(arch = "gpu")`: SPIR-V and HLSL SM 6.6), the column index `m[i]` and `matN::identity()` are not declared (shader modules do not include `core`'s non-generic bodies, and SPIR-V cannot return references); use `m.c0` ….
+Swizzles are generated properties (`libs/core/gen/swizzle.py`); those without a repeated component can be assigned. On GPU targets (`cfg(arch = "gpu")`: SPIR-V and HLSL SM 6.6) the column index `m[i]` is not declared, for SPIR-V cannot return references; use `m.c0` ….
 
 ### Shader entry points and the pipeline interface
 A `![vertex]`, `![fragment]` or `![compute]` function is an entry point. It is an ordinary function: its parameters are the values the pipeline passes in, and its result is what it passes on. Each parameter carries one pipeline attribute, written before its name. A single result carries its attribute on the return type. Several results are the fields of a returned struct, each with its own attribute.
 
-```qw
+```qw spirv64-unknown-vulkan
 use core::gpu::*;
 
 ![layout: std430]
@@ -353,13 +429,20 @@ struct VsOut {
 }
 
 ![vertex]
-pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] p: Params) -> VsOut { … }
+pub fun vs_main(![builtin: vertex_index] vid: u32, ![push_constant] p: Params) -> VsOut {
+  let x = vid as f32 * p.scale;
+  VsOut { pos: vec4::new(x, 0.0, 0.0, 1.0), uv: vec2::new(x, 0.0), id: vid }
+}
 
 ![fragment]
-pub fun fs_main(![loc = 0] uv: vec2, ![loc = 1, flat] id: u32) -> ![loc = 0] vec4 { … }
+pub fun fs_main(![loc = 0] uv: vec2, ![loc = 1, flat] id: u32) -> ![loc = 0] vec4 {
+  vec4::new(uv.x, uv.y, id as f32, 1.0)
+}
 
 ![compute(64, 1, 1)]                     // workgroup size; missing sizes are 1
-pub fun cs_main(![builtin: global_invocation_id] gid: uvec3) { … }
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding = 0] out: &uniq [u32]) {
+  out[gid.x as usize] = gid.x * 2;
+}
 ```
 
 - **Attributes.**
@@ -416,6 +499,8 @@ Type arguments are written differently depending on position:
 - **In a call** they may be left out when the arguments give them: `max(a, 5)` is `max::<u8>(a, 5)` for a `u8`. A number takes the type the other arguments give, else `i32` or `f32`. A parameter no argument mentions has to be written, unless it has a default (`E0033`).
 
 ```qw
+generic<T> { struct Pair { a: T; b: T; } }
+
 let p: Pair<i64> = Pair::<i64> { a: 3, b: 4 };
 ```
 
@@ -423,10 +508,15 @@ Functions are made generic the same way; each distinct set of type arguments pro
 
 ```qw
 generic<T> {
+  pub struct Pair { pub a: T; pub b: T; }
+}
+
+generic<T> {
   pub fun first(p: &Pair<T>) -> &T { ret p.a.&; }
   pub fun elem_size(p: &Pair<T>) -> usize { ret core::size_of::<T>(); }
 }
 
+let p = Pair::<i64> { a: 3, b: 4 };
 let a: i64 = first::<i64>(p.&).^;
 let s: usize = core::size_of::<Pair<i64>>();
 ```
@@ -452,6 +542,8 @@ let t = Two::<i16> { a: 1, b: 2 };       // Two<i16, i16>
 - **Generic impls:** an `impl` written in a `generic` block is generic over the block's parameters. Its type is a pattern: a generic with the parameters as arguments (`impl Box<T>`, `impl Arr<T, N>`), or a type built from them (`impl [T]`). The arguments are always written, also for a type of the same block: `impl Box` is rejected with `E0033`. A method call on a value whose type fits the pattern fixes the arguments and calls that instance, and so does a call through the type, `Box::<i32>::new(1)`; trait impls work the same way, operators included. Generic impls of a dependency are instantiated in the crate that uses them.
 
 ```qw
+use core::marker::Copy;
+
 generic<T> reqs T: Copy {
   impl [T] {
     pub fun first(&self) -> T { ret self[0]; }
@@ -494,6 +586,8 @@ generic<T> reqs T: Add(self, T) -> T {
 A trait whose block has `self` as its first parameter leaves the receiver to each impl. `core::ops` declares `Add` to `Shr`, `Neg`, `Not`, `Deref` and `Index` this way:
 
 ```qw
+use core::ops::Index;
+
 generic<self, Rhs> {
   pub trait Add {
     type Output;
@@ -501,14 +595,17 @@ generic<self, Rhs> {
   }
 }
 
-impl Big: Add(self, Big) {          // `a + b` uses `a` up
+struct Big { v: i128; }
+struct Grid { cells: [i32; 64]; }
+
+impl Big: Add(self, Big) {          // uses the left one up
   type Output = Self;
-  fun add(self, o: Big) -> Output { ... }
+  fun add(self, o: Big) -> Output { Big { v: self.v + o.v } }
 }
 
-impl Big: Add(&self, Big) {         // `a.& + b` borrows it
+impl Big: Add(&self, Big) {         // borrows it
   type Output = Self;
-  fun add(&self, o: Big) -> Output { ... }
+  fun add(&self, o: Big) -> Output { Big { v: self.v + o.v } }
 }
 
 impl Grid: Index(&self, usize) {
@@ -535,27 +632,34 @@ A generic body follows the ownership rules of any other: it is checked as writte
 
 ## 7. Wrapper Types: Option & Error Propagation
 
-Both are ordinary generic `variant`s of `core::option`, bound with `![lang]`; the compiler knows them only through `type::Option`, `type::Result` and the `case::` keys of their cases.
+Both are ordinary generic `variant`s of `core::option`: `Option<T>` with the cases `None` and `Some(T)`, and `Result<T, E>` with `Ok(T)` and `Err(E)`. The compiler knows them only through their `![lang]` bindings (`type::Option`, `type::Result` and the `case::` keys).
+
+- **Option Type (`?T`):** `Option<T>`, an optional value.
+- **Result Type (`<T ! E>`):** `Result<T, E>`, a value or an error. `<T !!>` cannot be an error.
 
 ```qw
-generic<T> {
-  ![lang = "type::Option"]
-  pub variant Option { ![lang = "case::none"] None, ![lang = "case::some"] Some(T) }
+use core::option::{Option, Result};
+
+enum ParseError { NotADigit }
+
+fun find(items: &[i32], wanted: i32) -> ?usize {
+  for i in 0..items.len() {
+    if items[i] == wanted { ret Option::<usize>::Some(i); }
+  }
+  Option::<usize>::None
 }
-generic<T, E> {
-  ![lang = "type::Result"]
-  pub variant Result { ![lang = "case::ok"] Ok(T), ![lang = "case::err"] Err(E) }
+
+fun digit(c: u8) -> <u8 ! ParseError> {
+  if c < 48 || c > 57 { ret Result::<u8, ParseError>::Err(ParseError::NotADigit); }
+  Result::<u8, ParseError>::Ok(c - 48)
+}
+
+fun two_digits(a, b: u8) -> <u8 ! ParseError> {
+  Result::<u8, ParseError>::Ok(digit(a)? * 10 + digit(b)?)
 }
 ```
 
-- **Option Type (`?T`):** `Option<T>`, an optional value:
-  ```qw
-  fun find_item(id: i32) -> ?Item;
-  ```
-- **Result Type (`<T ! E>`):** `Result<T, E>`, a value or an error:
-  ```qw
-  fun read_file(path: [u8]) -> <[u8] ! io::Error>;
-  ```
+- **Making one:** the type arguments are written, `Option::<usize>::Some(i)`. In a `match` the name of the case is enough, `Some(x) => x`.
 - **Implicit options:** an `if` without `else` that has a value, and a loop left both with and without a value, are `?T`; the value is wrapped as `Some`, the missing one is `None`. A named parameter of type `?T` takes a `T` the same way.
 - **Operators** (on any variant whose cases are bound to the `case::` keys):
   - **`?` (Try / Propagate):** if the value is the absent case (`case::none` / `case::err`), returns the same-keyed case of the function's return type (`E005b` if it has none, or if their values differ); otherwise it is the present value.
@@ -578,14 +682,21 @@ generic<T, E> {
 Explicit type conversions are performed via the `as` operator:
 
 ```qw
+trait Drawable { fun draw(&self) -> i32; }
+
+struct Circle { radius: i32; }
+
+impl Circle: Drawable { fun draw(&self) -> i32 { self.radius } }
+
 let small: i16 = 500;
-let wide: i64 = small as i64;         // Scalar integer extension
+let wide: i64 = small as i64;                    // between numbers
 
-let raw_ptr: ^u8 = alloc(...) as ^u8; // Pointer type reinterpretation
+let circle = Circle { radius: 10 };
+let shape: &dyn Drawable = circle.& as &dyn Drawable; // to a trait object
+let n = shape.draw();
 
-// Interface upcasting (constructs a Fat Pointer):
-let circle = Circle { radius: 10.0 };
-let drawable: &Drawable = circle.& as &Drawable;
+let addr: usize = unsafe { circle.& as usize };  // of pointers
+let bytes: ^u8 = unsafe { circle.& as ^u8 };
 ```
 
 A cast between numbers never fails. An integer keeps the low bits of its value; a negative one, also of an `enum`, is sign-extended to a wider type. A float becomes an integer by dropping its fraction; on the CPU a value past the end of the integer type gives that end, and NaN gives 0.
@@ -600,9 +711,4 @@ Pointer and reference casts (all require `unsafe`):
 | `^T` | `^U` | Any pointee types. |
 | integer | `^T` | Integer to address. |
 
-```qw
-let addr: usize = unsafe { player.& as usize };
-let bytes: ^u8 = unsafe { player.& as ^u8 };
-```
-
-Interface casting verifies at compile time that the source structure implements all required methods and properties of the destination interface, constructing the proper VMT pointer in the emitted MIR.
+`x.& as &dyn Trait` is checked when compiling: the type has to implement the trait (`E0016`). It needs no `unsafe`. See [Dynamic dispatch](#dynamic-dispatch-dyn-trait).

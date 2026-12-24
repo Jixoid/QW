@@ -6,10 +6,10 @@ This document describes the high-level architecture, pipeline phases, crate orga
 
 ## 1. Overview & Architectural Philosophy
 
-The QW compiler is designed around four foundational principles:
+The QW compiler follows four principles:
 
-1. **Strictly Decoupled Phases:** Each compilation stage (AST, HIR, MIR, target codegen) has a distinct Intermediate Representation (IR) and isolated lowering pass.
-2. **Compact Arena-Allocated Graph:** AST, HIR, and MIR nodes are stored in contiguous arena memory buffers, indexed by strongly typed, lightweight 32-bit IDs (`ItemId`, `TypeId`, `ExprId`, `SymbId`).
+1. **Strictly Decoupled Phases:** Each compilation stage (AST, HIR, MIR, LIR, target codegen) has a distinct Intermediate Representation (IR) and isolated lowering pass.
+2. **Compact Arena-Allocated Graph:** AST, HIR, and LIR nodes are stored in contiguous arena memory buffers, indexed by strongly typed, lightweight 32-bit IDs (`ItemId`, `TypeId`, `ExprId`, `SymbId`).
 3. **Interned String Representation:** All identifiers and textual symbols are mapped to 32-bit `Sid` values in `StrInterner` for fast hashing and comparison.
 4. **Multi-Backend Code Generation:** Targets native machine code via LLVM (`qwc_cgen_llvm`), GPU shaders via SPIR-V (`qwc_cgen_spirv`) and HLSL SM 6.6 (`qwc_cgen_hlsl`), and hardware synthesis via CIRCT/MLIR (`qwc_cgen_circt`), all implementing `qwc_cgen::ICGen`.
 
@@ -37,12 +37,17 @@ The QW compiler is designed around four foundational principles:
                (Symbol Resolution)   |      (.qwu / qwc_unit + qwc_serial)
                           |          |
                           v          v
-                       [ Phase 3: MIR Generation ]
-                        (qwc_mir_gen, qwc_mir)
-                     (CFG, Layout, VMT Generation)
+                       [ Phase 3: MIR & Borrows ]
+                  (qwc_mir_gen, qwc_mir, qwc_borrow)
+                      (Moves, Borrows, Drops)
                                      |
                                      v
-                      [ Phase 4: Code Generation ]
+                       [ Phase 4: LIR Generation ]
+                        (qwc_lir_gen, qwc_lir)
+                   (SSA CFG, Layout, Method Tables)
+                                     |
+                                     v
+                      [ Phase 5: Code Generation ]
                  (LLVM / SPIR-V / HLSL SM 6.6 / CIRCT)
                                      |
              +---------------+-------+-------+---------------+
@@ -56,7 +61,7 @@ The QW compiler is designed around four foundational principles:
 
 ## 2. Multi-Pass Compilation Pipeline
 
-`qwc_cli` (`qw`) is the package manager and driver: it reads `qw.conf` (`qwc_config`), resolves dependencies (`qwc_deps`), and invokes the sibling `qw-compiler` (`qwc_compiler`), `qw-fmt` (`qwc_fmt`) and `qw-lsp` (`qwc_lsp`) binaries. Inside `qwc_compiler::compile`, each crate goes through four successive passes:
+`qwc_cli` (`qw`) is the package manager and driver: it reads `qw.conf` (`qwc_config`), resolves dependencies (`qwc_deps`), and invokes the sibling `qw-compiler` (`qwc_compiler`), `qw-fmt` (`qwc_fmt`) and `qw-lsp` (`qwc_lsp`) binaries. Inside `qwc_compiler::compile`, each crate goes through five passes:
 
 ### Pass 1: Lexing, Parsing & Scope Resolution
 
@@ -64,13 +69,14 @@ The QW compiler is designed around four foundational principles:
 - **Parser (`qwc_parse`):** Uses recursive descent and Pratt parsing for expressions with operator precedence. Builds the `ast::Krate` tree inside the AST arena.
 - **Module Loader:** Recursively resolves `mod <name>;` declarations into matching `<name>.qw` or `<name>/mod.qw` files on disk.
 - **Core Library:** Before the crate itself, the compiler builds the `core` library from `libs/core/src/lib.qw` (`qwc_intrinsic::CoreKrate`). The primitive types, the operator, comparison and conversion traits and `Ordering` are declared there with `![lang]`, as are `size_of`, `align_of` and the syscalls. Items bound to `trait::` keys are lowered first, since the impls are collected before anything else. When the crate is linked (LLVM targets), `core`'s functions with bodies are lowered to their own object, `<outdir>/core/out.o`, and linked with `--gc-sections`.
+- **Tests (`qwc_compiler/src/harness.rs`):** for `qw test`, `Harness` adds an entry function to the AST that calls the `![test]` function whose number is in `QW_TEST`. In other builds these functions are left out like those of a `![cfg]` that does not hold.
 - **Scope Collector (`qwc_resolve`):** Traverses the AST to establish lexical scopes, registers declared symbols, resolves imports (`use crate::...`, `use super::...`), and produces a `ScopeMap` and list of `impl` blocks.
 
 ### Pass 2: High-Level Intermediate Representation (HIR) & Type Checking
 
 - **HIR Lowering (`qwc_hir_gen`):** Converts the AST into the typed `hir::Krate`, including monomorphization (`specialize.rs`) and compile-time constant evaluation (`qwc_comptime`).
 - **Type Checking:** Validates function signatures, enforces type compatibility on expressions (including union-find + zonking for literal inference), resolves method calls, and checks trait compliance for `impl` blocks.
-- **Type Casting (`as`):** Validates scalar conversions and interface upcasting.
+- **Type Casting (`as`):** Checks conversions between numbers, of pointers, and to `&dyn Trait`.
 - **Trait queries (`bounds.rs`):** `Bounds::implements` answers whether a type implements a trait, from the impls of the crate, its `derive`s and its dependencies, generic ones included, and from the `reqs` of a type parameter. Super-trait checks, `&dyn` casts, `reqs` and `Copy` all ask it. In a generic body a method of a requirement is an `ExprKind::TraitMethod`; specialization replaces it with the method of the impl. Later stages look impls up by exact type, so `Bounds::materialize` pushes an `Impl` item for each generic instance that has a `Drop` or `Copy` impl or is cast to `&dyn`.
 - **Default methods (`item_p/default_p.rs`):** the default bodies of a trait are functions of a hidden generic over `Self: Trait` and the parameters of the trait's block, `ItemTrait::defaults`. An impl that leaves one out gets an instance as its own method, in any crate. Instances of a function whose body is not lowered yet wait in `CacheMap::open_fn_insts` until it is.
 - **Method tables:** `hir::DynMethod::all` gives the methods of `dyn Trait` in the order of their slots: the trait's own, then those of each trait it requires. Type checking and `qwc_lir_gen` both use it. A table is made only for a type and trait that a cast needs.
@@ -78,32 +84,40 @@ The QW compiler is designed around four foundational principles:
 - **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`. The header has the name of the crate and the name and hash of each unit it was compiled against, so units load in the right order whatever numbers the crates had, and one built against another version of a dependency is refused.
 - **Uses of names (`ScopeMap::keep_uses`):** for the language server, resolving a name also records its span and what it refers to. The compiler does not turn this on.
 
-### Pass 3: Low-Level Intermediate Representation (LIR) & Layout
+### Pass 3: Moves, Borrows & Drops (MIR)
 
-- **LIR Lowering (`qwc_lir_gen`):** Translates high-level language constructs into a linear, control-flow graph (CFG) representation with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`).
-- **Control Flow Linearization:** Transforms `if/else`, `match`, `while`, `for`, and `loop` into basic block jumps and conditional branch terminators.
+- **MIR Lowering (`qwc_mir_gen`):** Turns each function body into basic blocks of statements over places (`mir::Place`: a local with its fields, elements and dereferences). It makes no decisions about types; HIR has made them.
+- **Moves (`qwc_borrow/src/move_check.rs`):** Finds uses of moved values and `![linear]` values that are not consumed, and writes out where each value is dropped, with a flag for what is moved on some paths only.
+- **Borrows (`qwc_borrow/src/loan_check.rs`):** Finds conflicts between references that are in use, and references that outlive their value.
+- What is wrong with a generic template is reported once, not again for each instance.
+- `qw check` and the language server stop here.
+
+### Pass 4: Low-Level Intermediate Representation (LIR) & Layout
+
+- **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Shader targets lower from HIR, as their values are never dropped.
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
-- **VMT Construction:** Generates Virtual Method Tables for types that implement interfaces, allocating negative metadata slots and positive method pointer tables.
-- **Fat Pointer Generation:** Lowers dynamic interface casts (`struct as Iface`) into `{ data_ptr, vmt_ptr }` fat pointer tuples.
+- **Method Tables:** Makes the table of a type and trait where a cast to `&dyn Trait` needs it (see [`abi-vmt.md`](abi-vmt.md)).
+- **Other crates:** A function of another crate is an `Import` symbol that the linker resolves, and an instance that several crates may have is `Shared`. Targets without a linker (`DialectOption::NO_LINKER`) get a private copy of its body instead: `SymbLow::low` changes to the HIR of the other crate and lowers the function from there.
 
-### Pass 4: Code Generation & Linking
+### Pass 5: Code Generation & Linking
 
-- **LLVM Backend (`qwc_cgen_llvm`):** Lowers LIR into LLVM IR via `inkwell`, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump target`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` compiles, links, and executes the resulting native binary.
+- **LLVM Backend (`qwc_cgen_llvm`):** Lowers LIR into LLVM IR via `inkwell`, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump target`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` starts the program.
 - **SPIR-V Backend (`qwc_cgen_spirv`):** Emits SPIR-V shader modules (`out.spv`) for Vulkan targets (`spirv*-unknown-vulkan`).
-- **HLSL Backend (`qwc_cgen_hlsl`):** Emits HLSL Shader Model 6.6 source (`out.hlsl`) for DirectX targets (`hlsl-unknown-directx`).
-- **CIRCT Backend (`qwc_cgen_circt`):** Emits MLIR/CIRCT output (`out.mlir`) for hardware targets (`circt-unknown-mlir`).
+- **HLSL Backend (`qwc_cgen_hlsl`):** Emits HLSL Shader Model 6.6 source (`out.hlsl`) for DirectX targets (`hlsl-unknown-directx`); for `dxil-unknown-directx`, DXC compiles it to `out.dxil`.
+- **CIRCT Backend (`qwc_cgen_circt`):** Emits MLIR/CIRCT output (`out.mlir`) for hardware targets (`circt`). It has no function calls, so each function has to stand alone.
 
 ---
 
 ## 3. Workspace Crates Map
 
-The repository is organized as a Cargo workspace with the root `qw` re-export crate (`src/lib.rs`) and 31 crates under `crates/`:
+The repository is organized as a Cargo workspace with the root `qw` re-export crate (`src/lib.rs`) and the crates under `crates/`:
 
 | Crate | Directory | Purpose |
 | :--- | :--- | :--- |
 | **`qw`** (Root) | `src/` | Re-exports the compiler and tooling crates as a single library crate. |
 | **`qwc_arena`** | `crates/qwc_arena` | Arena allocation infrastructure, file management (`File`, `Files`), and contiguous ID-indexed storage. |
 | **`qwc_ast`** | `crates/qwc_ast` | Abstract Syntax Tree node definitions (`Item`, `Type`, `Expr`, `Patt`, `Field`, `Visibility`, `Attribute`). |
+| **`qwc_borrow`** | `crates/qwc_borrow` | Move and borrow checking on the MIR, and drop elaboration. |
 | **`qwc_cgen`** | `crates/qwc_cgen` | Abstract backend interface trait (`ICGen`). |
 | **`qwc_cgen_circt`** | `crates/qwc_cgen_circt` | CIRCT/MLIR hardware code generation backend. |
 | **`qwc_cgen_hlsl`** | `crates/qwc_cgen_hlsl` | HLSL Shader Model 6.6 (DirectX) code generation backend. |
@@ -116,8 +130,8 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_deps`** | `crates/qwc_deps` | Dependency resolver (`default`, `path`, `wspace`, `git`) and `DefaultDep` (`core`, `sys`, `std`) lookup. |
 | **`qwc_diagnostic`** | `crates/qwc_diagnostic` | Compiler diagnostics, span tracking, error codes (`CodedMsg`), and formatted snippet rendering. |
 | **`qwc_ds`** | `crates/qwc_ds` | Data structure loader and parser for `qw.conf` and structured metadata. |
-| **`qwc_dump`** | `crates/qwc_dump` | Pretty printers and textual dumpers for AST, Scope, HIR, and LIR representations. |
-| **`qwc_explain`** | `crates/qwc_explain` | Diagnostic error code explanation database backing `qw explain`. |
+| **`qwc_dump`** | `crates/qwc_dump` | Pretty printers and textual dumpers for AST, Scope, HIR, MIR, and LIR representations. |
+| **`qwc_explain`** | `crates/qwc_explain` | The texts and examples of the error codes (`codes.md`) that `qw explain` shows. |
 | **`qwc_hir`** | `crates/qwc_hir` | High-level Intermediate Representation structures and types. |
 | **`qwc_hir_gen`** | `crates/qwc_hir_gen` | AST-to-HIR lowering, semantic analysis, type inference, and generic specialization. |
 | **`qwc_intrinsic`** | `crates/qwc_intrinsic` | `CoreKrate` builder and `![lang]` intrinsic item registrations. |
@@ -126,7 +140,9 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_lsp`** | `crates/qwc_lsp` | `qw-lsp` Language Server Protocol implementation. |
 | **`qwc_mangling`** | `crates/qwc_mangling` | ABI name mangling engine for symbols, method implementations, and VMTs. |
 | **`qwc_lir`** | `crates/qwc_lir` | Low-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |
-| **`qwc_lir_gen`** | `crates/qwc_lir_gen` | HIR-to-LIR lowering pass, VMT/niche layout, and control-flow graph builder. |
+| **`qwc_mir`** | `crates/qwc_mir` | Mid-level Intermediate Representation: function bodies as basic blocks over places. |
+| **`qwc_mir_gen`** | `crates/qwc_mir_gen` | HIR-to-MIR lowering, and what a type needs when dropped or copied (`TypeInfo`). |
+| **`qwc_lir_gen`** | `crates/qwc_lir_gen` | MIR-to-LIR lowering pass, method tables, layout and niches, and control-flow graph builder. |
 | **`qwc_parse`** | `crates/qwc_parse` | Recursive descent and Pratt parser constructing AST nodes from tokens. |
 | **`qwc_resolve`** | `crates/qwc_resolve` | Lexical scope resolution, module import binding, and symbol export mapping. |
 | **`qwc_self_test`** | `crates/qwc_self_test` | Workspace CI gate runner (`cargo self-test`). |
@@ -159,7 +175,7 @@ To maximize cache locality and eliminate pointer-chasing overhead:
 
 The compiler features a modern diagnostic engine in `qwc_diagnostic`:
 
-- **Structured Diagnostic Codes:** Errors and warnings are cataloged as reusable `CodedMsg` constants with documentation (`qwc_explain`).
+- **Structured Diagnostic Codes:** Errors and warnings are cataloged as reusable `CodedMsg` constants in `msg.rs`. Each code has a section with a text and an example in `qwc_explain/src/codes.md`; a test (`cargo test -p qwc_cli --test docs`) fails if one is missing or its example gives another error.
 - **Source Underlining:** Emits compiler messages with terminal color highlighting, multi-line span indicators (`^~~~`), and context notes.
 - **Suggestions with Levenshtein Distance:** When an unresolved identifier is encountered in `qwc_resolve`, the diagnostic engine uses Damerau-Levenshtein distance against active scope symbols to provide "Did you mean?" suggestions.
 - **Crash Protection (`ICE`):** Internal Compiler Error handling catches panics and formats actionable bug report templates for compiler developers.

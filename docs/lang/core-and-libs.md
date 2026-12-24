@@ -32,7 +32,7 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 - **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), indexing by a `Range<usize>`, `==` where `T` has it, `IntoIterator` for `&[T]` and `&uniq [T]`, plus `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
 - **`char`:** `c as u32` (or any integer) gives its number and `b as char` the character of a `u8`; a wider number may be none.
 - **Integers:** `abs` (signed only), `min`, `max`, and `clamp`. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
-- **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees` (`to_radians`/`to_degrees` are not declared on GPU targets).
+- **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees`.
 - **Raw Pointers (`^T`, `^mut T`):** Support `==`, `!=`, `<`, `<=`, `>`, `>=` via `PartialEq`/`PartialOrd` (not on GPU targets).
 - **Safety & Literals:** `ptr`, `mut_ptr`, and `from_raw` require an `unsafe` block. On a literal (e.g. `(-5).abs()`, `3.min(x)`), the method of the literal's final inferred type is used.
 
@@ -46,6 +46,8 @@ Not available on GPU targets or CIRCT.
 - **`core::ptr::NonNull<T>`** holds a `^mut T` other than null: `new(ptr) -> ?NonNull<T>`, `from_ref` and `as_ptr`. `?NonNull<T>` is one pointer.
 - **`core::ptr::Volatile<T>`** is a device register, with `read(&self) -> T` and `write(&self, val)`, for structs laid over registers. They need no `volatile` block:
   ```qw
+  use core::ptr::Volatile;
+
   struct UartRegs { data: Volatile<u32>; status: Volatile<u32>; }
   ```
 - **`core::sync::atomic::Atomic<T>`** is shared between threads through `&Atomic<T>`. `T` is an 8- to 64-bit integer, `bool` or a raw pointer (`E008d`).
@@ -81,7 +83,7 @@ Both functions accept any type, including user-defined structs and specialized g
 ## 5. Vectors, Matrices & GPU Functions (`core::gpu`)
 
 - **Vectors & Matrices:** `vec2..4` and `mat2..4` (see [Type System](type-system.md) §5) provide arithmetic operators (a scalar beside a vector is splatted), `_assign` forms, `splat`, `dot`, `cross`, `length`, `normalize`, `distance`, `reflect`, matrix operations (`mul_vec`, `vec_mul`, `mul`, `transpose`), component-wise float helpers (`abs`, `sqrt`, `min`, `max`, `clamp`, and `floor`/`ceil`/`sin`/`cos` on GPU targets), and bitcast helpers (`to_bits`, `bits_to_float`).
-- **Shader Stage Functions (GPU targets: SPIR-V & HLSL):** Built-ins `vertex_id`, `instance_id`, `frag_coord`, `front_facing`, `global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`, `subgroup_size`, `subgroup_invocation_id`, `discard`, `barrier`, `storage_barrier`, and `elect`; atomic methods on `u32`/`i32`; subgroup methods; and derivatives (`fwidth`, `dpdx`, `dpdy`) on `f32` and `vecN<f32>`. See [Type System](type-system.md) §5 for entry points.
+- **Shader Stage Functions (GPU targets: SPIR-V & HLSL):** Built-ins `vertex_id`, `instance_id`, `frag_coord`, `front_facing`, `global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`, `subgroup_size`, `subgroup_invocation_id`, `discard`, `barrier`, `storage_barrier`, and `subgroup_elect`; atomic methods on `u32`/`i32`; subgroup methods; and derivatives (`fwidth`, `dpdx`, `dpdy`) on `f32` and `vecN<f32>`. See [Type System](type-system.md) §5 for entry points.
 
 ---
 
@@ -90,17 +92,11 @@ Both functions accept any type, including user-defined structs and specialized g
 Direct system call intrinsics (`syscall0` through `syscall6`, not available on the CIRCT target):
 
 ```qw
-pub fun syscall0(nr: usize) -> isize;
-pub fun syscall1(nr: usize, a1: usize) -> isize;
-// ... up to
-pub fun syscall6(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize) -> isize;
+fun getpid() -> isize { core::syscall0(39) }              // x86-64 Linux
+fun close(fd: usize) -> isize { core::syscall1(3, fd) }
 ```
 
-Each function issues the system call `nr` with `N` word-sized arguments and returns the raw kernel result (negative values are error codes on Linux):
-```qw
-let pid = core::syscall0(SysCall::NR_getpid as usize);
-core::syscall1(SysCall::NR_exit as usize, 42 as usize);
-```
+`core::syscallN(nr, a1, .., aN)` issues the system call `nr` with `N` arguments, all of them `usize`, and gives what the kernel returns as an `isize` (on Linux a negative value is an error code). `sys` has the calls that programs usually need.
 
 ---
 
@@ -113,7 +109,10 @@ Add `std: "default"` to `deps` in `qw.conf`. The programs in `crates/qwc_cli/tes
 ```qw
 use std::fmt::{fixed, format, hex};
 use std::io::*;
+use std::string::String;
 
+let x = 3;
+let y = 0.125;
 println("hello");
 println(("x = ", x, ", y = ", fixed(y, 2)));   // the parts, one after the other
 let s: String = format(("0x", hex(255, 4)));   // 0x00ff
@@ -123,6 +122,10 @@ let s: String = format(("0x", hex(255, 4)));   // 0x00ff
 - **Floats** are shown with the fewest digits that read back as the same value (`0.1`, `3.0`, `1e17`); `fixed(x, places)` gives a fixed number after the point.
 - **Your own types** implement `Display`, for `&self` or, if they are `Copy`, for `self`:
   ```qw
+  use std::fmt::*;
+
+  struct Point { x: i32; y: i32; }
+
   impl Point: Display(&self, &uniq dyn Out) {
     fun fmt(&self, out: &uniq dyn Out) -> bool { (self.x, ", ", self.y).fmt(out) }
   }
