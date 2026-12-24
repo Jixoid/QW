@@ -2,7 +2,7 @@
 
 Welcome to the official documentation for the **QW Programming Language** and its modular compiler toolchain.
 
-QW is a modern, minimalist systems programming language designed for predictable execution, high performance, and explicit memory and type semantics. Its reference compiler is written in Rust as part of the QAOS ecosystem, using a custom arena-allocated multi-pass architecture with multi-target backends (LLVM, SPIR-V, HLSL SM 6.6, and CIRCT/MLIR).
+QW is a modern, minimalist systems programming language designed for predictable execution, high performance, and explicit memory and type semantics. Its reference compiler is written in Rust as part of the QAOS ecosystem, using a custom arena-allocated multi-pass architecture with multi-target backends (LLVM, SPIR-V, HLSL SM 6.6 / DXIL, and CIRCT/MLIR).
 
 ---
 
@@ -18,7 +18,7 @@ The documentation is organized into two tracks:
 | [**Syntax & Grammar (`lang/syntax.md`)**](lang/syntax.md) | Complete Parsing Expression Grammar (PEG), lexical rules, declarations, types, statements, expressions, precedence tables, and attributes. |
 | [**Type System (`lang/type-system.md`)**](lang/type-system.md) | Primitive types, compound types (`struct`, `trait`, `enum`, `flags`, `variant`), references, ownership and borrowing, slices, arrays, vectors, generics, and casting rules. |
 | [**Core Library & Built-ins (`lang/core-and-libs.md`)**](lang/core-and-libs.md) | `core::*` types, traits, primitive methods, `size_of` / `align_of`, GPU shader helpers, `syscall0..6`, and bundled libraries under `libs/`. |
-| [**CLI & Configuration (`lang/cli-and-config.md`)**](lang/cli-and-config.md) | The `qw` command-line tool (`init`, `build`, `run`, `check`, `test`, `fmt`), inspection flags (`--timings`, `--usages`, `--dump`), and `qw.conf` package configuration. |
+| [**CLI & Configuration (`lang/cli-and-config.md`)**](lang/cli-and-config.md) | The `qw` command-line tool (`init`, `build`, `run`, `check`, `test`, `clean`, `compile`, `explain`, `fmt`, `lsp`), inspection flags (`--timings`, `--usages`, `--dump`), and `qw.conf` package configuration. |
 
 ### For Compiler Contributors ([`internals/`](internals/README.md))
 
