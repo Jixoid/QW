@@ -42,6 +42,12 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 	for (idx, sym) in cre.symbols().enumerate() {
 		let sym_id = SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb));
 		let name = cre.sym_str(sym.name).to_string();
+		if matches!(
+			(sym.kind, sym.stat),
+			(SymbolKind::Variable { .. }, mir::SymbolStat::Import)
+		) {
+			return Err(format!("HLSL: external variable `{name}` is not supported"));
+		}
 		match sym.kind {
 			SymbolKind::Variable {
 				value,
@@ -118,6 +124,12 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 	let SymbolKind::Function { entry, blocks: _ } = sym.kind else {
 		return Ok(());
 	};
+	if matches!(sym.stat, mir::SymbolStat::Import) {
+		return Err(format!(
+			"HLSL: external function `{}` is not supported (every function needs a body)",
+			cre.sym_str(sym.name)
+		));
+	}
 	let TypeKind::Fun { args, ret } = cre.get(sym.ety).kind else {
 		return Err("HLSL: function symbol must have function type".to_string());
 	};

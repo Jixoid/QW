@@ -64,6 +64,7 @@ pub fn get_dialect(triple: Triple) -> DialectOption {
 
 		Triple(SpirV32 | SpirV64 | HLSL | DXIL, ..) => {
 			DialectOption::SPECIFIED_ADDRESS_SPACES
+				| DialectOption::NO_LINKER
 				| DialectOption::DENY_RECURSIVE_TYPES
 				| DialectOption::DENY_RECURSIVE_CALLS
 				| DialectOption::DENY_DYNAMIC_DISPATCH
@@ -71,7 +72,8 @@ pub fn get_dialect(triple: Triple) -> DialectOption {
 		}
 
 		Triple(CIRCT, ..) => {
-			DialectOption::DENY_RECURSIVE_TYPES
+			DialectOption::NO_LINKER
+				| DialectOption::DENY_RECURSIVE_TYPES
 				| DialectOption::DENY_RECURSIVE_CALLS
 				| DialectOption::DENY_DYNAMIC_DISPATCH
 				| DialectOption::DENY_FN_POINTERS
@@ -463,6 +465,9 @@ bitflags! {
 
 		/// Prevents floating-point types and operations (`f16`, `f32`, `f64`, `f128`).
 		const DENY_FLOAT = 1 << 9;
+
+		/// The output of a crate is complete by itself: it holds a copy of what it uses of other crates.
+		const NO_LINKER = 1 << 10;
 	}
 }
 

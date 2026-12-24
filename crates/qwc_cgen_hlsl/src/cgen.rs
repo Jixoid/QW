@@ -94,11 +94,12 @@ impl ICodeGen for GenHlsl {
 			.as_deref()
 			.is_some_and(|t| t.to_ascii_lowercase().starts_with("dxil"));
 
-		let binary = if wants_dxil {
-			let ep = mir
-				.entries()
-				.first()
-				.ok_or("DXIL: module has no shader entry point")?;
+		let dxil_path = outdir.join("out.dxil");
+		if dxil_path.exists() {
+			fs::remove_file(&dxil_path).map_err(|err| format!("io: {err}"))?;
+		}
+		// A library has no entry point: its HLSL and unit are all there is.
+		let binary = if wants_dxil && let Some(ep) = mir.entries().first() {
 			let profile = match ep.stage {
 				mir::ShaderStage::Vertex if m.needs_sm_6_8 => "vs_6_8",
 				mir::ShaderStage::Vertex => "vs_6_6",
@@ -106,7 +107,6 @@ impl ICodeGen for GenHlsl {
 				mir::ShaderStage::Compute => "cs_6_6",
 			};
 			let entry_name = mir.sym_str(mir.get(ep.fun).name);
-			let dxil_path = outdir.join("out.dxil");
 			let out = Command::new("dxc")
 				.args([
 					"-T",

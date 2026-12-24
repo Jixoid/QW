@@ -22,7 +22,10 @@ use crate::{SymbLow, ty_interner::TypeInterner};
 
 
 pub struct Ctx<'ast, 'hir, 'mir, 'a> {
+	/// The crate of the body that is lowered.
 	pub src: &'hir hir::Krate,
+	/// The crate that is compiled.
+	pub home: &'hir hir::Krate,
 	pub deps: &'hir hir::Deps,
 	pub mir: Option<&'hir qwc_mir::Krate>,
 	pub sin: &'ast StrInterner,
@@ -39,6 +42,8 @@ impl<'ast, 'hir, 'mir, 'a> Ctx<'ast, 'hir, 'mir, 'a> {
 	pub fn get_krate(&self, cid: hir::CID) -> &hir::Krate {
 		if cid == self.src.cid() {
 			self.src
+		} else if cid == self.home.cid() {
+			self.home
 		} else {
 			self.deps.get(cid)
 		}
@@ -139,6 +144,7 @@ impl<'ast, 'hir, 'a> LGen {
 			simd_bits: 128,
 			simd_tier: None,
 			src,
+			home: src,
 			deps,
 			mir: hmir,
 			sin,

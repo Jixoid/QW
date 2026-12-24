@@ -89,19 +89,7 @@ impl HlslTypes {
 				}
 			}
 			TypeKind::Array(elem, len) => {
-				let ety = self.ty_name(cre, elem)?;
-				let count = len.max(1);
-				let key = (ety.clone(), count);
-				if let Some(existing) = self.array_by_key.get(&key) {
-					existing.clone()
-				} else {
-					let id = self.next_array;
-					self.next_array += 1;
-					let aname = format!("_qw_a{id}");
-					let _ = writeln!(self.decls, "struct {aname} {{\n\t{ety} d[{count}];\n}};\n");
-					self.array_by_key.insert(key, aname.clone());
-					aname
-				}
+				self.array_name(cre, elem, len)?
 			}
 			TypeKind::Image(desc) => {
 				let texel = self.ty_name(cre, desc.texel)?;
@@ -133,6 +121,21 @@ impl HlslTypes {
 		};
 
 		self.names.insert(ty, name.clone());
+		Ok(name)
+	}
+
+	/// The struct that holds `len` values of the type `elem`.
+	pub fn array_name(&mut self, cre: &mir::Krate, elem: TypeId, len: u64) -> Result<String, String> {
+		let ety = self.ty_name(cre, elem)?;
+		let count = len.max(1);
+		let key = (ety.clone(), count);
+		if let Some(existing) = self.array_by_key.get(&key) {
+			return Ok(existing.clone());
+		}
+		let name = format!("_qw_a{}", self.next_array);
+		self.next_array += 1;
+		let _ = writeln!(self.decls, "struct {name} {{\n\t{ety} d[{count}];\n}};\n");
+		self.array_by_key.insert(key, name.clone());
 		Ok(name)
 	}
 

@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use std::fmt::Write;
+use std::{collections::hash_map::Entry, fmt::Write};
 use qwc_lir::{
 	self as mir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind,
 	Value,
@@ -76,6 +76,8 @@ pub struct ModCtx<'a> {
 	pub uses_push_const: bool,
 	pub push_const_size: u64,
 	pub resource_decls: String,
+	/// The names of the constants in braces, by type and value.
+	pub consts: FxHashMap<(String, String), String>,
 	pub helper_protos: String,
 	pub helper_decls: String,
 	pub entry_decls: String,
@@ -94,11 +96,34 @@ impl<'a> ModCtx<'a> {
 			uses_push_const: false,
 			push_const_size: 0,
 			resource_decls: String::new(),
+			consts: FxHashMap::default(),
 			helper_protos: String::new(),
 			helper_decls: String::new(),
 			entry_decls: String::new(),
 			needs_sm_6_8: false,
 		}
+	}
+
+	/// A constant where any expression may stand; HLSL has braces only in initializers.
+	fn const_expr(&mut self, c: mir::Const) -> Result<String, String> {
+		let init = emit_const(self, c)?;
+		if !init.starts_with('{') {
+			return Ok(init);
+		}
+		let ty = match c {
+			mir::Const::Array { kind, rng } => self.types.array_name(self.cre, kind, rng.count() as u64)?,
+			mir::Const::Struct { kind, .. } => self.types.ty_name(self.cre, kind)?,
+			_ => unreachable!(),
+		};
+		let next = format!("_c{}", self.consts.len());
+		Ok(match self.consts.entry((ty, init)) {
+			Entry::Occupied(at) => at.get().clone(),
+			Entry::Vacant(at) => {
+				let (ty, init) = at.key();
+				let _ = writeln!(self.resource_decls, "static const {ty} {next} = {init};");
+				at.insert(next).clone()
+			}
+		})
 	}
 }
 
@@ -157,7 +182,7 @@ impl FunCtx {
 				.get(&sym)
 				.map(|(n, ..)| n.clone())
 				.ok_or_else(|| format!("HLSL: undefined global {sym:?}")),
-			Value::Const(c) => emit_const(m, c),
+			Value::Const(c) => m.const_expr(c),
 		}
 	}
 

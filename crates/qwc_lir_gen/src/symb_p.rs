@@ -17,6 +17,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ItemAttr};
 use qwc_lir::{self as mir, PushOkApi};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
+use qwc_target::DialectOption;
 
 use crate::{BlokLow, Ctx, TypeLow, FunBuilder, expr_p::ExprLow};
 
@@ -60,6 +61,16 @@ impl SymbLow {
 
 		if id.cid() != ctx.src.cid() {
 			let it = ctx.get(id);
+			if ctx.dialect.contains(DialectOption::NO_LINKER)
+				&& matches!(
+					it.kind,
+					hir::ItemKind::Function { expr: Some(_), .. } | hir::ItemKind::Variable { .. }
+				) {
+				let src = std::mem::replace(&mut ctx.src, ctx.deps.get(id.cid()));
+				let symb = Self::low(ctx, sum, id);
+				ctx.src = src;
+				return symb;
+			}
 			let symb = match it.kind {
 				hir::ItemKind::Function { kind, .. } => {
 					let sym = ctx.get_symbol(id).unwrap().to_string();
@@ -198,6 +209,7 @@ impl SymbLow {
 
 
 		let stat = match convert_vis(it) {
+			_ if ctx.src.cid() != ctx.home.cid() => mir::SymbolStat::Private,
 			mir::SymbolStat::Private => mir::SymbolStat::Private,
 			_ => mir::SymbolStat::Export,
 		};
@@ -290,7 +302,7 @@ impl SymbLow {
 				unreachable!()
 			};
 
-		let stat = if active_tier.is_some() {
+		let stat = if active_tier.is_some() || ctx.src.cid() != ctx.home.cid() {
 			mir::SymbolStat::Private
 		} else if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
 			mir::SymbolStat::Export
@@ -312,7 +324,7 @@ impl SymbLow {
 		if it.attr.contains(ItemAttr::SimdDispatch)
 			&& shader.is_none()
 			&& !ctx.dialect.intersects(
-				qwc_target::DialectOption::DENY_STACK | qwc_target::DialectOption::SPECIFIED_ADDRESS_SPACES,
+				DialectOption::DENY_STACK | DialectOption::SPECIFIED_ADDRESS_SPACES,
 			) {
 			let saved_bits = ctx.simd_bits;
 			let tiers = [

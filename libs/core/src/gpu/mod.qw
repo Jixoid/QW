@@ -672,7 +672,6 @@ impl vec2<f32> {
 	pub fun from_bits(v: vec2<u32>) -> vec2<f32>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat2<f32> {
 	pub fun identity() -> mat2<f32> {
 		mat2::<f32> { c0: vec2::<f32> { x: 1.0, y: 0.0 }, c1: vec2::<f32> { x: 0.0, y: 1.0 } }
@@ -694,7 +693,6 @@ impl vec3<f32> {
 	pub fun from_bits(v: vec3<u32>) -> vec3<f32>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat3<f32> {
 	pub fun identity() -> mat3<f32> {
 		mat3::<f32> {
@@ -728,7 +726,6 @@ impl vec4<f32> {
 	pub fun from_bits(v: vec4<u32>) -> vec4<f32>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat4<f32> {
 	pub fun identity() -> mat4<f32> {
 		mat4::<f32> {
@@ -763,7 +760,6 @@ impl vec2<f64> {
 	pub fun from_bits(v: vec2<u64>) -> vec2<f64>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat2<f64> {
 	pub fun identity() -> mat2<f64> {
 		mat2::<f64> { c0: vec2::<f64> { x: 1.0, y: 0.0 }, c1: vec2::<f64> { x: 0.0, y: 1.0 } }
@@ -785,7 +781,6 @@ impl vec3<f64> {
 	pub fun from_bits(v: vec3<u64>) -> vec3<f64>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat3<f64> {
 	pub fun identity() -> mat3<f64> {
 		mat3::<f64> {
@@ -819,7 +814,6 @@ impl vec4<f64> {
 	pub fun from_bits(v: vec4<u64>) -> vec4<f64>;
 }
 
-![cfg(not(arch = "gpu"))]
 impl mat4<f64> {
 	pub fun identity() -> mat4<f64> {
 		mat4::<f64> {

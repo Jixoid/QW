@@ -243,3 +243,78 @@ generic<T> { pub fun show(v: T) -> i32 { let b = Boxed::<T> { v: v }; (b.& as &d
 	);
 	pkg.run("app");
 }
+
+
+const LIGHTS: &str = "use core::gpu::*;
+pub let SCALE: f32 = 0.5;
+fun scaled(x: f32) -> f32 { x * SCALE }
+pub fun half(x: f32) -> f32 { scaled(x) }
+pub fun turn(c: vec4) -> vec4 { mat4::<f32>::identity() * c }
+pub struct Light { pub power: f32; }
+impl Light {
+	pub fun at(self, x: f32) -> f32 { self.power * half(x).to_radians() }
+	pub fun flux(&self) -> f32 { scaled(self.power) }
+}
+pub fun weight(i: u32) -> f32 {
+	let table = [0.25, 0.5, 0.125];
+	table[i as usize]
+}
+generic<T> { pub fun second(x: T, y: f32) -> f32 { scaled(y) } }
+";
+const SCENE: &str = "pub fun lit(x: f32) -> f32 { lights::half(x) + lights::SCALE }\n";
+const SHADER: &str = "use core::gpu::*;
+![fragment]
+pub fun fs(![loc = 0] uv: vec2) -> ![loc = 0] vec4 {
+	let light = lights::Light { power: uv.y };
+	let a = light.&.flux() + light.at(uv.x) + lights::second(1, uv.x) + scene::lit(uv.x) + lights::weight(uv.x as u32);
+	lights::turn(vec4::new(a, lights::SCALE, a, 1.0))
+}
+";
+
+fn found(tool: &str) -> bool {
+	let found = Command::new(tool).arg("--version").output().is_ok();
+	assert!(found || std::env::var_os("CI").is_none(), "{tool} is required on CI");
+	found
+}
+
+/// Shaders are not linked, so a module holds what it uses of other packages.
+#[test]
+fn shaders_use_other_packages() {
+	let pkg = Packages::new(
+		"shaders",
+		&[
+			("lights", &[], LIGHTS),
+			("scene", &["lights"], SCENE),
+			("app", &["lights", "scene"], SHADER),
+		],
+	);
+	let build = |target: &str| {
+		let (ok, text) = pkg.qw("app", &["build", "--target", target]);
+		assert!(ok, "{target}\n{text}");
+		pkg.dir.join("app/build").join(target).join("debug")
+	};
+
+	let spv = build("spirv64-unknown-vulkan").join("out.spv");
+	if found("spirv-val") {
+		let out = Command::new("spirv-val").arg(&spv).output().unwrap();
+		assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+	}
+
+	let hlsl = fs::read_to_string(build("hlsl-unknown-directx").join("out.hlsl")).unwrap();
+	assert!(hlsl.contains("lights5SCALE = 0.5;"), "{hlsl}");
+	if found("dxc") {
+		assert!(build("dxil-unknown-directx").join("out.dxil").exists());
+	}
+}
+
+#[test]
+fn a_package_for_hardware() {
+	let pkg = Packages::new(
+		"hardware",
+		&[("top", &[], "pub fun top(x: i32) -> i32 { x + 1 }\n")],
+	);
+	let (ok, text) = pkg.qw("top", &["build", "--target", "circt"]);
+	assert!(ok, "{text}");
+	let mlir = fs::read_to_string(pkg.dir.join("top/build/circt/debug/out.mlir")).unwrap();
+	assert!(mlir.contains("comb.add"), "{mlir}");
+}

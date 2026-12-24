@@ -819,6 +819,7 @@ mod tests {
 		let mut sum = Summary::new();
 		let mut ctx = Ctx {
 			src: &hcre,
+			home: &hcre,
 			deps: &deps,
 			mir: None,
 			sin: &sin,
