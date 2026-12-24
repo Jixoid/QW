@@ -14053,3 +14053,40 @@ fun ten(x: i32) -> i32 { x * 10 }
 "#;
 	assert_eq!(env.run_with_lib(lib, app), 42);
 }
+
+/// An error in the declaration of one member is not an error of each use of the others.
+#[test]
+fn e2e_one_broken_member_is_one_error() {
+	let env = QwTestEnv::new("e2e_one_broken_member");
+	let out = env.check(
+		r#"
+![derive(Copy, Missing)]
+enum Clip { Stand, Turn }
+
+struct Shot {
+	pub a: i32 = 1;
+	pub b: Missing = 2;
+	pub c: Clip = Clip::Stand;
+}
+
+struct Film { n: i32; }
+
+impl Film {
+	fun broken(&self) -> Missing { 1 }
+	fun walk(&self) -> i32 { self.n }
+	fun go(&self) -> i32 { self.broken(); self.walk() }
+}
+
+fun main() -> i32 { let shot = Shot { a: 2 }; Film { n: shot.a }.go() }
+"#,
+	);
+	let text = format!(
+		"{}{}",
+		String::from_utf8_lossy(&out.stdout),
+		String::from_utf8_lossy(&out.stderr)
+	);
+	assert!(text.contains("Missing"), "{text}");
+	for wrong in ["missing fields", "has no field or method"] {
+		assert!(!text.contains(wrong), "{text}");
+	}
+}

@@ -22,6 +22,23 @@ use crate::{
 };
 
 
+/// The words and functions of HLSL. An entry point with such a name would hide what the other code calls.
+const HLSL_NAMES: &str = " abort abs acos all any asdouble asfloat asin asint asm asuint atan atan2 bool break buffer \
+	case cbuffer ceil centroid clamp class clip compile const continue cos cosh countbits cross ddx ddy default \
+	degrees determinant discard distance do dot double else enum exp exp2 export extern f16tof32 f32tof16 faceforward \
+	false firstbithigh firstbitlow float floor fma fmod for frac frexp fwidth globallycoherent groupshared half if \
+	in inline inout int interface isfinite isinf isnan ldexp length lerp line lineadj linear lit log log10 log2 mad \
+	matrix max min modf msad4 mul namespace new noise nointerpolation noperspective normalize operator out packoffset \
+	pass point pow precise printf private protected public radians rcp reflect refract register return reversebits \
+	round row_major sample sampler saturate shared sign sin sincos sinh sizeof smoothstep snorm sqrt static step \
+	string struct switch tan tanh tbuffer technique template texture this throw transpose triangle triangleadj true \
+	trunc try typedef typename uint uniform union unorm unsigned using vector virtual void volatile while ";
+
+fn entry_ident(name: &str) -> String {
+	let taken = HLSL_NAMES.split_whitespace().any(|word| word == name);
+	format!("{name}{}", if taken { "_" } else { "" })
+}
+
 fn sanitize_ident(s: &str) -> String {
 	s.chars()
 		.map(|c| {
@@ -76,7 +93,7 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 			SymbolKind::Function { .. } => {
 				let is_entry = cre.entries().iter().any(|ep| ep.fun == sym_id);
 				let hname = if is_entry {
-					name
+					entry_ident(&name)
 				} else {
 					format!("_fn{idx}_{}", sanitize_ident(&name))
 				};

@@ -135,6 +135,8 @@ pub struct CacheMap {
 	pub(crate) open_insts: Vec<crate::OpenInst>,
 	/// The functions whose body is being lowered or not lowered yet, and their instances.
 	pub(crate) open_fns: FxHashSet<hir::ItemId>,
+	/// The names of members whose declaration has an error: that they are missing is no second one.
+	pub(crate) broken_members: FxHashSet<Sid>,
 	pub(crate) open_fn_insts: Vec<crate::OpenFn>,
 	/// The default methods of the traits whose body is not lowered yet.
 	pub(crate) default_bodies: Vec<crate::DefaultBody>,
@@ -794,6 +796,7 @@ impl<'ast, 'imod> HGen {
 			open_types: FxHashMap::default(),
 			open_insts: vec![],
 			open_fns: FxHashSet::default(),
+			broken_members: FxHashSet::default(),
 			open_fn_insts: vec![],
 			default_bodies: vec![],
 			fn_depth: 0,

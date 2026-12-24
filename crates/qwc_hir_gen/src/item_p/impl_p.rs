@@ -84,6 +84,7 @@ pub fn low_impl(
 	let mut prep_methods = vec![];
 	let mut method_ids = vec![];
 	let mut type_ids = vec![];
+	let mut failed = false;
 
 	{
 		let ctx = ctx!(lscp, impl_path -> ctx);
@@ -96,7 +97,11 @@ pub fn low_impl(
 					ctx.cmap.self_ty.push(type_ty);
 					let res = ItemLow::prep_fun_field(ctx, sum, fid, fit, kind, blok);
 					ctx.cmap.self_ty.pop();
-					let (method_item, hir_kind, loc, fctx) = res?;
+					let Success((method_item, hir_kind, loc, fctx)) = res else {
+						failed = true;
+						ctx.cmap.broken_members.insert(fit.name.unwrap().sid());
+						continue;
+					};
 					let unsized_self = matches!(
 						ctx.get(type_ty).kind,
 						hir::TypeKind::Slice(_) | hir::TypeKind::Str | hir::TypeKind::DynTrait(..)
@@ -151,6 +156,13 @@ pub fn low_impl(
 				),
 			}
 		}
+	}
+
+	// Without all of its methods it is no impl of the trait.
+	if failed && trait_ty.is_some() {
+		let names = method_ids.iter().map(|(name, ..)| name.sid());
+		ctx.cmap.broken_members.extend(names);
+		return Status::Fail;
 	}
 
 	let mut omitted = vec![];
@@ -257,7 +269,6 @@ pub fn low_impl(
 	// Phase 2: Lower method bodies
 	{
 		let ctx = ctx!(lscp, impl_path -> ctx);
-		let mut failed = false;
 		for (fit, expr, method_item, hir_kind, loc, fctx) in prep_methods {
 			ctx.cmap.self_ty.push(type_ty);
 			let res = ItemLow::finish_fun_field(ctx, sum, fit, expr, method_item, hir_kind, loc, fctx);

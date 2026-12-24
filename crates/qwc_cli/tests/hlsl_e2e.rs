@@ -441,6 +441,28 @@ fn hlsl_jumps_to_outer_loops() {
 }
 
 
+/// `floor` is a function of HLSL, and the other entry point calls it.
+#[test]
+fn dxil_of_entry_points_named_like_hlsl() {
+	if !has_dxc() {
+		return;
+	}
+	let env = HlslTestEnv::new("dxil_hlsl_names");
+	let files = env.compile_dxil(
+		r#"
+use core::gpu::*;
+
+![fragment]
+pub fun floor(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { vec4::splat(uv.x.floor()) }
+
+![fragment]
+pub fun wall(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { vec4::splat(uv.y.floor()) }
+"#,
+	);
+	let entries: Vec<&str> = files.iter().map(|(entry, _)| entry.as_str()).collect();
+	assert_eq!(entries, ["floor", "wall"]);
+}
+
 #[test]
 fn dxil_for_each_entry_point() {
 	if !has_dxc() {

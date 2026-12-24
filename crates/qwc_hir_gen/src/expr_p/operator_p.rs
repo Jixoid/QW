@@ -1967,6 +1967,7 @@ pub fn low_field_create(
 			let mut emsg = String::new();
 			let (off, len, fid) = brace_span.to();
 
+			let mut broken = false;
 			for sid in missing_keys {
 				let name = (PropAccessor::Default, Ident::new(off, len, fid, sid));
 				if Privacy::sees_field(ctx, kind, keys[&sid].0)
@@ -1974,6 +1975,8 @@ pub fn low_field_create(
 				{
 					gived_keys.insert(sid, (brace_span, val?));
 					defaults.push(sid);
+				} else if PropLow::is_broken(ctx, PropAccessor::Default, sid) {
+					broken = true;
 				} else {
 					emsg += &format!("`{}` ", ctx.sin.str(sid));
 				}
@@ -1988,6 +1991,9 @@ pub fn low_field_create(
 						Label::new_pos(brace_span)
 					)
 				)
+			}
+			if broken {
+				return Status::Fail;
 			}
 		}
 	};
@@ -2188,6 +2194,9 @@ fn low_member_chain(
 		{
 			current_id = place;
 			continue;
+		}
+		if ctx.cmap.broken_members.contains(&ident.sid()) {
+			return Status::Fail;
 		}
 		ret_err!(
 			sum,

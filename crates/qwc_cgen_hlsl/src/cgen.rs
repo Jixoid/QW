@@ -136,12 +136,13 @@ impl ICodeGen for GenHlsl {
 				let jobs: Vec<_> = (mir.entries().iter())
 					.map(|ep| {
 						let name = mir.sym_str(mir.get(ep.fun).name);
+						let entry = m.fn_names[&ep.fun].as_str();
 						let stage = ep.stage;
 						let needs_sm_6_8 = m.needs_sm_6_8;
 						let hlsl_path = &hlsl_path;
 						let dxil_path = outdir.join(format!("out.{name}.dxil"));
 						scope
-							.spawn(move || Self::compile_dxil(name, stage, needs_sm_6_8, hlsl_path, &dxil_path))
+							.spawn(move || Self::compile_dxil(entry, stage, needs_sm_6_8, hlsl_path, &dxil_path))
 					})
 					.collect();
 				(jobs.into_iter()).try_for_each(|job| {

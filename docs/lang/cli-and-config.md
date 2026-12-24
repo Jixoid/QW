@@ -79,7 +79,7 @@ Each package of the dependency graph is compiled once, after the packages it dep
 
 #### Packages for the GPU
 
-`qw build --target spirv64-unknown-vulkan` writes the shader module `out.spv`, `hlsl-unknown-directx` the source `out.hlsl`, and `dxil-unknown-directx` also has DXC compile each entry point to `out.<name>.dxil`; `-o` takes the DXIL of a shader with one entry point. Nothing is linked: the module of a package holds a copy of each function and constant it uses from other packages, so shaders can share libraries like any other code.
+`qw build --target spirv64-unknown-vulkan` writes the shader module `out.spv`, `hlsl-unknown-directx` the source `out.hlsl`, and `dxil-unknown-directx` also has DXC compile each entry point to `out.<name>.dxil`; an entry point named like a word or function of HLSL, such as `floor`, is `floor_` in the source; `-o` takes the DXIL of a shader with one entry point. Nothing is linked: the module of a package holds a copy of each function and constant it uses from other packages, so shaders can share libraries like any other code.
 
 Packages that depend on each other, and two packages with the same name, are errors.
 

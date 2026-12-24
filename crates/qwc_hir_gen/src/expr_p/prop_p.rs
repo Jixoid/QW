@@ -89,6 +89,11 @@ impl PropLow {
 		}))
 	}
 
+	/// Whether the declaration of the accessor `acc` of `name` has an error.
+	pub fn is_broken(ctx: &Ctx, acc: PropAccessor, name: qwc_string_interner::Sid) -> bool {
+		(acc.find(ctx.sin, name)).is_some_and(|sid| ctx.cmap.broken_members.contains(&sid))
+	}
+
 	/// Whether `id` is the value of a constant of a type.
 	pub fn is_constant(ctx: &Ctx, id: hir::ExprId) -> bool {
 		let hir::ExprKind::Call { callee, .. } = ctx.cre.get(id).kind else {

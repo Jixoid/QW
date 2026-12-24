@@ -116,7 +116,8 @@ impl ItemLow {
 			}
 
 			lang_p::LangBind::bind(ctx, sum, ctx.src.get_attached(id), item)?;
-			derive_p::Derive::apply(ctx, sum, ctx.src.get_attached(id), item)?;
+			// The type is there, even if one of its traits is not.
+			let _ = derive_p::Derive::apply(ctx, sum, ctx.src.get_attached(id), item);
 		}
 
 		Status::Success(it)
