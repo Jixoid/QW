@@ -828,7 +828,11 @@ impl Infer {
 			}
 		}
 
-		if let Some(&method) = GenericImpl::find(ctx, sum, target_ty, sid, None)?.first() {
+		let method = match GenericImpl::find(ctx, sum, target_ty, sid, None)?.first() {
+			Some(&method) => Some(method),
+			None => GenericImpl::find_open(ctx, sum, target_unraw_ty, sid),
+		};
+		if let Some(method) = method {
 			let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
 				unreachable!()
 			};

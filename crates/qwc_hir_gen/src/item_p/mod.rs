@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::{Label, Message, Status, StatusApi, Summary, msg::*, ret_err};
-use qwc_ast::{self as ast, Attribute};
+use qwc_ast::{self as ast, Attribute, PropAccessor};
 use qwc_hir::{self as hir, ItemAttr, PushOkApi};
 
 use crate::{Ctx, ExprLow, HiddenSpace, Specialization, TypeLow, ctx, FunCtx, expr_p::Coerce};
@@ -595,7 +595,13 @@ impl ItemLow {
 			name,
 		});
 
-		let (vis, attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+		let (vis, mut attr) = read_attrs(ctx, sum, it.vis, ctx.src.get_attached(id))?;
+		if matches!(
+			PropAccessor::of(ctx.sin.str(name)),
+			Some(PropAccessor::Const | PropAccessor::Default)
+		) {
+			attr |= ItemAttr::Constant;
+		}
 
 		HiddenSpace::begin(ctx, attr);
 		let hir_kind = TypeLow::low(ctx!(path path -> ctx), sum, kind);

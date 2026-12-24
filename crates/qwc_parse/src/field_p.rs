@@ -9,10 +9,11 @@
 
 
 use qwc_ast::{
-	Field, FieldId, FieldKind, IdentSave, PropAccessor, PushOkApi, Rng, Type, TypeKind, Visibility,
+	Expr, ExprKind, Field, FieldId, FieldKind, IdentSave, PropAccessor, PushOkApi, Rng, Type, TypeId,
+	TypeKind, Visibility,
 };
 use qwc_diagnostic::{
-	Label, Message,
+	Label, Message, Span,
 	Status::{self, Success},
 	msg::*,
 	ret_err,
@@ -26,18 +27,7 @@ pub struct FieldParser;
 
 impl FieldParser {
 	// Public
-	pub fn read_field(ctx: &mut Ctx, defvis: &mut Visibility) -> Status<FieldId> {
-		let (vis, attr) = MetaParser::read_start(ctx, defvis)?;
-		let id = Self::sub_field(ctx, vis)?;
-
-		if let Some(a) = attr {
-			ctx.cre.attach(id, a);
-		}
-
-		Success(id)
-	}
-
-	/// A field, or the accessors of a property.
+	/// A field with the function that gives its default, or the accessors of a property.
 	pub fn read_fields(ctx: &mut Ctx, defvis: &mut Visibility, ctn: &mut Vec<FieldId>) -> Status<()> {
 		let (vis, attr) = MetaParser::read_start(ctx, defvis)?;
 		let first = ctn.len();
@@ -45,11 +35,15 @@ impl FieldParser {
 		if ctx.lex.peek(ctx.sum)?.kind() == WK::Prop {
 			Self::sub_prop(ctx, vis, ctn)?;
 		} else {
-			ctn.push(Self::sub_field(ctx, vis)?);
+			let field = Self::sub_field(ctx, vis)?;
+			ctn.push(field);
+			ctn.extend(Self::sub_default(ctx, field)?);
 		}
 
 		if let Some(a) = attr {
-			for &id in &ctn[first..] {
+			let is_field = matches!(ctx.cre.get(ctn[first]).kind, FieldKind::MemberVar { .. });
+			let last = if is_field { first + 1 } else { ctn.len() };
+			for &id in &ctn[first..last] {
 				ctx.cre.attach(id, a.clone());
 			}
 		}
@@ -65,6 +59,7 @@ impl FieldParser {
 			(WK::Type, _) => Self::sub_type(ctx, vis)?,
 			(WK::Fun, _) => Self::sub_fun(ctx, vis)?,
 			(WK::Impl, _) => Self::sub_impl(ctx, vis)?,
+			(WK::Let, _) => Self::sub_const(ctx, vis)?,
 
 			(_, c) => ret_err!(ctx.sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(c))),
 		};
@@ -166,7 +161,7 @@ impl FieldParser {
 				TypeParser::read_fun_args(ctx!(cre, sin, far, lex, sum, side))?;
 			let (values, ret, msg) = match acc {
 				PropAccessor::Get => (0, Some(kind), GETTER_TAKES_ONLY_SELF),
-				PropAccessor::Set => (1, None, SETTER_TAKES_SELF_AND_ONE_VALUE),
+				_ => (1, None, SETTER_TAKES_SELF_AND_ONE_VALUE),
 			};
 			if self_kind.is_none() || args.count() != values || named != 0 {
 				ret_err!(
@@ -212,6 +207,76 @@ impl FieldParser {
 		Success(())
 	}
 
+	/// `let NAME: T = value;`, a function that gives the value.
+	fn sub_const(ctx: &mut Ctx, vis: Visibility) -> Status<FieldId> {
+		let start = ctx.lex.get(ctx.sum)?;
+		let name = ctx.lex.get(ctx.sum)?.ident(ctx.sum, ctx.sin, ctx.far)?;
+		ctx.lex.get(ctx.sum)?.expect_kind(ctx.sum, WK::Colon)?;
+		let ret = TypeParser::read_type(ctx)?;
+		let kind = Self::sub_value(ctx, start.into(), ret)?;
+		Field {
+			pos: ctx.lex.pos_extend(start),
+			vis,
+			name: Some(name.with_sid(PropAccessor::Const.intern(ctx.sin, name.sid()))),
+			kind,
+		}
+		.push_ok(ctx.cre)
+	}
+
+	/// `= value;` after a field `x: T`, a function that gives the value.
+	fn sub_default(ctx: &mut Ctx, field: FieldId) -> Status<Option<FieldId>> {
+		let it = *ctx.cre.get(field);
+		let FieldKind::MemberVar { kind: ret } = it.kind else {
+			return Success(None);
+		};
+		let name = it.name.unwrap();
+		if ctx.lex.peek(ctx.sum)?.kind() == WK::Semicolon {
+			ctx.lex.bump(ctx.sum)?;
+			return Success(None);
+		}
+		let kind = Self::sub_value(ctx, it.pos, ret)?;
+		let field = Field {
+			pos: ctx.lex.pos_extend(it.pos),
+			vis: Visibility::Public,
+			name: Some(name.with_sid(PropAccessor::Default.intern(ctx.sin, name.sid()))),
+			kind,
+		};
+		Success(Some(field.push(ctx.cre)))
+	}
+
+	/// `= value;` or `;`, as a function that gives a `ret`.
+	fn sub_value(ctx: &mut Ctx, start: Span, ret: TypeId) -> Status<FieldKind> {
+		let kind = Type {
+			pos: ctx.lex.pos_extend(start),
+			kind: TypeKind::Fun {
+				self_kind: None,
+				args: Rng::empty(),
+				ret: Some(ret),
+				attr: 0,
+				named: 0,
+			},
+		}
+		.push(ctx.cre);
+
+		let word = ctx.lex.get(ctx.sum)?;
+		let blok = match word.kind() {
+			WK::Eq => {
+				let value = ExprParser::read_expr(ctx)?;
+				let kind = ExprKind::Block {
+					label: None,
+					rng: Rng::empty(),
+					expr: Some(value),
+				};
+				let pos = ctx.cre.get(value).pos;
+				ctx.lex.get(ctx.sum)?.expect_kind(ctx.sum, WK::Semicolon)?;
+				Some(Expr { pos, kind }.push(ctx.cre))
+			}
+			WK::Semicolon => None,
+			_ => word.panic_kind2(ctx.sum, WK::Eq, WK::Semicolon)?,
+		};
+		Success(FieldKind::Fun { kind, blok })
+	}
+
 	fn sub_member(ctx: &mut Ctx, vis: Visibility) -> Status<FieldId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.peek(sum)?;
@@ -220,8 +285,6 @@ impl FieldParser {
 		lex.get(sum)?.expect_kind(sum, WK::Colon)?;
 
 		let kind = TypeParser::read_type(ctx!(cre, sin, far, lex, sum, side))?;
-
-		lex.get(sum)?.expect_kind(sum, WK::Semicolon)?;
 
 
 		// Post

@@ -68,6 +68,52 @@ impl GenericImpl {
 		Success(found)
 	}
 
+	/// The method `sid` of an impl for the template `ty` whose arguments are still open, where the
+	/// impl stands in another `generic` than the type.
+	pub fn find_open(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		sid: Sid,
+	) -> Option<hir::ItemId> {
+		let is_open = |ctx: &Ctx, pat: hir::TypeId| {
+			let of = ctx.spec_of_type(pat).map(|spec| spec.origin);
+			of == Some(hir::SpecOrigin::Type(ty)) && Self::generic_in(ctx, pat).is_some()
+		};
+		let local: Vec<_> = ctx
+			.type_impls
+			.iter()
+			.filter(|&(&pat, _)| is_open(ctx, pat))
+			.flat_map(|(_, methods)| methods.methods.get(&sid).cloned().unwrap_or_default())
+			.collect();
+		let mut impls = vec![];
+		for item in local {
+			if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item) {
+				impls.push(impl_id);
+			}
+		}
+		impls.extend(
+			ctx
+				.imods
+				.iter()
+				.flat_map(|&cid| ctx.ideps.get(cid).impl_items()),
+		);
+		impls.into_iter().find_map(|impl_id| {
+			let hir::ItemKind::Impl {
+				type_ty, methods, ..
+			} = ctx.get(impl_id).kind
+			else {
+				return None;
+			};
+			if !is_open(ctx, type_ty) {
+				return None;
+			}
+			ctx
+				.extra_get(methods)
+				.find(|&m| ctx.get(m).name == Some(sid))
+		})
+	}
+
 	fn is_of(ctx: &Ctx, impl_id: hir::ItemId, of_trait: Option<hir::DefPathId>) -> bool {
 		let Some(of_trait) = of_trait else {
 			return true;

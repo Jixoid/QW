@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_ast::{self as ast, Ident};
+use qwc_ast::{self as ast, Ident, PropAccessor};
 use qwc_diagnostic::{
 	Label, Message, Span,
 	Status::{self, Success},
@@ -20,6 +20,7 @@ use qwc_hir::{self as hir, ExprCategory, PushOkApi, TypeAttr};
 use qwc_resolve::{self as resolve, Resolver};
 use qwc_string_interner::Sid;
 
+use super::prop_p::PropLow;
 use crate::{ExprLow, FunCtx, ItemLow, TypeLow, ctx, Ctx, infer_p::Infer, GenericImpl};
 
 
@@ -249,8 +250,21 @@ fn low_member(
 	low_assoc(ctx, sum, ty, name, it.pos)
 }
 
-/// `ty::name`: a function of the type or a value it lists.
+/// `ty::name`: a function or a constant of the type, or a value it lists.
 pub fn low_assoc(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	ty: hir::TypeId,
+	name: Ident,
+	pos: Span,
+) -> Status<hir::ExprId> {
+	match PropLow::constant(ctx, sum, ty, (PropAccessor::Const, name), pos) {
+		Some(value) => value,
+		None => low_callee(ctx, sum, ty, name, pos),
+	}
+}
+
+pub fn low_callee(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	ty: hir::TypeId,

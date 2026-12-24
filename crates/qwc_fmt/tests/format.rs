@@ -315,3 +315,11 @@ fn patterns_and_conditions() {
 		"fun f() {\n\tmatch o {\n\t\tSome(1..=3) | None => { a(); },\n\t\tSome(n) if n > 4 && let Some(k) = m => k,\n\t\t_ => {},\n\t}\n}\n",
 	);
 }
+
+#[test]
+fn values_of_types_and_fields() {
+	becomes(
+		"struct S{a:i32=1;let K:S=S{a:2};} trait T{let X:i32;let Y:i32=S{a:3}.a;}\nimpl S:T{let X:i32=if true{1}else{2};}",
+		"struct S { a: i32 = 1; let K: S = S { a: 2 }; }\ntrait T { let X: i32; let Y: i32 = S { a: 3 }.a; }\nimpl S: T { let X: i32 = if true { 1 } else { 2 }; }\n",
+	);
+}

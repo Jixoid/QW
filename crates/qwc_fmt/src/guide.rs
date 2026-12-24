@@ -272,15 +272,22 @@ impl Walk<'_> {
 	}
 
 	fn body(&mut self, blok: ast::ExprId) {
+		// The value of a constant has none.
 		let at = self.block_brace(blok);
-		self.brace(at, Brace::Body);
+		if at.is_some() {
+			self.brace(at, Brace::Body);
+		}
 	}
 
 	/// The `{` of a block, after its label.
 	fn block_brace(&self, blok: ast::ExprId) -> Option<usize> {
-		self
-			.src
-			.find(self.start(self.cre.get(blok).pos)?, WK::BraceL)
+		self.brace_at(self.cre.get(blok).pos)
+	}
+
+	fn brace_at(&self, blok: Span) -> Option<usize> {
+		let start = self.start(blok)?;
+		(self.src.is(start, WK::BraceL) || self.src.is(start, WK::Backtick))
+			.then(|| self.src.find(start, WK::BraceL))?
 	}
 
 	fn ty(&mut self, ty: &ast::Type) {
@@ -491,10 +498,7 @@ impl Walk<'_> {
 			ExprKind::Block {
 				rng, expr: last, ..
 			} => {
-				let Some(at) = self
-					.src
-					.find(self.start(expr.pos).unwrap_or(usize::MAX), WK::BraceL)
-				else {
+				let Some(at) = self.brace_at(expr.pos) else {
 					return;
 				};
 				self.this.braces.entry(at).or_insert(Brace::Code);

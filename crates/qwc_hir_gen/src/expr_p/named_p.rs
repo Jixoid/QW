@@ -19,7 +19,7 @@ use qwc_hir::{self as hir};
 use qwc_ast::{self as ast, Ident};
 
 use super::variant_p::VariantLow;
-use crate::{ClosureLow, GenericImpl, Ctx, ExprLow, FunCtx, Want, expr_p::Coerce};
+use crate::{ClosureLow, GenericImpl, Ctx, ExprLow, FunCtx, Specialization, Want, expr_p::Coerce};
 
 
 /// The arguments of a call, positional first, then `name: value`.
@@ -36,6 +36,7 @@ impl NamedArgs {
 		sum: &mut Summary,
 		callee: hir::ExprId,
 		args: ast::ExprRng,
+		want: Option<hir::TypeId>,
 	) -> Status<Self> {
 		let mut out: Vec<(Option<Ident>, hir::ExprId)> = Vec::with_capacity(args.count() as usize);
 		let (generic, target) = match ctx.cre.get(callee).kind {
@@ -45,6 +46,11 @@ impl NamedArgs {
 		let fn_ty = Self::fn_ty(ctx, target);
 		let takes_self = Self::takes_self(ctx, target);
 		let params = Self::params(ctx, fn_ty).map_or(vec![], |(params, _)| params);
+		// What is expected of the call can fix the type arguments before the values are read.
+		let toward = generic.zip(want).and_then(|(of, want)| {
+			let ret = ctx.sign_of(fn_ty)?.1;
+			Specialization::args_toward(ctx, sum, of, ret, want)
+		});
 		let mut closures = vec![];
 		for id in ctx.src.extra_get(args) {
 			let it = ctx.src.get(id);
@@ -67,9 +73,12 @@ impl NamedArgs {
 				Some(name) => params.iter().find(|(param, _)| *param == name.sid()),
 				None => (out.len().checked_sub(takes_self as usize)).and_then(|at| params.get(at)),
 			};
-			let want = param
-				.map(|&(_, ty)| ty)
-				.filter(|&ty| !generic.is_some_and(|of| GenericImpl::names(ctx, ty, of)));
+			let want = param.map(|&(_, ty)| ty);
+			let want = match (generic, &toward) {
+				(Some(of), Some(args)) => want.map(|ty| Specialization::spec_type(ctx, sum, of, args, ty)),
+				(Some(of), None) => want.filter(|&ty| !GenericImpl::names(ctx, ty, of)),
+				(None, _) => want,
+			};
 			out.push((name, ExprLow::low_as(ctx, fctx, sum, value, want)?));
 		}
 

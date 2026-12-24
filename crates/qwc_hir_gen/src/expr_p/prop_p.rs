@@ -9,7 +9,7 @@
 
 
 use qwc_diagnostic::{
-	Label, Message,
+	Label, Message, Span,
 	Status::{self, Success},
 	Summary,
 	msg::*,
@@ -19,7 +19,7 @@ use qwc_hir::{self as hir, PushOkApi};
 use qwc_ast::{self as ast, Ident, PropAccessor};
 
 use super::named_p::NamedArgs;
-use super::operator_p::call_with;
+use super::{operator_p::call_with, resolve_p};
 use crate::{Ctx, ExprLow, FunCtx, Infer};
 
 
@@ -59,6 +59,47 @@ impl PropLow {
 		call_with(ctx, sum, callee, NamedArgs::positional(vec![value]), it.pos)
 	}
 
+	/// The value of the constant `name` of `ty`, if it has one, or with `PropAccessor::Default` the
+	/// one its field `name` has by default.
+	pub fn constant(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		(acc, name): (PropAccessor, Ident),
+		pos: Span,
+	) -> Option<Status<hir::ExprId>> {
+		let sid = acc.find(ctx.sin, name.sid())?;
+		let name = name.with_sid(sid);
+		let Success(callee) = resolve_p::low_callee(ctx, &mut Summary::new(), ty, name, pos) else {
+			return None;
+		};
+		let none = NamedArgs::positional(vec![]);
+		let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind else {
+			return Some(call_with(ctx, sum, callee, none, pos));
+		};
+		// The arguments of the type are left out: the use of the value fixes them.
+		let call = call_with(ctx, sum, kind, none, pos);
+		Some(call.map(|call| {
+			let it = *ctx.cre.get(call);
+			let kind = hir::ExprKind::GenericRaw {
+				generic,
+				kind: call,
+			};
+			ctx.cre.push(hir::Expr { kind, ..it })
+		}))
+	}
+
+	/// Whether `id` is the value of a constant of a type.
+	pub fn is_constant(ctx: &Ctx, id: hir::ExprId) -> bool {
+		let hir::ExprKind::Call { callee, .. } = ctx.cre.get(id).kind else {
+			return false;
+		};
+		let hir::ExprKind::GlobalRef(item) = ctx.cre.get(callee).kind else {
+			return false;
+		};
+		ctx.get(item).attr.contains(hir::ItemAttr::Constant)
+	}
+
 	fn accessor(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -74,6 +115,7 @@ impl PropLow {
 		let (other, missing) = match acc {
 			PropAccessor::Get => (PropAccessor::Set, PROPERTY_X_HAS_NO_GETTER),
 			PropAccessor::Set => (PropAccessor::Get, PROPERTY_X_HAS_NO_SETTER),
+			_ => unreachable!("these belong to a type"),
 		};
 		let msg = match Self::lookup(ctx, this, name, other) {
 			Some(Success(_)) => missing,

@@ -124,7 +124,7 @@ VarDecl     <- ( Let / Var ) Identifier ( ':' Spacing Type )? ( '=' Spacing Expr
 ```
 - `let` introduces an immutable binding.
 - `var` introduces a mutable binding.
-- The value of a module-level binding is computed when compiling. It may use literals, operators, `as`, `if`, and other module-level `let`s, their fields and elements, in any order (`E0029` otherwise, `E0028` for a division by zero or a value that needs itself).
+- The value of a module-level binding is computed when compiling. It may use literals, operators, `as`, `if`, other module-level `let`s, constants of types, their fields and elements, in any order (`E0029` otherwise, `E0028` for a division by zero or a value that needs itself).
 - A module-level binding needs a value (`E0070`), except shader workgroup memory: `![workgroup] var tile: [u32; 64];` has a type and no value, and is shared by the invocations of a compute workgroup (`E006f` otherwise).
 
 ### Type Aliases (`using`)
@@ -158,12 +158,26 @@ area(2, 3, label: 7, scale: 2);   // named arguments in any order
 ```peg
 StructDecl    <- Struct Identifier '{' Spacing StructMember* '}' Spacing
 
-StructMember  <- ( Visibility ':' Spacing )? Attributes? Visibility? ( MemberVar / FuncDecl / InlineImpl )
-MemberVar     <- Identifier ':' Spacing Type ';' Spacing
+StructMember  <- ( Visibility ':' Spacing )? Attributes? Visibility? ( MemberVar / FuncDecl / PropDecl / ConstDecl / InlineImpl )
+MemberVar     <- Identifier ':' Spacing Type ( '=' Spacing Expression )? ';' Spacing
 InlineImpl    <- Impl ':' Spacing Type '{' Spacing ImplMember* '}' Spacing
 ```
 
-`impl: Trait { ... }` inside a struct is the same as `impl Name: Trait { ... }` beside it.
+Functions, properties and constants inside a struct are the same as in an `impl` beside it, and `impl: Trait { ... }` as `impl Name: Trait { ... }`.
+
+A field with a value, `x: T = value;`, may be left out where the struct is made (`E0013` for others). The value is made anew each time.
+
+```qw
+struct Window {
+	title: &str;
+	width: i32 = 1280;
+	height: i32 = 720;
+	parent: ?i32;
+}
+
+let main = Window { title: "Main", parent: None };
+let wide = Window { width: 1920, ..main };
+```
 
 ### Traits (`trait`)
 ```peg
@@ -194,10 +208,32 @@ A case may be bound with `![lang = "case::none"]`, `"case::some"`, `"case::ok"` 
 ### Implementations (`impl`)
 ```peg
 ImplDecl      <- Impl Type ( ':' Spacing Type )? '{' Spacing ImplMember* '}' Spacing
-ImplMember    <- Attributes? Visibility? ( FuncDecl / PropDecl / MemberType )
+ImplMember    <- Attributes? Visibility? ( FuncDecl / PropDecl / ConstDecl / MemberType )
+ConstDecl     <- Let Identifier ':' Spacing Type ( '=' Spacing Expression )? ';' Spacing
 ```
 
 An `impl` inside a `generic<...>` block is generic over the block's parameters, and its type is a pattern over them (`impl Box<T>`, `impl [T]`, `impl ^T: PartialOrd<^T>`). A method of a trait impl is public whether or not it is written `pub`.
+
+`let NAME: T = value;` in an `impl` or a `struct` is a constant of the type, read as `Type::NAME`. It stands for its value: each use makes the value anew, so it may be of a type that is not `Copy`, and it can call functions. In a trait the value may be left to the impls, or be a default they can replace. Where the type's arguments are left out they follow from what is expected: `let v: Pair<i32> = Pair::NONE;`.
+
+```qw
+trait Bounded { let MIN: Self; let MAX: Self; }
+
+struct Level { n: i32; }
+
+impl Level {
+	let GROUND: Self = Level { n: 0 };
+}
+
+impl Level: Bounded {
+	let MIN: Self = Level { n: -4 };
+	let MAX: Self = Level { n: 40 };
+}
+
+generic<T> reqs T: Bounded {
+	fun range() -> (T, T) { (T::MIN, T::MAX) }
+}
+```
 
 ### Properties (`prop`)
 ```peg

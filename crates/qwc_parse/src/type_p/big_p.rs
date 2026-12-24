@@ -42,28 +42,32 @@ impl TypeParser {
 					break;
 				}
 
-				let id = FieldParser::read_field(ctx!(cre, sin, far, lex, sum, side), defvis)?;
-				let it = cre.get(id);
+				let mut read = vec![];
+				let inner = ctx!(cre, sin, far, lex, sum, side);
+				FieldParser::read_fields(inner, defvis, &mut read)?;
 
-				match it.kind {
-					FieldKind::MemberVar { kind } => {
-						let thing = Thing {
-							kind: ThingKind::NamedTypeVis(it.name.unwrap(), it.vis, kind),
-							pos: it.name.unwrap().into(),
+				for id in read {
+					let it = cre.get(id);
+					match it.kind {
+						FieldKind::MemberVar { kind } => {
+							let thing = Thing {
+								kind: ThingKind::NamedTypeVis(it.name.unwrap(), it.vis, kind),
+								pos: it.name.unwrap().into(),
+							}
+							.push(cre);
+							if let Some(attrs) = cre.get_attached::<Vec<qwc_ast::Attribute>>(id).cloned() {
+								cre.attach(thing, attrs);
+							}
+							ctn.push(thing)
 						}
-						.push(cre);
-						if let Some(attrs) = cre.get_attached::<Vec<qwc_ast::Attribute>>(id).cloned() {
-							cre.attach(thing, attrs);
+
+						FieldKind::ImplIn { trait_ty, ctn } => impin.push((trait_ty, ctn, it.pos, it.vis)),
+
+						FieldKind::Fun { .. } => hideimp.push(id),
+
+						FieldKind::Type(..) => {
+							ret_err!(sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(it.pos)))
 						}
-						ctn.push(thing)
-					}
-
-					FieldKind::ImplIn { trait_ty, ctn } => impin.push((trait_ty, ctn, it.pos, it.vis)),
-
-					FieldKind::Fun { .. } => hideimp.push(id),
-
-					FieldKind::Type(..) => {
-						ret_err!(sum, Message::error(UNKNOWN_KEYWORD, Label::new_pos(it.pos)))
 					}
 				}
 			}

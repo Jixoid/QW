@@ -259,6 +259,18 @@ impl<'a> Specialization<'a> {
 		Some(args)
 	}
 
+	/// The arguments of `generic` with which `pat` is the type `want`.
+	pub fn args_toward(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		pat: hir::TypeId,
+		want: hir::TypeId,
+	) -> Option<Vec<hir::AnyId>> {
+		let binds = Self::infer_binds(ctx, sum, generic, &[], Some((pat, want)));
+		binds.into_iter().collect()
+	}
+
 	/// The arguments of `generic` that the values fix, each given with its parameter type, and
 	/// then the type of the result with the one expected of it.
 	pub fn infer_binds(

@@ -93,6 +93,8 @@ bitflags! {
 		const ReturnsHeld = 1 << 10;
 		/// A template uses it, so the instances in other crates need its symbol.
 		const Reached = 1 << 11;
+		/// Gives the value of a constant of a type, or of a field that is left out.
+		const Constant = 1 << 12;
 	}
 }
 

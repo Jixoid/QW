@@ -13568,3 +13568,88 @@ fun name(c: Color) -> i32 { match c { Red => 1, Green => 2, Blue => 3 } }
 		env.check_err(src, code);
 	}
 }
+
+
+/// `let` in an `impl`, a `struct` and a `trait`, and the values fields have by default.
+#[test]
+fn e2e_constants_of_types_and_field_defaults() {
+	let env = QwTestEnv::new("constants_of_types");
+	let src = r#"
+use core::marker::Copy;
+struct V { x: i32; y: i32; let UP: Self = V { x: 0, y: 1 }; }
+impl V: Copy {}
+impl V {
+	let ZERO: V = V { x: 0, y: 0 };
+	let TWO: V = V { x: 2, ..V::UP };
+	let NONE: ?i32 = None;
+}
+trait Zero { let ZERO: Self; let ONE: i32 = 1; }
+impl i32: Zero { let ZERO: i32 = 3; }
+impl u8: Zero { let ZERO: u8 = 7; let ONE: i32 = 5; }
+generic<T> { struct Pair { a: T; b: T; } }
+generic<T> reqs T: Zero { impl Pair<T> { let NONE: Self = Pair { a: T::ZERO, b: T::ZERO }; } }
+generic<T> reqs T: Zero { fun one(v: T) -> i32 { T::ONE } }
+let START: V = V::TWO;
+let N: i32 = i32::ZERO + 4;
+fun what(n: i32) -> i32 { match n { i32::ZERO => 1, _ => 2 } }
+
+struct Cfg { w: i32; h: i32 = 20; pub name: ?i32 = None; scale: f32 = 1.5; prop area: i32 => { self.w * self.h } }
+generic<T> reqs T: Zero { struct Box { a: T = T::ZERO; b: i32 = 5; c: T; fun sum(&self) -> i32 { self.b } } }
+struct All { a: i32 = 1; b: Cfg = Cfg { w: 4 }; }
+
+![entry] pub fun main() -> i32 {
+	let p = Pair::<u8>::NONE;
+	let q: Pair<i32> = Pair::NONE;
+	let sum = START.x + START.y + p.a as i32 + q.b + V::ZERO.x + (V::NONE else 10);
+	if sum != 3 + 7 + 3 + 10 { ret 1; }
+	if N != 7 || one(3) != 1 || one(3_u8) != 5 || what(3) != 1 || what(0) != 2 { ret 2; }
+
+	let c = Cfg { w: 2 };
+	let b = Box { c: 1 };
+	let d: Box<i32> = Box { c: 1, b: 0 };
+	let e = All {};
+	if c.:area != 40 || (c.scale * 2.0) as i32 != 3 || (c.name else 9) != 9 { ret 3; }
+	if b.a != 3 || b.sum() != 5 || d.b != 0 || e.a != 1 || e.b.w != 4 || e.b.h != 20 { ret 4; }
+	0
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 0);
+
+	for (src, code) in [
+		("struct M { a: i32; b: i32 = 1; } fun f() { let x = M { b: 2 }; }", "E0013"),
+		("struct M { b: i32 = true; } fun f() { let x = M { b: 2 }; }", "E000c"),
+		(
+			"mod m { pub struct A { pub a: i32; b: i32 = 1; } } fun f() { let x = m::A { a: 2 }; }",
+			"E0013",
+		),
+		("trait T { let X: i32; } impl i32: T {}", "E0014"),
+		("trait T { let X: i32; } impl i32: T { let X: u8 = 1; }", "E000c"),
+		("struct A { x: i32; } fun f() -> i32 { A::NOPE }", "E0012"),
+		("struct A { x: i32; let K: i32 = 5; } fun f() { A::K = 4; }", "E000a"),
+	] {
+		env.check_err(src, code);
+	}
+}
+
+/// The type arguments follow from what is expected, through calls and struct values, also of a
+/// type whose impl stands in another `generic`.
+#[test]
+fn e2e_type_arguments_through_values() {
+	let env = QwTestEnv::new("type_arguments_through_values");
+	let src = r#"
+generic<T> { struct P { a: ?T; } }
+generic<T> {
+	impl P<T> {
+		fun none() -> Self { P { a: None } }
+		fun of(v: T) -> Self { P { a: v } }
+	}
+}
+![entry] pub fun main() -> i32 {
+	let q: ?P<i32> = Some(P::none());
+	let r: <P<u8> ! i32> = Ok(P::none());
+	let s = P::of(3);
+	(s.a else 0) + ((q else P::of(1)).a else 4)
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 3 + 4);
+}

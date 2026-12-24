@@ -17,13 +17,14 @@ use qwc_diagnostic::{
 	ret_err, send_err,
 };
 use qwc_hir::{self as hir, ExprCategory, LangKey, PushOkApi};
-use qwc_ast::{self as ast, Ident};
+use qwc_ast::{self as ast, Ident, PropAccessor};
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
 use super::helper;
 use super::named_p::NamedArgs;
-use super::pattern_p::{PatLow, Place, Step};
+use super::pattern_p::{PatLow, Place, Root, Step};
+use super::prop_p::PropLow;
 use crate::{
 	GenericImpl, Ctx, ExprLow, HiddenSpace, LangOp, TypeMatch,
 	expr_p::{Coerce, const_p},
@@ -1217,7 +1218,7 @@ pub fn low_call(
 	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee, None)?;
-	let named = NamedArgs::low(ctx, fctx, sum, callee, args)?;
+	let named = NamedArgs::low(ctx, fctx, sum, callee, args, want)?;
 	if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind {
 		for id in named.exprs() {
 			err_bypass!(ctx, it.pos, id);
@@ -1766,7 +1767,11 @@ pub fn low_field_create(
 			let val = ExprLow::low_as(ctx, fctx, sum, rest, want)?;
 			let ty = ctx.resolve_infer(ctx.cre.get(val).ety);
 			let pos = ctx.src.get(rest).pos;
-			let (root, keep) = PatLow::keep(ctx, val, ty, pos);
+			// A constant can stand more than once, and so in the value of a global.
+			let (root, keep) = match PropLow::is_constant(ctx, val) {
+				true => (Root::Expr(val), None),
+				false => PatLow::keep(ctx, val, ty, pos),
+			};
 			Some((Place::of(root), keep, ty, pos))
 		}
 		None => None,
@@ -1783,6 +1788,7 @@ pub fn low_field_create(
 		)
 	};
 
+	let whole = kind;
 	let generic = match ctx.get(kind).kind {
 		hir::TypeKind::GenericRaw {
 			generic,
@@ -1828,6 +1834,9 @@ pub fn low_field_create(
 	// Gived Keys
 	let mut gived_keys = {
 		let mut gived_keys = FxHashMap::default();
+		let toward = generic
+			.zip(want)
+			.and_then(|(of, want)| Specialization::args_toward(ctx, sum, of, kind, want));
 
 		for id in ctx.src.extra_get(fields) {
 			let ast::ThingKind::NamedExpr(name, expr) = ctx.src.get(id).kind else {
@@ -1835,7 +1844,11 @@ pub fn low_field_create(
 			};
 
 			let want = keys.get(&name.sid()).map(|&(_, ty)| ty);
-			let want = want.filter(|&ty| !generic.is_some_and(|of| GenericImpl::names(ctx, ty, of)));
+			let want = match (generic, &toward) {
+				(Some(of), Some(args)) => want.map(|ty| Specialization::spec_type(ctx, sum, of, args, ty)),
+				(Some(of), None) => want.filter(|&ty| !GenericImpl::names(ctx, ty, of)),
+				(None, _) => want,
+			};
 			let expr = ExprLow::low_as(ctx, fctx, sum, expr, want)?;
 
 			if let Some(&(idx, _)) = keys.get(&name.sid()) {
@@ -1877,9 +1890,10 @@ pub fn low_field_create(
 
 
 	// Missing Keys
+	let mut defaults = vec![];
 	{
-		let missing_keys: Vec<Sid> = keys
-			.keys()
+		let missing_keys: Vec<Sid> = sort
+			.iter()
 			.filter(|&k| !gived_keys.contains_key(k))
 			.copied()
 			.collect();
@@ -1909,21 +1923,32 @@ pub fn low_field_create(
 				let val = PatLow::place(ctx, &place.with(Step::Field(idx)), *pos);
 				gived_keys.insert(sid, (*pos, val));
 			}
-		} else if !missing_keys.is_empty() {
+		} else {
 			let mut emsg = String::new();
+			let (off, len, fid) = brace_span.to();
 
 			for sid in missing_keys {
-				emsg += &format!("`{}` ", ctx.sin.str(sid));
+				let name = (PropAccessor::Default, Ident::new(off, len, fid, sid));
+				if Privacy::sees_field(ctx, kind, keys[&sid].0)
+					&& let Some(val) = PropLow::constant(ctx, sum, whole, name, brace_span)
+				{
+					gived_keys.insert(sid, (brace_span, val?));
+					defaults.push(sid);
+				} else {
+					emsg += &format!("`{}` ", ctx.sin.str(sid));
+				}
 			}
 			emsg.pop();
 
-			ret_err!(
-				sum,
-				Message::error(
-					MISSING_FIELDS_X_ININITIALIZER.args(&[&emsg]),
-					Label::new_pos(brace_span)
+			if !emsg.is_empty() {
+				ret_err!(
+					sum,
+					Message::error(
+						MISSING_FIELDS_X_ININITIALIZER.args(&[&emsg]),
+						Label::new_pos(brace_span)
+					)
 				)
-			)
+			}
 		}
 	};
 
@@ -1936,7 +1961,11 @@ pub fn low_field_create(
 
 	if let Some(generic) = generic {
 		let want = want.map(|want| (kind, want));
-		let Some(args) = Specialization::infer_args(ctx, sum, generic, &sorted, want, it.pos) else {
+		let given: Vec<_> = std::iter::zip(&sort, &sorted)
+			.filter(|(sid, _)| !defaults.contains(sid))
+			.map(|(_, &pair)| pair)
+			.collect();
+		let Some(args) = Specialization::infer_args(ctx, sum, generic, &given, want, it.pos) else {
 			ret_err!(
 				sum,
 				Message::error(
@@ -1946,8 +1975,11 @@ pub fn low_field_create(
 			);
 		};
 		kind = Specialization::spec_type(ctx, sum, generic, &args, kind);
-		for (ty, _) in &mut sorted {
+		for (ty, val) in &mut sorted {
 			*ty = Specialization::spec_type(ctx, sum, generic, &args, *ty);
+			if let hir::ExprKind::GenericRaw { kind, .. } = ctx.cre.get(*val).kind {
+				*val = Specialization::spec_expr(ctx, sum, generic, &args, kind);
+			}
 		}
 	}
 

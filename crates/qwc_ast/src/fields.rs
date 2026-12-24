@@ -62,11 +62,14 @@ pub struct Field {
 }
 
 
-/// A property is a pair of methods, named apart from every identifier.
+/// A property is a pair of methods, named apart from every identifier. A constant of a type
+/// and the value a field has by default are functions without parameters, named the same way.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum PropAccessor {
 	Get,
 	Set,
+	Const,
+	Default,
 }
 
 impl PropAccessor {
@@ -74,6 +77,19 @@ impl PropAccessor {
 		match self {
 			Self::Get => format!("get:{prop}"),
 			Self::Set => format!("set:{prop}"),
+			Self::Const => format!("let:{prop}"),
+			Self::Default => format!("default:{prop}"),
+		}
+	}
+
+	/// The accessor `method` is the name of.
+	pub fn of(method: &str) -> Option<Self> {
+		match method.split_once(':')?.0 {
+			"get" => Some(Self::Get),
+			"set" => Some(Self::Set),
+			"let" => Some(Self::Const),
+			"default" => Some(Self::Default),
+			_ => None,
 		}
 	}
 

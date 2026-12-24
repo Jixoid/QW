@@ -9,8 +9,8 @@
 
 
 use qwc_ast::{
-	DefPath, DefPathId, Ident, IdentSave, Item, ItemId, ItemKind, PushOkApi, Rng, Thing, ThingId, ThingKind,
-	Visibility,
+	DefPath, DefPathId, Expr, ExprKind, Ident, IdentSave, Item, ItemId, ItemKind, Krate, PushOkApi,
+	Rng, Thing, ThingId, ThingKind, ThingRng, Type, TypeKind, Visibility,
 };
 use qwc_diagnostic::{
 	ret_err, Label, Message, Span,
@@ -251,6 +251,34 @@ impl ItemParser {
 		.push_ok(cre)
 	}
 
+	/// What stands inside a `struct` of a `generic` is an impl for the type with its parameters.
+	fn name_args(cre: &mut Krate, id: ItemId, params: ThingRng) {
+		let ItemKind::Impl { type_ty, .. } = cre.get(id).kind else {
+			return;
+		};
+		let it = *cre.get(type_ty);
+		if !matches!(it.kind, TypeKind::Nick(_)) {
+			return;
+		}
+		let mut args = vec![];
+		for param in cre.extra_get(params).collect::<Vec<_>>() {
+			args.push(match cre.get(param).kind {
+				ThingKind::Name(name) | ThingKind::DefaultType(name, _) => {
+					let kind = TypeKind::Nick(name);
+					Type { pos: it.pos, kind }.push(cre).to_any()
+				}
+				ThingKind::NamedType(name, _) => {
+					let kind = ExprKind::Nick(name);
+					Expr { pos: it.pos, kind }.push(cre).to_any()
+				}
+				_ => unreachable!(),
+			});
+		}
+		let base = it.push(cre);
+		let args = cre.extra_any(&args);
+		cre.get_mut(type_ty).kind = TypeKind::Spec { base, args };
+	}
+
 	fn sub_generic(ctx: &mut Ctx, base: DefPathId, vis: Visibility) -> Status<ItemId> {
 		ctx!(ctx => cre, sin, far, lex, sum, side);
 		let start = lex.get(sum)?;
@@ -432,6 +460,9 @@ impl ItemParser {
 				ctn.push(id);
 			}
 
+			for &id in &side {
+				Self::name_args(cre, id, params);
+			}
 			ctn.extend(side);
 
 			cre.extra(&ctn)

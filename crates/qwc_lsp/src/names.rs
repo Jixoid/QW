@@ -440,6 +440,10 @@ impl Walk<'_> {
 			let Some(name) = it.name else {
 				continue;
 			};
+			let text = self.state.interner.str(name.sid());
+			if ast::PropAccessor::of(text) == Some(ast::PropAccessor::Default) {
+				continue;
+			}
 			let kind = match it.kind {
 				ast::FieldKind::MemberVar { .. } => DeclKind::Field,
 				ast::FieldKind::Fun { .. } => DeclKind::Method,

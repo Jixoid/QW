@@ -90,6 +90,15 @@ impl<'a> Evaluator<'a> {
 					_ => return Status::Success(id),
 				},
 
+				// A constant of a type.
+				ExprKind::Call { callee, args } if args.is_empty() => match self.function(callee) {
+					Some(body) if !globals.contains(&body.0) => {
+						globals.push(body.0);
+						body.1
+					}
+					_ => return Status::Success(id),
+				},
+
 				ExprKind::Field { target, idx } => {
 					let target = self.reduce(sum, target)?;
 					match self.element(target, idx as u128) {
@@ -119,6 +128,20 @@ impl<'a> Evaluator<'a> {
 
 				_ => return Status::Success(id),
 			};
+		}
+	}
+
+	/// The constant `callee` gives, and its value.
+	fn function(&self, callee: hir::ExprId) -> Option<(hir::ItemId, hir::ExprId)> {
+		let ExprKind::GlobalRef(item) = self.expr(callee).kind else {
+			return None;
+		};
+		let it = self.krate(item.cid()).get(item);
+		match it.kind {
+			ItemKind::Function {
+				expr: Some(expr), ..
+			} if it.attr.contains(hir::ItemAttr::Constant) => Some((item, expr)),
+			_ => None,
 		}
 	}
 
