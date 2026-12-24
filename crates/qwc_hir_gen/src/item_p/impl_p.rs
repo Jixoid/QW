@@ -442,8 +442,8 @@ fn low_impl_validate(
 			ret_err!(
 				sum,
 				Message::error(
-					METHOD_NOT_A_MEMBER_OF_IFACE.args(&[ident.str(ctx.far), &trait_name]),
-					Label::new(*pos, NOT_A_MEMBER_OF_IFACE.args(&[&trait_name]))
+					METHOD_NOT_A_MEMBER_OF_TRAIT.args(&[ident.str(ctx.far), &trait_name]),
+					Label::new(*pos, NOT_A_MEMBER_OF_TRAIT.args(&[&trait_name]))
 				)
 			);
 		}
@@ -456,8 +456,8 @@ fn low_impl_validate(
 			ret_err!(
 				sum,
 				Message::error(
-					METHOD_NOT_A_MEMBER_OF_IFACE.args(&[ident.str(ctx.far), &trait_name]),
-					Label::new(*pos, NOT_A_MEMBER_OF_IFACE.args(&[&trait_name]))
+					METHOD_NOT_A_MEMBER_OF_TRAIT.args(&[ident.str(ctx.far), &trait_name]),
+					Label::new(*pos, NOT_A_MEMBER_OF_TRAIT.args(&[&trait_name]))
 				)
 			);
 		}
@@ -486,7 +486,7 @@ fn low_impl_validate(
 			ret_err!(
 				sum,
 				Message::error(
-					NOT_ALL_IFACE_ITEMS_IMPLEMENTED.args(&[&missing_str]),
+					NOT_ALL_TRAIT_ITEMS_IMPLEMENTED.args(&[&missing_str]),
 					Label::new(impl_span, MISSING_IN_IMPLEMENTATION.args(&[&missing_str]))
 				)
 			);
@@ -507,7 +507,7 @@ fn low_impl_validate(
 			ret_err!(
 				sum,
 				Message::error(
-					NOT_ALL_IFACE_ITEMS_IMPLEMENTED.args(&[&missing_str]),
+					NOT_ALL_TRAIT_ITEMS_IMPLEMENTED.args(&[&missing_str]),
 					Label::new(impl_span, MISSING_IN_IMPLEMENTATION.args(&[&missing_str]))
 				)
 			);

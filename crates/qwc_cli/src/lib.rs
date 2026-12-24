@@ -261,9 +261,12 @@ fn main_cmd(cmd: MainCommands) {
 				dump,
 			};
 
-			if let Err(e) = run::run(info) {
-				eprintln!("{e}");
-				std::process::exit(1);
+			match run::run(info) {
+				Ok(code) => std::process::exit(code),
+				Err(e) => {
+					eprintln!("{e}");
+					std::process::exit(1);
+				}
 			}
 		}
 
@@ -299,7 +302,6 @@ fn main_cmd(cmd: MainCommands) {
 				usages,
 				dump,
 				check_only: false,
-				execute: false,
 				dolink: true,
 				test: false,
 			};
@@ -367,7 +369,6 @@ fn main_cmd(cmd: MainCommands) {
 				usages,
 				dump,
 				check_only: true,
-				execute: false,
 				dolink: false,
 				test: false,
 			};
@@ -379,7 +380,9 @@ fn main_cmd(cmd: MainCommands) {
 		}
 
 		MainCommands::Explain { code } => {
-			qwc_explain::explain(code);
+			if !qwc_explain::explain(&code) {
+				std::process::exit(1);
+			}
 		}
 
 		MainCommands::Fmt { args } => {

@@ -48,10 +48,10 @@ pub const FIELD_X_SPECIFIED_MORE_THAN_ONCE: CodedMsg =
 pub const HAS_NO_FIELD_NAMED_X: CodedMsg = CodedMsg::new(0x0012, "has no field named `{}`");
 pub const MISSING_FIELDS_X_ININITIALIZER: CodedMsg =
 	CodedMsg::new(0x0013, "missing fields {} in initializer");
-pub const NOT_ALL_IFACE_ITEMS_IMPLEMENTED: CodedMsg =
-	CodedMsg::new(0x0014, "not all iface items implemented, missing: {}");
-pub const METHOD_NOT_A_MEMBER_OF_IFACE: CodedMsg =
-	CodedMsg::new(0x0015, "method `{}` is not a member of iface `{}`");
+pub const NOT_ALL_TRAIT_ITEMS_IMPLEMENTED: CodedMsg =
+	CodedMsg::new(0x0014, "not all trait items implemented, missing: {}");
+pub const METHOD_NOT_A_MEMBER_OF_TRAIT: CodedMsg =
+	CodedMsg::new(0x0015, "method `{}` is not a member of trait `{}`");
 pub const X_NOT_IMPLEMENTED_FOR_TYPE: CodedMsg =
 	CodedMsg::new(0x0016, "the {} `{}` is not implemented for `{}`");
 pub const CANNOT_CAST_X_TO_Y: CodedMsg = CodedMsg::new(0x0017, "cannot cast `{}` to `{}`");
@@ -65,7 +65,7 @@ pub const DUPLICATE_ATTRIBUTE: CodedMsg = CodedMsg::new(0x001a, "duplicate attri
 pub const ENTRY_FUNCTION_MUST_BE_PUBLIC: CodedMsg =
 	CodedMsg::new(0x001b, "entry function must be public");
 pub const INCOMPATIBLE_METHOD: CodedMsg =
-	CodedMsg::new(0x001c, "method has an incompatible for `{}`");
+	CodedMsg::new(0x001c, "method does not have the signature of the trait");
 pub const USE_ASSOCIATED_FUNCTION_SYNTAX_INSTEAD: CodedMsg =
 	CodedMsg::new(0x001d, "use associated function syntax instead: `{}`");
 pub const UNREACHABLE_STATEMENT: CodedMsg = CodedMsg::new(0x001e, "unreachable statement");
@@ -96,7 +96,7 @@ pub const THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT: CodedMsg =
 	CodedMsg::new(0x002e, "there are no address spaces in this dialect");
 pub const THE_ADDRESS_SPACE_X_WAS_NOT_FOUND_IN_THIS_TARGET: CodedMsg = CodedMsg::new(
 	0x002f,
-	"The address space `{}` was not found in this target",
+	"the address space `{}` was not found in this target",
 );
 pub const MUTABLE_VARIABLES_NOT_ALLOWED_IN_DIALECT: CodedMsg = CodedMsg::new(
 	0x0030,
@@ -573,7 +573,7 @@ pub const YOU_SAID: FmtMsg = FmtMsg::new("you said `{}`");
 pub const EXPECTED_X: FmtMsg = FmtMsg::new("expected `{}`");
 pub const X_ARGUMENTS_ARE_MISSING: FmtMsg = FmtMsg::new("{} arguments are missing");
 pub const MISSING_IN_IMPLEMENTATION: FmtMsg = FmtMsg::new("missing {} in implementation");
-pub const NOT_A_MEMBER_OF_IFACE: FmtMsg = FmtMsg::new("not a member of iface `{}`");
+pub const NOT_A_MEMBER_OF_TRAIT: FmtMsg = FmtMsg::new("not a member of trait `{}`");
 pub const CANNOT_CAST: FmtMsg = FmtMsg::new("cannot cast");
 pub const UNEXPECTED_PARAMETER: FmtMsg = FmtMsg::new("unexpected parameter:  `{}`");
 pub const ARGUMENT_X_IS_MISSING: FmtMsg = FmtMsg::new("argument `{}` is missing");

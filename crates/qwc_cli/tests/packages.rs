@@ -68,8 +68,7 @@ impl Packages {
 	/// The packages `qw run` compiled and those it left as they were.
 	fn run(&self, name: &str) -> (Vec<String>, Vec<String>) {
 		let (ok, text) = self.qw(name, &["run", "-v"]);
-		assert!(ok, "{text}");
-		assert!(text.contains("Exit Code: 42"), "{text}");
+		assert!(!ok && text.contains("Exit Code: 42"), "{text}");
 		let list = |what: &str| {
 			let mut names: Vec<_> = text
 				.lines()

@@ -949,16 +949,6 @@ name = "qwc_explain"
 version = "0.5.0"
 dependencies = [
  "owo-colors",
- "qwc_arena",
- "qwc_ast",
- "qwc_diagnostic",
- "qwc_hir",
- "qwc_hir_gen",
- "qwc_intrinsic",
- "qwc_parse",
- "qwc_resolve",
- "qwc_string_interner",
- "qwc_target",
 ]
 
 [[package]]

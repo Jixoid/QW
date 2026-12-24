@@ -38,7 +38,6 @@ pub struct BuildInfo<'a> {
 	pub usages: bool,
 	pub dump: Vec<DumpStage>,
 	pub check_only: bool,
-	pub execute: bool,
 	pub dolink: bool,
 	/// Build the program that runs the tests of the package.
 	pub test: bool,
@@ -144,9 +143,6 @@ impl Builder<'_> {
 		} else {
 			self.compile(&this, path, args, root)?;
 		}
-		if root && self.info.execute {
-			self.run(&this)?;
-		}
 
 		self.active.pop();
 		self.done.push(this);
@@ -218,25 +214,6 @@ impl Builder<'_> {
 
 	fn say(&self, what: &str, text: &str) {
 		eprintln!("{}{} {text}", what.green().bold(), ":".bright_black());
-	}
-
-	fn run(&self, this: &Built) -> Result<(), Error> {
-		let exe = exec::program_in(&this.outdir);
-		if !self.links(this, true) || !exe.is_file() {
-			return Err(Error::New | "the package has no program to run");
-		}
-		if self.info.verbose > 0 {
-			eprintln!("{}", "Running".green().bold());
-		}
-		let status = std::process::Command::new(&exe)
-			.status()
-			.map_err(|err| Error::New | format!("program: {err}"))?;
-		if let Some(code) = status.code()
-			&& code != 0
-		{
-			self.say("Exit Code", &code.to_string());
-		}
-		Ok(())
 	}
 
 	fn links(&self, this: &Built, root: bool) -> bool {

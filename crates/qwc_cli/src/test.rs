@@ -44,7 +44,6 @@ pub fn test(info: TestInfo) -> Result<bool, Error> {
 		usages: false,
 		dump: vec![],
 		check_only: false,
-		execute: false,
 		dolink: true,
 		test: true,
 		variant: BuildVariant::Debug,

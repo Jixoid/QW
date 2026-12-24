@@ -100,8 +100,8 @@ fn a_program_is_tested_without_its_entry() {
 	let (ok, text) = pkg.qw(&["test"]);
 	assert!(ok, "{text}");
 	assert!(text.contains("1 passed, 0 failed"), "{text}");
-	let (_, text) = pkg.qw(&["run"]);
-	assert!(text.contains("Exit Code: 42"), "{text}");
+	let (ok, text) = pkg.qw(&["run"]);
+	assert!(!ok && text.contains("Exit Code: 42"), "{text}");
 }
 
 #[test]
