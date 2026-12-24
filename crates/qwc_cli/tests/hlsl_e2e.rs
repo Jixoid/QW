@@ -79,26 +79,19 @@ impl HlslTestEnv {
 		fs::read_to_string(&hlsl_path).expect("failed to read main.hlsl")
 	}
 
-	fn compile_dxil(&self, src: &str) -> Vec<u8> {
+	/// The DXIL of each entry point.
+	fn compile_dxil(&self, src: &str) -> Vec<(String, Vec<u8>)> {
 		let main_path = self.dir.join("main.qw");
 		fs::write(&main_path, src).expect("failed to write source file");
 		let outdir = self.dir.join("out_dxil");
 		fs::create_dir_all(&outdir).unwrap();
-		let dxil_path = self.dir.join("main.dxil");
 
 		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
 			.env("QW_CORE", CORE_DIR)
-			.args([
-				"compile",
-				"--path",
-				main_path.to_str().unwrap(),
-				"--outdir",
-				outdir.to_str().unwrap(),
-				"--target",
-				"dxil-unknown-directx",
-				"-o",
-				dxil_path.to_str().unwrap(),
-			])
+			.args(["compile", "--target", "dxil-unknown-directx", "--path"])
+			.arg(&main_path)
+			.arg("--outdir")
+			.arg(&outdir)
 			.output()
 			.expect("failed to invoke qw");
 
@@ -109,7 +102,19 @@ impl HlslTestEnv {
 				String::from_utf8_lossy(&out.stderr)
 			);
 		}
-		fs::read(&dxil_path).expect("failed to read main.dxil")
+		let mut files: Vec<(String, Vec<u8>)> = (fs::read_dir(&outdir).unwrap().flatten())
+			.filter_map(|file| {
+				let name = file.file_name().into_string().unwrap();
+				let entry = name.strip_prefix("out.")?.strip_suffix(".dxil")?;
+				Some((entry.to_string(), fs::read(file.path()).unwrap()))
+			})
+			.collect();
+		files.sort();
+		for (entry, dxil) in &files {
+			assert!(dxil.starts_with(b"DXBC"), "{entry}: no DXBC container magic");
+		}
+		assert!(!files.is_empty(), "no DXIL");
+		files
 	}
 }
 
@@ -247,8 +252,7 @@ pub fun vs_main(
 		);
 	}
 	if has_dxc() {
-		let dxil = env.compile_dxil(src);
-		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+		env.compile_dxil(src);
 	}
 }
 
@@ -384,12 +388,7 @@ fn dxil_reference_shaders() {
 	];
 	for (name, src) in cases {
 		let env = HlslTestEnv::new(&format!("dxil_{name}"));
-		let dxil = env.compile_dxil(src);
-		assert!(
-			dxil.starts_with(b"DXBC"),
-			"{name}: expected DXBC container magic, got {:?}",
-			&dxil[..dxil.len().min(8)]
-		);
+		env.compile_dxil(src);
 	}
 }
 
@@ -426,8 +425,7 @@ fn hlsl_descriptor_arrays_in_functions() {
 		"{hlsl}"
 	);
 	if has_dxc() {
-		let dxil = env.compile_dxil(src);
-		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+		env.compile_dxil(src);
 	}
 }
 
@@ -438,7 +436,50 @@ fn hlsl_jumps_to_outer_loops() {
 	let hlsl = env.compile(src);
 	assert_eq!(hlsl.matches("for (;;)").count(), 3, "{hlsl}");
 	if has_dxc() {
-		let dxil = env.compile_dxil(src);
-		assert!(dxil.starts_with(b"DXBC"), "expected DXBC container magic");
+		env.compile_dxil(src);
 	}
+}
+
+
+#[test]
+fn dxil_for_each_entry_point() {
+	if !has_dxc() {
+		return;
+	}
+	let env = HlslTestEnv::new("dxil_entries");
+	let files = env.compile_dxil(
+		r#"
+use core::gpu::*;
+
+![vertex]
+pub fun wave(![builtin: vertex_index] vid: u32) -> ![builtin: position] vec4 {
+	vec4::new(vid as f32, 0.0, 0.0, 1.0)
+}
+
+![fragment]
+pub fun paint() -> ![loc = 0] vec4 {
+	vec4::new(1.0, 0.0, 0.0, 1.0)
+}
+
+![compute(8, 8, 1)]
+pub fun count(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding = 0] out: &uniq [u32]) {
+	out[gid.x as usize] = gid.x;
+}
+"#,
+	);
+	let entries: Vec<&str> = files.iter().map(|(entry, _)| entry.as_str()).collect();
+	assert_eq!(entries, ["count", "paint", "wave"]);
+
+	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
+		.env("QW_CORE", CORE_DIR)
+		.args(["compile", "--target", "dxil-unknown-directx", "--path"])
+		.arg(env.dir.join("main.qw"))
+		.arg("--outdir")
+		.arg(env.dir.join("one"))
+		.arg("-o")
+		.arg(env.dir.join("one.dxil"))
+		.output()
+		.unwrap();
+	assert!(!out.status.success());
+	assert!(String::from_utf8_lossy(&out.stderr).contains("3 entry points do not fit"));
 }

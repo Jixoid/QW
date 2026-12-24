@@ -320,18 +320,25 @@ pub fn build_link(
 ) -> Result<(), Error> {
 	if info.triple.0.is_circt() || info.triple.0.is_gpu() {
 		if let Some(custom) = &info.outfile {
-			let artifact_name = if info.triple.0.is_spirv() {
-				"out.spv"
+			let src = if info.triple.0.is_spirv() {
+				outdir.join("out.spv")
 			} else if info.triple.0.is_hlsl() {
-				if outdir.join("out.dxil").exists() {
-					"out.dxil"
-				} else {
-					"out.hlsl"
+				let mut dxil: Vec<PathBuf> = (fs::read_dir(outdir)?.flatten())
+					.map(|file| file.path())
+					.filter(|path| path.extension().is_some_and(|ext| ext == "dxil"))
+					.collect();
+				if dxil.len() > 1 {
+					return Err(Error::Str(format!(
+						"{} entry points do not fit in '{}'; without -o each has its own file in '{}'",
+						dxil.len(),
+						custom.display(),
+						outdir.display()
+					)));
 				}
+				dxil.pop().unwrap_or_else(|| outdir.join("out.hlsl"))
 			} else {
-				"out.mlir"
+				outdir.join("out.mlir")
 			};
-			let src = outdir.join(artifact_name);
 			if src.exists() {
 				if let Some(parent) = custom.parent()
 					&& !parent.as_os_str().is_empty()

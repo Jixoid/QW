@@ -302,7 +302,7 @@ fn shaders_use_other_packages() {
 	let hlsl = fs::read_to_string(build("hlsl-unknown-directx").join("out.hlsl")).unwrap();
 	assert!(hlsl.contains("lights5SCALE = 0.5;"), "{hlsl}");
 	if found("dxc") {
-		assert!(build("dxil-unknown-directx").join("out.dxil").exists());
+		assert!(build("dxil-unknown-directx").join("out.fs.dxil").exists());
 	}
 }
 

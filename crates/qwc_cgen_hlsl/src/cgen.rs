@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use std::{fmt::Write, fs, path::Path, process::Command};
+use std::{fmt::Write, fs, path::Path, process::Command, thread};
 
 use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
 use qwc_lir as mir;
@@ -40,6 +40,35 @@ impl ILinkObj for GenHlsl {
 		_args: &[&str],
 		_options: &LinkOptions,
 	) -> Result<(), String> {
+		Ok(())
+	}
+}
+
+impl GenHlsl {
+	/// DXC makes one DXIL file for each entry point.
+	fn compile_dxil(
+		entry: &str,
+		stage: mir::ShaderStage,
+		needs_sm_6_8: bool,
+		hlsl: &Path,
+		dxil: &Path,
+	) -> Result<(), String> {
+		let profile = match stage {
+			mir::ShaderStage::Vertex if needs_sm_6_8 => "vs_6_8",
+			mir::ShaderStage::Vertex => "vs_6_6",
+			mir::ShaderStage::Fragment => "ps_6_6",
+			mir::ShaderStage::Compute => "cs_6_6",
+		};
+		let out = Command::new("dxc")
+			.args(["-T", profile, "-E", entry, "-Fo"])
+			.arg(dxil)
+			.arg(hlsl)
+			.output()
+			.map_err(|err| format!("DXIL: failed to invoke dxc: {err}"))?;
+		if !out.status.success() {
+			let stderr = String::from_utf8_lossy(&out.stderr);
+			return Err(format!("DXIL: dxc failed for `{entry}`: {}", stderr.trim()));
+		}
 		Ok(())
 	}
 }
@@ -94,41 +123,39 @@ impl ICodeGen for GenHlsl {
 			.as_deref()
 			.is_some_and(|t| t.to_ascii_lowercase().starts_with("dxil"));
 
-		let dxil_path = outdir.join("out.dxil");
-		if dxil_path.exists() {
-			fs::remove_file(&dxil_path).map_err(|err| format!("io: {err}"))?;
-		}
-		// A library has no entry point: its HLSL and unit are all there is.
-		let binary = if wants_dxil && let Some(ep) = mir.entries().first() {
-			let profile = match ep.stage {
-				mir::ShaderStage::Vertex if m.needs_sm_6_8 => "vs_6_8",
-				mir::ShaderStage::Vertex => "vs_6_6",
-				mir::ShaderStage::Fragment => "ps_6_6",
-				mir::ShaderStage::Compute => "cs_6_6",
-			};
-			let entry_name = mir.sym_str(mir.get(ep.fun).name);
-			let out = Command::new("dxc")
-				.args([
-					"-T",
-					profile,
-					"-E",
-					entry_name,
-					"-Fo",
-					dxil_path.to_str().unwrap_or("out.dxil"),
-					hlsl_path.to_str().unwrap_or("out.hlsl"),
-				])
-				.output()
-				.map_err(|e| format!("DXIL: failed to invoke dxc: {e}"))?;
-			if !out.status.success() {
-				let stderr = String::from_utf8_lossy(&out.stderr);
-				return Err(format!("DXIL: dxc failed: {}", stderr.trim()));
+		for old in fs::read_dir(outdir)
+			.map_err(|err| format!("io: {err}"))?
+			.flatten()
+		{
+			if old.path().extension().is_some_and(|ext| ext == "dxil") {
+				fs::remove_file(old.path()).map_err(|err| format!("io: {err}"))?;
 			}
-			fs::read(&dxil_path).map_err(|err| format!("io: {err}"))?
-		} else {
-			hlsl.as_bytes().to_vec()
-		};
+		}
+		if wants_dxil {
+			thread::scope(|scope| {
+				let jobs: Vec<_> = (mir.entries().iter())
+					.map(|ep| {
+						let name = mir.sym_str(mir.get(ep.fun).name);
+						let stage = ep.stage;
+						let needs_sm_6_8 = m.needs_sm_6_8;
+						let hlsl_path = &hlsl_path;
+						let dxil_path = outdir.join(format!("out.{name}.dxil"));
+						scope
+							.spawn(move || Self::compile_dxil(name, stage, needs_sm_6_8, hlsl_path, &dxil_path))
+					})
+					.collect();
+				(jobs.into_iter()).try_for_each(|job| {
+					job
+						.join()
+						.unwrap_or_else(|_| Err("DXIL: dxc thread panicked".into()))
+				})
+			})?;
+		}
 
-		let text_ir = options.emit_ir.then_some(hlsl);
-		Ok(GenOutput { binary, text_ir })
+		let text_ir = options.emit_ir.then(|| hlsl.clone());
+		Ok(GenOutput {
+			binary: hlsl.into_bytes(),
+			text_ir,
+		})
 	}
 }
