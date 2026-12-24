@@ -28,11 +28,13 @@ pub fn pre_if(ctx: &mut Ctx) -> Status<ExprId> {
 	let then = ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?;
 
 	let elsb = match lex.peek_k(sum)? {
-		(WK::Ef, _) => Some(pre_if(ctx!(cre, sin, far, lex, sum, side))?),
-
 		(WK::Else, _) => {
 			lex.bump(sum)?;
-			Some(ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?)
+			let ctx = ctx!(cre, sin, far, lex, sum, side);
+			Some(match ctx.lex.peek_k(ctx.sum)? {
+				(WK::If, _) => pre_if(ctx)?,
+				_ => ExprParser::pre_block(ctx)?,
+			})
 		}
 		_ => None,
 	};

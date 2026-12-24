@@ -62,7 +62,6 @@ fn tok(kind: WK, text: &str) -> (WK, String) {
 fn keywords_table() {
 	let table = [
 		("if", WK::If),
-		("ef", WK::Ef),
 		("else", WK::Else),
 		("match", WK::Match),
 		("loop", WK::Loop),

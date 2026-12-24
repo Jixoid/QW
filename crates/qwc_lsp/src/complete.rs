@@ -36,7 +36,7 @@ const SNIPPETS: &[(&str, &str)] = &[
 	("impl", "impl ${1:Type} {\n\t$0\n}"),
 	("generic", "generic<${1:T}> {\n\t$0\n}"),
 	("if", "if ${1:condition} {\n\t$0\n}"),
-	("ef", "ef ${1:condition} {\n\t$0\n}"),
+	("else if", "else if ${1:condition} {\n\t$0\n}"),
 	("else", "else {\n\t$0\n}"),
 	("while", "while ${1:condition} {\n\t$0\n}"),
 	("for", "for ${1:item} in ${2:iter} {\n\t$0\n}"),

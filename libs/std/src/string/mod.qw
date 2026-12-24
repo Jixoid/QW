@@ -105,7 +105,15 @@ pub fun from_utf8(bytes: &[u8]) -> ?&str {
 /// The bytes of `c` in UTF-8, written to `buf`.
 pub fun encode(c: char, buf: &uniq [u8; 4]) -> &str {
 	let code = c as u32;
-	let len: usize = if code < 0x80 { 1 } ef code < 0x800 { 2 } ef code < 0x10000 { 3 } else { 4 };
+	let len: usize = if code < 0x80 {
+		1
+	} else if code < 0x800 {
+		2
+	} else if code < 0x10000 {
+		3
+	} else {
+		4
+	};
 	var rest = code;
 	var at = len - 1;
 	while at > 0 {
@@ -129,9 +137,9 @@ fun is_utf8(bytes: &[u8]) -> bool {
 		// The number of bytes that follow, and the smallest code that needs them.
 		let (more, least): (usize, u32) = if first >= 0xc2 && first < 0xe0 {
 			(1, 0x80)
-		} ef first >= 0xe0 && first < 0xf0 {
+		} else if first >= 0xe0 && first < 0xf0 {
 			(2, 0x800)
-		} ef first >= 0xf0 && first < 0xf5 {
+		} else if first >= 0xf0 && first < 0xf5 {
 			(3, 0x10000)
 		} else {
 			ret false;

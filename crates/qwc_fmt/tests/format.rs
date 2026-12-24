@@ -208,6 +208,18 @@ fn blocks_and_lines() {
 }
 
 #[test]
+fn chains_of_if() {
+	becomes(
+		"fun f() -> i32 { let x = if a {1}else   if b { 2 } else {3}; x }",
+		"fun f() -> i32 { let x = if a { 1 } else if b { 2 } else { 3 }; x }\n",
+	);
+	becomes(
+		"fun f() {\n if a { b }\n else if c { d } else {\n e }\n}",
+		"fun f() {\n\tif a {\n\t\tb\n\t} else if c {\n\t\td\n\t} else {\n\t\te\n\t}\n}\n",
+	);
+}
+
+#[test]
 fn attributes_have_their_own_line() {
 	becomes(
 		"![a] ![b(c)] pub fun f(![loc = 0] x: T) -> ![loc = 1] T { x }",

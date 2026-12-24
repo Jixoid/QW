@@ -904,14 +904,14 @@ impl DumpHandler for Expr {
 					let el_expr: &Expr = cre.get(el);
 					match el_expr.kind {
 						ExprKind::If {
-							cond: ef_cond,
-							then: ef_then,
+							cond: if_cond,
+							then: if_then,
 							elsb: next_elsb,
 						} => {
-							write!(f, " {} ", "ef".cyan().bold())?;
-							ef_cond.dump(cre, sin, far, f, indent)?;
+							write!(f, " {} {} ", "else".cyan().bold(), "if".cyan().bold())?;
+							if_cond.dump(cre, sin, far, f, indent)?;
 							write!(f, " ")?;
-							ef_then.dump(cre, sin, far, f, indent)?;
+							if_then.dump(cre, sin, far, f, indent)?;
 							curr_elsb = next_elsb;
 						}
 						_ => {

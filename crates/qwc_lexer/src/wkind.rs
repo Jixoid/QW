@@ -186,7 +186,6 @@ pub enum WK {
 
 	// Keyword
 	If,
-	Ef,
 	Else,
 	Match,
 	Loop,

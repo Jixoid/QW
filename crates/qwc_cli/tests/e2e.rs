@@ -11366,6 +11366,22 @@ generic<T; N: usize> { struct A { x: [T; N]; } }
 
 
 #[test]
+fn e2e_else_if() {
+	let env = QwTestEnv::new("else_if");
+	let src = r#"
+![C] fun exit(code: i32);
+fun rank(x: i32) -> i32 { if x < 0 { 1 } else if x == 0 { 2 } else if x < 10 { 4 } else { 8 } }
+![entry] pub fun main() {
+	let ef = rank(-1) + rank(0) + rank(5) + rank(50);
+	var seen = 0;
+	if ef == 1 { seen = 1; } else if ef == 15 { seen = 2; }
+	exit(ef + seen);
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 17);
+}
+
+#[test]
 fn e2e_c_function_declared_in_two_modules() {
 	let env = QwTestEnv::new("c_function_declared_in_two_modules");
 	let src = r#"

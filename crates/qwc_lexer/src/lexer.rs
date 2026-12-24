@@ -36,7 +36,6 @@ impl<'a> Lexer<'a> {
 	/// Every word the lexer reads as a keyword.
 	pub const KEYWORDS: &'static [&'static str] = &[
 		"if",
-		"ef",
 		"else",
 		"match",
 		"loop",
@@ -644,7 +643,6 @@ impl<'a> Lexer<'a> {
 
 						let kind = match slice {
 							b"if" => WK::If,
-							b"ef" => WK::Ef,
 							b"else" => WK::Else,
 							b"match" => WK::Match,
 							b"loop" => WK::Loop,

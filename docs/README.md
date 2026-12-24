@@ -86,7 +86,7 @@ fun main() -> i32 {
 
 - **Modern Control Flow with Expressions:**
   ```qw
-  let status = if count > 0 { 1 } ef count == 0 { 0 } else { -1 };
+  let status = if count > 0 { 1 } else if count == 0 { 0 } else { -1 };
 
   while condition {
     // Loop body

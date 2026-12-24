@@ -14,7 +14,7 @@ Documentation: [index](docs/README.md)
 ## Key Features
 
 - **Minimalist & Explicit Syntax:** Clean PEG-based grammar with prefix pointers (`^T`), safe references (`&T`), option (`?T`), and error (`!T`) types.
-- **Unified Expression Model:** Tail-expression blocks, pattern matching (`match`), and expression-oriented control flow (`if/ef/else`, `loop/else`, `while/else`, `for/in/else`).
+- **Unified Expression Model:** Tail-expression blocks, pattern matching (`match`), and expression-oriented control flow (`if/else`, `loop/else`, `while/else`, `for/in/else`).
 - **Polymorphism & Fat Pointers:** Value-layout structures with single data inheritance combined with zero-cost upcasting and dynamic interface dispatch via negative-offset Virtual Method Tables (VMT).
 - **SIMD & Scalable Vectors:** First-class support for fixed SIMD vectors (`[T * N]`) and architecture-scalable vectors (`[T *]`).
 - **High-Performance Multi-Pass Compiler:** Built on contiguous memory arenas, lightweight 32-bit node IDs, and global string interning.

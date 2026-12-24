@@ -14,7 +14,7 @@ Dökümantasyon: [indeks](docs/README.md)
 ## Öne Çıkan Özellikler
 
 - **Minimalist ve Açık Sözdizimi:** Önek işaretçiler (`^T`), güvenli referanslar (`&T`), opsiyonel (`?T`) ve hata (`!T`) tipleri içeren temiz PEG tabanlı sözdizimi.
-- **İfade Odaklı Model:** Blok sonu ifadeleri, örüntü eşleme (`match`) ve ifade tabanlı kontrol akışı (`if/ef/else`, `loop/else`, `while/else`, `for/in/else`).
+- **İfade Odaklı Model:** Blok sonu ifadeleri, örüntü eşleme (`match`) ve ifade tabanlı kontrol akışı (`if/else`, `loop/else`, `while/else`, `for/in/else`).
 - **Polimorfizm ve Fat Pointer'lar:** Tekil veri kalıtımlı değer yapıları (struct), negatif ofsetli Sanal Metot Tabloları (VMT) üzerinden sıfır maliyetli yukarı çevrim (upcasting) ve dinamik arayüz (iface) çağrıları.
 - **SIMD ve Ölçeklenebilir Vektörler:** Sabit boyutlu SIMD vektörleri (`[T * N]`) ve mimariden bağımsız ölçeklenebilir vektörler (`[T *]`) için birinci sınıf dil desteği.
 - **Yüksek Performanslı Çok Aşamalı Derleyici:** Bitişik bellek arenaları, hafif 32-bit düğüm kimlikleri (ID) ve merkezi string dize havuzu (interner) üzerine inşa edilmiştir.

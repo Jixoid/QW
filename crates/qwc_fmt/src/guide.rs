@@ -514,6 +514,7 @@ impl Walk<'_> {
 				}
 				if let Some(words) = self.words(expr.pos)
 					&& self.src.is(words.0, WK::If)
+					&& !self.src.before(words.0, WK::Else)
 				{
 					self.span(words, StretchKind::If);
 				}

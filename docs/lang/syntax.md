@@ -15,7 +15,7 @@ Spacing        <- (Whitespace / LineComment / BlockComment)*
 Keyword        <- Pub / Priv / Prot / Crate / Super / Mut / Uniq
                 / Let / Var / Using / Fun / Task / Struct / Iface / Trait
                 / Enum / Flags / Variant / Impl / Generic / Use / Mod
-                / If / Ef / Else / Match / Loop / While / For / In
+                / If / Else / Match / Loop / While / For / In
                 / Ret / Break / Continue / As
                 / Unsafe / Relaxed / Volatile / True / False / Undef / Unreachable
                 / SelfB / SelfS / TypeKwd
@@ -68,7 +68,6 @@ Mod         <- "mod" Spacing
 
 # Control Flow & Expressions
 If          <- "if" Spacing
-Ef          <- "ef" Spacing
 Else        <- "else" Spacing
 Match       <- "match" Spacing
 Loop        <- "loop" Spacing
@@ -443,7 +442,7 @@ ControlExpr   <- IfExpr
                / RelaxedExpr
                / VolatileExpr
 
-IfExpr        <- If Expression CodeBlock ( Ef Expression CodeBlock )* ( Else CodeBlock )?
+IfExpr        <- If Expression CodeBlock ( Else ( IfExpr / CodeBlock ) )?
 MatchExpr     <- Match Expression '{' Spacing MatchArm* '}' Spacing
 MatchArm      <- Pattern "=>" Spacing Expression ( ',' Spacing / & '}' )
 ```
