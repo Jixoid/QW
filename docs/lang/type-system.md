@@ -465,7 +465,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, bindin
   - Types: `Texture2D`, `TextureCube`, `Sampler`, and the storage image `RWTexture2D<F>` with a format `F` from `core::gpu::format` (`rgba8`, `rgba8_snorm`, `rgba16f`, `rgba32f`, `r32f`, `r32ui`, `r32i`; E006e otherwise).
   - A `![group, binding]` parameter takes one by value, or an array of them by reference (`&[Texture2D]`, `&[Texture2D; 4]`). A runtime array has no `.len()`.
   - Index an array with a value that differs between invocations through `i.nonuniform()` (on `u32`, `i32`, `usize`). What is computed from the result counts as different too, also behind variables and calls.
-  - Methods: `sample`, `sample_lod`, `sample_lod_offset` (constant offset), `sample_grad`, `sample_cmp`, `gather` (constant component), `fetch` and `size`; `load`, `store` and `size` on storage images. `sample` and `sample_cmp` belong to fragment shaders (E0069).
+  - Methods: `sample`, `sample_lod`, `sample_lod_offset` (constant offset), `sample_grad`, `sample_cmp`, `gather` (constant component), `fetch` and `size`; `load`, `store` and `size` on storage images. `sample` and `sample_cmp` belong to fragment shaders (E0069). `sample` picks the mip level from the pixels around this one, so all of them must come to the call: after a branch, `ret` or loop that depends on the pixel, use `sample_lod` or `sample_grad`, or the result is undefined.
   - A local holding a texture is set once.
 - **Compute shaders.**
   - Workgroup memory is a module `![workgroup] var` without a value.
