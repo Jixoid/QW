@@ -179,6 +179,7 @@ impl InstLow {
 				{
 					val_w = b.copy_logical(explicit, None, val_w).map_err(err)?;
 				}
+				let target_ptr = Self::matrix_place(b, ty_low, cre, kind, mem, target_ptr)?;
 				let (access, operands) = Self::access(cre, mem, kind);
 				b.store(target_ptr, val_w, access, operands).map_err(err)?;
 				None
@@ -202,6 +203,7 @@ impl InstLow {
 				}
 				let mem = fctx.ptr_info(m, &target);
 				let target_ptr = val!(target, None);
+				let target_ptr = Self::matrix_place(b, ty_low, cre, kind, mem, target_ptr)?;
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let explicit = match mem {
 					Some(mem) => ty_low.explicit_of(b, cre, kind, mem)?,
@@ -1208,8 +1210,32 @@ impl InstLow {
 		.map_err(|e| e.to_string())
 	}
 
-	/// Integer conversion. SPIR-V rejects `OpSConvert`/`OpUConvert` between equal widths, and
-	/// treats `i32` and `u32` as different types
+	/// `ptr` as the member of a struct when it points at matrices in a physical storage buffer:
+	/// only a struct member can say how matrices are laid out.
+	fn matrix_place(
+		b: &mut Builder,
+		ty_low: &mut TypeLow,
+		cre: &mir::Krate,
+		kind: mir::TypeId,
+		mem: Option<PtrInfo>,
+		ptr: Word,
+	) -> Result<Word, String> {
+		let Some(mem) = mem.filter(|p| p.sc == StorageClass::PhysicalStorageBuffer) else {
+			return Ok(ptr);
+		};
+		if !TypeLow::holds_matrices(cre, kind) {
+			return Ok(ptr);
+		}
+		let err = |e: rspirv::dr::Error| e.to_string();
+		let holder = ty_low.block(b, cre, kind, mem.rule)?;
+		let holder_ptr = b.type_pointer(None, mem.sc, holder);
+		let place = ty_low.pointer_type_in(b, cre, kind, mem.sc, mem.rule)?;
+		let u32_ty = ty_low.int_type(b, 32, false);
+		let first = ty_low.constant(b, u32_ty, 0, false);
+		let ptr = b.bitcast(holder_ptr, None, ptr).map_err(err)?;
+		b.access_chain(place, None, ptr, [first]).map_err(err)
+	}
+
 	/// The memory operands of an access to `kind` through `mem`: a physical storage buffer access
 	/// states its alignment.
 	fn access(
@@ -1236,6 +1262,8 @@ impl InstLow {
 		}
 	}
 
+	/// Integer conversion. SPIR-V rejects `OpSConvert`/`OpUConvert` between equal widths, and
+	/// treats `i32` and `u32` as different types
 	fn int_cast(
 		b: &mut Builder,
 		ty_low: &mut TypeLow,

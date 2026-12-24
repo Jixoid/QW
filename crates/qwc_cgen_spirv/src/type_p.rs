@@ -337,6 +337,15 @@ impl TypeLow {
 		self.pointer_type_in(b, cre, elem_ty, sc, Self::root_rule(sc))
 	}
 
+	/// Whether `ty` is a matrix, or an array of them.
+	pub fn holds_matrices(cre: &mir::Krate, ty: TypeId) -> bool {
+		let mut inner = ty;
+		while let TypeKind::Array(elem, _) | TypeKind::RuntimeArray(elem) = cre.get(inner).kind {
+			inner = elem;
+		}
+		matches!(cre.get(inner).kind, TypeKind::Matrix { .. })
+	}
+
 	/// A pointer into `sc` to `elem_ty` laid out by `rule`.
 	pub fn pointer_type_in(
 		&mut self,
@@ -364,7 +373,6 @@ impl TypeLow {
 		Ok(ptr_w)
 	}
 
-	/// `struct { T[] }`, the block a buffer of the runtime array `arr` is.
 	/// The majorness and stride of the member `idx` of `w` when it holds matrices.
 	fn matrix_member(
 		b: &mut Builder,
@@ -395,23 +403,24 @@ impl TypeLow {
 		}
 	}
 
-	fn block(
+	/// `struct { T }` for `ty`: what a buffer of a runtime array is.
+	pub fn block(
 		&mut self,
 		b: &mut Builder,
 		cre: &mir::Krate,
-		arr: TypeId,
+		ty: TypeId,
 		rule: mir::StructRule,
 	) -> Result<Word, String> {
-		if let Some(&w) = self.block_cache.get(&(arr, rule)) {
+		if let Some(&w) = self.block_cache.get(&(ty, rule)) {
 			return Ok(w);
 		}
-		let arr_w = self.explicit(b, cre, arr, rule.rule, rule.row_major)?;
+		let ty_w = self.explicit(b, cre, ty, rule.rule, rule.row_major)?;
 		let id = b.id();
-		let w = b.type_struct_id(Some(id), [arr_w]);
+		let w = b.type_struct_id(Some(id), [ty_w]);
 		b.member_decorate(w, 0, Decoration::Offset, [0u32.into()]);
-		Self::matrix_member(b, cre, w, 0, arr, rule.rule, rule.row_major);
+		Self::matrix_member(b, cre, w, 0, ty, rule.rule, rule.row_major);
 		b.decorate(w, Decoration::Block, []);
-		self.block_cache.insert((arr, rule), w);
+		self.block_cache.insert((ty, rule), w);
 		Ok(w)
 	}
 }

@@ -714,3 +714,44 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 		}
 	}
 }
+
+#[test]
+fn run_matrix_through_a_buffer_pointer() {
+	let Some(mut gpu) = gpu("run_matrix_through_a_buffer_pointer") else {
+		return;
+	};
+	let spirv = compile(
+		"matrix_pointer",
+		r#"
+use core::gpu::*;
+
+![layout: scalar]
+pub struct Push { pub from: BufPtr<mat4>; pub to: BufPtr<mat4>; pub pair: BufPtr<[mat4; 2]>; }
+
+![compute(1)]
+pub fun main(![push_constant] pc: Push) {
+	let from = pc.from;
+	var to = pc.to;
+	var pair = pc.pair;
+	let m = from.^;
+	to.^ = mat4::new(m.c3, m.c2, m.c1, m.c0);
+	pair.^ = [m, m];
+}
+"#,
+	);
+	let [from, to, pair] = [64, 64, 128].map(|size| gpu.buffer(size));
+	let columns: Vec<f32> = (0..16).map(|i| i as f32).collect();
+	gpu.buffers[from].write(0, &columns);
+	let push = Push::default()
+		.u64(gpu.buffers[from].address)
+		.u64(gpu.buffers[to].address)
+		.u64(gpu.buffers[pair].address);
+	gpu.dispatch(&spirv, c"main", &push.0, &[], [1, 1, 1]);
+
+	let reversed: Vec<f32> = columns.chunks(4).rev().flatten().copied().collect();
+	assert_eq!(gpu.buffers[to].read::<f32>(0, 16), reversed);
+	assert_eq!(
+		gpu.buffers[pair].read::<f32>(0, 32),
+		[&columns[..], &columns[..]].concat()
+	);
+}
