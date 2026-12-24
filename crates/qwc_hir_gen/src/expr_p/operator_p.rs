@@ -1248,7 +1248,7 @@ pub fn low_call(
 	args: ast::ExprRng,
 	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
-	let mut callee = ExprLow::low_open(ctx, fctx, sum, callee, None)?;
+	let mut callee = ExprLow::low_callee(ctx, fctx, sum, callee)?;
 	let named = NamedArgs::low(ctx, fctx, sum, callee, args, want)?;
 	if let hir::ExprKind::GenericRaw { generic, kind } = ctx.cre.get(callee).kind {
 		for id in named.exprs() {
@@ -1556,6 +1556,14 @@ pub fn call_with(
 					}
 				}
 			} else {
+				let copy = ctx.lang_trait(sum, LangKey::TraitCopy, this_pos)?;
+				let mut this_ty = this_ty;
+				while let hir::TypeKind::Ref { kind: target, .. } = ctx.get(this_ty).kind
+					&& crate::Bounds::implements(ctx, sum, target, copy)
+				{
+					this_expr = deref_ref(ctx, this_expr);
+					this_ty = target;
+				}
 				TypeMatch::matches(ctx, sum, kind, this_ty, this_pos, None)?;
 			}
 			this = Some(this_expr);
@@ -2044,10 +2052,11 @@ pub fn low_member(
 	sum: &mut Summary,
 	it: &ast::Expr,
 	rng: ast::ExprRng,
+	called: bool,
 ) -> Status<hir::ExprId> {
 	let ids = ctx.src.extra_get(rng).collect_vec();
 	let head = ExprLow::low(ctx, fctx, sum, ids[0])?;
-	low_member_chain(ctx, sum, it, head, &ids[1..])
+	low_member_chain(ctx, sum, it, head, &ids[1..], called)
 }
 
 /// `id` as a place; one to assign through takes `IndexMut` for the indexing that leads to it,
@@ -2070,18 +2079,21 @@ pub fn low_place(
 		ast::ExprKind::Member(rng) if want_mut => {
 			let ids = ctx.src.extra_get(rng).collect_vec();
 			let head = low_place(ctx, fctx, sum, ids[0], true, None)?;
-			low_member_chain(ctx, sum, it, head, &ids[1..])
+			low_member_chain(ctx, sum, it, head, &ids[1..], false)
 		}
 		_ => ExprLow::low_as(ctx, fctx, sum, id, want),
 	}
 }
 
+/// The members `ids` of `head`, one of the other. Of a field and a method of one name, the last
+/// member is the method when it is `called`.
 fn low_member_chain(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	it: &ast::Expr,
 	head: hir::ExprId,
 	ids: &[ast::ExprId],
+	called: bool,
 ) -> Status<hir::ExprId> {
 	let mut current_id = head;
 
@@ -2135,6 +2147,14 @@ fn low_member_chain(
 			hidden = matches!(ctx.cre.get(chain).kind, hir::ExprKind::Field { idx, .. }
 				if !Privacy::sees_field(ctx, base_ty, idx));
 			if !hidden {
+				if called
+					&& at + 1 == ids.len()
+					&& let Success(method) =
+						Infer::lookup_method(ctx, &mut Summary::new(), current_id, ident.sid())
+				{
+					ctx.note_callee(ident, method);
+					return Success(method);
+				}
 				ctx.note_member(ident, base_ty, ident.sid());
 				current_id = chain;
 				at += 1;
@@ -2172,7 +2192,7 @@ fn low_member_chain(
 		ret_err!(
 			sum,
 			Message::error(
-				HAS_NO_FIELD_NAMED_X.args(&[ident.str(ctx.far)]),
+				HAS_NO_MEMBER_NAMED_X.args(&[&ctx.type_name(sum, base_ty), ident.str(ctx.far)]),
 				Label::new_pos(ident)
 			)
 		);

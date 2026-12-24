@@ -332,6 +332,7 @@ pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
 			format!("double({s})")
 		}
 		C::F128(_) => return Err("HLSL: 128-bit float is not supported".to_string()),
+		C::Zero(kind) => format!("({})0", m.types.ty_name(m.cre, kind)?),
 		C::Array { kind: _, rng } => {
 			let mut elems = Vec::new();
 			for id in m.cre.extra_get(rng) {

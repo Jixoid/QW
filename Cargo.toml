@@ -13,6 +13,10 @@ members = [
   "crates/*"
 ]
 
+# The end-to-end tests run the compiler for every program.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 

@@ -30,7 +30,7 @@ pub fn low_specialize(
 	callee: ast::ExprId,
 	args: ast::AnyRng,
 ) -> Status<hir::ExprId> {
-	let callee = ExprLow::low_allow_generic(ctx, fctx, sum, callee, None)?;
+	let callee = ExprLow::low_allow_generic(ctx, fctx, sum, callee, None, true)?;
 
 	enum KindTarget {
 		Expr(hir::ExprId),

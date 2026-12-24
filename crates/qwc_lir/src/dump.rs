@@ -951,6 +951,12 @@ impl DumpHandler for Const {
 				write!(f, "{}", punct("}"))?;
 			}
 
+			Const::Zero(kind) => {
+				write!(f, "{}", punct("{"))?;
+				kind.dump(cre, sin, f, indent)?;
+				write!(f, "{}{}", punct("}"), lit_num(0))?;
+			}
+
 			Const::Str(s) => write!(f, "\"{}\"", sin.str(s))?,
 		}
 

@@ -202,6 +202,11 @@ impl ExprLow {
 			VariantNew { case, payload } => {
 				let shape = crate::VariantShape::of(ctx, sum, it.ety)?;
 				let val = ExprLow::low(ctx, sum, bbld, payload)?.unwrap_or(Value::Const(mir::Const::Unit));
+				if Self::is_const(ctx, val)
+					&& let Some(val) = shape.constant(ctx, case, val)
+				{
+					return Success(Some(val));
+				}
 				let slot = bbld.build_alloca(shape.ty());
 				shape.store(ctx, bbld, slot, case, val);
 				Some(bbld.build_load(slot, shape.ty()))

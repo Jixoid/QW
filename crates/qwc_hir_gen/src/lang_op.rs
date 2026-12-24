@@ -18,7 +18,10 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprCategory, LangKey, LangNs, PushOkApi, Span};
 use qwc_string_interner::Sid;
 
-use crate::{Bounds, HiddenSpace, AtomicLow, Ctx, Derive, Infer, OpUse, TypeMatch, VariantLow};
+use crate::{
+	expr_p::operator_p::low_eq, Bounds, HiddenSpace, AtomicLow, Ctx, Derive, Infer, OpUse, TypeMatch,
+	VariantLow,
+};
 
 
 /// An operator on literal operands whose trait is checked once inference fixes their type.
@@ -607,6 +610,106 @@ impl LangOp {
 		Some(Self::block(ctx, &[let_pair], res, pos))
 	}
 
+	/// Two structs part by part, up to the first that differs.
+	fn struct_eq(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		key: LangKey,
+		args: &[hir::ExprId],
+		pos: Span,
+	) -> Status<hir::ExprId> {
+		let ty = ctx.resolve_infer(ctx.cre.get(args[0]).ety);
+		// A struct that leads to itself through a plain reference has no end.
+		if ctx.cmap.open_structs.contains(&ty) {
+			ret_err!(sum, Self::not_built(ctx, sum, key, args, pos));
+		}
+		let ty_bool = ctx.prims.ty_bool;
+		let bool_of = |ctx: &mut Ctx, val| {
+			let kind = hir::ExprKind::Const(hir::Const::Bool(val));
+			Self::expr(ctx, kind, ty_bool, pos)
+		};
+
+		let mut binds = vec![];
+		let sides = [args[0], args[1]].map(|side| Self::place_once(ctx, side, &mut binds, pos));
+		let parts = Bounds::parts(ctx, ty);
+		ctx.cmap.open_structs.push(ty);
+		let all = (|| {
+			let mut all = None;
+			for (idx, &part) in parts.iter().enumerate().rev() {
+				let [lhs, rhs] = sides.map(|target| {
+					hir::Expr {
+						kind: hir::ExprKind::Field {
+							target,
+							idx: idx as u32,
+						},
+						category: ExprCategory::LValueImm,
+						pos,
+						ety: part,
+					}
+					.push(ctx.cre)
+				});
+				let same = low_eq(ctx, sum, pos, lhs, rhs)?;
+				all = Some(match all {
+					None => same,
+					Some(then) => {
+						let kind = hir::ExprKind::If {
+							cond: same,
+							then,
+							elsb: Some(bool_of(ctx, false)),
+						};
+						Self::expr(ctx, kind, ty_bool, pos)
+					}
+				});
+			}
+			Success(all.unwrap_or_else(|| bool_of(ctx, true)))
+		})();
+		ctx.cmap.open_structs.pop();
+		let mut res = all?;
+		if key == LangKey::OpStructNe {
+			res = Self::expr(ctx, hir::ExprKind::BoolNot(res), ty_bool, pos);
+		}
+		if !binds.is_empty() {
+			res = Self::block(ctx, &binds, res, pos);
+		}
+		Success(res)
+	}
+
+	/// `val` as a place that may be read more than once; what it takes to find it goes to `binds`.
+	fn place_once(
+		ctx: &mut Ctx,
+		val: hir::ExprId,
+		binds: &mut Vec<hir::ExprId>,
+		pos: Span,
+	) -> hir::ExprId {
+		let mut at = val;
+		loop {
+			at = match ctx.cre.get(at).kind {
+				hir::ExprKind::LocalRef(_) | hir::ExprKind::GlobalRef(_) => return val,
+				hir::ExprKind::Field { target, .. }
+				| hir::ExprKind::Deref(target, false)
+				| hir::ExprKind::Ref(target, _) => target,
+				_ => break,
+			};
+		}
+		if ctx.cre.get(val).category == ExprCategory::RValue {
+			let (decl, used) = Self::bind(ctx, val, pos);
+			binds.push(decl);
+			return used;
+		}
+		let ty = ctx.cre.get(val).ety;
+		let ref_ty = HiddenSpace::ref_ty(ctx, val, ty, false);
+		let refs = Self::expr(ctx, hir::ExprKind::Ref(val, false), ref_ty, pos);
+		let (decl, used) = Self::bind(ctx, refs, pos);
+		binds.push(decl);
+		hir::Expr {
+			kind: hir::ExprKind::Deref(used, false),
+			category: ExprCategory::LValueImm,
+			pos,
+			ety: ty,
+		}
+		.push(ctx.cre)
+	}
+
 	/// A hidden local with the value `init`: its declaration and a use of it.
 	pub(crate) fn bind(ctx: &mut Ctx, init: hir::ExprId, pos: Span) -> (hir::ExprId, hir::ExprId) {
 		let ety = ctx.cre.get(init).ety;
@@ -777,6 +880,10 @@ impl LangOp {
 
 		if let Some(res) = Self::build_simd(ctx, sum, item, key, args, ety, pos)? {
 			return Success(res);
+		}
+
+		if matches!(key, LangKey::OpStructEq | LangKey::OpStructNe) {
+			return Self::struct_eq(ctx, sum, key, args, pos).map(Some);
 		}
 
 		match Self::build(ctx, key, args, ety, pos) {

@@ -68,6 +68,9 @@ pub enum Const {
 	Array { kind: TypeId, rng: ValueRng },
 	Struct { kind: TypeId, rng: ValueRng },
 
+	/// The value of the type `kind` whose bytes are all zero.
+	Zero(TypeId),
+
 	Str(Sid),
 }
 

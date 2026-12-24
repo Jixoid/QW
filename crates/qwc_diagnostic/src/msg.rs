@@ -46,6 +46,8 @@ pub const ONLY_TYPES_CAN_BE_INITIALIZED_IN_THIS_WAY: CodedMsg =
 pub const FIELD_X_SPECIFIED_MORE_THAN_ONCE: CodedMsg =
 	CodedMsg::new(0x0011, "field `{}` specified more than once");
 pub const HAS_NO_FIELD_NAMED_X: CodedMsg = CodedMsg::new(0x0012, "has no field named `{}`");
+pub const HAS_NO_MEMBER_NAMED_X: CodedMsg =
+	CodedMsg::new(0x0012, "`{}` has no field or method named `{}`");
 pub const MISSING_FIELDS_X_ININITIALIZER: CodedMsg =
 	CodedMsg::new(0x0013, "missing fields {} in initializer");
 pub const NOT_ALL_TRAIT_ITEMS_IMPLEMENTED: CodedMsg =
@@ -183,7 +185,7 @@ pub const DERIVE_EXPECTS_A_LIST_OF_TRAITS: CodedMsg = CodedMsg::new(
 );
 pub const DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS: CodedMsg = CodedMsg::new(
 	0x0047,
-	"`derive` of a trait with methods needs a type with built-in operations: an integer, float, `bool`, `char`, raw pointer, `enum` or `flags`",
+	"`derive` of a trait with methods needs a type with built-in operations: an integer, float, `bool`, `char`, raw pointer, `enum`, `flags` or `struct`",
 );
 pub const X_CANNOT_BE_DERIVED_FOR_X_NO_OPERATION_X: CodedMsg = CodedMsg::new(
 	0x0048,

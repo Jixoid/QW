@@ -561,7 +561,7 @@ pub fun main() {
 	let x: i32 = s.nope;
 }
 "#,
-		"no field named",
+		"no field or method named",
 	);
 }
 
@@ -2842,7 +2842,7 @@ fn e2e_derive_errors() {
 		"E0048",
 	);
 	env.check_err(
-		"use core::cmp::*;\n![derive(PartialEq)]\nstruct S { x: i32; }\n",
+		"use core::cmp::*;\n![derive(PartialEq)]\nvariant V { A, B(i32) }\n",
 		"E0047",
 	);
 	env.check_err("![derive]\nenum C { A, B }\n", "E0046");
@@ -10954,24 +10954,13 @@ impl D: core::ops::Drop { fun drop(self) { self.n.^ += 1; } }
 	] {
 		assert_eq!(env.compile_and_run(src), code, "{src}");
 	}
-	for (code, src) in [
-		(
-			"E0016",
-			r#"
-![C] fun exit(code: i32);
-![entry] pub fun main() { let a = [1, 2, 3]; for x in a { exit(x); } exit(0); }
-"#,
-		),
-		(
-			"E0076",
-			r#"
+	env.check_err(
+		r#"
 ![C] fun exit(code: i32);
 ![entry] pub fun main() { var a = [1, 2, 3]; for x in a.& { a[0] = x.^; } exit(0); }
 "#,
-		),
-	] {
-		env.check_err(src, code);
-	}
+		"E0076",
+	);
 }
 
 
@@ -12605,8 +12594,8 @@ fun add(x: i32, y: i32) -> i32 { x + y }
 
 
 #[test]
-fn e2e_closures() {
-	let env = QwTestEnv::new("closures");
+fn e2e_closures_values() {
+	let env = QwTestEnv::new("closures_values");
 	for (code, src) in [
 		(
 			5,
@@ -12672,6 +12661,15 @@ fun ap(f: fun(i32) -> i32) -> i32 { f(5) }
 ![entry] pub fun main() { let n = 1; let f = |x: i32| { let g = |y: i32| y + n + x; g(2) }; exit(f(7)); }
 "#,
 		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+#[test]
+fn e2e_closures_captures() {
+	let env = QwTestEnv::new("closures_captures");
+	for (code, src) in [
 		(
 			10,
 			r#"
@@ -12740,6 +12738,15 @@ fun go(v: &uniq i32) { var f = |x: i32| { v.^ += x; }; f(4); f(4); }
 ![entry] pub fun main() { exit((|x: i32| x + 1)(2)); }
 "#,
 		),
+	] {
+		assert_eq!(env.compile_and_run(src), code, "{src}");
+	}
+}
+
+#[test]
+fn e2e_closures_borrows() {
+	let env = QwTestEnv::new("closures_borrows");
+	for (code, src) in [
 		(
 			4,
 			r#"
@@ -12810,6 +12817,11 @@ fun put(a: &uniq [i32]) { var f = |i: usize, v: i32| { a[i] = v; }; f(0, 3); f(1
 	] {
 		assert_eq!(env.compile_and_run(src), code, "{src}");
 	}
+}
+
+#[test]
+fn e2e_closures_refused() {
+	let env = QwTestEnv::new("closures_refused");
 	for (code, src) in [
 		(
 			"E0009",
@@ -13868,6 +13880,176 @@ fun take(p: P) -> i32 { p.x + p.y }
 
 	let part = "struct N { a: i32; }\n![derive(Copy)]\nstruct P { x: N; }\n";
 	env.check_err(part, "E0016");
-	let methods = "use core::cmp::PartialEq;\n![derive(PartialEq)]\nstruct P { x: i32; }\n";
+	let methods = "use core::cmp::PartialEq;\n![derive(PartialEq)]\nvariant V { A, B(i32) }\n";
 	env.check_err(methods, "E0047");
+}
+
+#[test]
+fn e2e_a_called_member_is_the_method() {
+	let env = QwTestEnv::new("called_member");
+	let code = env.compile_and_run(
+		r#"
+use core::marker::Copy;
+![C] fun exit(code: i32);
+struct E { hunt: f32; id: i32; f: fun(i32) -> i32; }
+impl E { pub fun hunt(&self, a: i32) -> i32 { self.id + a } }
+![derive(Copy)] struct Id { n: i32; }
+impl Id { pub fun get(self) -> i32 { self.n } }
+fun inc(x: i32) -> i32 { x + 1 }
+![entry] pub fun main() {
+	let e = E { hunt: 2.0, id: 10, f: inc };
+	if e.hunt != 2.0 { exit(1); }
+	let ids = [Id { n: 1 }, Id { n: 2 }];
+	var sum = 0;
+	for id in ids.& { sum += id.get(); }
+	exit(e.hunt(5) + e.f(1) + sum);
+}
+"#,
+	);
+	assert_eq!(code, 20);
+	env.check_err(
+		"struct E { x: i32; }\nimpl E { pub fun get(self) -> i32 { self.x } }\nfun f(e: &E) -> i32 { e.get() }\n",
+		"E000c",
+	);
+}
+
+#[test]
+fn e2e_for_over_an_array() {
+	let env = QwTestEnv::new("for_over_array");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+fun three() -> [i32; 3] { [1, 2, 3] }
+![entry] pub fun main() {
+	var sum = 0;
+	for x in [10, 20] { sum += x; }
+	for x in three() { sum += x; }
+	let a: [u8; 2] = [1, 2];
+	for x in a { sum += x as i32; }
+	if a != [1, 2] || three() == [1, 2, 4] { exit(1); }
+	exit(sum);
+}
+"#,
+	);
+	assert_eq!(code, 39);
+	env.check_err(
+		"struct D { x: i32; }\nfun f(a: [D; 2]) { for d in a {} }\n",
+		"E0016",
+	);
+}
+
+#[test]
+fn e2e_derive_eq_for_structs() {
+	let env = QwTestEnv::new("derive_eq_structs");
+	let code = env.compile_and_run(
+		r#"
+use core::cmp::PartialEq;
+![C] fun exit(code: i32);
+![derive(PartialEq)] enum Kind { A, B }
+![derive(PartialEq)] struct In { k: Kind; o: ?i32; }
+![derive(PartialEq)] struct P { x: i32; y: f32; s: &.static str; i: In; a: [u8; 2]; }
+![derive(PartialEq)] struct Pair { a: i32; b: bool; }
+![derive(PartialEq)] struct Empty {}
+generic<T> reqs T: PartialEq<T> { ![derive(PartialEq)] struct Box { v: T; } }
+generic<T> reqs T: PartialEq<T> { fun same(a: &T, b: &T) -> bool { a.^ == b.^ } }
+var made: i32 = 0;
+fun make(o: ?i32) -> P {
+	made += 1;
+	P { x: 1, y: 2.0, s: "hi", i: In { k: Kind::B, o: o }, a: [1, 2] }
+}
+![entry] pub fun main() {
+	let p = make(3);
+	if p != make(3) { exit(1); }
+	if p == make(None) { exit(2); }
+	if made != 3 { exit(3); }
+	if !same(p.&, make(3).&) { exit(4); }
+	let pair = |b: bool| Pair { a: 1, b: b };
+	if pair(true) == pair(false) || pair(true) != pair(true) { exit(5); }
+	if (Empty {} != Empty {}) { exit(6); }
+	if (Box::<i32> { v: 1 } == Box::<i32> { v: 2 }) { exit(7); }
+	if !same((Box::<In> { v: make(3).i }).&, (Box::<In> { v: make(3).i }).&) { exit(8); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+	env.check_err(
+		"use core::cmp::PartialEq;\nstruct A { x: i32; }\n![derive(PartialEq)] struct B { a: A; }\n",
+		"E0016",
+	);
+}
+
+#[test]
+fn e2e_globals_of_options() {
+	let env = QwTestEnv::new("option_globals");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+enum Kind { A, B }
+struct In { n: i64; k: Kind; }
+struct P { x: ?i32 = Some(4); s: ?&.static str = None; }
+variant Shape { Dot, Box(i32, i32) }
+let A: ?i32 = Some(3);
+let B: ?i32 = None;
+let C: P = P {};
+let D: ?&.static str = Some("hey");
+let E: [?bool; 3] = [Some(true), None, Some(false)];
+let F: ?In = None;
+let G: ?In = Some(In { n: 5, k: Kind::B });
+let H: ?Kind = None;
+let I: ??bool = Some(None);
+let J: Shape = Shape::Box(6, 7);
+let K: Shape = Shape::Dot;
+var L: ?u16 = Some(9);
+![entry] pub fun main() {
+	if A != Some(3) || B != None { exit(1); }
+	if C.x != Some(4) { exit(2); }
+	if let Some(_) = C.s { exit(2); }
+	if (D else "") != "hey" { exit(3); }
+	let e: [?bool; 3] = [Some(true), None, Some(false)];
+	if E != e { exit(4); }
+	if let Some(_) = F.& { exit(5); }
+	if let Some(g) = G.& { if g.n != 5 { exit(6); } match g.k { B => {} A => exit(7) } } else { exit(8); }
+	if let Some(_) = H.& { exit(9); }
+	match I { Some(None) => {} _ => exit(10) }
+	match J.& { Box(w, h) => { if w.^ * h.^ != 42 { exit(11); } } Dot => exit(12) }
+	match K.& { Dot => {} _ => exit(13) }
+	L = None;
+	if L != None { exit(14); }
+	exit(42);
+}
+"#,
+	);
+	assert_eq!(code, 42);
+	env.check_err("let A: <i32 ! u8> = Ok(1);\n", "E0029");
+}
+
+#[test]
+fn e2e_derive_eq_cross_crate() {
+	let env = QwTestEnv::new("derive_eq_cross_crate");
+	let lib = r#"
+use core::cmp::PartialEq;
+![derive(PartialEq)] pub struct P { pub x: i32; y: i32; }
+pub fun p(y: i32) -> P { P { x: 1, y: y } }
+generic<T> reqs T: PartialEq<T> { ![derive(PartialEq)] pub struct Of { pub v: T; } }
+pub let FIRST: ?i32 = Some(7);
+"#;
+	let app = r#"
+use lib::*;
+![C] fun exit(code: i32);
+struct Call { pub f: fun(i32) -> i32; }
+impl Call { pub fun f(&self, x: i32) -> i32 { x } }
+fun ten(x: i32) -> i32 { x * 10 }
+![entry] pub fun main() {
+	if p(1) != p(1) || p(1) == p(2) { exit(1); }
+	let of = |y: i32| Of::<P> { v: p(y) };
+	if of(1) != of(1) || of(1) == of(2) { exit(2); }
+	if FIRST != Some(7) { exit(3); }
+	let c = Call { f: ten };
+	let f = c.f;
+	if c.f(4) + f(4) != 44 { exit(4); }
+	exit(42);
+}
+"#;
+	assert_eq!(env.run_with_lib(lib, app), 42);
 }

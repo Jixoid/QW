@@ -352,7 +352,7 @@ fun f(a: [i32; len()]) {}
 
 ## E0029
 
-The value of a global must be known when compiling.
+The value of a global must be known when compiling. A `variant` value can be one if at most one of its cases carries data, as in `?T`.
 
 ```qw
 fun one() -> i32 { 1 }
@@ -578,12 +578,12 @@ enum C { A, B }
 
 ## E0047
 
-`derive` binds the methods of a trait to operations of the processor, so it works only on types that have them. Implement the trait for other types. A trait without methods, such as `Copy`, can be derived for any type.
+`derive` binds the methods of a trait to operations of the processor, so it works only on types that have them: numbers, `bool`, `char`, raw pointers, enums, flags and structs. Implement the trait for other types. A trait without methods, such as `Copy`, can be derived for any type.
 
 ```qw
 use core::cmp::PartialEq;
 ![derive(PartialEq)]
-struct S { x: i32; }
+variant V { A, B(i32) }
 ```
 
 ## E0048

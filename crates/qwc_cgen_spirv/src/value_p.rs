@@ -253,6 +253,11 @@ impl ValueLow {
 				Ok(b.constant_composite(ty, parts))
 			}
 
+			Const::Zero(kind) => {
+				let ty = ty_low.low(b, cre, *kind)?;
+				Ok(b.constant_null(ty))
+			}
+
 			Const::Str(_) => Err("SPIR-V does not support string literals".to_string()),
 		}
 	}

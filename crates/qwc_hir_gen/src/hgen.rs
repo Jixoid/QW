@@ -163,6 +163,10 @@ pub struct CacheMap {
 	pub(crate) open_lets: Vec<ast::ItemId>,
 	/// The types, traits and places of the trait impls written in this crate.
 	pub(crate) written_impls: Vec<(hir::TypeId, hir::TypeId, Span)>,
+	/// The structs with a derived trait of methods, the trait, and where it is written.
+	pub(crate) derived_parts: Vec<(hir::TypeId, hir::TypeId, Span)>,
+	/// The structs whose comparison is being written out.
+	pub(crate) open_structs: Vec<hir::TypeId>,
 	/// Trait methods an instance needs and no impl gives.
 	pub(crate) missing_methods: Vec<(hir::TypeId, hir::TypeId, Span)>,
 	/// The impls of each trait, by its path without arguments.
@@ -806,6 +810,8 @@ impl<'ast, 'imod> HGen {
 			req_checks: vec![],
 			open_lets: vec![],
 			written_impls: vec![],
+			derived_parts: vec![],
+			open_structs: vec![],
 			missing_methods: vec![],
 			trait_impls: FxHashMap::default(),
 			materialized: FxHashSet::default(),
@@ -944,6 +950,7 @@ impl<'ast, 'imod> HGen {
 		crate::Bounds::check_reqs(ctx, &mut sum);
 		crate::Bounds::check_overlaps(ctx, &mut sum);
 		crate::Bounds::check_markers(ctx, &mut sum);
+		crate::Derive::check_parts(ctx, &mut sum);
 
 		crate::dialect_p::DialectCheck {
 			cre: &cre,

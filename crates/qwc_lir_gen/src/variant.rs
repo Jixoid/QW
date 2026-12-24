@@ -85,6 +85,83 @@ impl VariantShape {
 		}
 	}
 
+	/// Case `case` with the known payload `val`; `None` if the payload is stored as another type.
+	pub fn constant(&self, ctx: &mut Ctx, case: u32, val: Value) -> Option<Value> {
+		let payload_ty = self.payloads[case as usize];
+		match self.enc {
+			VariantEncoding::Uninhabited => None,
+			VariantEncoding::Single { .. } => Some(val),
+			VariantEncoding::Niche {
+				data_variant,
+				niche,
+			} => {
+				if case != data_variant as u32 {
+					return Self::niche_value(ctx, self.ty, niche);
+				}
+				Some(match val {
+					Value::Const(mir::Const::Bool(b)) if self.ty != payload_ty => {
+						mir::Const::int(8, b as u128).into()
+					}
+					_ => val,
+				})
+			}
+			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
+				let (_, tag) = self.tag(ctx, case);
+				let mir::TypeKind::Struct(fields, _) = ctx.cre.get(self.ty).kind else {
+					return Some(tag);
+				};
+				let stored = ctx.cre.extra_get(fields).nth(1).unwrap();
+				let payload = if self.is_zst(ctx, case) {
+					mir::Const::Zero(stored).into()
+				} else if stored == payload_ty {
+					val
+				} else {
+					return None;
+				};
+				let parts = [tag, payload].map(|part| part.push(ctx.cre));
+				let rng = ctx.cre.extra(&parts);
+				Some(mir::Const::Struct { kind: self.ty, rng }.into())
+			}
+		}
+	}
+
+	/// A value of the type `ty` with the pattern of `niche` and zeros around it.
+	fn niche_value(ctx: &mut Ctx, ty: mir::TypeId, niche: Niche) -> Option<Value> {
+		if niche.start == 0 {
+			return Some(mir::Const::Zero(ty).into());
+		}
+		match ctx.cre.get(ty).kind {
+			mir::TypeKind::Bool | mir::TypeKind::Int(..) if niche.offset == 0 => {
+				Some(mir::Const::int(niche.bits, niche.start).into())
+			}
+			mir::TypeKind::Struct(fields, _) => {
+				let fields: Vec<_> = ctx.cre.extra_get(fields).collect();
+				let mut parts = vec![];
+				let mut end = 0;
+				for field in fields {
+					let layout = ctx.cre.get(field).layout;
+					let size = layout.aligned_size().unwrap_or(0);
+					let start = if size == 0 {
+						end
+					} else {
+						layout.align_to(end)?
+					};
+					end = start + size;
+					let part = if (start..end).contains(&niche.offset) {
+						let offset = niche.offset - start;
+						Self::niche_value(ctx, field, Niche { offset, ..niche })?
+					} else {
+						mir::Const::Zero(field).into()
+					};
+					parts.push(part.push(ctx.cre));
+				}
+				let rng = ctx.cre.extra(&parts);
+				Some(mir::Const::Struct { kind: ty, rng }.into())
+			}
+			_ => None,
+		}
+	}
+
 	/// Whether the value in `slot` is case `case`.
 	pub fn is(&self, ctx: &mut Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
 		match self.enc {

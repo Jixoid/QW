@@ -248,7 +248,18 @@ impl ExprLow {
 		id: ast::ExprId,
 		want: Option<hir::TypeId>,
 	) -> Status<hir::ExprId> {
-		let ret = Self::low_allow_generic(ctx, fctx, sum, id, want)?;
+		let ret = Self::low_allow_generic(ctx, fctx, sum, id, want, false)?;
+		Status::Success(Self::apply_defaults(ctx, fctx, sum, ret))
+	}
+
+	/// `id` in front of the arguments of a call, open like `low_open`.
+	pub fn low_callee(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		id: ast::ExprId,
+	) -> Status<hir::ExprId> {
+		let ret = Self::low_allow_generic(ctx, fctx, sum, id, None, true)?;
 		Status::Success(Self::apply_defaults(ctx, fctx, sum, ret))
 	}
 
@@ -345,6 +356,7 @@ impl ExprLow {
 		sum: &mut Summary,
 		id: ast::ExprId,
 		want: Option<hir::TypeId>,
+		called: bool,
 	) -> Status<hir::ExprId> {
 		if let Some(&id) = ctx.cmap.cache_expr.get(&id) {
 			return Status::Success(id);
@@ -464,7 +476,7 @@ impl ExprLow {
 				rest,
 				brace_span,
 			} => operator_p::low_field_create(ctx, fctx, sum, it, lhs, (fields, rest), brace_span, want)?,
-			Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng)?,
+			Member(rng) => operator_p::low_member(ctx, fctx, sum, it, rng, called)?,
 
 			Cast { expr, kind } => cast_p::low_cast(ctx, fctx, sum, it, expr, kind)?,
 

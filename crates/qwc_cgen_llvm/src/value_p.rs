@@ -161,6 +161,8 @@ impl ValueLow {
 				.as_basic_value_enum()
 			}
 
+			Const::Zero(kind) => TypeLow::low_part(ictx, kind).const_zero(),
+
 			Const::Array { kind, rng } => {
 				let elem_ty = TypeLow::low_part(ictx, kind);
 

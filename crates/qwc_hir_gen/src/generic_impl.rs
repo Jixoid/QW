@@ -52,12 +52,12 @@ impl GenericImpl {
 			}
 		}
 
-		let deps: Vec<_> = ctx
+		let deps = ctx
 			.imods
 			.iter()
-			.flat_map(|&cid| ctx.ideps.get(cid).impl_items())
-			.collect();
-		for impl_id in deps {
+			.flat_map(|&cid| ctx.ideps.get(cid).impl_items());
+		let others: Vec<_> = ctx.cmap.derived_impls.iter().copied().chain(deps).collect();
+		for impl_id in others {
 			if Self::is_of(ctx, impl_id, of_trait)
 				&& let Some(method) = Self::instance(ctx, sum, impl_id, sid, ty)
 			{

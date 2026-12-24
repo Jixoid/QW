@@ -329,6 +329,8 @@ lang_keys! {
 	Op "fn::slice::from_raw" => OpSliceFromRaw,
 	Op "fn::enum::eq" => OpEnumEq,
 	Op "fn::enum::ne" => OpEnumNe,
+	Op "fn::struct::eq" => OpStructEq,
+	Op "fn::struct::ne" => OpStructNe,
 	Op "fn::flags::eq" => OpFlagsEq,
 	Op "fn::flags::ne" => OpFlagsNe,
 	Op "fn::flags::bitand" => OpFlagsBitand,

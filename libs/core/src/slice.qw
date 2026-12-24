@@ -134,6 +134,41 @@ generic<T> {
 }
 
 generic<T;
+N: usize> reqs T: Copy {
+	/// The elements of an array, in order, by value.
+	pub struct ArrayIter {
+		items: [T; N];
+		at: usize;
+	}
+
+	impl ArrayIter<T, N>: Iterator {
+		type Item = T;
+		fun next(&uniq self) -> ?T {
+			if self.at >= N { ret None; }
+			self.at += 1;
+			self.items[self.at - 1]
+		}
+	}
+
+	impl [T; N]: IntoIterator(self) {
+		type Iter = ArrayIter<T, N>;
+		fun into_iter(self) -> ArrayIter<T, N> { ArrayIter::<T, N> { items: self, at: 0 } }
+	}
+}
+
+generic<T;
+N: usize> reqs T: PartialEq<T> {
+	impl [T; N]: PartialEq<[T; N]> {
+		fun eq(&self, other: &[T; N]) -> bool {
+			let a: &[T] = self;
+			let b: &[T] = other;
+			a.eq(b)
+		}
+		fun ne(&self, other: &[T; N]) -> bool { !self.eq(other) }
+	}
+}
+
+generic<T;
 N: usize> {
 	impl [T; N]: IntoIterator(&self) {
 		type Iter = SliceIter<T>;

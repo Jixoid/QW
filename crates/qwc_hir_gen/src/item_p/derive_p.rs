@@ -14,12 +14,13 @@ use qwc_hir::{self as hir, LangKey, LangNs, PushOkApi, TypeAttr};
 use qwc_resolve::Resolver;
 use qwc_string_interner::Sid;
 
-use crate::{Ctx, Specialization, type_p::resolve_p};
+use crate::{Bounds, Ctx, Specialization, type_p::resolve_p};
 
 
 /// `![derive(Trait, ...)]`: an impl of each trait whose methods are bound to the operations
-/// `fn::<class>::<method>` of the type's class (`int`, `float`, `bool`, `char`, `enum`, `flags`), with `Self`, the trait's parameters and its
-/// associated types all being the type itself. A trait without methods is derived for any type.
+/// `fn::<class>::<method>` of the type's class (`int`, `float`, `bool`, `char`, `enum`, `flags`, `struct`), with `Self`, the
+/// trait's parameters and its associated types all being the type itself. A trait without methods is
+/// derived for any type.
 pub struct Derive;
 
 impl Derive {
@@ -62,6 +63,7 @@ impl Derive {
 			hir::TypeKind::Ptr { .. } => "ptr",
 			hir::TypeKind::ItemEnum { .. } => "enum",
 			hir::TypeKind::ItemFlag { .. } => "flags",
+			hir::TypeKind::ItemStruct { .. } | hir::TypeKind::ItemTuple { .. } => "struct",
 			_ => "",
 		};
 
@@ -84,16 +86,8 @@ impl Derive {
 			.get_k();
 		let trait_ty = resolve_p::low_resolved_kind(ctx, sum, name.into(), kind, lscp)?;
 
-		let trait_ty = match ctx.get(trait_ty).kind {
-			hir::TypeKind::GenericRaw { generic, kind } => {
-				let mut args = vec![self_ty.to_any(); Specialization::params(ctx, generic).len()];
-				if Specialization::has_receiver(ctx, generic) {
-					args[0] = ctx.prims.ty_generic_self_type.to_any();
-				}
-				Specialization::spec_type(ctx, sum, generic, &args, kind)
-			}
-			_ => trait_ty,
-		};
+		let raw = trait_ty;
+		let trait_ty = Self::trait_of(ctx, sum, raw, self_ty);
 
 		let hir::TypeKind::ItemTrait { methods, .. } = ctx.get(trait_ty).kind else {
 			ret_err!(
@@ -123,6 +117,8 @@ impl Derive {
 				sum,
 				Message::error(DERIVE_NEEDS_A_TYPE_WITH_OPERATIONS, Label::new_pos(name))
 			);
+		} else if class == "struct" {
+			ctx.cmap.derived_parts.push((self_ty, raw, name.into()));
 		}
 
 		let mut ops = Vec::with_capacity(trait_methods.len());
@@ -150,6 +146,42 @@ impl Derive {
 		}
 
 		Status::Success(())
+	}
+
+	/// The trait `raw` whose parameters are all `ty`.
+	fn trait_of(ctx: &mut Ctx, sum: &mut Summary, raw: hir::TypeId, ty: hir::TypeId) -> hir::TypeId {
+		let hir::TypeKind::GenericRaw { generic, kind } = ctx.get(raw).kind else {
+			return raw;
+		};
+		let mut args = vec![ty.to_any(); Specialization::params(ctx, generic).len()];
+		if Specialization::has_receiver(ctx, generic) {
+			args[0] = ctx.prims.ty_generic_self_type.to_any();
+		}
+		Specialization::spec_type(ctx, sum, generic, &args, kind)
+	}
+
+	/// Reports the structs with a derived trait that a part of them does not have.
+	pub fn check_parts(ctx: &mut Ctx, sum: &mut Summary) {
+		for (ty, raw, pos) in std::mem::take(&mut ctx.cmap.derived_parts) {
+			for part in Bounds::parts(ctx, ty) {
+				// References are read through.
+				let part = match ctx.get(part).kind {
+					hir::TypeKind::Ref { kind, .. } => kind,
+					_ => part,
+				};
+				let trait_ty = Self::trait_of(ctx, sum, raw, part);
+				if !Bounds::implements(ctx, sum, part, trait_ty) {
+					let names = [
+						"trait",
+						&ctx.type_name(sum, trait_ty)[..],
+						&ctx.type_name(sum, part),
+					];
+					let msg = X_NOT_IMPLEMENTED_FOR_TYPE.args(&names);
+					sum.add(Message::error(msg, Label::new_pos(pos)));
+					break;
+				}
+			}
+		}
 	}
 
 	/// Gives the integer `self_ty` the operations of `like` that the compiler emits inline.

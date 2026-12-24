@@ -19,7 +19,7 @@ use qwc_diagnostic::{
 use qwc_hir::{self as hir, ExprKind};
 use itertools::Itertools;
 
-use crate::{Bounds, Ctx};
+use crate::{Bounds, Ctx, VariantLow};
 
 
 /// The values of global variables, which must be known while compiling.
@@ -70,6 +70,13 @@ impl GlobalValue {
 				items: Self::constants(ctx, sum, items, pos)?,
 				count: Self::constant(ctx, sum, count, pos)?,
 			},
+			// A value whose cases all carry the same layout: at most one of them has data.
+			ExprKind::VariantNew { case, payload } if Self::has_one_payload(ctx, it.ety) => {
+				ExprKind::VariantNew {
+					case,
+					payload: Self::constant(ctx, sum, payload, pos)?,
+				}
+			}
 			ExprKind::GlobalRef(item) if matches!(ctx.get(item).kind, hir::ItemKind::Function { .. }) => {
 				it.kind
 			}
@@ -83,6 +90,13 @@ impl GlobalValue {
 			return Success(id);
 		}
 		Success(ctx.cre.push(hir::Expr { kind, pos, ..it }))
+	}
+
+	fn has_one_payload(ctx: &Ctx, ty: hir::TypeId) -> bool {
+		VariantLow::cases(ctx, ty).is_some_and(|cases| {
+			let data = |&(_, ty): &(_, hir::TypeId)| !matches!(ctx.get(ty).kind, hir::TypeKind::Unit);
+			cases.iter().filter(|case| data(case)).count() <= 1
+		})
 	}
 
 	fn constants(

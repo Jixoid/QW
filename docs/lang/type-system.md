@@ -90,7 +90,7 @@ p.shift(3.0);
 let d = p.distance_sq(Point { x: 0.0, y: 0.0 }.&);
 ```
 
-- **The receiver** is the first parameter: `self` takes the value, `&self` borrows it and `&uniq self` borrows it to change it. A method with `&?uniq self` is written once for both borrows, and gives back the same kind it was called with. A function without a receiver is called through the type, `Point::new(..)`.
+- **The receiver** is the first parameter: `self` takes the value, `&self` borrows it and `&uniq self` borrows it to change it. A method with `&?uniq self` is written once for both borrows, and gives back the same kind it was called with. A function without a receiver is called through the type, `Point::new(..)`. A method that takes `self` can be called on a reference to a `Copy` value. When a field and a method have one name, `x.name(..)` is the method; the function in the field is called as `let f = x.name; f(..)`.
 - **Constructors** are ordinary functions, by custom named `new`. What happens when a value ends is in its `Drop` impl (see §4).
 - **Inside the braces** of a struct, methods may stand too, and impls of traits as `impl: Trait { ... }`.
 - A struct has no base struct. What types have in common is a trait.
@@ -144,7 +144,7 @@ impl Square: Named { fun id(&self) -> i32 { 1 } }
     Execute = 4,
   }
   ```
-- Operators on enums and flags come from trait impls, like any other type. `![derive(...)]` writes them: for each listed trait it adds an impl whose methods are bound to the operations `fn::enum::<method>` or `fn::flags::<method>`, with `Self`, the trait's parameters and its associated types all being the type itself. The operations are `eq`/`ne` for enums and `eq`/`ne`/`bitand`/`bitor`/`bitxor`/`not` (and the `_assign` forms) for flags; a trait with any other method cannot be derived (`E0048`). `!` on flags clears the bits no value defines. The overlap test `a >< b` is built in.
+- Operators on enums and flags come from trait impls, like any other type. `![derive(...)]` writes them: for each listed trait it adds an impl whose methods are bound to the operations `fn::enum::<method>`, `fn::flags::<method>` or `fn::struct::<method>`, with `Self`, the trait's parameters and its associated types all being the type itself. The operations are `eq`/`ne` for enums and structs and `eq`/`ne`/`bitand`/`bitor`/`bitxor`/`not` (and the `_assign` forms) for flags; a trait with any other method cannot be derived (`E0048`). Structs are compared field by field, up to the first that differs; every field needs the trait too (`E0016`), and references are read through. `!` on flags clears the bits no value defines. The overlap test `a >< b` is built in.
   ```qw
   use core::{cmp::PartialEq, ops::*};
 
@@ -695,7 +695,7 @@ fun two_digits(a, b: u8) -> <u8 ! ParseError> {
 
 - `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of the type that is expected, else of `i32` (or `f32`). `start..=end` is a `RangeInclusive<T>`, whose values include `end`.
 - `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&uniq self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
-- A value that is no iterator is asked for one with `into_iter` of `trait::IntoIterator`, a trait open in its receiver. `core` implements it for references to arrays and slices: `for x in a.&` gives a `&T` for each element, `for x in a.&uniq` a `&uniq T`. An array itself is not walked, only a reference to it.
+- A value that is no iterator is asked for one with `into_iter` of `trait::IntoIterator`, a trait open in its receiver. `core` implements it for references to arrays and slices: `for x in a.&` gives a `&T` for each element, `for x in a.&uniq` a `&uniq T`. An array itself is walked by value if its elements are `Copy`: `for x in [1, 2]` gives a `T`.
 - `Range<T>` and `RangeInclusive<T>` implement `Iterator` where `T` is `core::iter::Step`, `Copy` and `PartialOrd`. Every integer type is a `Step`, whose `after` gives the next number up and `before` the next one down.
 - **Every iterator** has these methods, but not on GPU targets or CIRCT (`libs/core/src/adapters.qw`). Those that give an iterator do no work until it is walked:
   - `map`, `filter`, `take_while`, `enumerate`, `zip`, `skip`, `take`, `step_by`, and `rev` for a `DoubleEnded` one (ranges, slices);
