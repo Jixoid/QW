@@ -9,4 +9,15 @@
 
 pub trait Process {
 	fun exit(code: i32) -> !;
+
+	/// Writes the arguments of the program to `buf`, the name of the program first and a 0 after
+	/// each, as far as they fit. Gives how many bytes all of them take.
+	fun args(buf: ^mut u8, room: usize) -> usize;
+
+	/// Writes the value of the environment variable `name`, which ends with a 0, to `buf`, as far as
+	/// it fits. Gives how many bytes it has; none if it is not set.
+	fun env(name: ^u8, buf: ^mut u8, room: usize) -> ?usize;
+
+	/// Fills `buf` with bytes that differ from one run to the next.
+	fun seed(buf: ^mut u8, len: usize) -> bool;
 }

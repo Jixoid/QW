@@ -239,12 +239,17 @@ impl DefaultMethods {
 	fn enter(ctx: &mut Ctx, trait_ty: hir::TypeId, self_ty: hir::TypeId) {
 		ctx.cmap.self_ty.push(self_ty);
 		ctx.cmap.current_trait.push(trait_ty);
+		let hir::TypeKind::ItemTrait { reqs, .. } = ctx.get(trait_ty).kind else {
+			unreachable!()
+		};
+		ctx.cmap.trait_reqs.push(reqs);
 		ctx.cmap.receivers.push(None);
 	}
 
 	fn leave(ctx: &mut Ctx) {
 		ctx.cmap.receivers.pop();
 		ctx.cmap.current_trait.pop();
+		ctx.cmap.trait_reqs.pop();
 		ctx.cmap.self_ty.pop();
 	}
 

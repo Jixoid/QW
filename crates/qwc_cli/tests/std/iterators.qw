@@ -1,0 +1,40 @@
+use std::io::*;
+use std::string::String;
+use std::vec::Vec;
+
+
+![entry]
+pub fun main() {
+	let v = [3, 1, 4, 1, 5, 9, 2, 6];
+	for (i, x) in v.iter().enumerate().filter(|pair| pair.0 % 3 == 0) { print((i, ":", x, " ")); }
+	println("");
+	println((
+		v.iter().map(|x| x.^ * x.^).fold(0, |sum, x| sum + x),
+		" ",
+		v.iter().any(|x| x.^ == 9),
+		" ",
+		v.iter().all(|x| x.^ < 9),
+		" ",
+		v.iter().position(|x| x.^ == 4) else 99,
+		" ",
+		v.iter().find(|x| x.^.^ > 4)!!.^,
+		" ",
+		v.iter().last()!!.^,
+	));
+	println((0..20).step_by(6).to_vec().&);
+	println((1..=5).rev().to_vec().&);
+	println((0..10).skip(2).take_while(|x| x.^ < 6).to_vec().&);
+	println(v.iter().rev().take(3).map(|x| x.^).to_vec().&);
+
+	var names = Vec::<String>::new();
+	for name in "pear,apple,fig".split(",") { names.push(String::from(name)); }
+	names.sort_by(|a, b| a.len() < b.len());
+	for name in names.& { print((name, " ")); }
+	println("");
+
+	var many = (0..1000).map(|x| (x * 7919) % 1000).to_vec();
+	many.sort();
+	println((many.is_sorted(), " ", many.binary_search(500.&) == Ok(500), " ", many[0..3].&));
+	many.reverse();
+	println((many.first()!!, " ", many.last()!!, " ", many.contains(1000.&)));
+}

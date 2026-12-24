@@ -12,11 +12,23 @@ use core::ops::Drop;
 use core::option::*;
 use crate::alloc::layout::Allocator;
 use crate::fmt::{Display, Out};
+use crate::string::String;
 use crate::vec::Vec;
 
 
 pub trait Read {
+	/// Reads some bytes to `buf` and gives how many, 0 at the end; none if it fails.
 	fun read(&uniq self, buf: &uniq [u8]) -> ?usize;
+
+	/// Adds all bytes up to the end to `out` and gives whether that worked.
+	fun read_to_end(&uniq self, out: &uniq Vec<u8>) -> bool {
+		var buf: [u8; 4096] = [0; 4096];
+		loop {
+			let count = self.read(buf.&uniq) else { ret false; };
+			if count == 0 { ret true; }
+			out.extend(buf[0..count].&);
+		}
+	}
 }
 
 pub trait Write {
@@ -46,6 +58,23 @@ impl Stdin: Read {
 	fun read(&uniq self, buf: &uniq [u8]) -> ?usize {
 		let len = buf.len();
 		IO::read(IO::stdin(), unsafe { buf.mut_ptr() }, len)
+	}
+}
+
+impl Stdin {
+	/// The next line without its end; none at the end of the input or if it is not UTF-8.
+	pub fun read_line(&uniq self) -> ?String {
+		var line = Vec::<u8>::new();
+		var byte: [u8; 1] = [0];
+		var some = false;
+		while let Some(1) = self.read(byte.&uniq) {
+			some = true;
+			if byte[0] == 10 { break; }
+			line.push(byte[0]);
+		}
+		if !some { ret None; }
+		if line.ends_with([13].&) { line.pop(); }
+		String::from_utf8(line)
 	}
 }
 

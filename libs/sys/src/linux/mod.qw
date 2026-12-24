@@ -16,6 +16,9 @@ pub use mem::Mem;
 pub mod process;
 pub use process::Process;
 
+pub mod time;
+pub use time::Time;
+
 ![cfg(all(any(os = "linux", os = "android"), arch = "x86_64"))]
 pub mod x86_64;
 ![cfg(all(any(os = "linux", os = "android"), arch = "x86_64"))]

@@ -125,21 +125,29 @@ pub fn post_member(
 
 	let sub = literal_p::pre_nick_no_field_init(ctx!(cre, sin, far, lex, sum, side))?;
 
-	if let (WK::Colon2, c) = lex.peek_k(sum)? {
-		ret_err!(
-			sum,
-			Message::error(CANNOT_FIELD_ACCESS_AFTER_MEMBER, Label::new_pos(c))
-		);
-	}
-
 	let rng = cre.extra(&[lhs, sub]);
 
 	// Post
-	Expr {
+	let this = Expr {
 		pos: lex.pos_extend(start),
 		kind: ExprKind::Member(rng),
 	}
-	.push_ok(cre)
+	.push(cre);
+
+	// `text.parse::<i32>`: the type arguments of a method.
+	if let (WK::Colon2, c) = lex.peek_k(sum)? {
+		lex.bump(sum)?;
+		lex.split_token(sum)?;
+		if lex.peek(sum)?.kind() != WK::Lt {
+			ret_err!(
+				sum,
+				Message::error(CANNOT_FIELD_ACCESS_AFTER_MEMBER, Label::new_pos(c))
+			);
+		}
+		let ctx = ctx!(cre, sin, far, lex, sum, side);
+		return post_specialize(ctx, start, this, ExprRestriction::NO_FIELD_INIT);
+	}
+	Success(this)
 }
 
 pub fn post_scope(

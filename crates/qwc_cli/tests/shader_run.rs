@@ -655,3 +655,62 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 	}
 	assert_eq!(gpu.buffers[out].read::<u32>(0, 40), want);
 }
+
+#[test]
+fn run_float_methods() {
+	let Some(mut gpu) = gpu("run_float_methods") else {
+		return;
+	};
+	let spirv = compile(
+		"float_methods",
+		r#"
+use core::gpu::*;
+![compute(1)]
+pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding = 0] out: &uniq [f32]) {
+	let x = gid.x as f32 * 0.35 - 0.9;
+	let at = gid.x as usize * 14;
+	out[at] = x.tan();
+	out[at + 1] = x.atan();
+	out[at + 2] = x.atan2(-0.5);
+	out[at + 3] = x.asin();
+	out[at + 4] = x.acos();
+	out[at + 5] = (x + 2.0).pow(1.7);
+	out[at + 6] = x.exp();
+	out[at + 7] = (x + 2.0).log();
+	out[at + 8] = (x + 2.0).log10();
+	out[at + 9] = (x * 3.0).round();
+	out[at + 10] = (x * 3.0).trunc();
+	out[at + 11] = x.fract();
+	out[at + 12] = x.rem_euclid(0.4);
+	out[at + 13] = x.lerp(f32::PI, 0.25) + x.signum();
+}
+"#,
+	);
+
+	let out = gpu.buffer(4 * 14 * 6);
+	gpu.dispatch(&spirv, c"main", &[], &[out], [6, 1, 1]);
+	let got = gpu.buffers[out].read::<f32>(0, 14 * 6);
+	for n in 0..6 {
+		let x = n as f32 * 0.35 - 0.9;
+		let want = [
+			x.tan(),
+			x.atan(),
+			x.atan2(-0.5),
+			x.asin(),
+			x.acos(),
+			(x + 2.0).powf(1.7),
+			x.exp(),
+			(x + 2.0).ln(),
+			(x + 2.0).log10(),
+			(x * 3.0).round(),
+			(x * 3.0).trunc(),
+			x - x.floor(),
+			x.rem_euclid(0.4),
+			x + (std::f32::consts::PI - x) * 0.25 + x.signum(),
+		];
+		for (i, want) in want.into_iter().enumerate() {
+			let got = got[n * 14 + i];
+			assert!((got - want).abs() < 2e-3, "{i} of {x}: {got}, not {want}");
+		}
+	}
+}

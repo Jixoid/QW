@@ -8,10 +8,15 @@
 
 
 pub mod alloc;
+pub mod env;
 pub mod fmt;
+pub mod fs;
 pub mod io;
+pub mod map;
 pub mod math;
 pub mod process;
+pub mod rand;
 pub mod string;
 pub mod test;
+pub mod time;
 pub mod vec;

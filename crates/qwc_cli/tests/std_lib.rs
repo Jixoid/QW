@@ -114,17 +114,28 @@ fn programs() -> Vec<PathBuf> {
 	found
 }
 
+/// Runs `test` on the programs, some at a time.
+fn for_each_program(test: impl Fn(&Path) + Sync) {
+	for some in programs().chunks(4) {
+		std::thread::scope(|scope| {
+			for src in some {
+				scope.spawn(|| test(src));
+			}
+		});
+	}
+}
+
 
 #[test]
 fn std_programs_print_what_they_should() {
 	let libs = Libs::build(None);
-	for src in programs() {
-		let out = Command::new(libs.compile(&src)).output().unwrap();
+	for_each_program(|src| {
+		let out = Command::new(libs.compile(src)).output().unwrap();
 		let want = fs::read_to_string(src.with_extension("out")).unwrap();
 		let got = String::from_utf8_lossy(&out.stdout);
 		assert_eq!(got, want, "{}", src.display());
 		assert!(out.status.success(), "{}: {}", src.display(), out.status);
-	}
+	});
 }
 
 #[test]
@@ -139,7 +150,7 @@ fn the_tests_in_std_pass() {
 #[test]
 fn std_programs_link_for_windows() {
 	let libs = Libs::build(Some("x86_64-windows-gnu"));
-	for src in programs() {
-		libs.compile(&src);
-	}
+	for_each_program(|src| {
+		libs.compile(src);
+	});
 }

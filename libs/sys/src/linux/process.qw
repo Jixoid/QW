@@ -8,7 +8,10 @@
 
 
 use crate::base::process::Process as BaseProcess;
-use crate::linux::SysCall;
+use core::ops::*;
+use core::option::*;
+use crate::base::io::{IO as BaseIO, OpenFlags};
+use crate::linux::{IO, SysCall};
 
 pub struct Process {}
 
@@ -17,4 +20,91 @@ impl Process: BaseProcess {
 	pub fun exit(code: i32) -> ! {
 		loop { core::syscall1(SysCall::NR_exit_group as usize, code as usize); }
 	}
+
+	pub fun args(buf: ^mut u8, room: usize) -> usize {
+		var file = Bytes::open("/proc/self/cmdline\0");
+		var len: usize = 0;
+		while let Some(byte) = file.next() {
+			if len < room { unsafe { ((buf as usize + len) as ^mut u8).^ = byte; } }
+			len += 1;
+		}
+		len
+	}
+
+	pub fun env(name: ^u8, buf: ^mut u8, room: usize) -> ?usize {
+		var file = Bytes::open("/proc/self/environ\0");
+		loop {
+			// How much of the name fits so far.
+			var at: usize = 0;
+			loop {
+				let want = unsafe { ((name as usize + at) as ^u8).^ };
+				let byte = file.next() else { ret None; };
+				if want == 0 && byte == 61 {
+					var len: usize = 0;
+					while let Some(byte) = file.next() && byte != 0 {
+						if len < room { unsafe { ((buf as usize + len) as ^mut u8).^ = byte; } }
+						len += 1;
+					}
+					ret Some(len);
+				}
+				if want == 0 || byte != want {
+					var rest = byte;
+					while rest != 0 { rest = file.next() else { ret None; }; }
+					break;
+				}
+				at += 1;
+			}
+		}
+	}
+
+	pub fun seed(buf: ^mut u8, len: usize) -> bool {
+		var done: usize = 0;
+		while done < len {
+			let count = core::syscall3(
+				SysCall::NR_getrandom as usize,
+				unsafe { buf as usize } + done,
+				len - done,
+				0,
+			);
+			if count <= 0 { ret false; }
+			done += count as usize;
+		}
+		true
+	}
+}
+
+
+/// The bytes of a file, read in pieces.
+struct Bytes {
+	fd: ?i32;
+	buf: [u8; 256];
+	at: usize;
+	len: usize;
+}
+
+impl Bytes {
+	fun open(path: &str) -> Bytes {
+		Bytes {
+			fd: IO::open(unsafe { path.ptr() }, OpenFlags::Read),
+			buf: [0; 256],
+			at: 0,
+			len: 0,
+		}
+	}
+
+	fun next(&uniq self) -> ?u8 {
+		let fd = self.fd else { ret None; };
+		if self.at == self.len {
+			self.at = 0;
+			let ptr = unsafe { self.buf[0].&uniq as ^mut u8 };
+			self.len = IO::read(fd, ptr, 256) else 0;
+			if self.len == 0 { ret None; }
+		}
+		self.at += 1;
+		Some(self.buf[self.at - 1])
+	}
+}
+
+impl Bytes: Drop {
+	fun drop(self) { if let Some(fd) = self.fd { IO::close(fd); } }
 }

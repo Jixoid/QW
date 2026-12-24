@@ -419,7 +419,7 @@ impl ExprLow {
 				Message::error(PROPERTY_IS_NOT_A_PLACE, Label::new_pos(it.pos))
 			),
 			Unary { op, val } => op_unary_p::low_unary(ctx, fctx, sum, op, it, val, want)?,
-			Binary { op, lhs, rhs } => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs)?,
+			Binary { op, lhs, rhs } => operator_p::low_binary(ctx, fctx, sum, it, op, lhs, rhs, want)?,
 
 			Assign { lhs, rhs, op_span } => match ctx.src.get(lhs).kind {
 				Prop { target, name } => prop_p::PropLow::set(ctx, fctx, sum, it, target, name, rhs)?,

@@ -44,6 +44,11 @@ pub trait Iterator {
 	fun next(&uniq self) -> ?Item;
 }
 
+/// An iterator that can also be walked from its end.
+pub trait DoubleEnded: Iterator {
+	fun next_back(&uniq self) -> ?Self::Item;
+}
+
 /// What `for` can walk without being an iterator itself.
 generic<self> {
 	![lang = "trait::IntoIterator"]
@@ -58,20 +63,22 @@ generic<self> {
 pub trait Step {
 	/// The next number up.
 	fun after(self) -> Self;
+	/// The next number down.
+	fun before(self) -> Self;
 }
 
-impl i8: Step { fun after(self) -> i8 { self + 1 } }
-impl i16: Step { fun after(self) -> i16 { self + 1 } }
-impl i32: Step { fun after(self) -> i32 { self + 1 } }
-impl i64: Step { fun after(self) -> i64 { self + 1 } }
-impl i128: Step { fun after(self) -> i128 { self + 1 } }
-impl isize: Step { fun after(self) -> isize { self + 1 } }
-impl u8: Step { fun after(self) -> u8 { self + 1 } }
-impl u16: Step { fun after(self) -> u16 { self + 1 } }
-impl u32: Step { fun after(self) -> u32 { self + 1 } }
-impl u64: Step { fun after(self) -> u64 { self + 1 } }
-impl u128: Step { fun after(self) -> u128 { self + 1 } }
-impl usize: Step { fun after(self) -> usize { self + 1 } }
+impl i8: Step { fun after(self) -> i8 { self + 1 } fun before(self) -> i8 { self - 1 } }
+impl i16: Step { fun after(self) -> i16 { self + 1 } fun before(self) -> i16 { self - 1 } }
+impl i32: Step { fun after(self) -> i32 { self + 1 } fun before(self) -> i32 { self - 1 } }
+impl i64: Step { fun after(self) -> i64 { self + 1 } fun before(self) -> i64 { self - 1 } }
+impl i128: Step { fun after(self) -> i128 { self + 1 } fun before(self) -> i128 { self - 1 } }
+impl isize: Step { fun after(self) -> isize { self + 1 } fun before(self) -> isize { self - 1 } }
+impl u8: Step { fun after(self) -> u8 { self + 1 } fun before(self) -> u8 { self - 1 } }
+impl u16: Step { fun after(self) -> u16 { self + 1 } fun before(self) -> u16 { self - 1 } }
+impl u32: Step { fun after(self) -> u32 { self + 1 } fun before(self) -> u32 { self - 1 } }
+impl u64: Step { fun after(self) -> u64 { self + 1 } fun before(self) -> u64 { self - 1 } }
+impl u128: Step { fun after(self) -> u128 { self + 1 } fun before(self) -> u128 { self - 1 } }
+impl usize: Step { fun after(self) -> usize { self + 1 } fun before(self) -> usize { self - 1 } }
 
 generic<T> reqs T: Step + Copy + PartialOrd<T> {
 	impl Range<T>: Iterator {
@@ -90,6 +97,23 @@ generic<T> reqs T: Step + Copy + PartialOrd<T> {
 			if self.done || self.start > self.end { ret None; }
 			let v = self.start;
 			if v == self.end { self.done = true; } else { self.start = v.after(); }
+			v
+		}
+	}
+
+	impl Range<T>: DoubleEnded {
+		fun next_back(&uniq self) -> ?T {
+			if self.start >= self.end { ret None; }
+			self.end = self.end.before();
+			self.end
+		}
+	}
+
+	impl RangeInclusive<T>: DoubleEnded {
+		fun next_back(&uniq self) -> ?T {
+			if self.done || self.start > self.end { ret None; }
+			let v = self.end;
+			if v == self.start { self.done = true; } else { self.end = v.before(); }
 			v
 		}
 	}

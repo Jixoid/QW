@@ -12,6 +12,9 @@ use crate::linux::SysCall;
 
 pub struct IO {}
 
+// Paths start at the current folder.
+let AT_FDCWD: isize = -100;
+
 
 // function
 impl IO: BaseIO {
@@ -22,13 +25,21 @@ impl IO: BaseIO {
 	pub fun stderr() -> i32 { 2 }
 
 	pub fun open(path: ^u8, flag: OpenFlags) -> ?i32 {
-		let at_fdcwd: isize = -100 as isize;
+		// O_CREAT, O_TRUNC and O_APPEND
+		var how: usize = match (flag >< OpenFlags::Read, flag >< OpenFlags::Write) {
+			(true, true) => 2,
+			(false, true) => 1,
+			_ => 0,
+		};
+		if flag >< OpenFlags::Create { how |= 0x40; }
+		if flag >< OpenFlags::Truncate { how |= 0x200; }
+		if flag >< OpenFlags::Append { how |= 0x400; }
 		let fd = core::syscall4(
 			SysCall::NR_openat as usize,
-			at_fdcwd as usize,
+			AT_FDCWD as usize,
 			unsafe { path as usize },
-			flag as usize,
-			0 as usize,
+			how,
+			0x1b6,
 		);
 
 		if fd >= 0 as isize { fd as i32 }
@@ -60,5 +71,15 @@ impl IO: BaseIO {
 		let res = core::syscall1(SysCall::NR_close as usize, fd as usize);
 
 		res >= 0 as isize
+	}
+
+	pub fun remove(path: ^u8) -> bool {
+		core::syscall3(SysCall::NR_unlinkat as usize, AT_FDCWD as usize, unsafe { path as usize }, 0)
+			== 0
+	}
+
+	pub fun make_dir(path: ^u8) -> bool {
+		core::syscall3(SysCall::NR_mkdirat as usize, AT_FDCWD as usize, unsafe { path as usize }, 0x1ff)
+			== 0
 	}
 }

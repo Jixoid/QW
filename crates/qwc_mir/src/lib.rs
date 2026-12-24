@@ -247,6 +247,8 @@ pub struct Krate {
 	pub item_to_body: FxHashMap<hir::ItemId, usize>,
 	/// Maps a struct/variant `DefPathId` implementing `Drop` to its `Drop::drop(self)` `ItemId`.
 	pub drop_fns: FxHashMap<hir::DefPathId, hir::ItemId>,
+	/// The instances the templates of this crate use; other crates name them when they build theirs.
+	pub reached: Vec<hir::ItemId>,
 }
 
 impl Krate {

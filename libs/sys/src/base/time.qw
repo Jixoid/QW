@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+pub trait Time {
+	/// Nanoseconds since a moment that stays the same while the program runs.
+	fun monotonic() -> u64;
+	/// Nanoseconds since the start of 1970, UTC.
+	fun unix() -> i64;
+	fun sleep(nanos: u64);
+}

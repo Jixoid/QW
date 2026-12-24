@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use sys::IO;
+use sys::base::io::OpenFlags;
+use core::ops::*;
+use core::option::*;
+use crate::io::{Read, Write};
+use crate::string::String;
+use crate::vec::Vec;
+
+
+/// An open file. It is closed when it is dropped.
+pub struct File { fd: IO::FD; }
+
+impl File {
+	/// Opens a file to read it; none if that fails.
+	pub fun open(path: &str) -> ?File { File::open_with(path, OpenFlags::Read) }
+
+	/// Opens an empty file to write it, and makes it if there is none.
+	pub fun create(path: &str) -> ?File {
+		File::open_with(path, OpenFlags::Write | OpenFlags::Create | OpenFlags::Truncate)
+	}
+
+	/// Opens a file to write at its end, and makes it if there is none.
+	pub fun append(path: &str) -> ?File {
+		File::open_with(path, OpenFlags::Write | OpenFlags::Create | OpenFlags::Append)
+	}
+
+	fun open_with(path: &str, how: OpenFlags) -> ?File {
+		let path = ended(path);
+		IO::open(unsafe { path.as_str().ptr() }, how).map(|fd| File { fd: fd })
+	}
+}
+
+impl File: Read {
+	fun read(&uniq self, buf: &uniq [u8]) -> ?usize {
+		let len = buf.len();
+		IO::read(self.fd, unsafe { buf.mut_ptr() }, len)
+	}
+}
+
+impl File: Write {
+	fun write(&uniq self, buf: &[u8]) -> ?usize {
+		IO::write(self.fd, unsafe { buf.ptr() }, buf.len())
+	}
+}
+
+impl File: Drop {
+	fun drop(self) { IO::close(self.fd); }
+}
+
+
+/// `path` with a 0 at its end, as the system takes it.
+fun ended(path: &str) -> String {
+	var out = String::with_capacity(path.len() + 1);
+	out.push_str(path);
+	out.push('\0');
+	out
+}
+
+/// All bytes of a file; none if it cannot be read.
+pub fun read(path: &str) -> ?Vec<u8> {
+	var file = File::open(path) else { ret None; };
+	var out = Vec::<u8>::new();
+	if file.read_to_end(out.&uniq) { Some(out) } else { None }
+}
+
+/// The text in a file; none if it cannot be read or is not UTF-8.
+pub fun read_text(path: &str) -> ?String {
+	read(path).and_then(|bytes| String::from_utf8(bytes))
+}
+
+/// Makes a file with these bytes, in place of one that is there. Gives whether that worked.
+pub fun write(path: &str, bytes: &[u8]) -> bool {
+	var file = File::create(path) else { ret false; };
+	file.write_all(bytes)
+}
+
+/// Deletes a file.
+pub fun remove(path: &str) -> bool {
+	let path = ended(path);
+	IO::remove(unsafe { path.as_str().ptr() })
+}
+
+/// Makes a folder.
+pub fun make_dir(path: &str) -> bool {
+	let path = ended(path);
+	IO::make_dir(unsafe { path.as_str().ptr() })
+}

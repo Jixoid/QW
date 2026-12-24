@@ -13,7 +13,16 @@ use core::cmp::*;
 
 // types
 ![derive(BitAnd, BitOr, BitXor, BitAndAssign, BitOrAssign, BitXorAssign, Not, PartialEq)]
-pub flags OpenFlags { Read, Write, Create }
+pub flags OpenFlags {
+	Read,
+	Write,
+	/// Makes the file if there is none.
+	Create,
+	/// Empties the file.
+	Truncate,
+	/// Writes go to the end of the file.
+	Append,
+}
 
 
 // function
@@ -30,4 +39,9 @@ pub trait IO {
 	fun write(fd: FD, buf: ^u8, count: usize) -> ?usize;
 
 	fun close(fd: FD) -> bool;
+
+	/// Deletes a file.
+	fun remove(path: ^u8) -> bool;
+	/// Makes a folder.
+	fun make_dir(path: ^u8) -> bool;
 }

@@ -706,7 +706,7 @@ impl ClosureLow {
 			}
 			.push(ctx.cre),
 			vis: hir::ItemVis::Private,
-			attr: hir::ItemAttr::empty(),
+			attr: hir::ItemAttr::ReturnsHeld,
 		}
 		.push(ctx.cre);
 		ctx.cre.set_locals(method, table);

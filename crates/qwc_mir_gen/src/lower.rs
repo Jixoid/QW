@@ -129,12 +129,31 @@ pub fn lower_instances(
 		}
 	}
 
+	let templates: rustc_hash::FxHashSet<_> = cre
+		.ids::<hir::Item>()
+		.filter_map(|id| match cre.get(id).kind {
+			ItemKind::GenericNS { rng, .. } => Some(rng),
+			_ => None,
+		})
+		.flat_map(|rng| cre.extra_get(rng))
+		.filter_map(|id| match cre.get(id).kind {
+			ItemKind::Using { kind } => match ty_kind(cre, deps, kind) {
+				TypeKind::GenericRaw { kind, .. } => Some(kind),
+				_ => Some(kind),
+			},
+			_ => None,
+		})
+		.collect();
+
 	for id in cre.ids::<hir::Item>() {
 		let path = cre.get(id).path;
 		if matches!(cre.get(id).kind, ItemKind::Function { .. })
 			&& matches!(cre.get(path), hir::DefPath::Spec { .. })
-			&& !crate::ty_info::mentions_param(cre, deps, path)
+			&& !crate::ty_info::mentions_param(cre, deps, &templates, path)
 		{
+			if cre.get(id).attr.contains(ItemAttr::Reached) {
+				out.reached.push(id);
+			}
 			let linear_self = linear_methods.get(&origin_item(cre, id)).copied();
 			lower_item_with_impl(cre, deps, ty_info, sin, out, id, false, linear_self);
 		}
@@ -606,10 +625,44 @@ fn ty_kind(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) -> TypeKind {
 	krate_of(cre, deps, ty.cid()).get(ty).kind
 }
 
+/// The parameters that the references in what a function returns are from, as in `&@self T` or
+/// `?&@self T`; elided if one does not say it.
 fn extract_return_lifetime(cre: &hir::Krate, deps: &hir::Deps, ty: hir::TypeId) -> hir::Lifetime {
-	match ty_kind(cre, deps, ty) {
-		TypeKind::Ref { lifetime, .. } => lifetime,
-		_ => hir::Lifetime::Elided,
+	let owner = krate_of(cre, deps, ty.cid());
+	let parts: Vec<hir::TypeId> = match owner.get(ty).kind {
+		TypeKind::Ref { lifetime, .. } => return lifetime,
+		TypeKind::Tuple(items) => owner.extra_get(items).collect(),
+		TypeKind::ItemVariant { cases, .. } => owner
+			.extra_get(cases)
+			.filter_map(|id| match *krate_of(cre, deps, id.cid()).get(id) {
+				hir::Thing::Case(_, payload, _) => Some(payload),
+				_ => None,
+			})
+			.collect(),
+		_ => return hir::Lifetime::Elided,
+	};
+	let mut from = 0;
+	for part in parts {
+		match (
+			ty_kind(cre, deps, part),
+			extract_return_lifetime(cre, deps, part),
+		) {
+			(_, hir::Lifetime::ParamSet(mask)) => from |= mask,
+			(
+				TypeKind::Unit
+				| TypeKind::Int(..)
+				| TypeKind::ArchInt(_)
+				| TypeKind::Float(_)
+				| TypeKind::Bool
+				| TypeKind::Char,
+				_,
+			) => {}
+			_ => return hir::Lifetime::Elided,
+		}
+	}
+	match from {
+		0 => hir::Lifetime::Elided,
+		mask => hir::Lifetime::ParamSet(mask),
 	}
 }
 
@@ -727,6 +780,22 @@ fn lower_two_phase_receiver(
 		bld.push_assign(
 			Place::from_local(tmp),
 			Rvalue::Ref {
+				kind: BorrowKind::UniqueTwoPhase,
+				place,
+				view,
+			},
+			e.pos,
+		);
+		Operand::Move(Place::from_local(tmp))
+	} else if let TypeKind::Ref {
+		ism: true, view, ..
+	} = ty_kind(cre, deps, e.ety)
+		&& let Some(place) = lower_place(cre, deps, ty_info, bld, id)
+	{
+		let tmp = bld.new_temp(e.ety, e.pos);
+		bld.push_assign(
+			Place::from_local(tmp),
+			Rvalue::Reborrow {
 				kind: BorrowKind::UniqueTwoPhase,
 				place,
 				view,
@@ -1385,11 +1454,38 @@ fn lower_expr(
 		| ExprKind::FloatSqrt(x)
 		| ExprKind::FloatFn(_, x)
 		| ExprKind::BoolNot(x)
-		| ExprKind::FatPtrLen(x)
 		| ExprKind::FatPtrData(x)
 		| ExprKind::StrAsBytes(x)
 		| ExprKind::GpuNonUniform(x) => {
 			let op = lower_expr(cre, deps, ty_info, bld, x);
+			let tmp = bld.new_temp(ty, span);
+			bld.push_assign(Place::from_local(tmp), Rvalue::Unary { expr: id, op }, span);
+			Operand::Move(Place::from_local(tmp))
+		}
+
+		// The length is only read, also through a `&uniq`.
+		ExprKind::FatPtrLen(x) => {
+			let x_ty = cre.get(x).ety;
+			let place = match ty_kind(cre, deps, x_ty) {
+				TypeKind::Ref { ism: true, .. } => lower_place(cre, deps, ty_info, bld, x),
+				_ => None,
+			};
+			let op = match place {
+				Some(place) => {
+					let tmp = bld.new_temp(x_ty, span);
+					bld.push_assign(
+						Place::from_local(tmp),
+						Rvalue::Reborrow {
+							kind: BorrowKind::Shared,
+							place,
+							view: hir::ViewMask::NONE,
+						},
+						span,
+					);
+					Operand::Move(Place::from_local(tmp))
+				}
+				None => lower_expr(cre, deps, ty_info, bld, x),
+			};
 			let tmp = bld.new_temp(ty, span);
 			bld.push_assign(Place::from_local(tmp), Rvalue::Unary { expr: id, op }, span);
 			Operand::Move(Place::from_local(tmp))

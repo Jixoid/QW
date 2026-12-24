@@ -74,10 +74,19 @@ pub fn low_specialize(
 	};
 
 	let received = ctx.src.extra_any_get(args).collect_vec();
-	let args = Specialization::low_args(ctx, sum, fctx, generic, &received, it.pos)?;
+	let receiver = match kind_target {
+		KindTarget::Expr(target) => super::named_p::NamedArgs::receiver(ctx, target),
+		KindTarget::Type(_) => None,
+	};
+	let args = match receiver {
+		Some(receiver) => {
+			Specialization::low_method_args(ctx, sum, fctx, generic, receiver, &received, it.pos)?
+		}
+		None => Specialization::low_args(ctx, sum, fctx, generic, &received, it.pos)?,
+	};
 
 	let spec = match kind_target {
-		KindTarget::Expr(expr) => Specialization::spec_expr(ctx, sum, generic, &args, expr),
+		KindTarget::Expr(expr) => Specialization::spec_callee(ctx, sum, generic, &args, expr),
 		KindTarget::Type(kind) => {
 			let spec = if Specialization::is_identity(ctx, generic, &args) {
 				kind

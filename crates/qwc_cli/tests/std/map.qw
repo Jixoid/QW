@@ -1,0 +1,64 @@
+use std::fmt::*;
+use std::io::*;
+use std::map::*;
+use std::rand::Rng;
+use std::string::String;
+use std::vec::Vec;
+
+
+struct Cell { x: i32; y: i32; }
+
+impl Cell: Hash { fun hash(&self, seed: u64) -> u64 { self.y.hash(self.x.hash(seed)) } }
+
+impl Cell: core::cmp::PartialEq<Cell> {
+	fun eq(&self, other: &Cell) -> bool { self.x == other.x && self.y == other.y }
+	fun ne(&self, other: &Cell) -> bool { !self.eq(other) }
+}
+
+
+![entry]
+pub fun main() {
+	var ages = HashMap::<String, i32>::new();
+	ages.insert(String::from("ada"), 36);
+	ages.insert(String::from("alan"), 41);
+	println((ages.insert(String::from("ada"), 37) else 0, " ", ages.len()));
+	println((ages.contains("ada"), " ", ages.contains("grace"), " ", ages.get("alan")!!.^));
+	if let Some(age) = ages.get_uniq("alan") { age.^ += 1; }
+	for (name, age) in ages.& { println((name, ": ", age)); }
+
+	var words = HashMap::<String, u32>::new();
+	for word in "to be or not to be".words() {
+		words.get_or_insert(String::from(word), 0).^ += 1;
+	}
+	for (word, count) in words.iter() { print((word, "=", count, " ")); }
+	println("");
+	println((words.remove("to") else 0, " ", words.remove("to").is_none(), " ", words.len()));
+
+	var cells = HashMap::<Cell, &str>::new();
+	cells.insert(Cell { x: 1, y: 2 }, "a");
+	cells.insert(Cell { x: 2, y: 1 }, "b");
+	println((cells.get(Cell { x: 2, y: 1 }.&)!!.^, cells.contains(Cell { x: 2, y: 2 }.&)));
+
+	// Against a list that is searched from the start.
+	var rng = Rng::from_seed(7);
+	var map = HashMap::<i32, u64>::new();
+	var list = Vec::<(i32, u64)>::new();
+	var wrong = 0;
+	for step in (0 as u64)..20000 {
+		let key = rng.below(300) as i32;
+		let at = list.iter().position(|pair| pair.0 == key);
+		if rng.chance(0.45) {
+			let old = map.remove(key.&);
+			let was = at.map(|at| list.swap_remove(at).1);
+			if old != was { wrong += 1; }
+		} else {
+			let old = map.insert(key, step);
+			let was = at.map(|at| list.swap_remove(at).1);
+			list.push((key, step));
+			if old != was { wrong += 1; }
+		}
+		if map.len() != list.len() { wrong += 1; }
+	}
+	for pair in list.& { if map.get(pair.0.&)!!.^ != pair.1 { wrong += 1; } }
+	println((wrong, " ", map.keys().count() == map.values().count()));
+}

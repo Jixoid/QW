@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use sys::Process;
+use core::iter::Range;
+use core::option::*;
+
+
+/// Random numbers for games and simulations; they can be guessed, so not for secrets.
+pub struct Rng { state: u64; }
+
+impl Rng {
+	/// Other numbers in each run.
+	pub fun new() -> Rng {
+		var seed: u64 = 0;
+		Process::seed(unsafe { seed.&uniq as ^mut u64 as ^mut u8 }, 8);
+		Rng::from_seed(seed)
+	}
+
+	/// The same numbers for the same seed.
+	pub fun from_seed(seed: u64) -> Rng { Rng { state: seed } }
+
+	/// Any number.
+	pub fun next(&uniq self) -> u64 {
+		self.state += 0x9e3779b97f4a7c15;
+		var z = self.state;
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb;
+		z ^ (z >> 31)
+	}
+
+	/// A number below `end`, which is not 0.
+	pub fun below(&uniq self, end: u64) -> u64 {
+		if end == 0 { core::trap(); }
+		((self.next() as u128 * end as u128) >> 64) as u64
+	}
+
+	/// A number in `at`, which is not empty.
+	pub fun int(&uniq self, at: Range<i64>) -> i64 {
+		if at.start >= at.end { core::trap(); }
+		at.start + self.below((at.end - at.start) as u64) as i64
+	}
+
+	/// A number from 0 up to 1, without 1.
+	pub fun unit(&uniq self) -> f64 { (self.next() >> 11) as f64 / 9007199254740992.0 }
+
+	/// A number in `at`.
+	pub fun float(&uniq self, at: Range<f64>) -> f64 { at.start.lerp(at.end, self.unit()) }
+
+	/// `true` in the share `part` of the calls: 0 never, 1 always.
+	pub fun chance(&uniq self, part: f64) -> bool { self.unit() < part }
+}
+
+generic<T> {
+	impl Rng {
+		/// One of `items`; none if there are none.
+		pub fun pick(&uniq self, items: &[T]) -> ?&T {
+			if items.is_empty() { ret None; }
+			Some(items[self.below(items.len() as u64) as usize].&)
+		}
+
+		/// Puts `items` in a random order.
+		pub fun shuffle(&uniq self, items: &uniq [T]) {
+			for i in (1 as usize)..items.len() {
+				items.swap(i, self.below(i as u64 + 1) as usize);
+			}
+		}
+	}
+}

@@ -116,6 +116,8 @@ pub struct CacheMap {
 
 	pub(crate) self_ty: Vec<hir::TypeId>,
 	pub(crate) current_trait: Vec<hir::TypeId>,
+	/// What each trait in `current_trait` requires.
+	pub(crate) trait_reqs: Vec<hir::TypeRng>,
 	/// The `self` parameter of the block of each trait in `current_trait`.
 	pub(crate) receivers: Vec<Option<hir::TypeId>>,
 	/// Stack of `(param_name, param_ty, place)` (including `"self"` at index 0 for methods) while lowering
@@ -778,6 +780,7 @@ impl<'ast, 'imod> HGen {
 			cache_generic_expr: FxHashMap::default(),
 			self_ty: vec![],
 			current_trait: vec![],
+			trait_reqs: vec![],
 			receivers: vec![],
 			fn_ret_params: vec![],
 			lowering_types: FxHashSet::default(),
@@ -862,6 +865,8 @@ impl<'ast, 'imod> HGen {
 			Err(..) => return (None, sum),
 			Ok(v) => v,
 		};
+		// What was looked up until now did not know the impls of this crate.
+		cmap.trait_impls.clear();
 
 		// Start
 		{

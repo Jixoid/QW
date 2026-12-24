@@ -375,7 +375,10 @@ impl Infer {
 		{
 			for &item in items {
 				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item) {
-					let hir::ItemKind::Impl { methods, .. } = ctx.cre.get(impl_id).kind else {
+					let hir::ItemKind::Impl {
+						type_ty, methods, ..
+					} = ctx.cre.get(impl_id).kind
+					else {
 						unreachable!()
 					};
 					let Some(method) = ctx
@@ -385,6 +388,9 @@ impl Infer {
 					else {
 						continue;
 					};
+					if GenericImpl::generic_of_method(ctx, type_ty, method).is_some() {
+						continue;
+					}
 					let hir::ItemKind::Function { kind, .. } = ctx.cre.get(method).kind else {
 						unreachable!()
 					};
@@ -559,6 +565,9 @@ impl Infer {
 				let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
 					continue;
 				};
+				if GenericImpl::generic_of_method(ctx, type_ty, method).is_some() {
+					continue;
+				}
 
 				let callee = hir::Expr {
 					kind: hir::ExprKind::GlobalRef(method),
@@ -581,6 +590,24 @@ impl Infer {
 			}
 		}
 
+		if let Some((generic, method)) = GenericImpl::find_partial(ctx, sum, recv, sid) {
+			let callee = Self::method_ref(ctx, method, pos);
+			if Self::takes_self(ctx, callee) {
+				let mut bound = hir::Expr {
+					kind: hir::ExprKind::BoundSelfMethod {
+						callee,
+						this: current_id,
+					},
+					category: ExprCategory::RValue,
+					ety: ctx.prims.ty_unit,
+					pos,
+				};
+				let kind = bound.push(ctx.cre);
+				bound.kind = hir::ExprKind::GenericRaw { generic, kind };
+				return bound.push_ok(ctx.cre);
+			}
+		}
+
 		// An array has the methods of its slice.
 		if let Some(slice) = Coerce::slice_ty(ctx, current_id) {
 			let probe = hir::Expr {
@@ -589,7 +616,11 @@ impl Infer {
 			}
 			.push(ctx.cre);
 			let bound = Self::lookup_method(ctx, sum, probe, sid)?;
-			if let hir::ExprKind::BoundSelfMethod { this, .. } = &mut ctx.cre.get_mut(bound).kind {
+			let method = match ctx.cre.get(bound).kind {
+				hir::ExprKind::GenericRaw { kind, .. } => kind,
+				_ => bound,
+			};
+			if let hir::ExprKind::BoundSelfMethod { this, .. } = &mut ctx.cre.get_mut(method).kind {
 				*this = current_id;
 			}
 			return Success(bound);

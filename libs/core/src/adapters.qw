@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// Iterators over iterators; each works on one item at a time, when it is asked for the next.
+
+use super::iter::*;
+use super::ops::Call;
+use super::option::*;
+
+
+generic<I, F, B> reqs I: Iterator, F: Call(&uniq self, I::Item) -> B {
+	/// What `map` gives.
+	pub struct Map { from: I; f: F; }
+
+	impl Map<I, F, B>: Iterator {
+		type Item = B;
+		fun next(&uniq self) -> ?B {
+			let item = self.from.next() else { ret None; };
+			Some((self.f)(item))
+		}
+	}
+
+	impl I {
+		/// `f` of every item.
+		pub fun map(self, f: F) -> Map<I, F, B> { Map::<I, F, B> { from: self, f: f } }
+	}
+}
+
+generic<I, F> reqs I: Iterator, F: Call(&uniq self, &I::Item) -> bool {
+	/// What `filter` gives.
+	pub struct Filter { from: I; f: F; }
+
+	impl Filter<I, F>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item {
+			while let Some(item) = self.from.next() {
+				if (self.f)(item.&) { ret Some(item); }
+			}
+			None
+		}
+	}
+
+	/// What `take_while` gives.
+	pub struct TakeWhile { from: I; f: F; done: bool; }
+
+	impl TakeWhile<I, F>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item {
+			if self.done { ret None; }
+			let item = self.from.next() else { ret None; };
+			if !(self.f)(item.&) {
+				self.done = true;
+				ret None;
+			}
+			Some(item)
+		}
+	}
+
+	impl I {
+		/// The items for which `f` is `true`.
+		pub fun filter(self, f: F) -> Filter<I, F> { Filter::<I, F> { from: self, f: f } }
+
+		/// The items before the first one for which `f` is `false`.
+		pub fun take_while(self, f: F) -> TakeWhile<I, F> {
+			TakeWhile::<I, F> { from: self, f: f, done: false }
+		}
+
+		/// The first item for which `f` is `true`.
+		pub fun find(self, f: F) -> ?I::Item {
+			var from = self;
+			var f = f;
+			while let Some(item) = from.next() {
+				if f(item.&) { ret Some(item); }
+			}
+			None
+		}
+	}
+}
+
+generic<I, F> reqs I: Iterator, F: Call(&uniq self, I::Item) -> bool {
+	impl I {
+		/// Whether `f` is `true` for an item; stops at the first one.
+		pub fun any(self, f: F) -> bool {
+			var from = self;
+			var f = f;
+			while let Some(item) = from.next() {
+				if f(item) { ret true; }
+			}
+			false
+		}
+
+		/// Whether `f` is `true` for every item; stops at the first one for which it is not.
+		pub fun all(self, f: F) -> bool {
+			var from = self;
+			var f = f;
+			while let Some(item) = from.next() {
+				if !f(item) { ret false; }
+			}
+			true
+		}
+
+		/// How many items there are before the first one for which `f` is `true`.
+		pub fun position(self, f: F) -> ?usize {
+			var from = self;
+			var f = f;
+			var at: usize = 0;
+			while let Some(item) = from.next() {
+				if f(item) { ret Some(at); }
+				at += 1;
+			}
+			None
+		}
+	}
+}
+
+generic<I, B, F> reqs I: Iterator, F: Call(&uniq self, (B, I::Item)) -> B {
+	impl I {
+		/// `f(f(f(first, a), b), c)` for the items `a`, `b` and `c`.
+		pub fun fold(self, first: B, f: F) -> B {
+			var from = self;
+			var f = f;
+			var acc = first;
+			while let Some(item) = from.next() { acc = f(acc, item); }
+			acc
+		}
+	}
+}
+
+generic<I, J> reqs I: Iterator, J: Iterator {
+	/// What `zip` gives.
+	pub struct Zip { a: I; b: J; }
+
+	impl Zip<I, J>: Iterator {
+		type Item = (I::Item, J::Item);
+		fun next(&uniq self) -> ?(I::Item, J::Item) {
+			let a = self.a.next() else { ret None; };
+			let b = self.b.next() else { ret None; };
+			Some((a, b))
+		}
+	}
+
+	impl I {
+		/// Pairs of an item of each, as many as the shorter one has.
+		pub fun zip(self, with: J) -> Zip<I, J> { Zip::<I, J> { a: self, b: with } }
+	}
+}
+
+generic<I> reqs I: Iterator {
+	/// What `enumerate` gives.
+	pub struct Enumerate { from: I; at: usize; }
+
+	impl Enumerate<I>: Iterator {
+		type Item = (usize, I::Item);
+		fun next(&uniq self) -> ?(usize, I::Item) {
+			let item = self.from.next() else { ret None; };
+			self.at += 1;
+			Some((self.at - 1, item))
+		}
+	}
+
+	/// What `take` gives.
+	pub struct Take { from: I; left: usize; }
+
+	impl Take<I>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item {
+			if self.left == 0 { ret None; }
+			self.left -= 1;
+			self.from.next()
+		}
+	}
+
+	/// What `skip` gives.
+	pub struct Skip { from: I; left: usize; }
+
+	impl Skip<I>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item {
+			while self.left != 0 {
+				self.left -= 1;
+				let _item = self.from.next() else { ret None; };
+			}
+			self.from.next()
+		}
+	}
+
+	/// What `step_by` gives.
+	pub struct StepBy { from: I; by: usize; skip: usize; }
+
+	impl StepBy<I>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item {
+			for _ in (0 as usize)..self.skip {
+				let _item = self.from.next() else { ret None; };
+			}
+			self.skip = self.by - 1;
+			self.from.next()
+		}
+	}
+
+	impl I {
+		/// Each item with its number, from 0 on.
+		pub fun enumerate(self) -> Enumerate<I> { Enumerate::<I> { from: self, at: 0 } }
+
+		/// The first `n` items.
+		pub fun take(self, n: usize) -> Take<I> { Take::<I> { from: self, left: n } }
+
+		/// The items after the first `n`.
+		pub fun skip(self, n: usize) -> Skip<I> { Skip::<I> { from: self, left: n } }
+
+		/// The first item and every `n`th one after it; `n` is at least 1.
+		pub fun step_by(self, n: usize) -> StepBy<I> { StepBy::<I> { from: self, by: n, skip: 0 } }
+
+		pub fun count(self) -> usize {
+			var from = self;
+			var n: usize = 0;
+			while let Some(_) = from.next() { n += 1; }
+			n
+		}
+
+		pub fun last(self) -> ?I::Item {
+			var from = self;
+			var last: ?I::Item = None;
+			while let Some(item) = from.next() { last = Some(item); }
+			last
+		}
+	}
+}
+
+generic<I> reqs I: DoubleEnded {
+	/// What `rev` gives.
+	pub struct Rev { from: I; }
+
+	impl Rev<I>: Iterator {
+		type Item = I::Item;
+		fun next(&uniq self) -> ?I::Item { self.from.next_back() }
+	}
+
+	impl I {
+		/// The items from the last one to the first.
+		pub fun rev(self) -> Rev<I> { Rev::<I> { from: self } }
+	}
+}

@@ -8,6 +8,7 @@
 
 
 use super::cmp::*;
+use super::marker::Copy;
 use super::iter::*;
 use super::ops::*;
 use super::option::*;
@@ -32,6 +33,18 @@ generic<T> {
 		fun index(&self, at: Range<usize>) -> &[T] {
 			if at.start > at.end || at.end > self.len() { trap(); }
 			unsafe { from_raw::<T>(self[at.start].& as ^T, at.end - at.start) }
+		}
+	}
+
+	impl [T]: Index(&self, RangeInclusive<usize>) {
+		type Output = &[T];
+		fun index(&self, at: RangeInclusive<usize>) -> &[T] { self[at.start..(at.end + 1)].& }
+	}
+
+	impl [T]: Index(&uniq self, RangeInclusive<usize>) {
+		type Output = &uniq [T];
+		fun index(&uniq self, at: RangeInclusive<usize>) -> &uniq [T] {
+			self[at.start..(at.end + 1)].&uniq
 		}
 	}
 
@@ -81,6 +94,16 @@ generic<T> {
 		}
 	}
 
+	impl SliceIter<T>: DoubleEnded {
+		fun next_back(&uniq self) -> ?&T {
+			let rest = self.rest;
+			if rest.len() == 0 { ret None; }
+			let last = rest.len() - 1;
+			self.rest = rest[0..last].&;
+			Some(rest[last].&)
+		}
+	}
+
 	/// The elements of a slice, in order, each borrowed `&uniq`.
 	pub struct SliceIterUniq {
 		rest: &uniq [T];
@@ -120,5 +143,140 @@ N: usize> {
 	impl [T; N]: IntoIterator(&uniq self) {
 		type Iter = SliceIterUniq<T>;
 		fun into_iter(&uniq self) -> SliceIterUniq<T> { SliceIterUniq::<T> { rest: self } }
+	}
+}
+
+
+generic<T> {
+	impl [T] {
+		pub fun is_empty(&self) -> bool { self.len() == 0 }
+
+		/// An iterator over the elements.
+		pub fun iter(&self) -> SliceIter<T> { SliceIter::<T> { rest: self } }
+
+		pub fun first(&self) -> ?&T { self.get(0) }
+		pub fun last(&self) -> ?&T { if self.len() != 0 { Some(self[self.len() - 1].&) } else { None } }
+
+		/// The element at `i`; none if there are not so many.
+		pub fun get(&self, i: usize) -> ?&T {
+			if i < self.len() { Some(self[i].&) } else { None }
+		}
+
+		/// The elements at `a` and `b` change places.
+		pub fun swap(&uniq self, a: usize, b: usize) {
+			if a >= self.len() || b >= self.len() { trap(); }
+			if a == b { ret; }
+			unsafe {
+				let a = self[a].&uniq as ^mut T;
+				let b = self[b].&uniq as ^mut T;
+				let held = a.^;
+				a.^ = b.^;
+				b.^ = held;
+			}
+		}
+
+		/// The last element comes first.
+		pub fun reverse(&uniq self) {
+			for i in (0 as usize)..(self.len() / 2) { self.swap(i, self.len() - 1 - i); }
+		}
+	}
+}
+
+generic<T> reqs T: PartialEq<T> {
+	impl [T] {
+		pub fun contains(&self, value: &T) -> bool {
+			for item in self { if item.^ == value.^ { ret true; } }
+			false
+		}
+
+		pub fun starts_with(&self, start: &[T]) -> bool {
+			self.len() >= start.len() && self[0..start.len()] == start.^
+		}
+
+		pub fun ends_with(&self, end: &[T]) -> bool {
+			self.len() >= end.len() && self[(self.len() - end.len())..self.len()] == end.^
+		}
+	}
+}
+
+generic<T> reqs T: Copy {
+	impl [T] {
+		/// Every element becomes `value`.
+		pub fun fill(&uniq self, value: T) { for item in self { item.^ = value; } }
+
+		/// Takes over the elements of `from`, which has as many.
+		pub fun copy_from(&uniq self, from: &[T]) {
+			if self.len() != from.len() { trap(); }
+			for i in (0 as usize)..from.len() { self[i] = from[i]; }
+		}
+	}
+}
+
+generic<T, F> reqs F: Call(&uniq self, (&T, &T)) -> bool {
+	impl [T] {
+		/// Puts the elements in order, where `less` says whether the first one comes before the
+		/// second. Elements of which neither does may change places.
+		pub fun sort_by(&uniq self, less: F) {
+			var less = less;
+			let len = self.len();
+			if len <= 16 {
+				for i in (1 as usize)..len {
+					var at = i;
+					while at > 0 && less(self[at].&, self[at - 1].&) {
+						self.swap(at, at - 1);
+						at -= 1;
+					}
+				}
+				ret;
+			}
+			// A heap with the largest on top, which then goes to the end.
+			var from = len / 2;
+			while from > 0 {
+				from -= 1;
+				sink(self, from, len, less.&uniq);
+			}
+			var end = len;
+			while end > 1 {
+				end -= 1;
+				self.swap(0, end);
+				sink(self, 0, end, less.&uniq);
+			}
+		}
+	}
+
+	/// Moves the element at `at` down in the heap of the first `end` elements.
+	fun sink(items: &uniq [T], at: usize, end: usize, less: &uniq F) {
+		var at = at;
+		loop {
+			var child = 2 * at + 1;
+			if child >= end { ret; }
+			if child + 1 < end && less(items[child].&, items[child + 1].&) { child += 1; }
+			if !less(items[at].&, items[child].&) { ret; }
+			items.swap(at, child);
+			at = child;
+		}
+	}
+}
+
+generic<T> reqs T: PartialOrd<T> {
+	impl [T] {
+		/// Puts the elements in order, the smallest first.
+		pub fun sort(&uniq self) { self.sort_by(|a: &T, b: &T| a.^ < b.^); }
+
+		pub fun is_sorted(&self) -> bool {
+			for i in (1 as usize)..self.len() { if self[i] < self[i - 1] { ret false; } }
+			true
+		}
+
+		/// Where `value` is in the sorted slice, or as error where it would be put.
+		pub fun binary_search(&self, value: &T) -> <usize ! usize> {
+			var low: usize = 0;
+			var high = self.len();
+			while low < high {
+				let mid = low + (high - low) / 2;
+				if self[mid] < value.^ { low = mid + 1; } else { high = mid; }
+			}
+			if low < self.len() && self[low] == value.^ { Ok(low) } else { Err(low) }
+		}
 	}
 }

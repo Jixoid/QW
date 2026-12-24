@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::cmp::PartialEq;
+use core::iter::*;
+use core::ops::*;
+use core::option::*;
+use core::slice::SliceIter;
+use crate::alloc::layout::Allocator;
+use crate::string::String;
+use crate::vec::Vec;
+
+
+/// Types that a `HashMap` can find. Values that are equal have the same hash.
+///
+/// A struct mixes its fields: `fun hash(&self, seed: u64) -> u64 { self.y.hash(self.x.hash(seed)) }`.
+pub trait Hash {
+	/// `seed` and the value mixed to one number.
+	fun hash(&self, seed: u64) -> u64;
+}
+
+fun mix(seed: u64, value: u64) -> u64 {
+	let x = (seed ^ value) * 0x9e3779b97f4a7c15;
+	x ^ (x >> 32)
+}
+
+impl i8: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl i16: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl i32: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl i64: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl isize: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl u8: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl u16: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl u32: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl u64: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl usize: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u64) } }
+impl bool: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, if self.^ { 1 } else { 0 }) } }
+impl char: Hash { fun hash(&self, seed: u64) -> u64 { mix(seed, self.^ as u32 as u64) } }
+
+impl str: Hash {
+	fun hash(&self, seed: u64) -> u64 {
+		var out = mix(seed, self.len() as u64);
+		var word: u64 = 0;
+		var i: u64 = 0;
+		for byte in self.as_bytes() {
+			word = word << 8 | byte.^ as u64;
+			i += 1;
+			if i % 8 == 0 { out = mix(out, word); }
+		}
+		mix(out, word)
+	}
+}
+
+generic<A> reqs A: Allocator {
+	impl String<A>: Hash { fun hash(&self, seed: u64) -> u64 { self.as_str().hash(seed) } }
+}
+
+
+/// Values that are found by their key. They are walked in the order they came in; `remove` puts the
+/// last one in the free place.
+generic<K, V> {
+	pub struct HashMap {
+		entries: Vec<Entry<K, V>>;
+		// The number of an entry plus 1 at the place its hash gives, or at the next free one after
+		// it; 0 is free. As long as a power of two.
+		table: Vec<u32>;
+	}
+
+	struct Entry {
+		key: K;
+		value: V;
+		hash: u64;
+	}
+
+	impl HashMap<K, V> {
+		pub fun new() -> HashMap<K, V> {
+			HashMap::<K, V> { entries: Vec::<Entry<K, V>>::new(), table: Vec::<u32>::new() }
+		}
+
+		pub fun len(&self) -> usize { self.entries.len() }
+		pub fun is_empty(&self) -> bool { self.entries.is_empty() }
+
+		pub fun clear(&uniq self) {
+			self.entries.clear();
+			self.table.fill(0);
+		}
+
+		pub fun iter(&self) -> MapIter<K, V> { MapIter::<K, V> { rest: self.entries.iter() } }
+		pub fun keys(&self) -> Keys<K, V> { Keys::<K, V> { rest: self.entries.iter() } }
+		pub fun values(&self) -> Values<K, V> { Values::<K, V> { rest: self.entries.iter() } }
+
+		fun grow(&uniq self) {
+			// At most three quarters of the table are in use.
+			if (self.entries.len() + 1) * 4 <= self.table.len() * 3 { ret; }
+			let len = (self.table.len() * 2).max(8);
+			self.table.clear();
+			self.table.resize(len, 0);
+			for at in 0..self.entries.len() {
+				var place = self.entries[at].hash as usize & (len - 1);
+				while self.table[place] != 0 { place = (place + 1) & (len - 1); }
+				self.table[place] = at as u32 + 1;
+			}
+		}
+
+		/// The place in the table of the entry `at`.
+		fun place_of(&self, at: usize) -> usize {
+			let mask = self.table.len() - 1;
+			var place = self.entries[at].hash as usize & mask;
+			while self.table[place] != at as u32 + 1 { place = (place + 1) & mask; }
+			place
+		}
+
+		fun take(&uniq self, at: usize) -> V {
+			let mask = self.table.len() - 1;
+			var free = self.place_of(at);
+			// The ones after it that would be found no more move up.
+			var next = (free + 1) & mask;
+			while self.table[next] != 0 {
+				let home = self.entries[self.table[next] as usize - 1].hash as usize & mask;
+				if ((next - home) & mask) >= ((next - free) & mask) {
+					self.table[free] = self.table[next];
+					free = next;
+				}
+				next = (next + 1) & mask;
+			}
+			self.table[free] = 0;
+			// The last entry takes the number of this one.
+			let last = self.entries.len() - 1;
+			if at != last {
+				let place = self.place_of(last);
+				self.table[place] = at as u32 + 1;
+			}
+			self.entries.swap_remove(at).value
+		}
+	}
+
+	impl HashMap<K, V>: IntoIterator(&self) {
+		type Iter = MapIter<K, V>;
+		fun into_iter(&self) -> MapIter<K, V> { self.iter() }
+	}
+
+	/// The keys and values of a map.
+	pub struct MapIter { rest: SliceIter<Entry<K, V>>; }
+
+	impl MapIter<K, V>: Iterator {
+		type Item = (&K, &V);
+		fun next(&uniq self) -> ?(&K, &V) {
+			self.rest.next().map(|entry| (entry.key.&, entry.value.&))
+		}
+	}
+
+	/// The keys of a map.
+	pub struct Keys { rest: SliceIter<Entry<K, V>>; }
+
+	impl Keys<K, V>: Iterator {
+		type Item = &K;
+		fun next(&uniq self) -> ?&K { self.rest.next().map(|entry| entry.key.&) }
+	}
+
+	/// The values of a map.
+	pub struct Values { rest: SliceIter<Entry<K, V>>; }
+
+	impl Values<K, V>: Iterator {
+		type Item = &V;
+		fun next(&uniq self) -> ?&V { self.rest.next().map(|entry| entry.value.&) }
+	}
+}
+
+// `Q` is what the key is compared with: a map of `String` is asked for a `&str`.
+generic<K, V, Q> reqs K: PartialEq<Q>, Q: Hash {
+	impl HashMap<K, V> {
+		fun find(&self, key: &Q) -> ?usize {
+			if self.table.is_empty() { ret None; }
+			let mask = self.table.len() - 1;
+			let hash = key.hash(0);
+			var place = hash as usize & mask;
+			while self.table[place] != 0 {
+				let at = self.table[place] as usize - 1;
+				if self.entries[at].hash == hash && self.entries[at].key == key.^ { ret Some(at); }
+				place = (place + 1) & mask;
+			}
+			None
+		}
+
+		pub fun contains(&self, key: &Q) -> bool { self.find(key).is_some() }
+
+		pub fun get(&self, key: &Q) -> ?&@self V {
+			let at = self.find(key) else { ret None; };
+			Some(self.entries[at].value.&)
+		}
+
+		pub fun get_uniq(&uniq self, key: &Q) -> ?&@self uniq V {
+			let at = self.find(key) else { ret None; };
+			Some(self.entries[at].value.&uniq)
+		}
+
+		/// Takes the value of `key` out of the map.
+		pub fun remove(&uniq self, key: &Q) -> ?V {
+			let at = self.find(key) else { ret None; };
+			Some(self.take(at))
+		}
+	}
+}
+
+generic<K, V> reqs K: Hash + PartialEq<K> {
+	impl HashMap<K, V> {
+		/// Sets the value of `key`, and gives the one it had.
+		pub fun insert(&uniq self, key: K, value: V) -> ?V {
+			if let Some(at) = self.find(key.&) {
+				let old = self.entries.replace(
+					at,
+					Entry::<K, V> { hash: key.hash(0), key: key, value: value },
+				);
+				ret Some(old.value);
+			}
+			self.add(key, value);
+			None
+		}
+
+		/// The value of `key`, which is `value` if it had none.
+		pub fun get_or_insert(&uniq self, key: K, value: V) -> &uniq V {
+			let at = self.find(key.&) else {
+				self.add(key, value);
+				self.entries.len() - 1
+			};
+			self.entries[at].value.&uniq
+		}
+
+		fun add(&uniq self, key: K, value: V) {
+			self.grow();
+			let hash = key.hash(0);
+			let mask = self.table.len() - 1;
+			var place = hash as usize & mask;
+			while self.table[place] != 0 { place = (place + 1) & mask; }
+			self.entries.push(Entry::<K, V> { key: key, value: value, hash: hash });
+			self.table[place] = self.entries.len() as u32;
+		}
+	}
+}

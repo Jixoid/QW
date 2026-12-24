@@ -1,0 +1,23 @@
+use std::io::*;
+
+
+![entry]
+pub fun main() {
+	let text = "  bir iki\tüç \n\ndört\r\n";
+	println(("[", text.trim(), "]"));
+	for word in text.words() { print((word, "|")); }
+	println("");
+	for line in text.lines() { print((line.len(), " ")); }
+	println("");
+	for part in "a,,b,".split(",") { print(("<", part, ">")); }
+	println("");
+	println(("üç".chars().count(), " ", "üç".len(), " ", text.find("iki") else 0, " ", text.contains("beş")));
+	if let Some((key, value)) = "yol=a=b".split_once("=") { println((key, " ", value)); }
+	println(("a.qw".strip_suffix(".qw") else "?", " ", "a.qw".starts_with("a."), " ", "abc"[1..2].&));
+
+	println(("42".parse::<i32>() else 0, " ", "-128".parse::<i8>() else 0));
+	println(("128".parse::<i8>().is_none(), " ", "".parse::<u32>().is_none(), " ", "4x".parse::<u8>().is_none()));
+	println(("18446744073709551615".parse::<u64>() else 0, " ", "-1".parse::<u8>().is_none()));
+	println(("-1.5".parse::<f64>() else 0.0, " ", "2.5e-3".parse::<f32>() else 0.0, " ", ".5".parse::<f64>() else 0.0));
+	println(("1e400".parse::<f64>() else 0.0, " ", ".".parse::<f64>().is_none(), " ", "true".parse::<bool>() else false));
+}

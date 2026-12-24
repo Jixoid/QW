@@ -13653,3 +13653,185 @@ generic<T> {
 "#;
 	assert_eq!(env.compile_and_run(src), 3 + 4);
 }
+
+/// The parameters of a block that the type of the `impl` does not fix are those of its methods,
+/// also in an `impl` for every type that meets the requirements.
+#[test]
+fn e2e_type_parameters_of_methods() {
+	let env = QwTestEnv::new("type_parameters_of_methods");
+	let src = r#"
+use core::iter::*;
+use core::ops::*;
+
+trait Make { fun make() -> Self; }
+impl i32: Make { fun make() -> i32 { 7 } }
+impl u8: Make { fun make() -> u8 { 5 } }
+
+struct Num { n: i32; }
+generic<T> { struct Slot { v: T; } }
+generic<T, U> { impl Slot<T> { fun with(self, u: U) -> (T, U) { (self.v, u) } } }
+generic<F> reqs F: Call(&uniq self, i32) -> i32 {
+	impl Num { fun run(self, f: F) -> i32 { var f = f; f(self.n) } }
+}
+generic<T> reqs T: Make { impl Num { fun get(&self) -> T { T::make() } } }
+generic<I, F> reqs I: Iterator, F: Call(&uniq self, I::Item) -> i32 {
+	impl I {
+		fun total(self, f: F) -> i32 {
+			var it = self;
+			var f = f;
+			var sum = 0;
+			while let Some(x) = it.next() { sum += f(x); }
+			sum
+		}
+	}
+}
+
+![entry] pub fun main() -> i32 {
+	let (a, b) = Slot { v: 3 }.with(4_u8);
+	let n = Num { n: 3 };
+	if a != 3 || b != 4 || n.get::<i32>() != 7 || n.get::<u8>() != 5 { ret 1; }
+	if n.run(|x| x * 2) != 6 || (0..4).total(|x| x * 3) != 18 { ret 2; }
+	0
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 0);
+	env.check_err("struct S { x: i32; } fun f(s: S) { s.x::new; }", "E0002");
+}
+
+/// A tuple in a case can be taken apart at once, and what a case is compared with gives it its type.
+#[test]
+fn e2e_tuple_in_a_case() {
+	let env = QwTestEnv::new("tuple_in_a_case");
+	let src = r#"
+fun pair(some: bool) -> ?(i32, i64) { if some { Some((1, 2)) } else { None } }
+fun half(n: i32) -> <i32 ! u8> { if n % 2 == 0 { Ok(n / 2) } else { Err(1) } }
+
+![entry] pub fun main() -> i32 {
+	var sum = 0;
+	if let Some((a, b)) = pair(true) { sum += a + b as i32; }
+	if let Some(p) = pair(true) { sum += p.0 * 10; }
+	match pair(true) { Some((1, x)) => sum += x as i32 * 100, Some(_) => {}, None => {} }
+	if let Some((_, _)) = pair(false) { sum += 1000; }
+	if half(4) == Ok(2) && half(3) == Err(1) && half(4) != Ok(3) { sum += 1; }
+	sum - 200
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 3 + 10 + 1);
+}
+
+/// `self.set(self.n + 1)`: a receiver that is borrowed again is not in use before the call.
+#[test]
+fn e2e_arguments_read_the_receiver() {
+	let env = QwTestEnv::new("arguments_read_the_receiver");
+	let src = r#"
+struct Bag { items: [i32; 4]; at: usize; }
+impl Bag {
+	fun len(&self) -> usize { self.items.len() }
+	fun put(&uniq self, i: usize, n: i32) { self.items[i] = n; }
+	fun mirror(&uniq self) {
+		for i in 0..self.len() / 2 {
+			let n = self.items[i];
+			self.put(i, self.items[self.len() - 1 - i]);
+			self.put(self.len() - 1 - i, n);
+		}
+	}
+}
+fun turn(all: &uniq [i32]) { for i in 0..all.len() / 2 { all.swap(i, all.len() - 1 - i); } }
+
+![entry] pub fun main() -> i32 {
+	var bag = Bag { items: [1, 2, 3, 4], at: 0 };
+	bag.mirror();
+	turn(bag.items.&uniq);
+	turn(bag.items.&uniq);
+	bag.items[0] * 10 + bag.items[3]
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 41);
+}
+
+/// `-> ?&@self V` borrows only the receiver.
+#[test]
+fn e2e_borrow_in_an_option_names_its_source() {
+	let env = QwTestEnv::new("borrow_in_an_option");
+	let of = |ret: &str| {
+		format!(
+			"struct M {{ v: i32; }} impl M {{ fun get(&self, key: &i32) -> {ret} {{ Some(self.v.&) }} }} \
+			 fun f(m: M) -> i32 {{ var k = 1; let v = m.get(k.&); k = 2; (v!!).^ + k }}"
+		)
+	};
+	env.check_ok(&of("?&@self i32"));
+	env.check_err(&of("?&i32"), "E0076");
+	env.check_err(
+		"struct M { v: i32; } impl M { fun get(&self, key: &i32) -> ?&@self i32 { Some(key) } }",
+		"E0078",
+	);
+}
+
+/// The type of a range of literals is the one that is expected.
+#[test]
+fn e2e_range_of_the_expected_type() {
+	let env = QwTestEnv::new("range_of_the_expected_type");
+	let src = r#"
+use core::iter::*;
+fun width(at: Range<i64>) -> i64 { at.end - at.start }
+![entry] pub fun main() -> i32 {
+	let far: Range<u8> = 250..255;
+	let to: RangeInclusive<i64> = 1..=3;
+	(width(-3..4) + to.end) as i32 + far.end as i32 - 250
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 7 + 3 + 5);
+}
+
+/// A member that a type does not have is looked up in what its `Deref` gives.
+#[test]
+fn e2e_members_through_deref() {
+	let env = QwTestEnv::new("members_through_deref");
+	let src = r#"
+use core::ops::*;
+struct In { n: i32; m: i32; }
+impl In { fun get(&self) -> i32 { self.n } fun set(&uniq self, n: i32) { self.n = n; } fun m(&self) -> i32 { 1 } }
+struct Out { of: In; }
+impl Out: Deref(&self) { type Output = &In; fun deref(&self) -> &In { self.of.& } }
+impl Out: Deref(&uniq self) { type Output = &uniq In; fun deref(&uniq self) -> &uniq In { self.of.&uniq } }
+impl Out { fun m(&self) -> i32 { 2 } }
+![entry] pub fun main() -> i32 {
+	var o = Out { of: In { n: 1, m: 40 } };
+	let n = o.get();
+	o.set(n + 4);
+	o.get() + o.m() * 10
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 25);
+}
+
+/// The numbers, slices and texts of `core`.
+#[test]
+fn e2e_core_methods() {
+	let env = QwTestEnv::new("core_methods");
+	let src = r#"
+![entry] pub fun main() -> i32 {
+	var v = [5, 2, 9, 1, 7, 3, 8, 6, 4, 0];
+	v.sort();
+	if !v.is_sorted() || v.binary_search(7.&) != Ok(7) || v.binary_search(11.&) != Err(10) { ret 1; }
+	v.sort_by(|a, b| a.^ > b.^);
+	if v[0] != 9 || !v.contains(5.&) || v.contains(20.&) || v[2..=4].len() != 3 { ret 2; }
+	var s = 0;
+	for x in v.iter().rev().take(4) { s = s * 10 + x.^; }
+	if s != 123 { ret 3; }
+	if (0..=5).rev().fold(0, |a, b| a * 10 + b) != 543210 { ret 4; }
+
+	if i8::MIN != -128 || u16::MAX != 65535 || 3.pow(4) != 81 || (-7).rem_euclid(3) != 2 { ret 5; }
+	if (f64::PI.sin()).abs() > 1e-15 || (1.0_f64.atan() * 4.0 - f64::PI).abs() > 1e-15 { ret 6; }
+	if (2.0_f32.pow(0.5) - 2.0_f32.sqrt()).abs() > 1e-6 || (-1.5_f32).round() != -2.0 { ret 7; }
+	if !f32::NAN.is_nan() || f32::INFINITY.is_finite() || 1.0_f32.lerp(3.0, 0.5) != 2.0 { ret 8; }
+
+	let t = " iki,üç,,dört\n";
+	if t.trim().split(",").count() != 4 || t.find("üç") != Some(5) || t.lines().count() != 1 { ret 9; }
+	if "-128".parse::<i8>() != Some(-128) || "128".parse::<i8>() != None { ret 10; }
+	if "1.5e2".parse::<f64>() != Some(150.0) || "x".parse::<u32>().is_some() { ret 11; }
+	0
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 0);
+}

@@ -176,6 +176,8 @@ fun handle_event(e: WebEvent) {
 }
 ```
 
+A case whose one value is a tuple, as in `?(i32, i64)`, can be taken apart at once: `Some((a, b))`; `Some(pair)` gives the tuple.
+
 ### Function values (`fun(A, B) -> R`)
 
 The name of a function is a value of a function type: a pointer to it that can be copied, stored and passed on. Names of parameters may be written, and mean nothing.
@@ -279,7 +281,7 @@ Address-of and dereference are postfix operators written after a dot: `x.&`, `x.
 ### Borrows
 While a value is borrowed with `&` it can be read but not changed or moved; while it is borrowed with `&uniq`, only that reference may use it (`E0076`). So a `&uniq` reference in use is the only one to its place (`E0075`). A borrow ends where the reference is used last. A reference cannot outlive what it points at (`E0077`).
 
-- **What a result borrows:** a returned reference borrows from every parameter it could come from. `&@x T` says that it is `x` alone, `&@(x, y) T` names several, and `&@self T` the receiver. The body is held to it (`E0078`), and the caller can use the other arguments again:
+- **What a result borrows:** a returned reference borrows from every parameter it could come from. `&@x T` says that it is `x` alone, `&@(x, y) T` names several, and `&@self T` the receiver. The same goes for the references in a `?T`, a tuple or another variant (`-> ?&@self V`), if each says it. The body is held to it (`E0078`), and the caller can use the other arguments again:
   ```qw
   fun first(x: &i32, y: &i32) -> &@x i32 { x }
 
@@ -342,7 +344,7 @@ impl Guard: Drop {
 - An unwritten space in the return type takes the space of `&self`, or else of the only reference among the inputs; with none or several, it must be written (E002d).
 - The space must be written (E002d) in struct fields, globals, function types, entry points and `![C]` functions. Trait method signatures leave it open; each impl's method is instantiated for the spaces it is called with.
 - SPIR-V's logical addressing does not let a function return a reference. A reference into space 5 (`PhysicalStorageBuffer`) is an address, so a function may return it.
-- **`Deref`.** On a type that is not a reference or raw pointer, `x.^` goes through `core::ops::Deref`. Where it is read it takes the impl of `Deref(&self)`; where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&uniq`) it takes that of `Deref(&uniq self)`, which needs a mutable place. `x[i]` does the same through `Index`. See "Receivers" in §6 for how a type gives them.
+- **`Deref`.** On a type that is not a reference or raw pointer, `x.^` goes through `core::ops::Deref`. Where it is read it takes the impl of `Deref(&self)`; where it is written (`x.^ = v`, `x.^.f = v`, `x.^.&uniq`) it takes that of `Deref(&uniq self)`, which needs a mutable place. `x[i]` does the same through `Index`. See "Receivers" in §6 for how a type gives them. A field or method that the type does not have is looked up in what `Deref` gives: `v.sort()` on a `Vec` is the `sort` of its slice.
 
 ### Raw Pointers (`^T`, `^mut T`)
 - **`^T`**: Constant raw pointer.
@@ -556,6 +558,23 @@ generic<T> reqs T: Copy {
 let b: u8 = "abc".as_bytes().first();   // the instance for `[u8]`
 ```
 
+- **Type parameters of a method** are parameters of the block that the type of the `impl` does not fix. The arguments of the call give them, or `::<..>` after the name does:
+
+```qw
+generic<T> { struct Slot { v: T; } }
+
+generic<T, U> {
+  impl Slot<T> {
+    fun with(self, other: U) -> (T, U) { (self.v, other) }
+  }
+}
+
+let (a, b) = Slot { v: 3 }.with(4_u8);
+let n = "42".parse::<i32>() else 0;
+```
+
+- **Methods for every type that meets the requirements:** `generic<I> reqs I: Iterator { impl I { .. } }` gives them to each iterator; `core` declares `map` and `filter` this way. The type's own methods come first.
+
 ### Requirements (`reqs`)
 
 `reqs` names the traits the arguments of a block must implement. Without a requirement a body may only move a `T`, store it, take references to it, and use `core::size_of::<T>()` / `core::align_of::<T>()`.
@@ -577,7 +596,7 @@ generic<T> reqs T: Add(self, T) -> T {
 - **Several:** `reqs T: A + B, U: A`. A requirement may use the block's parameters (`reqs T: Conv<U>`). An unknown parameter is `E0006`, and what is required must be a trait.
 - **In the body:** the methods, static functions (`T::make()`) and operators of the required traits and of their super-traits. A method two required traits have is ambiguous (`E0021`).
 - **Associated types:** `T: Add<T>` says nothing of what `a + b` is, which is then `T::Output`, a type of its own. `T: Add(self, T) -> T` also requires `Output` to be `T`.
-- **Naming one:** `T::Out` is the associated type `Out` of the trait `T` is required to implement, and `Point::Out` that of the type `Point`. If more than one of the traits has the name, it is an error (`E00a3`).
+- **Naming one:** `T::Out` is the associated type `Out` of the trait `T` is required to implement, and `Point::Out` that of the type `Point`. If more than one of the traits has the name, it is an error (`E00a3`). A later requirement and the head of the block can use it: `generic<I, F> reqs I: Iterator, F: Call(&uniq self, I::Item) -> bool`. In a trait `Self::Item` also names that of a trait it requires.
 - **Borrows:** an associated type is the same for every borrow of `self`, so what `next(&uniq self) -> ?Item` returns borrows nothing of the iterator: items may be kept while it goes on. A method that returns a borrow of `self` there is an error (`E00a4`); what a shared reference or raw pointer in `self` points at may be returned. In a trait open in its receiver the associated types belong to the receiver, and may borrow it.
 - **Signature form:** `Trait(receiver, Args) -> Ret` names a trait with one method by the signature of that method. It gives the trait's type arguments and the associated types in what the method returns (`Iterator(&uniq self) -> ?i32` gives `Item`); without `-> Ret` that type stays open. The receiver is always written when the method has one (`E0099`). It repeats the one the trait declares (`E0088` if it differs; a `&?uniq self` method is named with `&`, `&uniq` or `&?uniq`), or chooses it when the trait leaves it open, as below.
 - **At the use:** arguments that do not meet a requirement are rejected where they are written (`E0016`), also inside another generic, whose own `reqs` must promise the same.
@@ -668,15 +687,26 @@ fun two_digits(a, b: u8) -> <u8 ! ParseError> {
   - **`else`:** the present value, or the value after `else`: `find(k) else 0`, `find(k) else { ret 1; }`.
   - A type without a present case cannot use them (`E005a`).
 - **Looking inside:** `if let Some(x) = value { .. }`, `while let Some(x) = next() { .. }` and `match` (see [`syntax.md`](syntax.md)).
-- **Methods** (`libs/core/src/option.qw`): `Option` has `is_some`, `is_none` and `unwrap_or`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `ok` (`?T`) and `err` (`?E`).
+- **Methods** (`libs/core/src/option.qw`): `Option` has `is_some`, `is_none`, `unwrap_or`, `map` and `and_then`; `Result` has `is_ok`, `is_err`, `unwrap_or`, `map`, `map_err`, `ok` (`?T`) and `err` (`?E`).
+- **Comparing:** `==` and `!=` work where the values have them, and the case on the right takes its type from the left: `found == Some(3)`.
 - **Layout:** `?&T` and `?NonNull<T>` are one pointer, `?NonZero<T>` is as large as `T`, `?bool` and `?Enum` one byte, `<i32 !!>` four bytes (an uninhabited case takes no room).
 
 ### Ranges and iterators (`core::iter`)
 
-- `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of `i32` (or `f32`). `start..=end` is a `RangeInclusive<T>`, whose values include `end`.
+- `start..end` is a `Range<T>` (`type::Range`, a generic struct of `start` and `end`); both ends have one type, and two literals make a range of the type that is expected, else of `i32` (or `f32`). `start..=end` is a `RangeInclusive<T>`, whose values include `end`.
 - `for pattern in value { ... }` walks any value whose type implements `trait::Iterator` (`fun next(&uniq self) -> ?Item`), binding each item to the pattern; otherwise `E0016`. Its block has no value, and `break` and `continue` work as in `while`.
 - A value that is no iterator is asked for one with `into_iter` of `trait::IntoIterator`, a trait open in its receiver. `core` implements it for references to arrays and slices: `for x in a.&` gives a `&T` for each element, `for x in a.&uniq` a `&uniq T`. An array itself is not walked, only a reference to it.
-- `Range<T>` and `RangeInclusive<T>` implement `Iterator` where `T` is `core::iter::Step`, `Copy` and `PartialOrd`. Every integer type is a `Step`, whose `after` gives the next number up.
+- `Range<T>` and `RangeInclusive<T>` implement `Iterator` where `T` is `core::iter::Step`, `Copy` and `PartialOrd`. Every integer type is a `Step`, whose `after` gives the next number up and `before` the next one down.
+- **Every iterator** has these methods, but not on GPU targets or CIRCT (`libs/core/src/adapters.qw`). Those that give an iterator do no work until it is walked:
+  - `map`, `filter`, `take_while`, `enumerate`, `zip`, `skip`, `take`, `step_by`, and `rev` for a `DoubleEnded` one (ranges, slices);
+  - `fold`, `count`, `last`, `find`, `position`, `any`, `all`.
+
+  ```qw
+  let v = [3, 1, 4, 1, 5];
+  let even = v.iter().filter(|x| x.^.^ % 2 == 0).count();     // 1
+  let sum = v.iter().map(|x| x.^ * 2).fold(0, |a, b| a + b);  // 28
+  for (i, x) in v.iter().enumerate() { }
+  ```
 
 ---
 

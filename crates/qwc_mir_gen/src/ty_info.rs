@@ -493,17 +493,23 @@ fn find_lang_trait_path(cre: &hir::Krate, deps: &hir::Deps, key: LangKey) -> Opt
 	}
 }
 
-/// Whether an argument in `path` still names a parameter of a generic block.
-pub fn mentions_param(cre: &hir::Krate, deps: &hir::Deps, path: DefPathId) -> bool {
+/// Whether an argument in `path` still names a parameter of a generic block, or one of `templates`,
+/// the types of such blocks, which stand for the instances over their own parameters.
+pub fn mentions_param(
+	cre: &hir::Krate,
+	deps: &hir::Deps,
+	templates: &FxHashSet<TypeId>,
+	path: DefPathId,
+) -> bool {
 	let owner = krate_of(cre, deps, path.cid());
 	let hir::DefPath::Spec { base, args, .. } = *owner.get(path) else {
 		return false;
 	};
-	mentions_param(cre, deps, base)
+	mentions_param(cre, deps, templates, base)
 		|| krate_of(cre, deps, args.cid())
 			.extra_any_get(args)
 			.any(|arg| match arg.kind() {
-				hir::id::NodeKind::Type => param_in(cre, deps, TypeId::from_any(arg)),
+				hir::id::NodeKind::Type => param_in(cre, deps, templates, TypeId::from_any(arg)),
 				hir::id::NodeKind::Expr => {
 					let id = hir::ExprId::from_any(arg);
 					param_in_expr(cre, deps, id)
@@ -512,7 +518,10 @@ pub fn mentions_param(cre: &hir::Krate, deps: &hir::Deps, path: DefPathId) -> bo
 			})
 }
 
-fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
+fn param_in(cre: &hir::Krate, deps: &hir::Deps, templates: &FxHashSet<TypeId>, ty: TypeId) -> bool {
+	if templates.contains(&ty) {
+		return true;
+	}
 	let owner = krate_of(cre, deps, ty.cid());
 	let node = owner.get(ty);
 	match node.kind {
@@ -523,7 +532,7 @@ fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 		| TypeKind::Ptr { kind, .. }
 		| TypeKind::Slice(kind)
 		| TypeKind::Range(kind)
-		| TypeKind::VScale(kind) => param_in(cre, deps, kind),
+		| TypeKind::VScale(kind) => param_in(cre, deps, templates, kind),
 		// Its `Self` is whatever stands behind it.
 		TypeKind::DynTrait(kind, types) => {
 			let of_self = |ty: TypeId| match krate_of(cre, deps, ty.cid()).get(ty).kind {
@@ -547,30 +556,32 @@ fn param_in(cre: &hir::Krate, deps: &hir::Deps, ty: TypeId) -> bool {
 					.any(|arg| match arg.kind() {
 						hir::id::NodeKind::Type => {
 							let ty = TypeId::from_any(arg);
-							!of_self(ty) && param_in(cre, deps, ty)
+							!of_self(ty) && param_in(cre, deps, templates, ty)
 						}
 						hir::id::NodeKind::Expr => param_in_expr(cre, deps, hir::ExprId::from_any(arg)),
 						_ => false,
 					})
 			}) || owner.extra_get(types).any(|id| match *owner.get(id) {
-				hir::Thing::NamedType(_, ty) => param_in(cre, deps, ty),
+				hir::Thing::NamedType(_, ty) => param_in(cre, deps, templates, ty),
 				_ => false,
 			})
 		}
 		TypeKind::Array(kind, len) | TypeKind::Vector(kind, len) => {
-			param_in(cre, deps, kind) || param_in_expr(cre, deps, len)
+			param_in(cre, deps, templates, kind) || param_in_expr(cre, deps, len)
 		}
-		TypeKind::Tuple(items) => owner.extra_get(items).any(|ty| param_in(cre, deps, ty)),
+		TypeKind::Tuple(items) => owner
+			.extra_get(items)
+			.any(|ty| param_in(cre, deps, templates, ty)),
 		TypeKind::Fun { args, ret, .. } => {
-			param_in(cre, deps, ret)
+			param_in(cre, deps, templates, ret)
 				|| owner.extra_get(args).any(|id| match *owner.get(id) {
-					hir::Thing::NamedType(_, ty) => param_in(cre, deps, ty),
+					hir::Thing::NamedType(_, ty) => param_in(cre, deps, templates, ty),
 					_ => false,
 				})
 		}
 		_ => node
 			.path()
-			.is_some_and(|path| mentions_param(cre, deps, path)),
+			.is_some_and(|path| mentions_param(cre, deps, templates, path)),
 	}
 }
 

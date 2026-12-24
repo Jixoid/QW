@@ -26,10 +26,18 @@ impl IO: BaseIO {
 	pub fun open(path: ^u8, flag: OpenFlags) -> ?usize {
 		var access: u32 = 0 as u32;
 		if flag >< OpenFlags::Read { access = access | GENERIC_READ; }
-		if flag >< OpenFlags::Write { access = access | GENERIC_WRITE; }
+		if flag >< OpenFlags::Append {
+			access = access | FILE_APPEND_DATA;
+		} else if flag >< OpenFlags::Write {
+			access = access | GENERIC_WRITE;
+		}
 
-		var disposition: u32 = OPEN_EXISTING;
-		if flag >< OpenFlags::Create { disposition = OPEN_ALWAYS; }
+		let disposition = match (flag >< OpenFlags::Create, flag >< OpenFlags::Truncate) {
+			(true, true) => CREATE_ALWAYS,
+			(true, false) => OPEN_ALWAYS,
+			(false, true) => TRUNCATE_EXISTING,
+			(false, false) => OPEN_EXISTING,
+		};
 
 		let handle = CreateFileA(
 			path,
@@ -62,6 +70,9 @@ impl IO: BaseIO {
 	pub fun close(fd: usize) -> bool {
 		CloseHandle(fd) != 0
 	}
+
+	pub fun remove(path: ^u8) -> bool { DeleteFileA(path) != 0 }
+	pub fun make_dir(path: ^u8) -> bool { CreateDirectoryA(path, 0) != 0 }
 }
 
 

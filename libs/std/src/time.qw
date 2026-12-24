@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use sys::Time;
+use core::cmp::*;
+use core::marker::Copy;
+use core::ops::*;
+use core::option::*;
+
+
+/// A length of time, in nanoseconds.
+pub struct Duration { nanos: u64; }
+
+impl Duration: Copy {}
+
+impl Duration {
+	pub fun from_nanos(n: u64) -> Duration { Duration { nanos: n } }
+	pub fun from_micros(n: u64) -> Duration { Duration { nanos: n * 1000 } }
+	pub fun from_millis(n: u64) -> Duration { Duration { nanos: n * 1000000 } }
+	pub fun from_secs(n: u64) -> Duration { Duration { nanos: n * 1000000000 } }
+
+	pub fun nanos(self) -> u64 { self.nanos }
+	pub fun micros(self) -> u64 { self.nanos / 1000 }
+	pub fun millis(self) -> u64 { self.nanos / 1000000 }
+	pub fun secs(self) -> u64 { self.nanos / 1000000000 }
+	/// The seconds with their fraction.
+	pub fun as_secs(self) -> f64 { self.nanos as f64 / 1e9 }
+}
+
+impl Duration: Add(self, Duration) -> Duration {
+	type Output = Duration;
+	fun add(self, other: Duration) -> Duration { Duration { nanos: self.nanos + other.nanos } }
+}
+
+
+/// A moment of the run of this program, to measure time with.
+pub struct Instant { nanos: u64; }
+
+impl Instant: Copy {}
+
+impl Instant {
+	pub fun now() -> Instant { Instant { nanos: Time::monotonic() } }
+
+	/// The time since then.
+	pub fun elapsed(self) -> Duration { Duration { nanos: Time::monotonic() - self.nanos } }
+
+	/// The time from `earlier` to this moment.
+	pub fun since(self, earlier: Instant) -> Duration {
+		Duration { nanos: self.nanos - earlier.nanos }
+	}
+}
+
+
+/// The time since the start of 1970, UTC.
+pub fun unix() -> Duration { Duration { nanos: Time::unix() as u64 } }
+
+/// Waits at least this long.
+pub fun sleep(time: Duration) { Time::sleep(time.nanos) }

@@ -699,35 +699,6 @@ mod float {
 			}
 			i
 		}
-
-		pub fun sin(self) -> f64 {
-			let pi: f64 = 3.14159265358979323846;
-			let tau: f64 = 6.28318530717958647693;
-			let half_pi: f64 = 1.57079632679489661923;
-			let k: f64 = ((self + pi) / tau).floor();
-			var r: f64 = self - k * tau;
-
-			if r > half_pi {
-				r = pi - r;
-			}
-			if r < -half_pi {
-				r = -pi - r;
-			}
-
-			let r2: f64 = r * r;
-			var acc: f64 = 1.0 / 6227020800.0;
-			acc = acc * r2 - (1.0 / 39916800.0);
-			acc = acc * r2 + (1.0 / 362880.0);
-			acc = acc * r2 - (1.0 / 5040.0);
-			acc = acc * r2 + (1.0 / 120.0);
-			acc = acc * r2 - (1.0 / 6.0);
-			r + r * r2 * acc
-		}
-
-		pub fun cos(self) -> f64 {
-			let half_pi: f64 = 1.57079632679489661923;
-			(self + half_pi).sin()
-		}
 	}
 
 	// GLSL.std.450 has these only for 16- and 32-bit floats.

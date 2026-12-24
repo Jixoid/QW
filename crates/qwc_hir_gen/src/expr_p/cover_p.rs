@@ -79,7 +79,7 @@ impl Cover {
 				let count = tys.len();
 				tys.extend(rest);
 				let split = Self::split(&rows, |pat| match pat {
-					&Pat::Case { case, ref subs } => (case == want).then(|| subs.iter().collect()),
+					&Pat::Case { case, ref subs, .. } => (case == want).then(|| subs.iter().collect()),
 					_ => pat.is_irrefutable().then(|| vec![&ANY; count]),
 				});
 				Self::rows(ctx, split, &tys)

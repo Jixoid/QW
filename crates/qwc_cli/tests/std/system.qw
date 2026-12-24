@@ -1,0 +1,47 @@
+use std::env;
+use std::fs;
+use std::io::*;
+use std::rand::Rng;
+use std::time;
+use std::time::{Duration, Instant};
+
+
+![entry]
+pub fun main() {
+	println((env::args().len(), " ", env::get("QW_NO_SUCH_VARIABLE").is_none()));
+	println(env::get("PATH").is_some());
+
+	let path = "/tmp/qw_std_test.txt";
+	println(fs::write(path, "one\n".as_bytes()));
+	if let Some(file) = fs::File::append(path) {
+		var file = file;
+		file.write_all("two\n".as_bytes());
+	}
+	print(fs::read_text(path)!!.&);
+	println(fs::write(path, "3".as_bytes()));
+	println(fs::read_text(path)!!.&);
+	println((fs::remove(path), " ", fs::read(path).is_none(), " ", fs::remove(path)));
+
+	let start = Instant::now();
+	time::sleep(Duration::from_millis(20));
+	let took = start.elapsed();
+	println((took.millis() >= 20, " ", took.secs() < 5, " ", time::unix().secs() > 1700000000));
+
+	var rng = Rng::from_seed(1);
+	var low = 1.0;
+	var high = 0.0;
+	var sum = 0.0;
+	for _ in 0..10000 {
+		let x = rng.unit();
+		low = low.min(x);
+		high = high.max(x);
+		sum += x;
+	}
+	println((low >= 0.0 && low < 0.01, " ", high < 1.0 && high > 0.99, " ", (sum / 10000.0 - 0.5).abs() < 0.02));
+	var cards = (0..52).to_vec();
+	rng.shuffle(cards.as_uniq_slice());
+	let mixed = !cards.is_sorted();
+	cards.sort();
+	println((mixed, " ", cards.len(), " ", cards[51], " ", (0..100).all(|_| rng.int(-3..4).abs() <= 3)));
+	println(Rng::new().next() != Rng::new().next());
+}

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::base::time::Time as BaseTime;
+use crate::linux::SysCall;
+
+
+pub struct Time {}
+
+struct Moment {
+	secs: i64;
+	nanos: i64;
+}
+
+fun clock(which: usize) -> i64 {
+	var now = Moment { secs: 0, nanos: 0 };
+	core::syscall2(SysCall::NR_clock_gettime as usize, which, unsafe {
+		now.&uniq as ^mut Moment as usize
+	});
+	now.secs * 1000000000 + now.nanos
+}
+
+impl Time: BaseTime {
+	pub fun monotonic() -> u64 { clock(1) as u64 }
+	pub fun unix() -> i64 { clock(0) }
+
+	pub fun sleep(nanos: u64) {
+		var left = Moment {
+			secs: (nanos / 1000000000) as i64,
+			nanos: (nanos % 1000000000) as i64,
+		};
+		let at = unsafe { left.&uniq as ^mut Moment as usize };
+		// A signal ends it early; what is left is then in `left`.
+		while core::syscall2(SysCall::NR_nanosleep as usize, at, at) == -4 {}
+	}
+}

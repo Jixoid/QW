@@ -124,13 +124,55 @@ impl<'a> Specialization<'a> {
 		pos: Span,
 	) -> Status<Vec<hir::AnyId>> {
 		let all_params = Self::params(ctx, generic);
+		let args = Self::low_args_for(ctx, sum, fctx, generic, &all_params, received, pos)?;
+		Self::check_later(ctx, generic, &args, pos);
+		Status::Success(args)
+	}
+
+	/// The arguments of the block of a method, given those that the value it is called on does not
+	/// fix.
+	pub fn low_method_args(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		fctx: &FunCtx,
+		generic: hir::ItemId,
+		receiver: (hir::TypeId, hir::ExprId),
+		received: &[ast::AnyId],
+		pos: Span,
+	) -> Status<Vec<hir::AnyId>> {
+		let binds = Self::infer_binds(ctx, sum, generic, &[receiver], None);
+		let open: Vec<_> = Self::params(ctx, generic)
+			.into_iter()
+			.zip(&binds)
+			.filter_map(|(param, bind)| bind.is_none().then_some(param))
+			.collect();
+		let mut written =
+			Self::low_args_for(ctx, sum, fctx, generic, &open, received, pos)?.into_iter();
+		let args: Vec<_> = binds
+			.into_iter()
+			.map(|bind| bind.or_else(|| written.next()).unwrap())
+			.collect();
+		Self::check_later(ctx, generic, &args, pos);
+		Status::Success(args)
+	}
+
+	/// The arguments for the parameters `all_params` of `generic`.
+	fn low_args_for(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		fctx: &FunCtx,
+		generic: hir::ItemId,
+		all_params: &[hir::Thing],
+		received: &[ast::AnyId],
+		pos: Span,
+	) -> Status<Vec<hir::AnyId>> {
 		let mut args = Vec::with_capacity(all_params.len());
 		// The receiver is not written between `<` and `>`; `Trait(&self, ...)` gives another one.
 		let params = if Self::has_receiver(ctx, generic) {
 			args.push(ctx.prims.ty_generic_self_type.to_any());
 			&all_params[1..]
 		} else {
-			&all_params[..]
+			all_params
 		};
 		let required = params
 			.iter()
@@ -216,9 +258,28 @@ impl<'a> Specialization<'a> {
 			.sub_spec_type(ctx, sum, default);
 			args.push(ty.to_any());
 		}
-
-		Self::check_later(ctx, generic, &args, pos);
 		Status::Success(args)
+	}
+
+	/// The callee `kind` of `generic` with the arguments `args`; the value a method is called on
+	/// stays as it is.
+	pub fn spec_callee(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		args: &[hir::AnyId],
+		kind: hir::ExprId,
+	) -> hir::ExprId {
+		let it = *ctx.cre.get(kind);
+		let hir::ExprKind::BoundSelfMethod { callee, this } = it.kind else {
+			return Self::spec_expr(ctx, sum, generic, args, kind);
+		};
+		let callee = Self::spec_expr(ctx, sum, generic, args, callee);
+		hir::Expr {
+			kind: hir::ExprKind::BoundSelfMethod { callee, this },
+			..it
+		}
+		.push(ctx.cre)
 	}
 
 	fn check_later(ctx: &mut Ctx, generic: hir::ItemId, args: &[hir::AnyId], pos: Span) {

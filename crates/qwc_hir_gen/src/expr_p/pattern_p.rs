@@ -29,6 +29,8 @@ pub enum Pat {
 	Case {
 		case: u32,
 		subs: Vec<Pat>,
+		/// The name of all it carries together.
+		whole: Option<Ident>,
 	},
 	/// The parts of a tuple, struct or array that are looked at, by index.
 	Parts(Vec<Part>),
@@ -58,11 +60,34 @@ impl Pat {
 		}
 	}
 
+	/// The case `case` with `count` values, which are together what `self` is for.
+	fn in_case(self, case: u32, count: usize) -> Pat {
+		let mut whole = None;
+		let mut subs: Vec<Pat> = (0..count).map(|_| Pat::Any).collect();
+		match self {
+			Pat::Or(alts) => {
+				let alts = alts.into_iter().map(|alt| alt.in_case(case, count));
+				return Pat::Or(alts.collect());
+			}
+			Pat::Bind(name) => whole = Some(name),
+			Pat::Parts(parts) => {
+				for part in parts {
+					subs[part.idx as usize] = part.pat;
+				}
+			}
+			_ => {}
+		}
+		Pat::Case { case, subs, whole }
+	}
+
 	/// The names the pattern binds.
 	fn names(&self, out: &mut Vec<Ident>) {
 		match self {
 			Pat::Bind(name) => out.push(*name),
-			Pat::Case { subs, .. } => subs.iter().for_each(|sub| sub.names(out)),
+			Pat::Case { subs, whole, .. } => {
+				out.extend(*whole);
+				subs.iter().for_each(|sub| sub.names(out));
+			}
 			Pat::Parts(parts) => parts.iter().for_each(|part| part.pat.names(out)),
 			Pat::Or(alts) => alts[0].names(out),
 			Pat::Behind(pat, ..) => pat.names(out),
@@ -420,6 +445,11 @@ impl PatLow {
 
 		let fields = Self::fields(ctx, ty, at);
 		let rests = Self::rests(ctx, args);
+		if rests == [false] && VariantLow::is_one_tuple(ctx, ty, at) {
+			let payload = VariantLow::payload(ctx, ty, at);
+			let pat = Self::read(ctx, fctx, sum, args[0], payload)?;
+			return Success(pat.in_case(at, fields.len()));
+		}
 		let Some(spread) = List::spread_over(sum, &rests, fields.len(), pos)? else {
 			ret_err!(
 				sum,
@@ -439,7 +469,11 @@ impl PatLow {
 			let field_ty = fields[idx as usize].1;
 			subs[idx as usize] = Self::read(ctx, fctx, sum, args[arg], field_ty)?;
 		}
-		Success(Pat::Case { case: at, subs })
+		Success(Pat::Case {
+			case: at,
+			subs,
+			whole: None,
+		})
 	}
 
 	/// The values a case carries, each with the step that reaches it from the payload.
@@ -555,7 +589,7 @@ impl PatLow {
 				Success(any)
 			}
 			Pat::Behind(ref pat, ty, _) => Self::test(ctx, sum, &place.with(Step::Deref), ty, pat, pos),
-			Pat::Case { case, ref subs } => {
+			Pat::Case { case, ref subs, .. } => {
 				let val = Self::place(ctx, place, pos);
 				let mut test = Self::expr(
 					ctx,
@@ -621,7 +655,16 @@ impl PatLow {
 				};
 				out.push(Bound { name, init, ty });
 			}
-			Pat::Case { case, ref subs } => {
+			Pat::Case {
+				case,
+				ref subs,
+				whole,
+			} => {
+				if let Some(name) = whole {
+					let payload = VariantLow::payload(ctx, ty, case);
+					let inner = place.then(case, None);
+					Self::binds(ctx, sum, &inner, payload, &Pat::Bind(name), by, out)?;
+				}
 				for (sub, (step, field_ty)) in subs.iter().zip(Self::fields(ctx, ty, case)) {
 					let inner = place.then(case, step);
 					Self::binds(ctx, sum, &inner, field_ty, sub, by, out)?;

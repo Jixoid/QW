@@ -378,7 +378,16 @@ fn low_impl_validate(
 			Success((name, kind))
 		})
 		.collect_or_errors()?;
+	let expected_methods = if trait_reqs.is_some_and(|reqs| reqs.count() != 0) {
+		expected_methods
+			.into_iter()
+			.map(|(name, kind)| (name, crate::Bounds::for_required(ctx, sum, kind, type_ty)))
+			.collect()
+	} else {
+		expected_methods
+	};
 
+	let krate = ctx.get_krate(trait_ty.cid());
 	let expected_types = trait_types.map(|id| {
 		krate
 			.extra_get(id)

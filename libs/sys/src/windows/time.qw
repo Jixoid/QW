@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use crate::base::time::Time as BaseTime;
+use crate::windows::kernel32::*;
+
+
+pub struct Time {}
+
+impl Time: BaseTime {
+	pub fun monotonic() -> u64 {
+		var count: i64 = 0;
+		var per_second: i64 = 1;
+		unsafe {
+			QueryPerformanceCounter(count.&uniq as ^mut i64);
+			QueryPerformanceFrequency(per_second.&uniq as ^mut i64);
+		}
+		let (count, per_second) = (count as u64, per_second as u64);
+		count / per_second * 1000000000 + count % per_second * 1000000000 / per_second
+	}
+
+	pub fun unix() -> i64 {
+		// Steps of 100 ns since the start of 1601.
+		var time: u64 = 0;
+		unsafe { GetSystemTimeAsFileTime(time.&uniq as ^mut u64); }
+		(time as i64 - 116444736000000000) * 100
+	}
+
+	pub fun sleep(nanos: u64) { Sleep(((nanos + 999999) / 1000000) as u32); }
+}

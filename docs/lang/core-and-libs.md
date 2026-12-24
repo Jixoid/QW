@@ -11,8 +11,8 @@ This document covers the `core::*` namespace, built-in primitive methods, compil
 Every QW crate automatically has access to the `core` library (`libs/core/`), which is compiled from QW source before your crate. Alongside `core`, the repository ships:
 
 - **`libs/core`**: Primitive types, operator/comparison/conversion traits, `Option` / `Result`, primitive methods, layout queries, GPU vector/matrix/shader helpers, and direct syscalls.
-- **`libs/sys`**: Low-level OS/platform bindings. It exports only a platform-neutral surface: the traits and flags in `sys::base` (`base::io::IO` with its `FD` type, `base::mem::Mem`) and `sys::IO` / `sys::Mem`, which implement them for the target (Linux and Android through system calls, Windows through `kernel32.dll`). The platform modules themselves are private.
-- **`libs/std`**: Standard library (`Vec`, `String`, formatting, I/O, allocators, math), built on top of `sys` (section 7).
+- **`libs/sys`**: Low-level OS/platform bindings. It exports only a platform-neutral surface: the traits and flags in `sys::base` (`base::io::IO` with its `FD` type, `base::mem::Mem`, `base::process::Process`, `base::time::Time`) and `sys::IO`, `sys::Mem`, `sys::Process` and `sys::Time`, which implement them for the target (Linux and Android through system calls, Windows through `kernel32.dll`). The platform modules themselves are private.
+- **`libs/std`**: Standard library (`Vec`, `String`, `HashMap`, formatting, files and streams, time, random numbers, allocators, math), built on top of `sys` (section 7).
 - **`libs/rtl`**: Per-target runtime start objects (`crt.o`, `qrt.o`, `cqrt.o`).
 
 ---
@@ -28,11 +28,20 @@ Every QW crate automatically has access to the `core` library (`libs/core/`), wh
 ## 3. Built-in Primitive Methods (`core::prim`)
 
 - **`core::trap()`** stops the program.
-- **`str`:** `len`, `ptr`, `as_bytes`, and `==` by content. A string literal's length does not count the NUL byte that ends its data for C functions.
-- **`[T]` (slices):** `len`, `ptr`, and `mut_ptr` (generic impl), indexing by a `Range<usize>`, `==` where `T` has it, `IntoIterator` for `&[T]` and `&uniq [T]`, plus `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
-- **`char`:** `c as u32` (or any integer) gives its number and `b as char` the character of a `u8`; a wider number may be none.
-- **Integers:** `abs` (signed only), `min`, `max`, and `clamp`. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
-- **Floats (`f32`, `f64`):** `abs`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `sin`, `cos`, `to_radians`, and `to_degrees`.
+- **`str`:** `len`, `is_empty`, `ptr`, `as_bytes`, and `==` by content. A string literal's length does not count the NUL byte that ends its data for C functions.
+- **`[T]` (slices, and through them arrays and `Vec<T>`):**
+  - `len`, `is_empty`, `ptr`, `mut_ptr`; indexing by a number, `a..b` and `a..=b`; `==` where `T` has it; `for` over `&[T]` and `&uniq [T]`.
+  - `iter`, `first`, `last` and `get(i)` (none if there is no such element), `contains`, `starts_with`, `ends_with`.
+  - `swap`, `reverse`, `fill`, `copy_from`, `sort`, `sort_by(|a, b| a.x < b.x)` (equal elements keep their order), `is_sorted`, and `binary_search(x.&) -> <usize ! usize>`, whose error is where the value would go.
+  - `core::slice::from_raw::<T>(ptr, len)` and `core::slice::from_raw_uniq::<T>(ptr, len)` (not available on GPU targets).
+  - Not on GPU targets or CIRCT: `chars`, `text[a..b]` (it stops the program inside a character, see `is_boundary`), `starts_with`, `ends_with`, `contains`, `find`, `trim`, `trim_start`, `trim_end`, `strip_prefix`, `strip_suffix`, `split`, `split_once`, `lines` and `words`. Places and lengths count bytes.
+  - `text.parse::<T>()` reads a whole number, float, `bool` or `char`, and gives none if the text is anything else. Other types take part with `core::text::Parse`.
+- **`char`:** `is_digit`, `is_space`, `char::from_u32(n) -> ?char`; `c as u32` (or any integer) gives its number and `b as char` the character of a `u8`; a wider number may be none.
+- **Integers:** the constants `MIN` and `MAX` (`u8::MAX`), `abs` (signed only), `min`, `max`, `clamp`, `pow`, `signum`, and `rem_euclid`, whose result is not negative. Not on GPU targets or CIRCT: `wrapping_add`, `wrapping_sub`, `wrapping_mul` (keep the low bits), `saturating_add`, `saturating_sub`, `saturating_mul` (stop at the limits of the type), `checked_add`, `checked_sub`, `checked_mul` (`?Self`, none on overflow), and `swap_bytes` from 16 bits up.
+- **Floats (`f32`, `f64`):**
+  - The constants `PI`, `TAU`, `E`, `INFINITY`, `NAN`, `MIN`, `MAX` and `EPSILON` (`f32::PI`).
+  - `abs`, `signum`, `sqrt`, `min`, `max`, `clamp`, `floor`, `ceil`, `round`, `trunc`, `fract`, `rem_euclid`, `a.lerp(b, t)`, `is_nan`, `is_finite`, `to_radians`, `to_degrees`, `to_bits`, `from_bits`.
+  - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2(x)`, `exp`, `exp2`, `log`, `log2`, `log10`, `pow`. On GPU targets these are for `f32`.
 - **Raw Pointers (`^T`, `^mut T`):** Support `==`, `!=`, `<`, `<=`, `>`, `>=` via `PartialEq`/`PartialOrd` (not on GPU targets).
 - **Safety & Literals:** `ptr`, `mut_ptr`, and `from_raw` require an `unsafe` block. On a literal (e.g. `(-5).abs()`, `3.min(x)`), the method of the literal's final inferred type is used.
 
@@ -130,12 +139,47 @@ let s: String = format(("0x", hex(255, 4)));   // 0x00ff
     fun fmt(&self, out: &uniq dyn Out) -> bool { (self.x, ", ", self.y).fmt(out) }
   }
   ```
-- **`Read`, `Write`** are streams of bytes: `Stdin`, `Stdout`, `Stderr`, `Vec<u8>`. `BufWriter<W>` collects small writes and passes on the rest when it is dropped.
+- **`Read`, `Write`** are streams of bytes: `Stdin`, `Stdout`, `Stderr`, `File`, `Vec<u8>`. `read_to_end` adds all that is left to a `Vec<u8>`, and `Stdin` has `read_line`. `BufWriter<W>` collects small writes and passes on the rest when it is dropped.
 
-### Collections (`std::vec`, `std::string`)
+### Collections (`std::vec`, `std::string`, `std::map`)
 
-- **`Vec<T>`:** `new`, `with_capacity`, `push`, `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `reserve`, `extend` (of `Copy` elements), `v[i]`, `v[a..b]`, `==`, and `for` over `v`, `v.&` and `v.&uniq`. It drops its elements. An index out of range stops the program, as does running out of memory.
-- **`String`:** UTF-8 text with `from`, `push`, `push_str`, `as_str`, `as_bytes`, `into_bytes` and `==` with another `String` or a `&str`. `String::from_utf8(bytes)` and `from_utf8(&[u8])` give none if the bytes are not UTF-8.
+- **`Vec<T>`:** `new`, `with_capacity`, `push`, `pop`, `insert`, `remove`, `swap_remove`, `replace`, `truncate`, `resize`, `clear`, `reserve`, `extend` (of `Copy` elements), all methods of a slice (`v.sort()`, `v.iter()`), `v[i]`, `v[a..b]`, `==`, and `for` over `v`, `v.&` and `v.&uniq`. `to_vec` of an iterator collects its items: `(0..9).map(|x| x * x).to_vec()`. It drops its elements. An index out of range stops the program, as does running out of memory.
+- **`String`:** UTF-8 text with `from`, `push`, `push_str`, `as_str`, `as_bytes`, `into_bytes`, all methods of a `str` (`s.trim()`), and `==` with another `String` or a `&str`. `String::from_utf8(bytes)` and `from_utf8(&[u8])` give none if the bytes are not UTF-8.
+- **`HashMap<K, V>`:** `insert` (gives the old value), `get`, `get_uniq`, `get_or_insert`, `contains`, `remove`, `len`, `is_empty`, `clear`, `iter`, `keys`, `values`, and `for (key, value) in map.&`. It is walked in the order of insertion, until `remove` puts the last entry in the free place. A key has `Hash` and `PartialEq`; a map of `String` is asked with a `&str`:
+  ```qw
+  use std::map::HashMap;
+  use std::string::String;
+
+  var count = HashMap::<String, u32>::new();
+  for word in "to be or not to be".words() {
+    count.get_or_insert(String::from(word), 0).^ += 1;
+  }
+  let twice = count.get("be")!!.^;   // 2
+  ```
+
+### Files, time and the rest of the system
+
+```qw
+use std::env;
+use std::fs;
+use std::io::*;
+use std::rand::Rng;
+use std::time::{Duration, Instant};
+
+let start = Instant::now();
+fs::write("notes.txt", "one\ntwo\n".as_bytes());
+if let Some(text) = fs::read_text("notes.txt") {
+  for line in text.lines() { println(line); }
+}
+var rng = Rng::from_seed(7);
+let dice = rng.int(1..7);
+println((env::args().len(), " ", dice, " ", start.elapsed().millis(), " ms"));
+```
+
+- **`std::fs`:** `read`, `read_text`, `write`, `remove`, `make_dir`, and `File` with `open` (to read), `create` (empty, to write) and `append`; it is closed when it is dropped.
+- **`std::time`:** `Instant` to measure (`now`, `elapsed`, `since`), `Duration` (`from_millis`, `as_secs`, ..), `sleep`, and `unix`, the time since the start of 1970.
+- **`std::rand`:** `Rng` for games and simulations, not for secrets: `new`, or `from_seed` for the same numbers each time; `next`, `below`, `int(1..7)`, `unit` (0 to 1), `float(a..b)`, `chance`, `pick` and `shuffle`.
+- **`std::env`:** `args()` and `get(name) -> ?String`.
 
 ### Tests (`std::test`, `std::process`)
 

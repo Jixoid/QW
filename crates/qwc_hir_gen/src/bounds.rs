@@ -161,6 +161,11 @@ impl Bounds {
 				}
 				.push(ctx.cre);
 				out.push(req);
+				// The next ones may name what this one gives: `I: Iterator, F: Call(&self, I::Item)`.
+				let known = ctx.cre.extra(&out);
+				if let hir::ItemKind::GenericNS { reqs, .. } = &mut ctx.cre.get_mut(generic).kind {
+					*reqs = known;
+				}
 			}
 		}
 
@@ -298,6 +303,30 @@ impl Bounds {
 		Self::unmet(ctx, sum, generic, args).is_none()
 	}
 
+	/// Whether the requirements of `generic` that the arguments known so far decide hold.
+	pub fn may_satisfy(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		generic: hir::ItemId,
+		binds: &[Option<hir::AnyId>],
+	) -> bool {
+		let hir::ItemKind::GenericNS { reqs, .. } = ctx.get(generic).kind else {
+			return true;
+		};
+		ctx.extra_get(reqs).collect_vec().into_iter().all(|req| {
+			let hir::Thing::Require { ty, trait_ty, .. } = *ctx.get(req) else {
+				unreachable!()
+			};
+			let Some(ty) = GenericImpl::with_binds(ctx, sum, generic, ty, binds) else {
+				return true;
+			};
+			match GenericImpl::with_binds(ctx, sum, generic, trait_ty, binds) {
+				Some(trait_ty) => Self::implements(ctx, sum, ty, trait_ty),
+				None => !Self::instances(ctx, sum, ty, trait_ty).is_empty(),
+			}
+		})
+	}
+
 	fn unmet(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -419,11 +448,16 @@ impl Bounds {
 
 	/// Whether what the method of the type `fun` of `trait_ty` returns is made of associated types.
 	/// They are the same for every borrow of `self`, so none can be in them; a trait open in its
-	/// receiver has its own for each.
+	/// receiver has its own for each, but for `Call`, whose impls for the receivers are made from
+	/// one another.
 	pub fn returns_held(ctx: &Ctx, trait_ty: hir::TypeId, fun: hir::TypeId) -> bool {
-		let open = ctx
-			.spec_of_type(trait_ty)
-			.is_some_and(|spec| Specialization::has_receiver(ctx, spec.generic));
+		let call = ctx.lang_trait(&mut Summary::new(), LangKey::TraitCall, Span::BUILTIN);
+		let open = ctx.spec_of_type(trait_ty).is_some_and(|spec| {
+			Specialization::has_receiver(ctx, spec.generic)
+				&& !call
+					.ok()
+					.is_some_and(|call| spec.origin == hir::SpecOrigin::Type(call))
+		});
 		let hir::TypeKind::Fun { ret, .. } = ctx.get(fun).kind else {
 			return false;
 		};
@@ -1189,6 +1223,27 @@ impl Bounds {
 		ty: hir::TypeId,
 		of: hir::TypeId,
 	) -> Option<hir::TypeId> {
+		let traits = Self::instances(ctx, sum, ty, of);
+		let first = *traits.first()?;
+		let params = |ctx: &Ctx, of| {
+			let spec = ctx.spec_of_type(of)?;
+			let from = Specialization::has_receiver(ctx, spec.generic) as usize;
+			Some(spec.args[from..].to_vec())
+		};
+		let same = |&other: &hir::TypeId| match (params(ctx, first), params(ctx, other)) {
+			(Some(a), Some(b)) => a.iter().zip(&b).all(|(&a, &b)| Self::same_arg(ctx, a, b)),
+			_ => true,
+		};
+		traits.iter().all(same).then_some(first)
+	}
+
+	/// The instances of the trait `of` that `ty` implements.
+	fn instances(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		of: hir::TypeId,
+	) -> Vec<hir::TypeId> {
 		let base_of = |ctx: &Ctx, of| ctx.type_path(of).map(|path| ctx.base_path(path));
 		let base = base_of(ctx, of);
 		let mut traits: Vec<hir::TypeId> = Self::of(ctx, ty)
@@ -1201,18 +1256,7 @@ impl Bounds {
 				traits.extend(GenericImpl::trait_for(ctx, sum, (pat, pat_trait), ty));
 			}
 		}
-
-		let first = *traits.first()?;
-		let params = |ctx: &Ctx, of| {
-			let spec = ctx.spec_of_type(of)?;
-			let from = Specialization::has_receiver(ctx, spec.generic) as usize;
-			Some(spec.args[from..].to_vec())
-		};
-		let same = |&other: &hir::TypeId| match (params(ctx, first), params(ctx, other)) {
-			(Some(a), Some(b)) => a.iter().zip(&b).all(|(&a, &b)| Self::same_arg(ctx, a, b)),
-			_ => true,
-		};
-		traits.iter().all(same).then_some(first)
+		traits
 	}
 
 	/// The generic block of the trait `trait_ty`, from the parameters its methods name.
@@ -1267,6 +1311,9 @@ impl Bounds {
 	) -> Status<Option<hir::TypeId>> {
 		let traits: Vec<hir::TypeId> = if Self::is_param(ctx, ty) {
 			Self::of(ctx, ty).iter().map(|b| b.trait_ty).collect()
+		} else if let hir::TypeKind::GenericSelfType = ctx.get(ty).kind {
+			let reqs = ctx.cmap.trait_reqs.last().copied();
+			reqs.map_or(vec![], |reqs| ctx.extra_get(reqs).collect())
 		} else {
 			Self::traits_of(ctx, sum, ty)
 		};
@@ -1328,13 +1375,51 @@ impl Bounds {
 		self_ty: hir::TypeId,
 		trait_ty: hir::TypeId,
 	) -> hir::TypeId {
+		Self::in_trait(ctx, sum, ty, self_ty, Some(trait_ty))
+	}
+
+	/// `ty` of the declaration of a trait, with the associated types of the traits it requires those
+	/// of `self_ty`.
+	pub fn for_required(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		self_ty: hir::TypeId,
+	) -> hir::TypeId {
+		Self::in_trait(ctx, sum, ty, self_ty, None)
+	}
+
+	/// `Self` and the trait's own associated types stay without `trait_ty`.
+	fn in_trait(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		self_ty: hir::TypeId,
+		trait_ty: Option<hir::TypeId>,
+	) -> hir::TypeId {
 		use hir::TypeKind as K;
 
 		let it = *ctx.get(ty);
 		let kind = match it.kind {
-			K::GenericSelfType => return self_ty,
+			K::GenericSelfType => return trait_ty.map_or(ty, |_| self_ty),
 			K::AssociatedType { idx, trait_ty: of } if Self::is_own_assoc(ctx, of) => {
-				return Self::project(ctx, sum, self_ty, trait_ty, idx);
+				return match trait_ty {
+					Some(trait_ty) => Self::project(ctx, sum, self_ty, trait_ty, idx),
+					None => ty,
+				};
+			}
+			// `Self::Out` of a trait that this one requires.
+			K::AssociatedType { idx, trait_ty: of }
+				if let K::TraitFrom {
+					hidden,
+					trait_ty: of,
+				} = ctx.get(of).kind =>
+			{
+				let hidden = match ctx.get(hidden).kind {
+					K::GenericSelfType => self_ty,
+					_ => return ty,
+				};
+				return Self::project(ctx, sum, hidden, of, idx);
 			}
 
 			K::Ref {
@@ -1345,7 +1430,7 @@ impl Bounds {
 				lifetime,
 				view,
 			} => {
-				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				let kind = Self::in_trait(ctx, sum, kind, self_ty, trait_ty);
 				return ctx
 					.tin
 					.ty_ref_full(ctx.cre, kind, ism, poly_mut, addrspace, lifetime, view);
@@ -1355,20 +1440,20 @@ impl Bounds {
 				ism,
 				addrspace,
 			} => {
-				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				let kind = Self::in_trait(ctx, sum, kind, self_ty, trait_ty);
 				return ctx.tin.ty_ptr(ctx.cre, kind, ism, addrspace);
 			}
 			K::Slice(kind) => {
-				let kind = Self::for_self(ctx, sum, kind, self_ty, trait_ty);
+				let kind = Self::in_trait(ctx, sum, kind, self_ty, trait_ty);
 				return ctx.tin.ty_slice(ctx.cre, kind);
 			}
-			K::Array(kind, len) => K::Array(Self::for_self(ctx, sum, kind, self_ty, trait_ty), len),
-			K::Vector(kind, len) => K::Vector(Self::for_self(ctx, sum, kind, self_ty, trait_ty), len),
+			K::Array(kind, len) => K::Array(Self::in_trait(ctx, sum, kind, self_ty, trait_ty), len),
+			K::Vector(kind, len) => K::Vector(Self::in_trait(ctx, sum, kind, self_ty, trait_ty), len),
 			K::Tuple(items) => {
 				let items = ctx.extra_get(items).collect_vec();
 				let items = items
 					.into_iter()
-					.map(|ty| Self::for_self(ctx, sum, ty, self_ty, trait_ty))
+					.map(|ty| Self::in_trait(ctx, sum, ty, self_ty, trait_ty))
 					.collect_vec();
 				K::Tuple(ctx.cre.extra(&items))
 			}
@@ -1385,14 +1470,14 @@ impl Bounds {
 						let hir::Thing::NamedType(name, ty) = param else {
 							unreachable!()
 						};
-						let ty = Self::for_self(ctx, sum, ty, self_ty, trait_ty);
+						let ty = Self::in_trait(ctx, sum, ty, self_ty, trait_ty);
 						hir::Thing::NamedType(name, ty).push(ctx.cre)
 					})
 					.collect_vec();
 				K::Fun {
-					self_kind: self_kind.map(|ty| Self::for_self(ctx, sum, ty, self_ty, trait_ty)),
+					self_kind: self_kind.map(|ty| Self::in_trait(ctx, sum, ty, self_ty, trait_ty)),
 					args: ctx.cre.extra(&params),
-					ret: Self::for_self(ctx, sum, ret, self_ty, trait_ty),
+					ret: Self::in_trait(ctx, sum, ret, self_ty, trait_ty),
 					named,
 				}
 			}
@@ -1410,7 +1495,7 @@ impl Bounds {
 					.iter()
 					.map(|&arg| match arg.kind() {
 						hir::id::NodeKind::Type => {
-							Self::for_self(ctx, sum, hir::TypeId::from_any(arg), self_ty, trait_ty).to_any()
+							Self::in_trait(ctx, sum, hir::TypeId::from_any(arg), self_ty, trait_ty).to_any()
 						}
 						_ => arg,
 					})

@@ -93,6 +93,12 @@ pub fn low_path(
 		let (kind, span) = match ctx.lscp.get(&first_seg.sid()) {
 			Some(&(kind, span)) => (kind, span),
 			None => {
+				// An associated type of a trait that this one requires.
+				if segments.len() == 1
+					&& let Some(ty) = crate::Bounds::assoc_named(ctx, sum, self_ty, first_seg)?
+				{
+					return Status::Success(ty);
+				}
 				ret_err!(
 					sum,
 					Message::error(

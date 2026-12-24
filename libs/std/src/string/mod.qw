@@ -9,6 +9,7 @@
 
 use core::cmp::PartialEq;
 use core::marker::Copy;
+use core::ops::Deref;
 use core::option::*;
 use crate::alloc::heap::Heap;
 use crate::alloc::layout::Allocator;
@@ -69,6 +70,11 @@ generic<A> reqs A: Allocator {
 			var buf: [u8; 4] = [0; 4];
 			self.push_str(encode(c, buf.&uniq));
 		}
+	}
+
+	impl String<A>: Deref(&self) {
+		type Output = &str;
+		fun deref(&self) -> &str { self.as_str() }
 	}
 
 	impl String<A>: Out {

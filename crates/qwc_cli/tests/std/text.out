@@ -1,0 +1,14 @@
+[bir iki	üç 
+
+dört]
+bir|iki|üç|dört|
+15 0 5 
+<a><><b><>
+2 4 6 false
+yol a=b
+a true b
+42 -128
+true true true
+18446744073709551615 true
+-1.5 0.0025 0.5
+inf true true

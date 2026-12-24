@@ -152,6 +152,9 @@ impl<'ast, 'hir, 'a> LGen {
 		};
 
 		let _ = SymbLow::low(&mut ctx, &mut sum, root);
+		for &id in hmir.iter().flat_map(|mir| &mir.reached) {
+			let _ = SymbLow::low(&mut ctx, &mut sum, id);
+		}
 
 		(Some(cre), sum)
 	}

@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use super::prim::*;
+use super::types::*;
+
+
+impl f32 {
+	pub let PI: f32 = 3.14159265358979323846;
+	/// A full turn.
+	pub let TAU: f32 = 6.28318530717958647693;
+	pub let E: f32 = 2.71828182845904523536;
+	pub let INFINITY: f32 = 1.0 / 0.0;
+	pub let NAN: f32 = 0.0 / 0.0;
+	pub let MAX: f32 = 3.40282346638528859812e38;
+	pub let MIN: f32 = -3.40282346638528859812e38;
+	/// The distance from 1 to the next number.
+	pub let EPSILON: f32 = 1.1920928955078125e-7;
+}
+
+impl f64 {
+	pub let PI: f64 = 3.14159265358979323846;
+	/// A full turn.
+	pub let TAU: f64 = 6.28318530717958647693;
+	pub let E: f64 = 2.71828182845904523536;
+	pub let INFINITY: f64 = 1.0 / 0.0;
+	pub let NAN: f64 = 0.0 / 0.0;
+	pub let MAX: f64 = 1.7976931348623157e308;
+	pub let MIN: f64 = -1.7976931348623157e308;
+	/// The distance from 1 to the next number.
+	pub let EPSILON: f64 = 2.220446049250313e-16;
+}
+
+impl f32 {
+	/// The bits it is stored with.
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> u32;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(bits: u32) -> f32;
+
+	/// The whole number toward zero.
+	pub fun trunc(self) -> f32 { if self < 0.0 { self.ceil() } else { self.floor() } }
+
+	/// The nearest whole number; from the middle away from zero.
+	pub fun round(self) -> f32 { if self < 0.0 { (self - 0.5).ceil() } else { (self + 0.5).floor() } }
+
+	/// What is above the whole number below it: in `0..1` for every number.
+	pub fun fract(self) -> f32 { self - self.floor() }
+
+	/// -1, 0 or 1.
+	pub fun signum(self) -> f32 {
+		if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { 0.0 }
+	}
+
+	/// The remainder that is never negative, as angles need it: `(-90.0).rem_euclid(360.0)` is 270.
+	pub fun rem_euclid(self, by: f32) -> f32 { self - by.abs() * (self / by.abs()).floor() }
+
+	/// From `self` at `t = 0` to `to` at `t = 1`.
+	pub fun lerp(self, to: f32, t: f32) -> f32 { self + (to - self) * t }
+
+	pub fun is_nan(self) -> bool { self != self }
+	pub fun is_finite(self) -> bool { self.abs() <= f32::MAX }
+}
+
+impl f64 {
+	/// The bits it is stored with.
+	![lang = "fn::float::to_bits"]
+	pub fun to_bits(self) -> u64;
+	![lang = "fn::int::bits_to_float"]
+	pub fun from_bits(bits: u64) -> f64;
+
+	/// The whole number toward zero.
+	pub fun trunc(self) -> f64 { if self < 0.0 { self.ceil() } else { self.floor() } }
+
+	/// The nearest whole number; from the middle away from zero.
+	pub fun round(self) -> f64 { if self < 0.0 { (self - 0.5).ceil() } else { (self + 0.5).floor() } }
+
+	/// What is above the whole number below it: in `0..1` for every number.
+	pub fun fract(self) -> f64 { self - self.floor() }
+
+	/// -1, 0 or 1.
+	pub fun signum(self) -> f64 {
+		if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { 0.0 }
+	}
+
+	/// The remainder that is never negative, as angles need it: `(-90.0).rem_euclid(360.0)` is 270.
+	pub fun rem_euclid(self, by: f64) -> f64 { self - by.abs() * (self / by.abs()).floor() }
+
+	/// From `self` at `t = 0` to `to` at `t = 1`.
+	pub fun lerp(self, to: f64, t: f64) -> f64 { self + (to - self) * t }
+
+	pub fun is_nan(self) -> bool { self != self }
+	pub fun is_finite(self) -> bool { self.abs() <= f64::MAX }
+}
+
+// Powers and angles; the hardware of shaders has only the 32-bit ones.
+![cfg(arch = "gpu")]
+impl f32 {
+	pub fun log10(self) -> f32 { self.log2() * 0.30102999566398119521 }
+	pub fun pow(self, by: f32) -> f32 { (self.log2() * by).exp2() }
+	pub fun tan(self) -> f32 { self.sin() / self.cos() }
+
+	pub fun atan(self) -> f32 {
+		let big = self.abs() > 1.0;
+		let x = if big { 1.0 / self.abs() } else { self.abs() };
+		let y = x * x;
+		var acc: f32 = 0.0028662257;
+		acc = acc * y - 0.0161657367;
+		acc = acc * y + 0.0429096138;
+		acc = acc * y - 0.0752896400;
+		acc = acc * y + 0.1065626393;
+		acc = acc * y - 0.1420889944;
+		acc = acc * y + 0.1999355085;
+		acc = acc * y - 0.3333314528;
+		let angle = x + x * y * acc;
+		let angle = if big { f32::PI / 2.0 - angle } else { angle };
+		if self < 0.0 { -angle } else { angle }
+	}
+}
+
+![cfg(not(arch = "gpu"))]
+impl f32 {
+	pub fun exp(self) -> f32 { (self as f64).exp() as f32 }
+	pub fun exp2(self) -> f32 { (self as f64).exp2() as f32 }
+	/// The natural logarithm.
+	pub fun log(self) -> f32 { (self as f64).log() as f32 }
+	pub fun log2(self) -> f32 { (self as f64).log2() as f32 }
+	pub fun log10(self) -> f32 { (self as f64).log10() as f32 }
+	pub fun pow(self, by: f32) -> f32 { (self as f64).pow(by as f64) as f32 }
+	pub fun tan(self) -> f32 { (self as f64).tan() as f32 }
+	pub fun atan(self) -> f32 { (self as f64).atan() as f32 }
+}
+
+impl f32 {
+	/// The angle whose sine it is, from -PI/2 to PI/2.
+	pub fun asin(self) -> f32 { self.atan2(((1.0 - self) * (1.0 + self)).sqrt()) }
+	/// The angle whose cosine it is, from 0 to PI.
+	pub fun acos(self) -> f32 { 2.0 * (1.0 - self).sqrt().atan2((1.0 + self).sqrt()) }
+
+	/// The angle of the point `(x, self)`, from -PI to PI.
+	pub fun atan2(self, x: f32) -> f32 {
+		let half = f32::PI / 2.0;
+		if x > 0.0 { ret (self / x).atan(); }
+		if x < 0.0 {
+			let angle = (self / x).atan();
+			ret if self < 0.0 { angle - f32::PI } else { angle + f32::PI };
+		}
+		if self > 0.0 { half } else if self < 0.0 { -half } else { 0.0 }
+	}
+}
+
+![cfg(not(arch = "gpu"))]
+impl f64 {
+	pub fun exp(self) -> f64 {
+		if self.is_nan() { ret self; }
+		if self > 709.782712893384 { ret f64::INFINITY; }
+		if self < -745.2 { ret 0.0; }
+		let k = (self * 1.44269504088896340736).round();
+		let r = (self - k * 0.693147180369123816490) - k * 1.90821492927058770002e-10;
+		var acc: f64 = 1.0;
+		var n = 14.0;
+		while n > 0.0 {
+			acc = acc * r / n + 1.0;
+			n -= 1.0;
+		}
+		acc.scale(k as i64)
+	}
+
+	pub fun exp2(self) -> f64 {
+		let k = self.floor();
+		if k == self && self.abs() < 1000.0 { ret f64::power2(k as i64); }
+		(self * 0.69314718055994530942).exp()
+	}
+
+	/// `self * 2^k`
+	fun scale(self, k: i64) -> f64 {
+		// Below the smallest exponent the number loses digits, which a second step does right.
+		if k > 1023 { ret self * f64::power2(1023) * f64::power2(k - 1023); }
+		if k < -1022 { ret self * f64::power2(-1022) * f64::power2(k + 1022); }
+		self * f64::power2(k)
+	}
+
+	fun power2(k: i64) -> f64 { f64::from_bits(((k + 1023) as u64) << 52) }
+
+	/// The natural logarithm.
+	pub fun log(self) -> f64 {
+		if self < 0.0 || self.is_nan() { ret f64::NAN; }
+		if self == 0.0 { ret -f64::INFINITY; }
+		if !self.is_finite() { ret self; }
+		// `self = m * 2^k` with `m` around 1.
+		var k = 0.0;
+		var x = self;
+		if x < 2.2250738585072014e-308 {
+			x *= 18014398509481984.0;
+			k -= 54.0;
+		}
+		let bits = x.to_bits();
+		k += (bits >> 52) as f64 - 1023.0;
+		var m = f64::from_bits((bits & 0xF_FFFF_FFFF_FFFF) | (1023_u64 << 52));
+		if m > 1.41421356237309504880 {
+			m *= 0.5;
+			k += 1.0;
+		}
+		let s = (m - 1.0) / (m + 1.0);
+		let y = s * s;
+		var acc = 0.0;
+		var n = 23.0;
+		while n > 1.0 {
+			acc = (acc + 1.0 / n) * y;
+			n -= 2.0;
+		}
+		k * 0.693147180369123816490 + (2.0 * (s + s * acc) + k * 1.90821492927058770002e-10)
+	}
+
+	pub fun log2(self) -> f64 { self.log() * 1.44269504088896340736 }
+	pub fun log10(self) -> f64 { self.log() * 0.43429448190325182765 }
+
+	/// A negative number has only whole powers.
+	pub fun pow(self, by: f64) -> f64 {
+		if by == 0.0 { ret 1.0; }
+		if by == by.trunc() && by.abs() <= 1024.0 {
+			var left = by.abs() as u32;
+			var step = self;
+			var all = 1.0;
+			while left != 0 {
+				if left & 1 == 1 { all *= step; }
+				step *= step;
+				left >>= 1;
+			}
+			ret if by < 0.0 { 1.0 / all } else { all };
+		}
+		if self == 0.0 { ret if by > 0.0 { 0.0 } else { f64::INFINITY }; }
+		(by * self.log()).exp()
+	}
+
+	pub fun sin(self) -> f64 {
+		let (quarter, rest) = self.quarters();
+		let value = if quarter & 1 == 0 { rest.sin_near() } else { rest.cos_near() };
+		if quarter & 2 == 0 { value } else { -value }
+	}
+
+	pub fun cos(self) -> f64 {
+		let (quarter, rest) = self.quarters();
+		let value = if quarter & 1 == 0 { rest.cos_near() } else { rest.sin_near() };
+		if (quarter + 1) & 2 == 0 { value } else { -value }
+	}
+
+	pub fun tan(self) -> f64 { self.sin() / self.cos() }
+
+	/// The quarter turns in the angle, and what is left, from -PI/4 to PI/4.
+	fun quarters(self) -> (i64, f64) {
+		let k = (self * 0.63661977236758134308).round();
+		(k as i64, (self - k * 1.57079632673412561417) - k * 6.07710050650619224932e-11)
+	}
+
+	fun sin_near(self) -> f64 {
+		let y = -(self * self);
+		var acc: f64 = 1.0;
+		var n = 16.0;
+		while n > 0.0 {
+			acc = acc * y / (n * (n + 1.0)) + 1.0;
+			n -= 2.0;
+		}
+		self * acc
+	}
+
+	fun cos_near(self) -> f64 {
+		let y = -(self * self);
+		var acc: f64 = 1.0;
+		var n = 18.0;
+		while n > 0.0 {
+			acc = acc * y / (n * (n - 1.0)) + 1.0;
+			n -= 2.0;
+		}
+		acc
+	}
+
+	pub fun atan(self) -> f64 {
+		if self.is_nan() { ret self; }
+		let big = self.abs() > 1.0;
+		let x = if big { 1.0 / self.abs() } else { self.abs() };
+		// Half the angle, twice.
+		let x = x / (1.0 + (1.0 + x * x).sqrt());
+		let x = x / (1.0 + (1.0 + x * x).sqrt());
+		let y = -(x * x);
+		var acc = 0.0;
+		var n = 21.0;
+		while n > 1.0 {
+			acc = (acc + 1.0 / n) * y;
+			n -= 2.0;
+		}
+		let angle = 4.0 * (x + x * acc);
+		let angle = if big { f64::PI / 2.0 - angle } else { angle };
+		if self < 0.0 { -angle } else { angle }
+	}
+}
+
+![cfg(not(arch = "gpu"))]
+impl f64 {
+	/// The angle whose sine it is, from -PI/2 to PI/2.
+	pub fun asin(self) -> f64 { self.atan2(((1.0 - self) * (1.0 + self)).sqrt()) }
+	/// The angle whose cosine it is, from 0 to PI.
+	pub fun acos(self) -> f64 { 2.0 * (1.0 - self).sqrt().atan2((1.0 + self).sqrt()) }
+
+	/// The angle of the point `(x, self)`, from -PI to PI.
+	pub fun atan2(self, x: f64) -> f64 {
+		let half = f64::PI / 2.0;
+		if x > 0.0 { ret (self / x).atan(); }
+		if x < 0.0 {
+			let angle = (self / x).atan();
+			ret if self < 0.0 { angle - f64::PI } else { angle + f64::PI };
+		}
+		if self > 0.0 { half } else if self < 0.0 { -half } else { 0.0 }
+	}
+}

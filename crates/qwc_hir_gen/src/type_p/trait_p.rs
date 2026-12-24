@@ -103,6 +103,7 @@ pub fn low_trait(
 
 	ctx.cmap.receivers.push(receiver);
 	ctx.cmap.current_trait.push(dummy_me);
+	ctx.cmap.trait_reqs.push(reqs);
 	ctx.cmap.self_ty.push(
 		hir::Type {
 			kind: hir::TypeKind::GenericSelfType,
@@ -170,6 +171,7 @@ pub fn low_trait(
 
 	ctx.cmap.self_ty.pop();
 	ctx.cmap.current_trait.pop();
+	ctx.cmap.trait_reqs.pop();
 	ctx.cmap.receivers.pop();
 
 

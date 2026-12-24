@@ -66,6 +66,17 @@ generic<T, A> reqs A: Allocator {
 			unsafe { core::slice::from_raw_uniq::<T>(self.ptr, self.len) }
 		}
 
+		/// Where the elements are; it holds until the list grows.
+		pub fun ptr_uniq(&uniq self) -> ^mut T { self.ptr }
+
+		/// Puts `value` at `i` and gives what was there.
+		pub fun replace(&uniq self, i: usize, value: T) -> T {
+			if i >= self.len { core::trap(); }
+			let old = unsafe { self.at(i).^ };
+			unsafe { self.at(i).^ = value; }
+			old
+		}
+
 		fun at(&self, i: usize) -> ^mut T {
 			unsafe { (self.ptr as usize + i * core::size_of::<T>()) as ^mut T }
 		}
@@ -178,6 +189,16 @@ generic<T, A> reqs A: Allocator {
 		}
 	}
 
+	impl Vec<T, A>: Deref(&self) {
+		type Output = &[T];
+		fun deref(&self) -> &[T] { self.as_slice() }
+	}
+
+	impl Vec<T, A>: Deref(&uniq self) {
+		type Output = &uniq [T];
+		fun deref(&uniq self) -> &uniq [T] { self.as_uniq_slice() }
+	}
+
 	impl Vec<T, A>: Index(&self, usize) {
 		type Output = &T;
 		fun index(&self, i: usize) -> &T { self.as_slice()[i].& }
@@ -221,6 +242,13 @@ generic<T, A> reqs A: Allocator {
 
 generic<T, A> reqs T: Copy, A: Allocator {
 	impl Vec<T, A> {
+		/// Drops the elements from `len` on, or adds copies of `value` until there are `len`.
+		pub fun resize(&uniq self, len: usize, value: T) {
+			self.truncate(len);
+			self.reserve(len - self.len);
+			while self.len < len { self.push(value); }
+		}
+
 		/// Adds a copy of each element of `items` at the end.
 		pub fun extend(&uniq self, items: &[T]) {
 			self.reserve(items.len());
@@ -264,6 +292,19 @@ generic<T, A> reqs A: Allocator {
 			for i in (self.at)..(self.end) {
 				let _value = unsafe { self.rest.at(i).^ };
 			}
+		}
+	}
+}
+
+
+generic<I> reqs I: Iterator {
+	impl I {
+		/// The items as a list.
+		pub fun to_vec(self) -> Vec<I::Item> {
+			var out = Vec::<I::Item>::new();
+			var from = self;
+			while let Some(item) = from.next() { out.push(item); }
+			out
 		}
 	}
 }

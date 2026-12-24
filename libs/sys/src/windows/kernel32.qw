@@ -24,8 +24,12 @@ pub let GENERIC_WRITE: u32 = 1073741824;
 pub let FILE_SHARE_READ: u32 = 1;
 pub let FILE_SHARE_WRITE: u32 = 2;
 
+pub let FILE_APPEND_DATA: u32 = 4;
+
+pub let CREATE_ALWAYS: u32 = 2;
 pub let OPEN_EXISTING: u32 = 3;
 pub let OPEN_ALWAYS: u32 = 4;
+pub let TRUNCATE_EXISTING: u32 = 5;
 
 pub let FILE_ATTRIBUTE_NORMAL: u32 = 128;
 
@@ -73,3 +77,27 @@ pub fun VirtualFree(addr: usize, size: usize, free_type: u32) -> i32;
 
 ![C]
 pub fun ExitProcess(code: u32) -> !;
+
+![C]
+pub fun DeleteFileA(name: ^u8) -> i32;
+
+![C]
+pub fun CreateDirectoryA(name: ^u8, security: usize) -> i32;
+
+![C]
+pub fun GetCommandLineA() -> ^u8;
+
+![C]
+pub fun GetEnvironmentVariableA(name: ^u8, buf: ^mut u8, room: u32) -> u32;
+
+![C]
+pub fun QueryPerformanceCounter(count: ^mut i64) -> i32;
+
+![C]
+pub fun QueryPerformanceFrequency(per_second: ^mut i64) -> i32;
+
+![C]
+pub fun GetSystemTimeAsFileTime(time: ^mut u64);
+
+![C]
+pub fun Sleep(millis: u32);

@@ -162,6 +162,22 @@ impl VariantLow {
 	}
 
 	/// `V::Case(a, b)`
+	/// Whether `case` is written with one value that is a tuple in the type `ty`: `Some((a, b))`
+	/// of a `?(A, B)`.
+	pub fn is_one_tuple(ctx: &Ctx, ty: hir::TypeId, case: u32) -> bool {
+		let is_tuple = |ty| {
+			matches!(
+				ctx.get(Self::payload(ctx, ty, case)).kind,
+				hir::TypeKind::Tuple(_)
+			)
+		};
+		let written = match ctx.spec_of_type(ty).map(|spec| spec.origin) {
+			Some(hir::SpecOrigin::Type(template)) => is_tuple(template),
+			_ => true,
+		};
+		is_tuple(ty) && !written
+	}
+
 	pub fn construct(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
@@ -175,7 +191,9 @@ impl VariantLow {
 		let mut args = named.order(ctx, sum, ty, pos)?;
 
 		let fields: Vec<hir::TypeId> = match ctx.get(payload_ty).kind {
-			hir::TypeKind::Tuple(rng) => ctx.get_krate(payload_ty.cid()).extra_get(rng).collect(),
+			hir::TypeKind::Tuple(rng) if args.len() != 1 || !Self::is_one_tuple(ctx, ty, case) => {
+				ctx.get_krate(payload_ty.cid()).extra_get(rng).collect()
+			}
 			_ => vec![payload_ty],
 		};
 		if fields.len() != args.len() {
@@ -192,10 +210,10 @@ impl VariantLow {
 			*arg = Coerce::to(ctx, sum, field, *arg, ctx.cre.get(*arg).pos)?;
 		}
 
-		let payload = if let [arg] = args[..]
-			&& !matches!(ctx.get(payload_ty).kind, hir::TypeKind::Tuple(_))
+		let payload = if let ([arg], [field]) = (&args[..], &fields[..])
+			&& *field == payload_ty
 		{
-			arg
+			*arg
 		} else {
 			hir::Expr {
 				kind: hir::ExprKind::CombinatedInit {

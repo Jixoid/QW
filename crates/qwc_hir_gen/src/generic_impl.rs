@@ -114,6 +114,69 @@ impl GenericImpl {
 		})
 	}
 
+	/// The block that the method of an impl for the type `ty`, which is not generic, is in.
+	pub fn generic_of_method(ctx: &Ctx, ty: hir::TypeId, method: hir::ItemId) -> Option<hir::ItemId> {
+		let hir::ItemKind::Function { kind, .. } = ctx.get(method).kind else {
+			return None;
+		};
+		if Self::generic_in(ctx, ty).is_some() || ctx.cmap.generic_types.contains_key(&ty) {
+			return None;
+		}
+		Self::generic_in(ctx, kind)
+	}
+
+	/// The method `sid` for the receiver type `ty` of an impl whose block has parameters that `ty`
+	/// does not fix, with that block: the arguments of the call have to.
+	pub fn find_partial(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		ty: hir::TypeId,
+		sid: Sid,
+	) -> Option<(hir::ItemId, hir::ItemId)> {
+		let local: Vec<_> = ctx
+			.type_impls
+			.iter()
+			.filter_map(|(&pat, methods)| methods.methods.get(&sid).map(|items| (pat, items.clone())))
+			.collect();
+		let mut impls = vec![];
+		for (pat, items) in local {
+			if pat != ty && Self::generic_of_pattern(ctx, pat, ty).is_none() {
+				continue;
+			}
+			for item in items {
+				if let Success(Some(impl_id)) = ItemLow::low(ctx, sum, item) {
+					impls.push(impl_id);
+				}
+			}
+		}
+		impls.extend(
+			ctx
+				.imods
+				.iter()
+				.flat_map(|&cid| ctx.ideps.get(cid).impl_items()),
+		);
+
+		impls.into_iter().find_map(|impl_id| {
+			let hir::ItemKind::Impl {
+				type_ty, methods, ..
+			} = ctx.get(impl_id).kind
+			else {
+				return None;
+			};
+			let method = ctx
+				.extra_get(methods)
+				.find(|&m| ctx.get(m).name == Some(sid))?;
+			let generic = Self::generic_of_pattern(ctx, type_ty, ty)
+				.or_else(|| Self::generic_of_method(ctx, type_ty, method))?;
+			let mut binds = vec![None; Specialization::params(ctx, generic).len()];
+			if !Self::unify(ctx, generic, type_ty, ty, &mut binds) {
+				return None;
+			}
+			(binds.contains(&None) && Bounds::may_satisfy(ctx, sum, generic, &binds))
+				.then_some((generic, method))
+		})
+	}
+
 	fn is_of(ctx: &Ctx, impl_id: hir::ItemId, of_trait: Option<hir::DefPathId>) -> bool {
 		let Some(of_trait) = of_trait else {
 			return true;

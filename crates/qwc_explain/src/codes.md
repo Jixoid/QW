@@ -15,7 +15,7 @@ fun f();
 
 ## E0002
 
-`::` names something in a module or type, not in a value. Write the type name before `::`, or call a method with `.`.
+`::` names something in a module or type, not in a value. Write the type name before `::`, or call a method with `.`; its type arguments go after the name, `s.get::<i32>()`.
 
 ```qw
 struct S { x: i32; }

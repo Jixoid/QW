@@ -872,7 +872,10 @@ fn transfer_loans_stmt(
 			if let Some((lstart, lend)) = created_loans {
 				for (lid, loan) in loans.iter().enumerate().take(lend).skip(lstart) {
 					next.insert(lid);
-					if loan.kind != BorrowKind::UniqueTwoPhase {
+					// Made again, as in a loop, it has not been used yet.
+					if loan.kind == BorrowKind::UniqueTwoPhase {
+						cur_act.remove(lid);
+					} else {
 						cur_act.insert(lid);
 					}
 				}

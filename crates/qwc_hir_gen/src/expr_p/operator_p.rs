@@ -33,6 +33,7 @@ use crate::{
 
 
 // Binary
+#[allow(clippy::too_many_arguments)]
 pub fn low_binary(
 	ctx: &mut Ctx,
 	fctx: &FunCtx,
@@ -41,13 +42,18 @@ pub fn low_binary(
 	op: ast::BinaryOp,
 	lhs: ast::ExprId,
 	rhs: ast::ExprId,
+	want: Option<hir::TypeId>,
 ) -> Status<hir::ExprId> {
 	let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
-	let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
+	use ast::BinaryOp::*;
+
+	// `found == Ok(2)`: the case is one of the type it is compared with.
+	let lhs_ty = ctx.cre.get(lhs).ety;
+	let is_variant = matches!(ctx.get(lhs_ty).kind, hir::TypeKind::ItemVariant { .. });
+	let compared = (matches!(op, Eq | Ne) && is_variant).then_some(lhs_ty);
+	let rhs = ExprLow::low_as(ctx, fctx, sum, rhs, compared)?;
 
 	err_bypass!(ctx, it.pos, lhs, rhs);
-
-	use ast::BinaryOp::*;
 
 	let ex = match op {
 		// Arithmetic
@@ -62,7 +68,7 @@ pub fn low_binary(
 
 		Overlap => low_binary_overlap(ctx, sum, it, lhs, rhs)?,
 
-		Range | RangeEq => low_range_of(ctx, sum, it, lhs, rhs, ctx.prims.ty_i32)?,
+		Range | RangeEq => low_range_of(ctx, sum, it, lhs, rhs, want, ctx.prims.ty_i32)?,
 
 		_ => ret_err!(
 			sum,
@@ -556,28 +562,20 @@ fn low_binary_bit(
 	low_trait_op(ctx, sum, it.pos, key, sid, lhs, rhs, OpForm::Value)
 }
 
-/// `start..end`, a `type::Range` of their type; two literals make a range of `i32` or `f32`.
-/// `start..end`; two integer literals are of the type `int`.
+/// `start..end`; two literals are of the type that a wanted range has, else `int` or `f32`.
+#[allow(clippy::too_many_arguments)]
 fn low_range_of(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	it: &ast::Expr,
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
+	want: Option<hir::TypeId>,
 	int: hir::TypeId,
 ) -> Status<hir::ExprId> {
 	let lhs_ety = ctx.cre.get(lhs).ety;
 	let rhs_ety = ctx.cre.get(rhs).ety;
 	TypeMatch::matches(ctx, sum, lhs_ety, rhs_ety, it.pos, None)?;
-	let elem = ctx.resolve_infer(lhs_ety);
-	let fallback = match ctx.get(elem).kind {
-		hir::TypeKind::InferInt(..) => Some(int),
-		hir::TypeKind::InferFloat(..) => Some(ctx.prims.ty_f32),
-		_ => None,
-	};
-	if let Some(ty) = fallback {
-		TypeMatch::matches(ctx, sum, ty, elem, it.pos, None)?;
-	}
 	let elem = ctx.resolve_infer(lhs_ety);
 	let ends = matches!(
 		it.kind,
@@ -586,6 +584,31 @@ fn low_range_of(
 			..
 		}
 	);
+	// The element of the range that is wanted.
+	let wanted = want
+		.and_then(|want| ctx.spec_of_type(want))
+		.and_then(|want| match want.args[..] {
+			[arg] if arg.kind() == hir::id::NodeKind::Type => {
+				let arg = hir::TypeId::from_any(arg);
+				let range = crate::LangVariant::range(ctx, sum, arg, ends, it.pos).ok()?;
+				(ctx.spec_of_type(range)?.origin == want.origin).then(|| (arg, ctx.get(arg).kind))
+			}
+			_ => None,
+		});
+	let fallback = match (ctx.get(elem).kind, wanted) {
+		(
+			hir::TypeKind::InferInt(..),
+			Some((ty, hir::TypeKind::Int(..) | hir::TypeKind::ArchInt(..))),
+		)
+		| (hir::TypeKind::InferFloat(..), Some((ty, hir::TypeKind::Float(..)))) => Some(ty),
+		(hir::TypeKind::InferInt(..), _) => Some(int),
+		(hir::TypeKind::InferFloat(..), _) => Some(ctx.prims.ty_f32),
+		_ => None,
+	};
+	if let Some(ty) = fallback {
+		TypeMatch::matches(ctx, sum, ty, elem, it.pos, None)?;
+	}
+	let elem = ctx.resolve_infer(lhs_ety);
 	let kind = crate::LangVariant::range(ctx, sum, elem, ends, it.pos)?;
 	let mut fields = vec![lhs, rhs];
 	if ends {
@@ -842,7 +865,15 @@ pub fn low_index(
 				let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
 				let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
 				err_bypass!(ctx, it.pos, lhs, rhs);
-				low_range_of(ctx, sum, ctx.src.get(id), lhs, rhs, ctx.prims.ty_usize)?
+				low_range_of(
+					ctx,
+					sum,
+					ctx.src.get(id),
+					lhs,
+					rhs,
+					None,
+					ctx.prims.ty_usize,
+				)?
 			}
 			_ => ExprLow::low(ctx, fctx, sum, id)?,
 		};
@@ -1224,12 +1255,13 @@ pub fn low_call(
 			err_bypass!(ctx, it.pos, id);
 		}
 		let fn_ty = NamedArgs::fn_ty(ctx, kind);
-		let pairs = named.pairs(ctx, fn_ty);
+		let mut pairs = named.pairs(ctx, fn_ty);
+		pairs.extend(NamedArgs::receiver(ctx, kind));
 		let want = want.and_then(|want| Some((ctx.sign_of(fn_ty)?.1, want)));
 		let Some(args) = Specialization::infer_args(ctx, sum, generic, &pairs, want, it.pos) else {
 			return ExprLow::needs_args(ctx, sum, callee);
 		};
-		callee = Specialization::spec_expr(ctx, sum, generic, &args, kind);
+		callee = Specialization::spec_callee(ctx, sum, generic, &args, kind);
 	}
 	call_with(ctx, sum, callee, named, it.pos)
 }
@@ -2053,7 +2085,8 @@ fn low_member_chain(
 ) -> Status<hir::ExprId> {
 	let mut current_id = head;
 
-	for &id in ids {
+	let mut at = 0;
+	while let Some(&id) = ids.get(at) {
 		err_bypass!(ctx, it.pos, current_id);
 
 		let ast::ExprKind::Nick(ident) = ctx.src.get(id).kind else {
@@ -2104,6 +2137,7 @@ fn low_member_chain(
 			if !hidden {
 				ctx.note_member(ident, base_ty, ident.sid());
 				current_id = chain;
+				at += 1;
 				continue;
 			}
 		}
@@ -2116,6 +2150,7 @@ fn low_member_chain(
 		if let Success(chain) = isearch {
 			ctx.note_callee(ident, chain);
 			current_id = chain;
+			at += 1;
 			continue;
 		}
 		if sum.sumerr() > errors {
@@ -2124,6 +2159,15 @@ fn low_member_chain(
 
 		if hidden {
 			return Privacy::refuse(sum, ident.str(ctx.far), ident.into());
+		}
+		// What the value refers to by its impl of `Deref` has the member.
+		let base_ty = ctx.resolve_infer(ctx.cre.get(field_base).ety);
+		if !matches!(ctx.get(base_ty).kind, hir::TypeKind::Ptr { .. })
+			&& let Success(place) =
+				super::op_unary_p::deref_place(ctx, &mut Summary::new(), field_base, false, ident.into())
+		{
+			current_id = place;
+			continue;
 		}
 		ret_err!(
 			sum,

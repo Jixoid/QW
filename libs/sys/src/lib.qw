@@ -12,9 +12,9 @@ pub mod base;
 ![cfg(any(os = "linux", os = "android"))]
 mod linux;
 ![cfg(any(os = "linux", os = "android"))]
-pub use linux::{IO, Mem, Process};
+pub use linux::{IO, Mem, Process, Time};
 
 ![cfg(os = "windows")]
 mod windows;
 ![cfg(os = "windows")]
-pub use windows::{IO, Mem, Process};
+pub use windows::{IO, Mem, Process, Time};

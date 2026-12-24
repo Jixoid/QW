@@ -7,7 +7,11 @@
 // Copyright Kadir Aydın
 
 
+![cfg(not(arch = "circt"))]
+use super::cmp::PartialEq;
 use super::marker::*;
+![cfg(not(arch = "circt"))]
+use super::ops::Call;
 
 
 // `?T`: a value of `T`, or none.
@@ -80,5 +84,74 @@ generic<T, E> {
 		pub fun err(self) -> ?E {
 			match self { Ok(_) => None, Err(e) => Some(e) }
 		}
+	}
+}
+
+
+![cfg(not(arch = "circt"))]
+generic<T, F, B> reqs F: Call(self, T) -> B {
+	impl Option<T> {
+		/// `f` of the value, if there is one.
+		pub fun map(self, f: F) -> ?B {
+			match self { Some(v) => Some(f(v)), None => None }
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<T, F, B> reqs F: Call(self, T) -> ?B {
+	impl Option<T> {
+		/// What `f` gives for the value, if there is one.
+		pub fun and_then(self, f: F) -> ?B {
+			match self { Some(v) => f(v), None => None }
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<T, E, F, B> reqs F: Call(self, T) -> B {
+	impl Result<T, E> {
+		/// `f` of the value; an error stays as it is.
+		pub fun map(self, f: F) -> <B ! E> {
+			match self { Ok(v) => Ok(f(v)), Err(e) => Err(e) }
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<T, E, F, B> reqs F: Call(self, E) -> B {
+	impl Result<T, E> {
+		/// `f` of the error; a value stays as it is.
+		pub fun map_err(self, f: F) -> <T ! B> {
+			match self { Ok(v) => Ok(v), Err(e) => Err(f(e)) }
+		}
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<T> reqs T: PartialEq<T> {
+	impl Option<T>: PartialEq<Option<T>> {
+		fun eq(&self, other: &Option<T>) -> bool {
+			match (self, other) {
+				(Some(a), Some(b)) => a.^ == b.^,
+				(None, None) => true,
+				_ => false,
+			}
+		}
+		fun ne(&self, other: &Option<T>) -> bool { !self.eq(other) }
+	}
+}
+
+![cfg(not(arch = "circt"))]
+generic<T, E> reqs T: PartialEq<T>, E: PartialEq<E> {
+	impl Result<T, E>: PartialEq<Result<T, E>> {
+		fun eq(&self, other: &Result<T, E>) -> bool {
+			match (self, other) {
+				(Ok(a), Ok(b)) => a.^ == b.^,
+				(Err(a), Err(b)) => a.^ == b.^,
+				_ => false,
+			}
+		}
+		fun ne(&self, other: &Result<T, E>) -> bool { !self.eq(other) }
 	}
 }

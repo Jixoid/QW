@@ -15,7 +15,7 @@ use qwc_diagnostic::{
 	msg::*,
 	ret_err,
 };
-use qwc_hir::{self as hir};
+use qwc_hir::{self as hir, PushOkApi};
 use qwc_ast::{self as ast, Ident};
 
 use super::variant_p::VariantLow;
@@ -51,6 +51,7 @@ impl NamedArgs {
 			let ret = ctx.sign_of(fn_ty)?.1;
 			Specialization::args_toward(ctx, sum, of, ret, want)
 		});
+		let receiver = Self::receiver(ctx, target);
 		let mut closures = vec![];
 		for id in ctx.src.extra_get(args) {
 			let it = ctx.src.get(id);
@@ -94,6 +95,7 @@ impl NamedArgs {
 						.enumerate()
 						.filter(|(at, _)| closures[nth..].iter().all(|(late, _)| late != at))
 						.filter_map(|(at, ty)| Some((this.value_param(ctx, at, ty?), this.args[at].1)))
+						.chain(receiver)
 						.collect();
 					let count = ClosureLow::params(ctx, id).unwrap_or(0);
 					Want::of_param(ctx, generic, param, &known, count)
@@ -105,6 +107,35 @@ impl NamedArgs {
 		}
 
 		Success(this)
+	}
+
+	/// The type that a method is written for, with the value it is called on.
+	pub fn receiver(ctx: &mut Ctx, callee: hir::ExprId) -> Option<(hir::TypeId, hir::ExprId)> {
+		let hir::ExprKind::BoundSelfMethod { callee, this } = ctx.cre.get(callee).kind else {
+			return None;
+		};
+		let target = |ctx: &Ctx, ty: hir::TypeId| match ctx.get(ty).kind {
+			hir::TypeKind::Ref { kind, .. } => kind,
+			_ => ty,
+		};
+		let hir::TypeKind::Fun {
+			self_kind: Some(pat),
+			..
+		} = ctx.get(ctx.cre.get(callee).ety).kind
+		else {
+			return None;
+		};
+		let this = *ctx.cre.get(this);
+		let pat = target(ctx, pat);
+		let mut ety = target(ctx, this.ety);
+		// An array has the methods of its slice.
+		if let (hir::TypeKind::Slice(_), hir::TypeKind::Array(elem, _)) =
+			(ctx.get(pat).kind, ctx.get(ety).kind)
+		{
+			ety = ctx.tin.ty_slice(ctx.cre, elem);
+		}
+		let value = hir::Expr { ety, ..this };
+		Some((pat, value.push(ctx.cre)))
 	}
 
 	/// The function type `callee` is called with.

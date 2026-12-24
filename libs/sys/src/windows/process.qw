@@ -8,11 +8,78 @@
 
 
 use crate::base::process::Process as BaseProcess;
-use crate::windows::kernel32::ExitProcess;
+use core::option::*;
+use crate::base::time::Time as BaseTime;
+use crate::windows::Time;
+use crate::windows::kernel32::*;
 
 pub struct Process {}
 
 
 impl Process: BaseProcess {
 	pub fun exit(code: i32) -> ! { ExitProcess(code as u32) }
+
+	pub fun args(buf: ^mut u8, room: usize) -> usize {
+		let line = unsafe { GetCommandLineA() as usize };
+		var out = Put { to: unsafe { buf as usize }, room: room, len: 0 };
+		var at: usize = 0;
+		var quoted = false;
+		var started = false;
+		loop {
+			let byte = unsafe { ((line + at) as ^u8).^ };
+			at += 1;
+			if byte == 0 { break; }
+			if byte == 34 {
+				quoted = !quoted;
+				started = true;
+			} else if byte == 32 && !quoted {
+				if started { out.byte(0); }
+				started = false;
+			} else {
+				started = true;
+				// `\"` is a quote of the argument itself.
+				if byte == 92 && unsafe { ((line + at) as ^u8).^ } == 34 {
+					at += 1;
+					out.byte(34);
+				} else {
+					out.byte(byte);
+				}
+			}
+		}
+		if started { out.byte(0); }
+		out.len
+	}
+
+	pub fun env(name: ^u8, buf: ^mut u8, room: usize) -> ?usize {
+		let len = GetEnvironmentVariableA(name, buf, room as u32) as usize;
+		if len == 0 { ret None; }
+		// Where it does not fit, the 0 at the end is counted.
+		Some(if len > room { len - 1 } else { len })
+	}
+
+	pub fun seed(buf: ^mut u8, len: usize) -> bool {
+		// The low bits of the clock, mixed.
+		var state = Time::monotonic() ^ Time::unix() as u64;
+		for at in (0 as usize)..len {
+			state = (state ^ Time::monotonic()) * 0x9e3779b97f4a7c15;
+			state = state ^ (state >> 29);
+			unsafe { ((buf as usize + at) as ^mut u8).^ = (state >> 56) as u8; }
+		}
+		true
+	}
+}
+
+
+/// Where bytes are written, and how many there are, also those that do not fit.
+struct Put {
+	to: usize;
+	room: usize;
+	len: usize;
+}
+
+impl Put {
+	fun byte(&uniq self, byte: u8) {
+		if self.len < self.room { unsafe { ((self.to + self.len) as ^mut u8).^ = byte; } }
+		self.len += 1;
+	}
 }
