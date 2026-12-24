@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+![layout: scalar, derive(Copy)]
+struct Params { tint: vec4; lod: f32; }
+
+![layout: scalar, derive(Copy)]
+struct Push { id: u32; pad: u32; params: u64; }
+
+generic<T> reqs T: Copy {
+	impl Push {
+		fun read(&self) -> T { BufPtr::<T>::from_addr(self.params).^ }
+	}
+}
+
+fun look(tex: &[Texture2D], smp: &[Sampler], id: u32, uv: vec2) -> vec4 {
+	tex[id.nonuniform() as usize].sample(smp[0], uv)
+}
+
+fun tinted(pc: Push, tex: &[Texture2D], smp: &[Sampler], uv: vec2) -> vec4 {
+	look(tex, smp, pc.id, uv) * pc.read::<Params>().tint
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: Push,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	tinted(pc, textures, samplers, uv)
+}

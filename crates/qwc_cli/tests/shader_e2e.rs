@@ -1910,3 +1910,10 @@ pub fun main(![loc = 0] uv: vec2, ![push_constant] pc: Push) -> ![loc = 0] vec4 
 "#,
 	);
 }
+
+#[test]
+fn spirv_descriptor_arrays_in_functions() {
+	let env = ShaderTestEnv::new("descriptor_arrays");
+	let spv = env.compile_spirv(include_str!("../../../tests/shaders/descriptor_arrays.qw"));
+	assert_spirv_valid_with(&spv, &["--scalar-block-layout"]);
+}

@@ -89,11 +89,8 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 		}
 	}
 
-	// 2. Emit non-entry helper functions (skip functions taking RuntimeArray descriptor pointers)
+	// 2. Emit non-entry helper functions
 	for sym_id in fn_syms {
-		if takes_runtime_array_ptr(cre, cre.get(sym_id).ety) {
-			continue;
-		}
 		emit_helper_fn(m, sym_id)?;
 	}
 
@@ -106,16 +103,37 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 	Ok(())
 }
 
-fn takes_runtime_array_ptr(cre: &mir::Krate, fn_ty: TypeId) -> bool {
-	let TypeKind::Fun { args, .. } = cre.get(fn_ty).kind else {
-		return false;
+/// The bindless array of descriptors that a parameter of type `ty` is. The heap it reads is global,
+/// so a function does not take it as an argument.
+pub fn descriptor_array(cre: &mir::Krate, ty: TypeId) -> Result<Option<HlslPtr>, String> {
+	let TypeKind::Ptr {
+		space,
+		pointee: Some(pointee),
+	} = cre.get(ty).kind
+	else {
+		return Ok(None);
 	};
-	cre.extra_get(args).any(|ty| {
-		matches!(
-			cre.get(ty).kind,
-			TypeKind::Ptr { pointee: Some(p), .. } if matches!(cre.get(p).kind, TypeKind::RuntimeArray(_))
-		)
-	})
+	let TypeKind::RuntimeArray(elem_ty) = cre.get(pointee).kind else {
+		return Ok(None);
+	};
+	if space != GpuAddrSpace::UniformConstant.as_u16() {
+		return Ok(None);
+	}
+	let kind = match cre.get(elem_ty).kind {
+		TypeKind::Sampler => DescriptorKind::Sampler,
+		TypeKind::Image(desc) => match (desc.dim, desc.format) {
+			(ImageDim::D2, None) => DescriptorKind::Texture2D,
+			(ImageDim::Cube, None) => DescriptorKind::TextureCube,
+			(ImageDim::D2, Some(_)) => DescriptorKind::RWTexture2D,
+			_ => return Err("HLSL: unsupported image descriptor array".to_string()),
+		},
+		_ => return Err("HLSL: unsupported UniformConstant array element".to_string()),
+	};
+	Ok(Some(HlslPtr::DescriptorArray {
+		kind,
+		elem_ty,
+		index_expr: None,
+	}))
 }
 
 fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
@@ -145,7 +163,10 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 	let mut param_decls = Vec::new();
 	for (i, pty) in cre.extra_get(args).enumerate() {
 		let pname = format!("_p{i}");
-		if let TypeKind::Ptr {
+		if let Some(array) = descriptor_array(cre, pty)? {
+			fctx.params.push((pname, pty));
+			fctx.param_ptrs.insert(i as u32, array);
+		} else if let TypeKind::Ptr {
 			space,
 			pointee: Some(pointee),
 		} = cre.get(pty).kind
@@ -285,31 +306,12 @@ fn emit_entry(
 				};
 				let pty = arg_tys.get(idx as usize).copied().unwrap_or(io.ty);
 				if let TypeKind::Ptr {
-					space,
 					pointee: Some(pointee),
+					..
 				} = cre.get(pty).kind
 				{
-					if space == GpuAddrSpace::UniformConstant.as_u16()
-						&& let TypeKind::RuntimeArray(elem) = cre.get(pointee).kind
-					{
-						let dkind = match cre.get(elem).kind {
-							TypeKind::Sampler => DescriptorKind::Sampler,
-							TypeKind::Image(desc) => match (desc.dim, desc.format) {
-								(ImageDim::D2, None) => DescriptorKind::Texture2D,
-								(ImageDim::Cube, None) => DescriptorKind::TextureCube,
-								(ImageDim::D2, Some(_)) => DescriptorKind::RWTexture2D,
-								_ => return Err("HLSL: unsupported image descriptor array".to_string()),
-							},
-							_ => return Err("HLSL: unsupported UniformConstant array element".to_string()),
-						};
-						fctx.param_ptrs.insert(
-							idx,
-							HlslPtr::DescriptorArray {
-								kind: dkind,
-								elem_ty: elem,
-								index_expr: None,
-							},
-						);
+					if let Some(array) = descriptor_array(cre, pty)? {
+						fctx.param_ptrs.insert(idx, array);
 					} else {
 						let var_name = format!(
 							"_res_g{group}_b{binding}_{}",

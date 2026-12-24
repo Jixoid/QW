@@ -1305,7 +1305,7 @@ impl<'a> Specialization<'a> {
 	}
 
 	fn sub_spec_item(&self, ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> hir::ItemId {
-		let key = (id, self.args.to_vec());
+		let key = (self.generic, id, self.args.to_vec());
 		if let Some(&cached) = ctx.cmap.cache_generic_item.get(&key) {
 			return cached;
 		}
@@ -1317,12 +1317,18 @@ impl<'a> Specialization<'a> {
 				};
 
 				let args = self.sub_spec_args(ctx, sum, &spec.args);
-				if args != spec.args {
+				// An instance for some spaces is one of an instance for some types.
+				let of = if spec.generic == self.generic {
+					origin
+				} else {
+					self.sub_spec_item(ctx, sum, origin)
+				};
+				if args != spec.args || of != origin {
 					return Specialization {
 						generic: spec.generic,
 						args: &args,
 					}
-					.sub_spec_item(ctx, sum, origin);
+					.sub_spec_item(ctx, sum, of);
 				}
 			}
 
@@ -1410,7 +1416,7 @@ impl<'a> Specialization<'a> {
 		ctx
 			.cmap
 			.cache_generic_item
-			.insert((id, self.args.to_vec()), new_id);
+			.insert((self.generic, id, self.args.to_vec()), new_id);
 		new_id
 	}
 

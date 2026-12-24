@@ -111,7 +111,9 @@ pub struct CacheMap {
 	pub(crate) cache_expr: FxHashMap<ast::ExprId, hir::ExprId>,
 
 	pub(crate) cache_generic_type: FxHashMap<(hir::TypeId, Vec<hir::AnyId>), hir::TypeId>,
-	pub(crate) cache_generic_item: FxHashMap<(hir::ItemId, Vec<hir::AnyId>), hir::ItemId>,
+	/// Instances by generic, template and arguments.
+	pub(crate) cache_generic_item:
+		FxHashMap<(hir::ItemId, hir::ItemId, Vec<hir::AnyId>), hir::ItemId>,
 	pub(crate) cache_generic_expr: FxHashMap<(hir::ExprId, Vec<hir::AnyId>), hir::ExprId>,
 
 	pub(crate) self_ty: Vec<hir::TypeId>,

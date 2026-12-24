@@ -19,6 +19,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
 	bda::{BdaHelpers, BufKind},
+	entry::descriptor_array,
 	types::HlslTypes,
 };
 
@@ -111,7 +112,9 @@ impl<'a> ModCtx<'a> {
 			return Ok(init);
 		}
 		let ty = match c {
-			mir::Const::Array { kind, rng } => self.types.array_name(self.cre, kind, rng.count() as u64)?,
+			mir::Const::Array { kind, rng } => {
+				self.types.array_name(self.cre, kind, rng.count() as u64)?
+			}
 			mir::Const::Struct { kind, .. } => self.types.ty_name(self.cre, kind)?,
 			_ => unreachable!(),
 		};
@@ -1218,9 +1221,18 @@ pub fn emit_inst(
 				}
 				mir::TexOp::Gather => {
 					let gather_fn = match arg_vals.get(3) {
-						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 1 })) => "GatherGreen",
-						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 2 })) => "GatherBlue",
-						Some(Value::Const(mir::Const::Int { bits: 8 | 16 | 32, val: 3 })) => "GatherAlpha",
+						Some(Value::Const(mir::Const::Int {
+							bits: 8 | 16 | 32,
+							val: 1,
+						})) => "GatherGreen",
+						Some(Value::Const(mir::Const::Int {
+							bits: 8 | 16 | 32,
+							val: 2,
+						})) => "GatherBlue",
+						Some(Value::Const(mir::Const::Int {
+							bits: 8 | 16 | 32,
+							val: 3,
+						})) => "GatherAlpha",
 						_ => "GatherRed",
 					};
 					bind(
@@ -1414,13 +1426,15 @@ pub fn emit_inst(
 				.get(&sym)
 				.cloned()
 				.ok_or_else(|| format!("HLSL: unknown function {sym:?}"))?;
-			let arg_exprs: Vec<String> = cre
-				.extra_get(args)
-				.map(|id| fctx.value_expr(m, *cre.get(id)))
-				.collect::<Result<_, _>>()?;
-			let TypeKind::Fun { ret, .. } = cre.get(cre.get(sym).ety).kind else {
+			let TypeKind::Fun { ret, args: tys } = cre.get(cre.get(sym).ety).kind else {
 				return Err("HLSL: callee is not a function".to_string());
 			};
+			let mut arg_exprs = vec![];
+			for (id, ty) in cre.extra_get(args).zip(cre.extra_get(tys)) {
+				if descriptor_array(cre, ty)?.is_none() {
+					arg_exprs.push(fctx.value_expr(m, *cre.get(id))?);
+				}
+			}
 			let call = format!("{fn_name}({})", arg_exprs.join(", "));
 			if matches!(cre.get(ret).kind, TypeKind::Unit) || inst.dest.is_none() {
 				let _ = writeln!(out, "{indent}{call};");

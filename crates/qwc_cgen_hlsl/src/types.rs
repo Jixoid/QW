@@ -88,9 +88,7 @@ impl HlslTypes {
 					sname
 				}
 			}
-			TypeKind::Array(elem, len) => {
-				self.array_name(cre, elem, len)?
-			}
+			TypeKind::Array(elem, len) => self.array_name(cre, elem, len)?,
 			TypeKind::Image(desc) => {
 				let texel = self.ty_name(cre, desc.texel)?;
 				match (desc.dim, desc.format) {
