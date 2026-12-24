@@ -13978,6 +13978,32 @@ generic<T> reqs T: Copy { fun last(a: &[T; 4]) -> T { var r = a[0]; for i in 0..
 	env.check_err("fun f() { for i in 0..300 { let b: u8 = i; } }\n", "E0004");
 }
 
+/// Only what decides an argument gets the default type of its literals.
+#[test]
+fn e2e_literals_beside_generic_parameters() {
+	let env = QwTestEnv::new("generic_beside");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+generic<T> {
+	fun times(x: T, n: u32) -> u32 { n * 2 }
+	fun sum(x: T, all: [T; 2], shift: &[u8; 2]) -> u8 { shift[1] }
+}
+generic<T> {
+	struct Pair { a: T; n: u64; }
+}
+![entry] pub fun main() {
+	let p = Pair { a: 1.5, n: 7 };
+	let n: u64 = p.n;
+	if times(1.5, 4) != 8 { exit(1); }
+	if sum(3_i64, [1, 2], [5, 6].&) != 6 { exit(2); }
+	exit(n as i32);
+}
+"#,
+	);
+	assert_eq!(code, 7);
+}
+
 #[test]
 fn e2e_derive_eq_for_structs() {
 	let env = QwTestEnv::new("derive_eq_structs");

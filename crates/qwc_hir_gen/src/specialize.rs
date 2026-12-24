@@ -364,9 +364,7 @@ impl<'a> Specialization<'a> {
 			}
 		}
 		for (pat, value) in open {
-			if let hir::TypeKind::GenericType { idx, .. } = ctx.get(pat).kind
-				&& matches!(binds.get(idx as usize), Some(Some(_)))
-			{
+			if !GenericImpl::names_open(ctx, pat, generic, &binds) {
 				continue;
 			}
 			let ty = Coerce::settled_ty(ctx, value);

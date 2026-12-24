@@ -18,4 +18,5 @@ pub fun main() {
 	let zero: f64 = 0.0;
 	println((1.0 / zero, " ", -1.0 / zero, " ", zero / zero));
 	println((fixed(2.0 / 3.0, 2), " ", fixed(0.5, 0), " ", fixed(1.5, 0), " ", fixed(9.996, 2), " ", fixed(-1.0, 3)));
+	println((fixed(12.34_f32, 1), " ", fixed(0.1_f64, 3)));
 }

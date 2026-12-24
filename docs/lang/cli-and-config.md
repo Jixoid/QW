@@ -59,7 +59,7 @@ qw build [OPTIONS]
 
 **Options:**
 - `--path <PATH>`: Path to the package root containing `qw.conf` (default: `.`).
-- `-O <LEVEL>`: Optimization level: `O0` (default), `O1`, `O2`, or `O3`.
+- `-O<LEVEL>`: Optimization level: `-O0` (default), `-O1`, `-O2`, or `-O3`.
 - `--variant <VARIANT>`: Build variant: `debug` (default), `release`, or `rel-with-deb-info`.
 - `--target <TRIPLE>`: Target triple (e.g. `x86_64-linux-gnu`, `aarch64-linux-android`, `spirv64-unknown-vulkan`, `hlsl-unknown-directx`, `dxil-unknown-directx`, `circt`).
 - `--start-routine <ROUTINE>`: Start routine for native executables: `crt`, `qrt`, or `cqrt` (default).
@@ -127,7 +127,7 @@ A test is a function of a module without parameters, result and generics; it may
 
 **Options:**
 - `--path <PATH>`: Path to the package (default: `.`).
-- `-O <LEVEL>`: Optimization level, as for `qw build`.
+- `-O<LEVEL>`: Optimization level, as for `qw build`.
 - `-j, --jobs <N>`: Tests running at once (default: the number of cores).
 - `--list`: Only lists the tests.
 - `-v, --verbose`: Enables verbose compiler output.

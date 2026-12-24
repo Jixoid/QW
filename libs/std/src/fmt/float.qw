@@ -311,9 +311,19 @@ pub struct Fixed {
 	places: u32;
 }
 
-/// `x` with `places` digits after the point, 100 at most: `fixed(2.0 / 3.0, 2)` is `0.67`.
-pub fun fixed(x: f64, places: u32) -> Fixed {
-	Fixed { parts: Parts::of_f64(x), places: if places > 100 { 100 } else { places } }
+/// The floats that `fixed` takes.
+pub trait Float {
+	fun wide(self) -> f64;
+}
+
+impl f32: Float { fun wide(self) -> f64 { self as f64 } }
+impl f64: Float { fun wide(self) -> f64 { self } }
+
+generic<T> reqs T: Float {
+	/// `x` with `places` digits after the point, 100 at most: `fixed(2.0 / 3.0, 2)` is `0.67`.
+	pub fun fixed(x: T, places: u32) -> Fixed {
+		Fixed { parts: Parts::of_f64(x.wide()), places: if places > 100 { 100 } else { places } }
+	}
 }
 
 impl Fixed: Display(self, &uniq dyn Out) {

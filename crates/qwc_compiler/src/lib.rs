@@ -208,9 +208,13 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 #[derive(ValueEnum, Debug, Clone, PartialEq)]
 #[value(rename_all = "uppercase")]
 pub enum OptLevel {
+	#[value(alias = "0")]
 	O0,
+	#[value(alias = "1")]
 	O1,
+	#[value(alias = "2")]
 	O2,
+	#[value(alias = "3")]
 	O3,
 }
 

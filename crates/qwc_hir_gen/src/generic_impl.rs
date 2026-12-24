@@ -335,6 +335,20 @@ impl GenericImpl {
 		found
 	}
 
+	/// Whether `ty` names a parameter of `generic` that has no argument in `binds` yet.
+	pub fn names_open(
+		ctx: &Ctx,
+		ty: hir::TypeId,
+		generic: hir::ItemId,
+		binds: &[Option<hir::AnyId>],
+	) -> bool {
+		let mut found = false;
+		Self::params_in(ctx, ty, &mut |of, idx| {
+			found |= of == generic && !matches!(binds.get(idx as usize), Some(Some(_)));
+		});
+		found
+	}
+
 	/// Calls `f` with the generic and index of every parameter `ty` names.
 	fn params_in(ctx: &Ctx, ty: hir::TypeId, f: &mut dyn FnMut(hir::ItemId, u32)) {
 		use hir::TypeKind as K;
