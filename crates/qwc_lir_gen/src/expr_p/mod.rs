@@ -94,7 +94,7 @@ impl ExprLow {
 				let vals = Self::low_items(ctx, sum, bbld, items)?;
 				Some(Self::build_seq(ctx, sum, bbld, it.ety, vals)?)
 			}
-			Const(val) => Some(Self::low_const(ctx, sum, bbld, val)?),
+			Const(val) => Some(Self::low_const(ctx, sum, val)?),
 			SizeOf(ty) => {
 				let mty = TypeLow::low(ctx, sum, ty)?;
 				let sz = ctx.cre.get(mty).layout.aligned_size().unwrap_or(0);
@@ -636,12 +636,7 @@ impl ExprLow {
 	}
 
 	// Const
-	fn low_const(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		bbld: &mut FunBuilder,
-		val: hir::Const,
-	) -> Status<Value> {
+	fn low_const(ctx: &mut Ctx, sum: &mut Summary, val: hir::Const) -> Status<Value> {
 		use hir::Const::*;
 
 		let this = match val {
@@ -664,21 +659,14 @@ impl ExprLow {
 
 			Array(..) => unreachable!("lowered with its type"),
 
-			Str(sid) => Self::low_const_str(ctx, sum, bbld, sid)?,
+			Str(sid) => Self::low_const_str(ctx, sum, sid)?,
 		};
 
 		Success(this)
 	}
 
-	fn low_const_str(
-		ctx: &mut Ctx,
-		sum: &mut Summary,
-		bbld: &mut FunBuilder,
-		sid: Sid,
-	) -> Status<Value> {
+	fn low_const_str(ctx: &mut Ctx, sum: &mut Summary, sid: Sid) -> Status<Value> {
 		let fatptr = ctx.tin.ty_fatptrint(ctx.cre, sum, 0)?;
-		let ptr = ctx.tin.ty_ptr(ctx.cre, sum, 0)?;
-		let aint = ctx.tin.ty_arch_int();
 		let byte_len = ctx.sin.str(sid).len();
 
 		// The data ends with a NUL that the length does not count, for C functions.
@@ -704,28 +692,10 @@ impl ExprLow {
 
 		let len_const = mir::Const::int(ctx.tin.layinfo.nint.unwrap(), byte_len as u128);
 
-		let slot = bbld.build_alloca(fatptr);
-
-		let f0 = bbld
-			.emit(mir::Expr::Gep {
-				target: slot,
-				kind: fatptr,
-				idx: 0,
-			})
-			.unwrap();
-		bbld.build_store(f0.into(), ptr, Value::GlobalRef(str_sym));
-		let f1 = bbld
-			.emit(mir::Expr::Gep {
-				target: slot,
-				kind: fatptr,
-				idx: 1,
-			})
-			.unwrap();
-		bbld.build_store(f1.into(), aint, len_const.into());
-
-		let fat_val = bbld.build_load(slot, fatptr);
-
-		Success(fat_val)
+		let fields = [Value::GlobalRef(str_sym), len_const.into()];
+		let ids = fields.map(|v| v.push(ctx.cre) as mir::ValueId);
+		let rng = ctx.cre.extra(&ids);
+		Success(mir::Const::Struct { kind: fatptr, rng }.into())
 	}
 
 	// MemRef

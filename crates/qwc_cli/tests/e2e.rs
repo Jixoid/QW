@@ -9650,6 +9650,16 @@ let N: usize = 4;
 "#,
 		),
 		(
+			11,
+			r#"
+![C] fun exit(code: i32);
+struct Cue { at: f32; name: &str; }
+let CUES: [Cue; 2] = [Cue { at: 1.0, name: "ab" }, Cue { at: 2.0, name: "cde" }];
+let NAMES: [&str; 2] = ["abcd", ""]; let PAIR: (bool, &str) = (true, "wxyz");
+![entry] pub fun main() { if CUES[1].name != "cde" || !PAIR.0 { exit(1); } exit((CUES[1].name.len() + NAMES[0].len() + NAMES[1].len() + PAIR.1.len()) as i32); }
+"#,
+		),
+		(
 			24,
 			r#"
 ![C] fun exit(code: i32);
