@@ -13939,6 +13939,46 @@ fun three() -> [i32; 3] { [1, 2, 3] }
 }
 
 #[test]
+fn e2e_for_range_of_the_type_its_body_needs() {
+	let env = QwTestEnv::new("for_open_range");
+	let code = env.compile_and_run(
+		r#"
+![C] fun exit(code: i32);
+fun plain() -> i32 { var s = 0; for i in 0..4 { s += i; } s }
+fun index(a: &[i32; 4]) -> i32 { var s = 0; for i in 0..4 { s += a[i]; } s }
+fun incl(a: &[i32; 4]) -> i32 { var s = 0; for i in 1..=3 { s += a[i]; } s }
+fun nest(a: &[i32; 4]) -> i32 { var s = 0; for i in 0..2 { for j in 0..2 { s += a[i * 2 + j]; } } s }
+fun big() -> i64 { var s = 0_i64; for i in 0..3 { s += i; } s }
+fun clos() -> i32 { var s = 0; for i in 0..3 { let f = |x: i32| x + i; s += f(1); } s }
+fun none() -> i32 { var s = 0; for _ in 0..5 { s += 1; } s }
+fun lbl(a: &[i32; 4]) -> i32 { var s = 0; for i in 0..4 { if i == 2 { continue; } if i == 3 { break; } s += a[i]; } s }
+fun meth() -> i32 { var s = 0; for i in 0..4 { s += i.min(2); } s }
+generic<T> reqs T: Copy { fun last(a: &[T; 4]) -> T { var r = a[0]; for i in 0..4 { r = a[i]; } r } }
+![entry] pub fun main() {
+	let a = [1, 2, 3, 4];
+	if plain() != 6 { exit(1); }
+	if index(a.&) != 10 { exit(2); }
+	if incl(a.&) != 9 { exit(3); }
+	if nest(a.&) != 10 { exit(4); }
+	if big() != 3 { exit(5); }
+	if clos() != 6 { exit(6); }
+	if none() != 5 { exit(7); }
+	if lbl(a.&) != 3 { exit(8); }
+	if meth() != 5 { exit(9); }
+	if last(a.&) != 4 { exit(10); }
+	exit(0);
+}
+"#,
+	);
+	assert_eq!(code, 0);
+	env.check_err(
+		"fun f(a: &[i32; 4]) { for i in 0..4 { let x: i32 = i; a[i]; } }\n",
+		"E000c",
+	);
+	env.check_err("fun f() { for i in 0..300 { let b: u8 = i; } }\n", "E0004");
+}
+
+#[test]
 fn e2e_derive_eq_for_structs() {
 	let env = QwTestEnv::new("derive_eq_structs");
 	let code = env.compile_and_run(

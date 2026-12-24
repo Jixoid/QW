@@ -484,7 +484,7 @@ VolatileExpr  <- Volatile CodeBlock
 
 A label stands before the body of a loop: `` loop `outer: { ... } ``, `` while c `outer: { ... } ``. `` break `outer `` leaves that loop and `` continue `outer `` starts its next round; without a label they mean the innermost one. A label that names no enclosing loop is an error (`E00a0`).
 
-`for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` and `0..=n`, which includes `n`, a `RangeInclusive` (see [`type-system.md`](type-system.md)).
+`for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` and `0..=n`, which includes `n`, a `RangeInclusive` (see [`type-system.md`](type-system.md)). If both ends are open literals, `x` gets its type from its first use in the body, as with `let x = 0;`: in `for i in 0..4 { s += a[i]; }` it is a `usize`, and without such a use an `i32`.
 
 ---
 

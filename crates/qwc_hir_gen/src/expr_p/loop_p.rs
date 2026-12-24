@@ -225,6 +225,203 @@ fn into_iter(
 	LangOp::call(ctx, sum, (fun, ret), &[this], pos)
 }
 
+/// One walk over an iterator: `var it = iter` before the loop, and `let next = it.next()` in it.
+struct Walk {
+	init_iter: hir::ExprId,
+	init_next: hir::ExprId,
+	next: Place,
+	some: u32,
+	item_ty: hir::TypeId,
+}
+
+impl Walk {
+	fn new(ctx: &mut Ctx, sum: &mut Summary, iter: hir::ExprId, pos: Span) -> Status<Self> {
+		let iter = into_iter(ctx, sum, iter, pos)?;
+		let iter_ty = ctx.resolve_infer(ctx.cre.get(iter).ety);
+		let iter_local = ctx
+			.loc
+			.insert_hidden_as(ctx.sin.sid_core(), iter_ty, true, pos);
+		let init_iter = PatLow::expr(
+			ctx,
+			hir::ExprKind::Let {
+				local: iter_local,
+				init: iter,
+			},
+			pos,
+			ctx.prims.ty_unit,
+		);
+
+		let place = hir::Expr {
+			kind: hir::ExprKind::LocalRef(iter_local),
+			category: ExprCategory::LValueMut,
+			pos,
+			ety: iter_ty,
+		}
+		.push(ctx.cre);
+		let trait_ty = ctx.lang_trait(sum, LangKey::TraitIterator, pos)?;
+		let sid = ctx.sin.sid_next();
+		let (next_fun, next_ret) =
+			Infer::lookup_op(ctx, sum, trait_ty, place, None, sid, OpUse::Value, pos).map_err(|| {
+				send_err!(
+					sum,
+					Message::error(
+						X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
+							"trait",
+							&ctx.type_name(sum, trait_ty),
+							&ctx.type_name(sum, iter_ty),
+						]),
+						Label::new_pos(pos)
+					)
+				)
+			})?;
+		// Each `next` borrows the iterator itself again, also when only a reference to it is walked.
+		let (place, place_ty) = match ctx.get(iter_ty).kind {
+			hir::TypeKind::Ref { kind, ism, .. } => {
+				let target = hir::Expr {
+					kind: hir::ExprKind::Deref(place, false),
+					category: ExprCategory::lvalue(ism),
+					pos,
+					ety: kind,
+				};
+				(target.push(ctx.cre), kind)
+			}
+			_ => (place, iter_ty),
+		};
+		let self_ty = HiddenSpace::ref_ty(ctx, place, place_ty, true);
+		let self_ref = PatLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
+		let call = LangOp::call(ctx, sum, (next_fun, next_ret), &[self_ref], pos)?;
+		let next_ret = ctx.resolve_infer(ctx.cre.get(call).ety);
+		let (Some(item_ty), Some(some)) = (
+			VariantLow::option_inner(ctx, next_ret),
+			VariantLow::case_of(ctx, next_ret, LangKey::CaseSome),
+		) else {
+			let found = ctx.type_name(sum, next_ret);
+			ret_err!(
+				sum,
+				Message::error(
+					EXPECTED_BUT_FOUND.args(&["an option", &found]),
+					Label::new_pos(pos)
+				)
+			);
+		};
+		let next_local = ctx.loc.insert_hidden(ctx.sin.sid_core(), next_ret, pos);
+		let init_next = PatLow::expr(
+			ctx,
+			hir::ExprKind::Let {
+				local: next_local,
+				init: call,
+			},
+			pos,
+			ctx.prims.ty_unit,
+		);
+
+		Success(Self {
+			init_iter,
+			init_next,
+			next: Place::of(Root::Local(next_local)),
+			some,
+			item_ty,
+		})
+	}
+
+	fn range(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		range: ast::ExprId,
+		[lhs, rhs]: [hir::ExprId; 2],
+		pos: Span,
+	) -> Status<Self> {
+		let (it, int) = (ctx.src.get(range), ctx.prims.ty_i32);
+		let iter = operator_p::low_range_of(ctx, sum, it, lhs, rhs, None, int)?;
+		Self::new(ctx, sum, iter, pos)
+	}
+
+	fn item(&self) -> Place {
+		self.next.with(Step::Payload(self.some))
+	}
+}
+
+/// What `for` walks over.
+enum Source {
+	Walk(Walk),
+	/// A range whose numbers get their type from the body, as the number of a `let` does from its uses.
+	Open {
+		range: ast::ExprId,
+		ends: [hir::ExprId; 2],
+		item: u32,
+		item_ty: hir::TypeId,
+	},
+}
+
+impl Source {
+	fn read(
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		iter: ast::ExprId,
+		pos: Span,
+	) -> Status<Self> {
+		let it = *ctx.src.get(iter);
+		let ast::ExprKind::Binary {
+			op: ast::BinaryOp::Range | ast::BinaryOp::RangeEq,
+			lhs,
+			rhs,
+		} = it.kind
+		else {
+			let iter = ExprLow::low(ctx, fctx, sum, iter)?;
+			return Success(Self::Walk(Walk::new(ctx, sum, iter, pos)?));
+		};
+		let lhs = ExprLow::low(ctx, fctx, sum, lhs)?;
+		let rhs = ExprLow::low(ctx, fctx, sum, rhs)?;
+		let (lhs_ty, rhs_ty) = (ctx.cre.get(lhs).ety, ctx.cre.get(rhs).ety);
+		TypeMatch::matches(ctx, sum, lhs_ty, rhs_ty, it.pos, None)?;
+		let item_ty = ctx.resolve_infer(lhs_ty);
+		let ends = [lhs, rhs];
+		if !matches!(ctx.get(item_ty).kind, hir::TypeKind::InferInt(..)) {
+			return Success(Self::Walk(Walk::range(ctx, sum, iter, ends, pos)?));
+		}
+		let item = ctx.loc.insert_hidden(ctx.sin.sid_core(), item_ty, pos);
+		Success(Self::Open {
+			range: iter,
+			ends,
+			item,
+			item_ty,
+		})
+	}
+
+	fn item(&self) -> (Place, hir::TypeId) {
+		match self {
+			Self::Walk(walk) => (walk.item(), walk.item_ty),
+			Self::Open { item, item_ty, .. } => (Place::of(Root::Local(*item)), *item_ty),
+		}
+	}
+
+	/// The walk, and `body` with the item it reads.
+	fn finish(
+		self,
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		body: hir::ExprId,
+		pos: Span,
+	) -> Status<(Walk, hir::ExprId)> {
+		let (range, ends, local) = match self {
+			Self::Walk(walk) => return Success((walk, body)),
+			Self::Open {
+				range, ends, item, ..
+			} => (range, ends, item),
+		};
+		let walk = Walk::range(ctx, sum, range, ends, pos)?;
+		let init = PatLow::place(ctx, &walk.item(), pos);
+		let bind = hir::ExprKind::Let { local, init };
+		let bind = PatLow::expr(ctx, bind, pos, ctx.prims.ty_unit);
+		let kind = hir::ExprKind::Block {
+			stmt: ctx.cre.extra(&[bind]),
+			expr: Some(body),
+		};
+		Success((walk, PatLow::expr(ctx, kind, pos, ctx.prims.ty_unit)))
+	}
+}
+
 /// `for pattern in iter { body } else { elsb }`, lowered to
 /// `{ var it = iter; loop { let next = it.next(); if next is Some { let pattern = payload; body } else { break } } else { elsb } }`
 /// with `next` of `trait::Iterator`.
@@ -240,85 +437,8 @@ pub fn low_for(
 	elsb: Option<ast::ExprId>,
 ) -> Status<hir::ExprId> {
 	let pos = it.pos;
-	let iter = ExprLow::low(ctx, fctx, sum, iter)?;
-	let iter = into_iter(ctx, sum, iter, pos)?;
-	let iter_ty = ctx.resolve_infer(ctx.cre.get(iter).ety);
-	let iter_local = ctx
-		.loc
-		.insert_hidden_as(ctx.sin.sid_core(), iter_ty, true, pos);
-	let init_iter = PatLow::expr(
-		ctx,
-		hir::ExprKind::Let {
-			local: iter_local,
-			init: iter,
-		},
-		pos,
-		ctx.prims.ty_unit,
-	);
-
-	let place = hir::Expr {
-		kind: hir::ExprKind::LocalRef(iter_local),
-		category: ExprCategory::LValueMut,
-		pos,
-		ety: iter_ty,
-	}
-	.push(ctx.cre);
-	let trait_ty = ctx.lang_trait(sum, LangKey::TraitIterator, pos)?;
-	let sid = ctx.sin.sid_next();
-	let (next_fun, next_ret) =
-		Infer::lookup_op(ctx, sum, trait_ty, place, None, sid, OpUse::Value, pos).map_err(|| {
-			send_err!(
-				sum,
-				Message::error(
-					X_NOT_IMPLEMENTED_FOR_TYPE.args(&[
-						"trait",
-						&ctx.type_name(sum, trait_ty),
-						&ctx.type_name(sum, iter_ty),
-					]),
-					Label::new_pos(pos)
-				)
-			)
-		})?;
-	// Each `next` borrows the iterator itself again, also when only a reference to it is walked.
-	let (place, place_ty) = match ctx.get(iter_ty).kind {
-		hir::TypeKind::Ref { kind, ism, .. } => {
-			let target = hir::Expr {
-				kind: hir::ExprKind::Deref(place, false),
-				category: ExprCategory::lvalue(ism),
-				pos,
-				ety: kind,
-			};
-			(target.push(ctx.cre), kind)
-		}
-		_ => (place, iter_ty),
-	};
-	let self_ty = HiddenSpace::ref_ty(ctx, place, place_ty, true);
-	let self_ref = PatLow::expr(ctx, hir::ExprKind::Ref(place, true), pos, self_ty);
-	let call = LangOp::call(ctx, sum, (next_fun, next_ret), &[self_ref], pos)?;
-	let next_ret = ctx.resolve_infer(ctx.cre.get(call).ety);
-	let (Some(item_ty), Some(some)) = (
-		VariantLow::option_inner(ctx, next_ret),
-		VariantLow::case_of(ctx, next_ret, LangKey::CaseSome),
-	) else {
-		let found = ctx.type_name(sum, next_ret);
-		ret_err!(
-			sum,
-			Message::error(
-				EXPECTED_BUT_FOUND.args(&["an option", &found]),
-				Label::new_pos(pos)
-			)
-		);
-	};
-	let next_local = ctx.loc.insert_hidden(ctx.sin.sid_core(), next_ret, pos);
-	let init_next = PatLow::expr(
-		ctx,
-		hir::ExprKind::Let {
-			local: next_local,
-			init: call,
-		},
-		pos,
-		ctx.prims.ty_unit,
-	);
+	let source = Source::read(ctx, fctx, sum, iter, pos)?;
+	let (item, item_ty) = source.item();
 
 	let id = new_loop_id(ctx);
 	fctx.loops.borrow_mut().push(LoopCtx {
@@ -330,11 +450,6 @@ pub fn low_for(
 	});
 	ctx.loc.push_scope(pos);
 	let body = (|| {
-		let root = Place {
-			root: Root::Local(next_local),
-			steps: vec![],
-		};
-		let item = root.with(Step::Payload(some));
 		let binds = LetPattern::of_place(ctx, fctx, sum, vars, &item, item_ty)?;
 		let body = ExprLow::low(ctx, fctx, sum, blok)?;
 		let body_ty = ctx.cre.get(body).ety;
@@ -352,7 +467,7 @@ pub fn low_for(
 	})();
 	ctx.loc.pop_scope();
 	let lctx = fctx.loops.borrow_mut().pop().unwrap();
-	let body = body?;
+	let (walk, body) = source.finish(ctx, sum, body?, pos)?;
 	let elsb = elsb
 		.map(|id| ExprLow::low(ctx, fctx, sum, id))
 		.transpose()?;
@@ -365,19 +480,12 @@ pub fn low_for(
 	)?;
 	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
 
-	let next = PatLow::place(
-		ctx,
-		&Place {
-			root: Root::Local(next_local),
-			steps: vec![],
-		},
-		pos,
-	);
+	let next = PatLow::place(ctx, &walk.next, pos);
 	let cond = PatLow::expr(
 		ctx,
 		hir::ExprKind::VariantIs {
 			val: next,
-			case: some,
+			case: walk.some,
 		},
 		pos,
 		ctx.prims.ty_bool,
@@ -401,7 +509,7 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_unit,
 	);
-	let stmt = ctx.cre.extra(&[init_next]);
+	let stmt = ctx.cre.extra(&[walk.init_next]);
 	let blok = PatLow::expr(
 		ctx,
 		hir::ExprKind::Block {
@@ -413,7 +521,7 @@ pub fn low_for(
 	);
 	let lop = PatLow::expr(ctx, hir::ExprKind::Loop { id, blok, elsb }, pos, ety);
 
-	let stmt = ctx.cre.extra(&[init_iter]);
+	let stmt = ctx.cre.extra(&[walk.init_iter]);
 	hir::Expr {
 		kind: hir::ExprKind::Block {
 			stmt,

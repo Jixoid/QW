@@ -564,7 +564,7 @@ fn low_binary_bit(
 
 /// `start..end`; two literals are of the type that a wanted range has, else `int` or `f32`.
 #[allow(clippy::too_many_arguments)]
-fn low_range_of(
+pub fn low_range_of(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	it: &ast::Expr,
