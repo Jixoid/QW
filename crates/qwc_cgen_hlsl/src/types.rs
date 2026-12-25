@@ -93,8 +93,9 @@ impl HlslTypes {
 				let texel = self.ty_name(cre, desc.texel)?;
 				match (desc.dim, desc.format) {
 					(ImageDim::D2, None) => format!("Texture2D<{texel}4>"),
+					(ImageDim::D3, None) => format!("Texture3D<{texel}4>"),
 					(ImageDim::Cube, None) => format!("TextureCube<{texel}4>"),
-					(ImageDim::D2, Some(fmt)) => {
+					(dim @ (ImageDim::D2 | ImageDim::D3), Some(fmt)) => {
 						let t = match fmt {
 							ImageFormat::Rgba8
 							| ImageFormat::Rgba8Snorm
@@ -104,7 +105,8 @@ impl HlslTypes {
 							ImageFormat::R32ui => "uint",
 							ImageFormat::R32i => "int",
 						};
-						format!("RWTexture2D<{t}>")
+						let dims = if dim == ImageDim::D3 { 3 } else { 2 };
+						format!("RWTexture{dims}D<{t}>")
 					}
 					(ImageDim::Cube, Some(_)) => {
 						return Err("HLSL: storage cubemap is not supported".to_string());

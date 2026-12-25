@@ -1513,6 +1513,27 @@ pub fun cs_main(
 }
 
 #[test]
+fn spirv_volume_textures() {
+	let env = ShaderTestEnv::new("volume_textures");
+	let dis = env.compile_validate_disasm(include_str!("../../../tests/shaders/volume_textures.qw"));
+	for needle in [
+		" 3D 0 0 0 1 Unknown",
+		" 3D 0 0 0 2 Rgba16f",
+		" 3D 0 0 0 2 R32ui",
+		"OpImageSampleExplicitLod",
+		"OpImageFetch",
+		"OpImageQuerySizeLod",
+		"OpImageWrite",
+	] {
+		assert!(dis.contains(needle), "expected `{needle}`:\n{dis}");
+	}
+	env.compile_err(
+		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] i: RWTexture3D<f32>) {}",
+		"E006e",
+	);
+}
+
+#[test]
 fn spirv_texture_method_errors() {
 	let env = ShaderTestEnv::new("texture_method_errors");
 	env.compile_err(

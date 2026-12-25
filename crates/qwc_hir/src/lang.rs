@@ -88,9 +88,11 @@ lang_keys! {
 	Type "type::mat3" => TypeMat3,
 	Type "type::mat4" => TypeMat4,
 	Type "type::Texture2D" => TypeTexture2D,
+	Type "type::Texture3D" => TypeTexture3D,
 	Type "type::TextureCube" => TypeTextureCube,
 	Type "type::Sampler" => TypeSampler,
 	Type "type::RWTexture2D" => TypeRWTexture2D,
+	Type "type::RWTexture3D" => TypeRWTexture3D,
 	Type "type::format::rgba8" => TypeFormatRgba8,
 	Type "type::format::rgba8_snorm" => TypeFormatRgba8Snorm,
 	Type "type::format::rgba16f" => TypeFormatRgba16f,
@@ -395,7 +397,12 @@ impl LangKey {
 	pub fn is_resource(self) -> bool {
 		matches!(
 			self,
-			Self::TypeTexture2D | Self::TypeTextureCube | Self::TypeSampler | Self::TypeRWTexture2D
+			Self::TypeTexture2D
+				| Self::TypeTexture3D
+				| Self::TypeTextureCube
+				| Self::TypeSampler
+				| Self::TypeRWTexture2D
+				| Self::TypeRWTexture3D
 		)
 	}
 

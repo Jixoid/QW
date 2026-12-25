@@ -989,6 +989,11 @@ pub struct Texture2D {}
 ![cfg(arch = "gpu")]
 impl Texture2D: Copy {}
 ![cfg(arch = "gpu")]
+![lang = "type::Texture3D"]
+pub struct Texture3D {}
+![cfg(arch = "gpu")]
+impl Texture3D: Copy {}
+![cfg(arch = "gpu")]
 ![lang = "type::TextureCube"]
 pub struct TextureCube {}
 ![cfg(arch = "gpu")]
@@ -1006,6 +1011,12 @@ generic<F> {
 	pub struct RWTexture2D {}
 	![cfg(arch = "gpu")]
 	impl RWTexture2D<F>: Copy {}
+
+	![cfg(arch = "gpu")]
+	![lang = "type::RWTexture3D"]
+	pub struct RWTexture3D {}
+	![cfg(arch = "gpu")]
+	impl RWTexture3D<F>: Copy {}
 }
 
 
@@ -1031,6 +1042,20 @@ impl Texture2D {
 	pub fun fetch(self, texel: ivec2, lod: i32) -> vec4;
 	![lang = "fn::tex::size"]
 	pub fun size(self, lod: i32) -> uvec2;
+}
+
+![cfg(arch = "gpu")]
+impl Texture3D {
+	![lang = "fn::tex::sample"]
+	pub fun sample(self, sampler: Sampler, uvw: vec3) -> vec4;
+	![lang = "fn::tex::sample_lod"]
+	pub fun sample_lod(self, sampler: Sampler, uvw: vec3, lod: f32) -> vec4;
+	![lang = "fn::tex::sample_grad"]
+	pub fun sample_grad(self, sampler: Sampler, uvw: vec3, ddx: vec3, ddy: vec3) -> vec4;
+	![lang = "fn::tex::fetch"]
+	pub fun fetch(self, texel: ivec3, lod: i32) -> vec4;
+	![lang = "fn::tex::size"]
+	pub fun size(self, lod: i32) -> uvec3;
 }
 
 ![cfg(arch = "gpu")]
@@ -1115,6 +1140,76 @@ impl RWTexture2D<format::r32i> {
 	pub fun store(self, texel: ivec2, value: ivec4);
 	![lang = "fn::tex::size"]
 	pub fun size(self) -> uvec2;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::rgba8> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::rgba8_snorm> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::rgba16f> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::rgba32f> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::r32f> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> vec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: vec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::r32ui> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> uvec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: uvec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
+}
+
+![cfg(arch = "gpu")]
+impl RWTexture3D<format::r32i> {
+	![lang = "fn::tex::load"]
+	pub fun load(self, texel: ivec3) -> ivec4;
+	![lang = "fn::tex::store"]
+	pub fun store(self, texel: ivec3, value: ivec4);
+	![lang = "fn::tex::size"]
+	pub fun size(self) -> uvec3;
 }
 
 // Texel formats of storage images

@@ -111,7 +111,10 @@ impl HlslTestEnv {
 			.collect();
 		files.sort();
 		for (entry, dxil) in &files {
-			assert!(dxil.starts_with(b"DXBC"), "{entry}: no DXBC container magic");
+			assert!(
+				dxil.starts_with(b"DXBC"),
+				"{entry}: no DXBC container magic"
+			);
 		}
 		assert!(!files.is_empty(), "no DXIL");
 		files
@@ -426,6 +429,23 @@ fn hlsl_descriptor_arrays_in_functions() {
 	);
 	if has_dxc() {
 		env.compile_dxil(src);
+	}
+}
+
+#[test]
+fn hlsl_volume_textures() {
+	let src = include_str!("../../../tests/shaders/volume_textures.qw");
+	let hlsl = HlslTestEnv::new("volume_textures").compile(src);
+	for needle in [
+		"Texture3D<float4>",
+		"RWTexture3D<float4>",
+		"RWTexture3D<uint>",
+		".Load(int4(",
+	] {
+		assert!(hlsl.contains(needle), "expected `{needle}`:\n{hlsl}");
+	}
+	if has_dxc() {
+		HlslTestEnv::new("dxil_volume_textures").compile_dxil(src);
 	}
 }
 

@@ -51,7 +51,7 @@ pub enum HlslPtr {
 		rule: LayoutRule,
 		row_major: bool,
 	},
-	/// Bindless descriptor array (`&[Texture2D]`, `&[TextureCube]`, `&[Sampler]`, `&[RWTexture2D<F>]`).
+	/// Bindless descriptor array (`&[Texture2D]`, `&[Sampler]`, `&[RWTexture2D<F>]` and the like).
 	DescriptorArray {
 		kind: DescriptorKind,
 		elem_ty: TypeId,
@@ -62,9 +62,11 @@ pub enum HlslPtr {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum DescriptorKind {
 	Texture2D,
+	Texture3D,
 	TextureCube,
 	Sampler,
 	RWTexture2D,
+	RWTexture3D,
 }
 
 
@@ -498,8 +500,10 @@ pub fn emit_inst(
 					let expr = match dkind {
 						DescriptorKind::Sampler => format!("SamplerDescriptorHeap[{idx}]"),
 						DescriptorKind::Texture2D
+						| DescriptorKind::Texture3D
 						| DescriptorKind::TextureCube
-						| DescriptorKind::RWTexture2D => {
+						| DescriptorKind::RWTexture2D
+						| DescriptorKind::RWTexture3D => {
 							format!("ResourceDescriptorHeap[{idx}]")
 						}
 					};
@@ -1160,6 +1164,9 @@ pub fn emit_inst(
 				es.push(fctx.value_expr(m, v)?);
 			}
 			let tex = &es[0];
+			let volume = fctx.value_ty(m, arg_vals[0]).is_some_and(
+				|ty| matches!(cre.get(ty).kind, TypeKind::Image(desc) if desc.dim == mir::ImageDim::D3),
+			);
 			match op {
 				mir::TexOp::Sample => {
 					bind(
@@ -1240,7 +1247,12 @@ pub fn emit_inst(
 					bind(
 						m,
 						fctx,
-						format!("{tex}.Load(int3({}, {}))", es[1], es[2]),
+						format!(
+							"{tex}.Load(int{}({}, {}))",
+							if volume { 4 } else { 3 },
+							es[1],
+							es[2]
+						),
 						kind,
 						out,
 					)?;
@@ -1248,18 +1260,30 @@ pub fn emit_inst(
 				mir::TexOp::Size => {
 					let w = fctx.fresh("w");
 					let h = fctx.fresh("h");
+					let mut dims = format!("{w}, {h}");
 					let _ = writeln!(out, "{indent}uint {w} = 0u, {h} = 0u;");
+					if volume {
+						let d = fctx.fresh("d");
+						let _ = writeln!(out, "{indent}uint {d} = 0u;");
+						let _ = write!(dims, ", {d}");
+					}
 					if let Some(lod) = es.get(1) {
 						let lv = fctx.fresh("lv");
 						let _ = writeln!(out, "{indent}uint {lv} = 0u;");
 						let _ = writeln!(
 							out,
-							"{indent}{tex}.GetDimensions(uint({lod}), {w}, {h}, {lv});"
+							"{indent}{tex}.GetDimensions(uint({lod}), {dims}, {lv});"
 						);
 					} else {
-						let _ = writeln!(out, "{indent}{tex}.GetDimensions({w}, {h});");
+						let _ = writeln!(out, "{indent}{tex}.GetDimensions({dims});");
 					}
-					bind(m, fctx, format!("uint2({w}, {h})"), kind, out)?;
+					bind(
+						m,
+						fctx,
+						format!("uint{}({dims})", if volume { 3 } else { 2 }),
+						kind,
+						out,
+					)?;
 				}
 				mir::TexOp::Load => {
 					bind(m, fctx, format!("{tex}[{}]", es[1]), kind, out)?;

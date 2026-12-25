@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with QW. If not, see <https://www.gnu.org/licenses/>.
+//
+
+
+use core::gpu::*;
+
+![compute(4, 4, 4)]
+pub fun cs_main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] srcs: &[Texture3D],
+	![group = 0, binding = 1] smp: Sampler,
+	![group = 0, binding = 2] dst: RWTexture3D<format::rgba16f>,
+	![group = 0, binding = 3] counts: &[RWTexture3D<format::r32ui>],
+) {
+	let p = ivec3 { x: gid.x as i32, y: gid.y as i32, z: gid.z as i32 };
+	let size = dst.size();
+	let src = srcs[(gid.x & 1).nonuniform() as usize];
+	let uvw = vec3::new(p.x as f32 / size.x as f32, p.y as f32 / size.y as f32, p.z as f32 / size.z as f32);
+	let v = src.sample_lod(smp, uvw, 0.0) + src.fetch(p, 0) + src.sample_grad(smp, uvw, uvw, uvw);
+	dst.store(p, v + dst.load(p));
+	let n = counts[1].load(p);
+	counts[1].store(p, n + n);
+	let _d = src.size(0).z;
+}

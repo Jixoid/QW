@@ -70,6 +70,7 @@ pub struct ImageDesc {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ImageDim {
 	D2,
+	D3,
 	Cube,
 }
 

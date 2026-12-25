@@ -328,9 +328,10 @@ impl TypeLow {
 		let image = |dim, texel, format| mir::TypeKind::Image(mir::ImageDesc { dim, texel, format });
 		let kind = match key {
 			TypeTexture2D => image(ImageDim::D2, f32, None),
+			TypeTexture3D => image(ImageDim::D3, f32, None),
 			TypeTextureCube => image(ImageDim::Cube, f32, None),
 			TypeSampler => mir::TypeKind::Sampler,
-			TypeRWTexture2D => {
+			TypeRWTexture2D | TypeRWTexture3D => {
 				let arg = ctx
 					.get(id)
 					.kind
@@ -350,7 +351,12 @@ impl TypeLow {
 					Some(TypeFormatR32i) => (ImageFormat::R32i, ctx.tin.ty_i32()),
 					_ => unreachable!("HIR checks the format of a storage image"),
 				};
-				image(ImageDim::D2, texel, Some(format))
+				let dim = if matches!(key, TypeRWTexture3D) {
+					ImageDim::D3
+				} else {
+					ImageDim::D2
+				};
+				image(dim, texel, Some(format))
 			}
 			_ => unreachable!(),
 		};

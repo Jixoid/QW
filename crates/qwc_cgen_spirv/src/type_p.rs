@@ -172,6 +172,7 @@ impl TypeLow {
 				let texel = self.low(b, cre, desc.texel)?;
 				let dim = match desc.dim {
 					mir::ImageDim::D2 => Dim::Dim2D,
+					mir::ImageDim::D3 => Dim::Dim3D,
 					mir::ImageDim::Cube => Dim::DimCube,
 				};
 				let (sampled, format) = match desc.format {
