@@ -275,7 +275,17 @@ my_project/
 - **Formatting:** the whole document, in the style of `qw fmt`.
 - **Rename:** the crate is analysed again with the new name before the edit is offered. A name that would change what the code means, a name declared in another crate, and the name of a module file are refused.
 
+A crate whose entry file uses `core::gpu` is analysed for a GPU, any other for the machine it is written on.
+
 Built-in types such as `i32` have no declaration, so they have no references. References are found within one package.
+
+A program that compiles single files with a library of its own, such as a game engine, starts `qw-lsp` with
+`initializationOptions`. They hold for files that belong to no project: `deps` names the folders of the crates (`"default"`
+for `std` and `sys`), and `modules` lists folders with modules that a file may name in a `mod`. Files that use `core::gpu` get the modules only.
+
+```json
+{ "deps": { "engine": "/path/to/engine", "std": "default" }, "modules": ["/path/to/modules"] }
+```
 
 The VS Code extension is in `lsp/`; the setting `qw.lsp.serverPath` gives the path of `qw-lsp`.
 

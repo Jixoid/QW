@@ -9,7 +9,8 @@
 
 
 use std::path::{Component, Path, PathBuf};
-use qwc_target::DialectOption;
+use std::sync::OnceLock;
+use qwc_target::{Triple, get_dialect};
 use tower_lsp::lsp_types::{Diagnostic, Url};
 
 use qwc_arena::Files;
@@ -24,6 +25,7 @@ use qwc_parse::{ModuleLoader, SourceFiles};
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
 use qwc_vfs::Vfs;
+use rustc_hash::FxHashMap;
 
 use crate::names::Names;
 
@@ -37,20 +39,43 @@ pub struct CoreUnit {
 	pub core_cid: hir::CID,
 	pub core_cre: hir::Krate,
 	pub core_prims: hir::PrimTypes,
+	triple: Triple,
+	/// The core of code for the GPU, once a file needs it.
+	gpu: OnceLock<Option<Box<CoreUnit>>>,
 }
 
 impl CoreUnit {
 	pub fn new() -> std::result::Result<Self, String> {
+		Self::of(Triple::host())
+	}
+
+	/// The core for a crate with the entry file `text`: `core::gpu` is only there for a GPU.
+	fn fitting(&self, text: &[u8]) -> &Self {
+		let name = b"core::gpu";
+		if text.windows(name.len()).any(|it| it == name) { self.gpu() } else { self }
+	}
+
+	fn gpu(&self) -> &Self {
+		let make = || Triple::parse("spirv-unknown-vulkan").and_then(|it| Self::of(it).ok());
+		let gpu = self.gpu.get_or_init(|| make().map(Box::new));
+		gpu.as_deref().unwrap_or(self)
+	}
+
+	fn is_gpu(&self) -> bool {
+		self.triple.0.is_spirv()
+	}
+
+	fn of(triple: Triple) -> std::result::Result<Self, String> {
 		let mut sin = StrInterner::default();
 		let mut far = Files::default();
 		let mut deps = hir::Deps::default();
-		let cfg = qwc_ast::CfgCtx::new(qwc_target::Triple::host());
+		let cfg = qwc_ast::CfgCtx::new(triple);
 		let core = CoreKrate::build(
 			&mut deps,
 			&mut sin,
 			&mut far,
 			&cfg,
-			qwc_target::DialectOption::empty(),
+			get_dialect(triple),
 		)
 		.map_err(|sum| {
 			sum
@@ -69,6 +94,8 @@ impl CoreUnit {
 			core_cid: core.cid,
 			core_cre: deps.get(core.cid).clone(),
 			core_prims: *deps.prims().unwrap(),
+			triple,
+			gpu: OnceLock::new(),
 		})
 	}
 }
@@ -83,6 +110,7 @@ pub struct AnalysisState {
 	pub hir_deps: hir::Deps,
 	pub dep_exports: Vec<(String, ExportMap)>,
 	pub names: Names,
+	is_gpu: bool,
 	/// How many errors the crate has.
 	pub errors: usize,
 }
@@ -124,8 +152,12 @@ impl DepLoader<'_> {
 			return vec![];
 		}
 
+		self.load_deps(dir, &conf.deps)
+	}
+
+	fn load_deps(&mut self, dir: &Path, deps: &FxHashMap<String, qwc_config::Deps>) -> Vec<usize> {
 		let mut sum = Summary::new();
-		let found = qwc_deps::find_deps(&mut sum, dir, &conf.deps);
+		let found = qwc_deps::find_deps(&mut sum, dir, deps);
 		*self.summary += sum;
 		let qwc_diagnostic::Status::Success(list) = found else {
 			return vec![];
@@ -194,7 +226,7 @@ impl DepLoader<'_> {
 
 		let mut cre = ast::Krate::default();
 		let root_path = cre.push(ast::DefPath::Root(self.sin.sid(name)));
-		let cfg = ast::CfgCtx::new(qwc_target::Triple::host());
+		let cfg = ast::CfgCtx::new(self.core.triple);
 		let (root, sum) = ModuleLoader::new(&mut cre, self.sin, self.far, &cfg, &OpenFiles(self.vfs))
 			.load(&entry, root_path);
 		let clean = sum.sumerr() == 0;
@@ -227,7 +259,7 @@ impl DepLoader<'_> {
 			impl_for,
 			&cids,
 			self.deps,
-			DialectOption::empty(),
+			get_dialect(self.core.triple),
 		);
 		*self.summary += sum;
 		let cid = cid?;
@@ -261,15 +293,46 @@ impl SourceFiles for OpenFiles<'_> {
 }
 
 
+/// What a file that belongs to no project is compiled with, as the editor says in `initializationOptions`.
+/// A program that has QW as its scripting language compiles such files with a library of its own.
+#[derive(Default)]
+pub(crate) struct LoneFiles {
+	/// Folders of crates by their names.
+	deps: FxHashMap<String, qwc_config::Deps>,
+	/// Folders with modules that the files may name in a `mod`.
+	module_dirs: Vec<PathBuf>,
+}
+
+impl LoneFiles {
+	/// Reads `{"deps": {"name": "/folder", "std": "default"}, "modules": ["/folder"]}`.
+	pub(crate) fn read(options: &serde_json::Value) -> Self {
+		let deps = options["deps"].as_object().into_iter().flatten();
+		let deps = deps.filter_map(|(name, from)| {
+			let from = match from.as_str()? {
+				"default" => qwc_config::RepoFrom::Default,
+				path => qwc_config::RepoFrom::Path { path: path.into() },
+			};
+			Some((name.clone(), qwc_config::Deps { feat: None, from }))
+		});
+		let dirs = options["modules"].as_array().into_iter().flatten();
+		Self {
+			deps: deps.collect(),
+			module_dirs: dirs.filter_map(|dir| dir.as_str()).map(PathBuf::from).collect(),
+		}
+	}
+}
+
 /// What one analysis covers: a project, or a file that belongs to none.
 pub(crate) struct Project {
 	pub(crate) dir: PathBuf,
 	pub(crate) entry: PathBuf,
+	is_lone: bool,
 }
 
 impl AnalysisState {
 	/// `core` and every dependency, by the name code reaches them with.
 	pub(crate) fn crates<'a>(&'a self, core: &'a CoreUnit) -> Vec<(&'a str, &'a ExportMap)> {
+		let core = if self.is_gpu { core.gpu() } else { core };
 		let core_name = core.base_interner.str(core.core_name_sid);
 		std::iter::once((core_name, &core.core_exp))
 			.chain(self.dep_exports.iter().map(|(n, e)| (n.as_str(), e)))
@@ -290,6 +353,7 @@ impl Project {
 			Some(file) => src.is_file(file).then(|| Self {
 				dir: file.parent().unwrap_or(Path::new(".")).to_path_buf(),
 				entry: file.to_path_buf(),
+				is_lone: true,
 			}),
 			None => Self::at(ws_root?, src),
 		}
@@ -303,6 +367,7 @@ impl Project {
 		Some(Self {
 			dir: dir.to_path_buf(),
 			entry,
+			is_lone: false,
 		})
 	}
 
@@ -340,7 +405,9 @@ impl Analysis {
 	/// Deeply nested code recurses deeper than a worker thread's stack allows.
 	pub(crate) const STACK_SIZE: usize = 256 << 20;
 
-	pub(crate) fn run(core: &CoreUnit, vfs: &Vfs, project: &Project) -> Self {
+	pub(crate) fn run(core: &CoreUnit, lone: &LoneFiles, vfs: &Vfs, project: &Project) -> Self {
+		let sources = OpenFiles(vfs);
+		let core = core.fitting(&sources.read(&project.entry).unwrap_or_default());
 		let mut far = core.base_files.clone();
 		let mut sin = core.base_interner.clone();
 		let mut summary = Summary::new();
@@ -360,7 +427,13 @@ impl Analysis {
 			loaded: Vec::new(),
 			active: Vec::new(),
 		};
-		let direct = loader.load_deps_of(&project.dir);
+		let direct = if project.is_lone && core.is_gpu() {
+			vec![]
+		} else if project.is_lone {
+			loader.load_deps(&project.dir, &lone.deps)
+		} else {
+			loader.load_deps_of(&project.dir)
+		};
 		let imod_cids_for_main = loader.cids_for(&direct);
 		let dep_exps = loader.loaded;
 
@@ -374,15 +447,18 @@ impl Analysis {
 		let mut main_cre = ast::Krate::default();
 		let main_krate_name = project.name();
 		let main_root_path = main_cre.push(ast::DefPath::Root(sin.sid(&main_krate_name)));
-		let main_cfg = ast::CfgCtx::new(qwc_target::Triple::host()).with_tests();
-		let (main_root_item, main_ssum) = ModuleLoader::new(
+		let main_cfg = ast::CfgCtx::new(core.triple).with_tests();
+		let mut main_loader = ModuleLoader::new(
 			&mut main_cre,
 			&mut sin,
 			&mut far,
 			&main_cfg,
-			&OpenFiles(vfs),
-		)
-		.load(&project.entry, main_root_path);
+			&sources,
+		);
+		if project.is_lone {
+			main_loader.module_dirs = &lone.module_dirs;
+		}
+		let (main_root_item, main_ssum) = main_loader.load(&project.entry, main_root_path);
 
 		// A broken dependency is reported in its own files; it does not hold the crate back.
 		let main_parsed = main_ssum.sumerr() == 0;
@@ -405,7 +481,7 @@ impl Analysis {
 					impl_for.clone(),
 					&imod_cids_for_main,
 					&mut deps,
-					DialectOption::empty(),
+					get_dialect(core.triple),
 				);
 				let hir_ok = hir_sum.sumerr() == 0;
 				summary += hir_sum;
@@ -443,6 +519,7 @@ impl Analysis {
 				hir_deps: deps,
 				dep_exports: dep_exports.collect(),
 				names: Names::default(),
+				is_gpu: core.is_gpu(),
 				errors,
 			};
 			state.names = Names::of(&state, &state.crates(core), uses);

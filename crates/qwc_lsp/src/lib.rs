@@ -42,7 +42,7 @@ mod text;
 pub use analysis::{AnalysisState, CoreUnit};
 pub use complete::Cursor;
 
-use analysis::{Analysis, OpenFiles, Project};
+use analysis::{Analysis, LoneFiles, OpenFiles, Project};
 use query::Renaming;
 use text::{Structure, Text};
 
@@ -83,6 +83,7 @@ pub struct Backend {
 	client: Client,
 	vfs: Arc<RwLock<Vfs>>,
 	core: Arc<CoreUnit>,
+	lone: Arc<OnceLock<LoneFiles>>,
 	roots: Arc<RwLock<Vec<PathBuf>>>,
 	/// Grows with every change to a document or file.
 	edits: Arc<AtomicU64>,
@@ -100,6 +101,7 @@ impl Backend {
 			client,
 			vfs: Arc::new(RwLock::new(Vfs::new())),
 			core,
+			lone: Default::default(),
 			roots: Default::default(),
 			edits: Default::default(),
 			projects: Default::default(),
@@ -162,8 +164,9 @@ impl Backend {
 
 		let dir = project.dir.clone();
 		let vfs = self.vfs.read().await.clone();
-		let core = self.core.clone();
-		let analysis = Self::on_big_stack(move || Analysis::run(&core, &vfs, &project)).await;
+		let (core, lone) = (self.core.clone(), self.lone.clone());
+		let run = move || Analysis::run(&core, lone.get_or_init(Default::default), &vfs, &project);
+		let analysis = Self::on_big_stack(run).await;
 		let Some(analysis) = analysis else {
 			self.log_crash("the analysis").await;
 			let open = projects.get_mut(&key)?;
@@ -331,8 +334,9 @@ impl Backend {
 
 		let project = Project::find(Some(path), None, &OpenFiles(&vfs));
 		let project = project.ok_or("the file is in no project")?;
-		let core = self.core.clone();
-		let after = Self::on_big_stack(move || Analysis::run(&core, &vfs, &project)).await;
+		let (core, lone) = (self.core.clone(), self.lone.clone());
+		let run = move || Analysis::run(&core, lone.get_or_init(Default::default), &vfs, &project);
+		let after = Self::on_big_stack(run).await;
 		let after = after.and_then(|after| after.state);
 		let same = after.is_some_and(|after| {
 			probe.0 = probe_path
@@ -426,6 +430,9 @@ impl Backend {
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
 	async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+		if let Some(options) = &params.initialization_options {
+			let _ = self.lone.set(LoneFiles::read(options));
+		}
 		let folders = params.workspace_folders.unwrap_or_default();
 		let mut roots: Vec<Url> = folders.into_iter().map(|folder| folder.uri).collect();
 		if roots.is_empty() {

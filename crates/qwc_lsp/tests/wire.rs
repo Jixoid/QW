@@ -33,6 +33,11 @@ impl Drop for Editor {
 
 impl Editor {
 	fn start(name: &str, files: &[(&str, &str)]) -> Self {
+		Self::start_with(name, files, |_| Value::Null)
+	}
+
+	/// `options` makes the `initializationOptions` for the folder with the files.
+	fn start_with(name: &str, files: &[(&str, &str)], options: impl Fn(&std::path::Path) -> Value) -> Self {
 		let dir = std::env::temp_dir().join(format!("qw_wire_{name}_{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&dir);
 		for (rel, body) in files {
@@ -68,7 +73,9 @@ impl Editor {
 
 		let dir = dir.canonicalize().unwrap();
 		let mut this = Self { server, inbox, dir };
-		this.send(json!({ "id": 1, "method": "initialize", "params": { "capabilities": {} } }));
+		let options = options(&this.dir);
+		let params = json!({ "capabilities": {}, "initializationOptions": options });
+		this.send(json!({ "id": 1, "method": "initialize", "params": params }));
 		this.wait(|it| it["id"] == 1);
 		this.send(json!({ "method": "initialized", "params": {} }));
 		this
@@ -153,4 +160,24 @@ fn a_library_open_with_its_user() {
 	assert!(shown.contains(&(library, 0)), "{shown:?}");
 	assert_eq!(shown.last().unwrap().1, 1);
 	assert!(shown.iter().all(|(uri, _)| !uri.contains("..")));
+}
+
+#[test]
+fn a_file_without_a_project_is_compiled_with_what_the_editor_names() {
+	let files = [
+		("libs/engine/src/lib.qw", "pub fun jump() -> i32 { ret 1; }\n"),
+		("modules/shade/mod.qw", "pub fun light() -> i32 { ret 2; }\n"),
+		("a.qw", "mod shade;\nuse engine::*;\npub fun f() -> i32 { ret jump() + shade::light(); }\n"),
+		("b.qw", "mod shade;\nuse core::gpu::*;\n![fragment]\npub fun paint(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { ret vec4::new(uv.x, uv.y, shade::light() as f32, 1.0); }\n"),
+	];
+	let options = |dir: &std::path::Path| json!({ "deps": { "engine": dir.join("libs/engine") }, "modules": [dir.join("modules")] });
+	for (name, options, is_known) in [("lone", &options as &dyn Fn(&std::path::Path) -> Value, true), ("bare", &|_| Value::Null, false)] {
+		let mut editor = Editor::start_with(name, &files, options);
+		for (file, text) in &files[2..] {
+			let document = json!({ "uri": editor.uri(file), "languageId": "qw", "version": 1, "text": text });
+			editor.send(json!({ "method": "textDocument/didOpen", "params": { "textDocument": document } }));
+			let shown = editor.shown_until(file);
+			assert_eq!(shown.last().unwrap().1 == 0, is_known, "{shown:?}");
+		}
+	}
 }
