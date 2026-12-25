@@ -525,3 +525,32 @@ pub fun count(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding 
 	assert!(!out.status.success());
 	assert!(String::from_utf8_lossy(&out.stderr).contains("3 entry points do not fit"));
 }
+
+#[test]
+fn a_function_without_result_that_ends_with_a_loop_compiles() {
+	if !has_dxc() {
+		return;
+	}
+	let env = HlslTestEnv::new("unit_return");
+	env.compile_dxil(
+		r#"
+use core::gpu::*;
+
+fun fill(out: BufPtr<[u32]>, n: u32) {
+	var to = out;
+	for i in 0..n { to[i as usize] = i; }
+}
+
+fun put(out: BufPtr<[u32]>, at: u32) {
+	var to = out;
+	if at < 8 { to[at as usize] = at; }
+}
+
+![compute(8)]
+pub fun main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] out: BufPtr<[u32]>) {
+	fill(out, gid.x);
+	put(out, gid.y);
+}
+"#,
+	);
+}

@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_lir::{self as mir, BlokId, Merge, Terminator};
+use qwc_lir::{self as mir, BlokId, Merge, Terminator, TypeKind};
 
 use crate::inst::{FunCtx, ModCtx, emit_inst};
 
@@ -313,7 +313,11 @@ fn emit_return(
 	indent: &str,
 ) -> Result<(), String> {
 	if !fctx.is_entry {
-		match val {
+		let is_unit = match m.cre.get(m.cre.get(fctx.sym).ety).kind {
+			TypeKind::Fun { ret, .. } => matches!(m.cre.get(ret).kind, TypeKind::Unit),
+			_ => false,
+		};
+		match val.filter(|_| !is_unit) {
 			Some(v) => {
 				let e = fctx.value_expr(m, v)?;
 				let _ = writeln!(out, "{indent}return {e};");
