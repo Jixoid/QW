@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "qw"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_arena",
  "qwc_ast",
@@ -746,14 +746,14 @@ dependencies = [
 
 [[package]]
 name = "qwc_arena"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "qwc_ast"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
  "qwc_arena",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_borrow"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_diagnostic",
  "qwc_hir",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cgen"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_lir",
  "qwc_string_interner",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cgen_circt"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_cgen",
  "qwc_diagnostic",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cgen_hlsl"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_cgen",
  "qwc_lir",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cgen_llvm"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "inkwell",
  "itertools",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cgen_spirv"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_cgen",
  "qwc_lir",
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_cli"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "ash",
  "clap",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_compiler"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "clap",
  "owo-colors",
@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_comptime"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_diagnostic",
  "qwc_hir",
@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_config"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "itertools",
  "qwc_arena",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_deps"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_config",
  "qwc_diagnostic",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_diagnostic"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "backtrace",
  "lsp-types",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_ds"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_arena",
  "qwc_diagnostic",
@@ -939,21 +939,21 @@ dependencies = [
 
 [[package]]
 name = "qwc_dump"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
 ]
 
 [[package]]
 name = "qwc_explain"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
 ]
 
 [[package]]
 name = "qwc_fmt"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "clap",
  "qwc_arena",
@@ -967,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_hir"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "bitflags 2.13.2",
  "owo-colors",
@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_hir_gen"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "itertools",
  "qwc_arena",
@@ -1000,7 +1000,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_intrinsic"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_arena",
  "qwc_ast",
@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_lexer"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_arena",
  "qwc_diagnostic",
@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_lir"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
  "qwc_arena",
@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_lir_gen"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_comptime",
  "qwc_diagnostic",
@@ -1054,7 +1054,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_lsp"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_arena",
  "qwc_ast",
@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_mangling"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_hir",
  "qwc_string_interner",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_mir"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
  "qwc_diagnostic",
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_mir_gen"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "qwc_diagnostic",
  "qwc_hir",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_parse"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "bitflags 2.13.2",
  "qwc_arena",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_resolve"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
  "qwc_arena",
@@ -1143,14 +1143,14 @@ dependencies = [
 
 [[package]]
 name = "qwc_self_test"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "owo-colors",
 ]
 
 [[package]]
 name = "qwc_serial"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "byteorder",
  "qwc_serial_macro",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_serial_macro"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_string_interner"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "lasso",
  "qwc_serial",
@@ -1178,14 +1178,14 @@ dependencies = [
 
 [[package]]
 name = "qwc_target"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "bitflags 2.13.2",
 ]
 
 [[package]]
 name = "qwc_unit"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "byteorder",
  "qwc_diagnostic",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "qwc_vfs"
-version = "0.5.0"
+version = "0.5.2"
 dependencies = [
  "rustc-hash 2.1.3",
 ]
