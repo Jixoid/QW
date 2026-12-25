@@ -653,7 +653,12 @@ impl InstLow {
 
 			Expr::IntCast { kind, val, signed } => {
 				let res_ty = ty_low.low(b, cre, kind)?;
-				let src_ty = fctx.value_ty(&val);
+				let src_ty = match val {
+					mir::Value::Const(mir::Const::Int { bits, .. }) => {
+						Some(ty_low.int_type(b, bits as u32, true))
+					}
+					_ => fctx.value_ty(&val),
+				};
 				let src_ptr = fctx.ptr_info(m, &val);
 				let val_w = val!(val, None);
 				let res = match src_ptr {

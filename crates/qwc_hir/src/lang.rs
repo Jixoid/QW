@@ -246,6 +246,8 @@ lang_keys! {
 	Op "fn::float::log2" => OpFloatLog2,
 	Op "fn::gpu::fwidth" => OpGpuFwidth,
 	Op "fn::gpu::nonuniform" => OpGpuNonUniform,
+	Op "fn::gpu::ptr_to_bits" => OpGpuPtrToBits,
+	Op "fn::gpu::ptr_from_bits" => OpGpuPtrFromBits,
 	Fn "fn::atomic::fence" => FnAtomicFence,
 	Op "fn::atomic::load" => OpAtomicLoad,
 	Op "fn::atomic::store" => OpAtomicStore,

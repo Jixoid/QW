@@ -99,7 +99,7 @@ fn ptr_bits(ctx: &Ctx) -> u16 {
 fn int_bits(ctx: &Ctx, ty: hir::TypeId) -> Option<u16> {
 	match ctx.get(ty).kind {
 		hir::TypeKind::Int(bits, _) => Some(bits),
-		hir::TypeKind::ArchInt(_) => Some(ptr_bits(ctx)),
+		hir::TypeKind::ArchInt(_) => ctx.tin.layinfo.nint,
 		_ => None,
 	}
 }

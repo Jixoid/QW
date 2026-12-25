@@ -264,7 +264,7 @@ pub fn zonk_krate(
 		let clean = lit.span.str(far).replace('_', "");
 		let (bits, signed) = match target_kind {
 			hir::TypeKind::Int(bits, signed) => (bits, signed),
-			hir::TypeKind::ArchInt(signed) => (64, signed),
+			hir::TypeKind::ArchInt(signed) => (ideps.size_bits(), signed),
 			_ => (32, true),
 		};
 		let parsed = parse_int(&clean, bits, signed, table.negated.contains(&lit.expr_id));

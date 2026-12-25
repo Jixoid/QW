@@ -1332,6 +1332,62 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc
 }
 
 #[test]
+fn spirv_bufptr_bits_need_no_int64() {
+	let env = ShaderTestEnv::new("bufptr_bits");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+struct Push { pub list: BufPtr<[f32]>; pub one: uvec2; }
+
+![compute(64)]
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: Push) {
+	var list = pc.list;
+	if !list.is_null() {
+		var one = BufPtr::<f32>::from_bits(pc.one);
+		one.^ = list[gid.x as usize];
+		list[0] = list.to_bits().y as f32;
+	}
+}
+"#,
+	);
+	assert!(dis.contains("OpBitcast"), "{dis}");
+	for needle in ["Int64", "OpConvertUToPtr", "OpConvertPtrToU"] {
+		assert!(!dis.contains(needle), "unexpected `{needle}`:\n{dis}");
+	}
+}
+
+#[test]
+fn spirv_usize_has_32_bits() {
+	let env = ShaderTestEnv::new("usize_bits");
+	let dis = env.compile_validate_disasm(
+		r#"
+use core::gpu::*;
+
+let LAST: usize = usize::MAX;
+let HALF: isize = isize::MAX;
+
+![compute(1)]
+pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] list: BufPtr<[u32]>) {
+	var to = list;
+	let i = gid.x as usize;
+	if i != LAST { to[i + 1] = to[0] + (core::size_of::<usize>() as u32); }
+	if (i as isize) < HALF { to[2] = i as u32; }
+}
+"#,
+	);
+	assert!(!dis.contains("OpTypeInt 64"), "{dis}");
+	assert!(dis.contains(" 2147483647"), "isize::MAX:\n{dis}");
+}
+
+#[test]
+fn spirv_usize_literal_that_needs_more_bits_is_rejected() {
+	let env = ShaderTestEnv::new("usize_literal");
+	let (out, _) = env.run_compile("![compute] pub fun a() { let n: usize = 5000000000; }", &[]);
+	assert!(!out.status.success());
+}
+
+#[test]
 fn spirv_logical_pointer_from_integer_is_rejected() {
 	let env = ShaderTestEnv::new("int_to_logical_ptr");
 	let (out, _) = env.run_compile(

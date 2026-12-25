@@ -291,7 +291,7 @@ impl<'a> Evaluator<'a> {
 			| ExprKind::FloatToIntCast(inner) => {
 				let ety = self.expr(id).ety;
 				let kind = self.krate(ety.cid()).get(ety).kind;
-				Self::cast(self.eval(sum, inner)?, kind)
+				Self::cast(self.eval(sum, inner)?, kind, self.deps.size_bits())
 			}
 
 			_ => None,
@@ -333,7 +333,7 @@ impl<'a> Evaluator<'a> {
 	}
 
 	/// `val as T` for a primitive `T`.
-	fn cast(val: Const, to: TypeKind) -> Option<Const> {
+	fn cast(val: Const, to: TypeKind, size_bits: u16) -> Option<Const> {
 		fn to_int<F: Float>(val: F, bits: u16, signed: bool) -> Int {
 			let mut exact = false;
 			let bits_ = bits as usize;
@@ -387,7 +387,7 @@ impl<'a> Evaluator<'a> {
 			TypeKind::Int(..) | TypeKind::ArchInt(_) => {
 				let (bits, signed) = match to {
 					TypeKind::Int(bits, signed) => (bits, signed),
-					TypeKind::ArchInt(signed) => (64, signed),
+					TypeKind::ArchInt(signed) => (size_bits, signed),
 					_ => unreachable!(),
 				};
 				match (int, val) {

@@ -29,7 +29,7 @@ fn int_bounds(bits: u16, signed: bool) -> (i128, u128) {
 fn repr_spec(ctx: &Ctx, ty: hir::TypeId) -> Option<(u16, bool)> {
 	match ctx.get(ty).kind {
 		hir::TypeKind::Int(bits, signed) => Some((bits, signed)),
-		hir::TypeKind::ArchInt(signed) => Some((64, signed)),
+		hir::TypeKind::ArchInt(signed) => Some((ctx.ideps.size_bits(), signed)),
 		_ => None,
 	}
 }

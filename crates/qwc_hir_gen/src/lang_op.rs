@@ -503,6 +503,10 @@ impl LangOp {
 					args: ctx.cre.extra(&[lhs]),
 				})
 			}
+			OpGpuPtrToBits | OpGpuPtrFromBits => Some(K::VecMath {
+				op: V::Bitcast,
+				args: ctx.cre.extra(&[lhs]),
+			}),
 
 			_ => return None,
 		};

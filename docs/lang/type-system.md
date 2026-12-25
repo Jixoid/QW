@@ -34,7 +34,7 @@ All primitive types are declared in the `core` library (`libs/core/src/types.qw`
 | **`u32`** | 32 | 32-bit unsigned integer | `4000000_u32` |
 | **`u64`** | 64 | 64-bit unsigned integer | `18446744073709551615_u64` |
 | **`u128`** | 128 | 128-bit unsigned integer | `..._u128` |
-| **`isize` / `usize`**| 32/64 | Target platform pointer-sized signed/unsigned int | `0_usize` |
+| **`isize` / `usize`**| 32/64 | Signed/unsigned int for sizes and indices: 32 bits on GPU targets, 64 on the others | `0_usize` |
 | **`f16`** | 16 | IEEE 754 half-precision float *(not on `circt`)* | `1.5_f16` |
 | **`f32`** | 32 | IEEE 754 single-precision float *(not on `circt`)* | `3.14159_f32` |
 | **`f64`** | 64 | IEEE 754 double-precision float *(not on `circt`)* | `2.718281828459` |
@@ -477,7 +477,7 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, bindin
     - `b.subgroup_all/any()` on `bool`.
 - **Methods on places reached through traits.** When a method takes `&uniq self` and its receiver was read through `Index` or `Deref` (`buf[i].atomic_add(1)`, `p.^.count.bump()`), the receiver is built again through the `&uniq self` impl.
 - **Helper functions.** A function that takes or returns a reference to a uniform or storage buffer is inlined into each call on SPIR-V, which cannot pass such a pointer to a call; it must not call itself.
-- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.^` through `Deref`, and `p[i]` on a `BufPtr<[T]>`; it is `Copy`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. A pointer in another space cannot be made from an integer.
+- **Buffer device addresses.** `core::gpu::BufPtr<T>` is a `u64` device address seen as a pointer to `T` in space 5: `BufPtr::<T>::from_addr(a)`, `p.addr()`, `p.is_null()`, `p.^` through `Deref`, and `p[i]` on a `BufPtr<[T]>`; it is `Copy`. It is plain QW over `^:5 mut T`. Accesses through it state their alignment, and the module uses the `PhysicalStorageBuffer64` addressing model. `from_addr` and `addr` use `u64`, which needs the `shaderInt64` feature in Vulkan; `p.to_bits()` and `BufPtr::<T>::from_bits(v)` have the address as a `uvec2` instead and work without it, like `is_null`. A pointer in another space cannot be made from an integer.
 
 ---
 

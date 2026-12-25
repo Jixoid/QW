@@ -29,7 +29,7 @@ mod tests {
 	fn bound_keys(triple: &str) -> Vec<(LangKey, usize)> {
 		let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs/core");
 		let triple = Triple::parse(triple).unwrap();
-		let mut deps = Deps::default();
+		let mut deps = Deps::with_size_bits(triple.0.size_bits());
 		let core = CoreKrate::build_from(
 			&dir,
 			&mut deps,

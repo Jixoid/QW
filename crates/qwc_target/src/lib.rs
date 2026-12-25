@@ -133,6 +133,11 @@ impl Arch {
 		}
 	}
 
+	/// The width of `usize` and `isize`. It is 32 on GPUs, where 64-bit integers are an optional feature.
+	pub fn size_bits(&self) -> u16 {
+		if self.is_gpu() { 32 } else { 64 }
+	}
+
 	/// The byte order as `cfg(endian = ...)` names it.
 	pub fn endian(&self) -> &'static str {
 		match self {

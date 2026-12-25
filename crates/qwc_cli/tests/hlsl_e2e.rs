@@ -554,3 +554,28 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] out: 
 "#,
 	);
 }
+
+#[test]
+fn a_buffer_pointer_goes_through_its_bits() {
+	if !has_dxc() {
+		return;
+	}
+	let env = HlslTestEnv::new("bufptr_bits");
+	env.compile_dxil(
+		r#"
+use core::gpu::*;
+
+struct Push { pub list: BufPtr<[f32]>; pub one: uvec2; }
+
+![compute(8)]
+pub fun main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: Push) {
+	var list = pc.list;
+	if !list.is_null() {
+		var one = BufPtr::<f32>::from_bits(pc.one);
+		one.^ = list[gid.x as usize];
+		list[0] = list.to_bits().y as f32;
+	}
+}
+"#,
+	);
+}

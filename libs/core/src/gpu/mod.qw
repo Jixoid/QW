@@ -943,6 +943,14 @@ impl vec4<f32> {
 // A buffer device address seen as a pointer to `T`; `p.^` reads and writes through it.
 generic<T> {
 	![cfg(arch = "gpu")]
+	![lang = "fn::gpu::ptr_to_bits"]
+	fun ptr_to_bits(ptr: ^:5 mut T) -> uvec2;
+
+	![cfg(arch = "gpu")]
+	![lang = "fn::gpu::ptr_from_bits"]
+	fun ptr_from_bits(bits: uvec2) -> ^:5 mut T;
+
+	![cfg(arch = "gpu")]
 	![derive(Copy)]
 	pub struct BufPtr { raw: ^:5 mut T; }
 }
@@ -952,6 +960,16 @@ generic<T> {
 	impl BufPtr<T> {
 		pub fun from_addr(addr: u64) -> BufPtr<T> { unsafe { BufPtr::<T> { raw: addr as ^:5 mut T } } }
 		pub fun addr(self) -> u64 { unsafe { self.raw as u64 } }
+
+		// The address as its low and high half: unlike `u64`, no GPU feature is needed for it.
+		pub fun from_bits(bits: uvec2) -> BufPtr<T> {
+			unsafe { BufPtr::<T> { raw: ptr_from_bits::<T>(bits) } }
+		}
+		pub fun to_bits(self) -> uvec2 { unsafe { ptr_to_bits::<T>(self.raw) } }
+		pub fun is_null(self) -> bool {
+			let bits = self.to_bits();
+			(bits.x | bits.y) == 0
+		}
 	}
 
 	![cfg(arch = "gpu")]

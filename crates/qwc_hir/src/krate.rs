@@ -51,9 +51,22 @@ pub struct Deps {
 	imod: Vec<Krate>,
 	prims: Option<PrimTypes>,
 	indirect: Vec<CID>,
+	size_bits: Option<u16>,
 }
 
 impl Deps {
+	/// For a target whose `usize` has `bits` bits.
+	pub fn with_size_bits(bits: u16) -> Self {
+		Self {
+			size_bits: Some(bits),
+			..Self::default()
+		}
+	}
+
+	pub fn size_bits(&self) -> u16 {
+		self.size_bits.unwrap_or(64)
+	}
+
 	pub fn set_prims(&mut self, prims: PrimTypes) {
 		self.prims = Some(prims);
 	}

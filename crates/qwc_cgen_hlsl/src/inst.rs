@@ -1109,6 +1109,10 @@ pub fn emit_inst(
 				.map(|id| fctx.value_expr(m, *cre.get(id)))
 				.collect::<Result<_, _>>()?;
 			let a = |i: usize| vals.get(i).cloned().unwrap_or_default();
+			let first = cre.extra_get(args).next().map(|id| *cre.get(id));
+			let is_ptr = first
+				.and_then(|v| fctx.value_ty(m, v))
+				.is_some_and(|ty| matches!(cre.get(ty).kind, TypeKind::Ptr { .. }));
 			let expr = match op {
 				MathOp::Abs => format!("abs({})", a(0)),
 				MathOp::Sqrt => format!("sqrt({})", a(0)),
@@ -1148,6 +1152,8 @@ pub fn emit_inst(
 					TypeKind::Float(FloatKind::F32) => format!("asfloat({})", a(0)),
 					TypeKind::Int(_, true) => format!("asint({})", a(0)),
 					TypeKind::Int(_, false) => format!("asuint({})", a(0)),
+					TypeKind::Ptr { .. } => format!("(uint64_t({0}.x) | (uint64_t({0}.y) << 32))", a(0)),
+					TypeKind::Vector(..) if is_ptr => format!("uint2(uint({0}), uint({0} >> 32))", a(0)),
 					_ => {
 						let ty = m.types.ty_name(cre, kind)?;
 						format!("{ty}({})", a(0))

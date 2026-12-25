@@ -689,7 +689,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			map.insert(lir::FloatKind::BF16, qwc_lir::Layout::new_sst(2, 2));
 			map
 		},
-		nint: Some(64),
+		nint: Some(info.triple.0.size_bits()),
 	};
 
 
@@ -731,7 +731,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 
 	// Core setup
 	let core_fids = far.len() as u16..;
-	let mut deps = hir::Deps::default();
+	let mut deps = hir::Deps::with_size_bits(info.triple.0.size_bits());
 	let core =
 		CoreKrate::build(&mut deps, &mut sin, &mut far, &core_cfg, info.dialect).map_err(|sum| {
 			let _ = rep.show(&sum, &far);

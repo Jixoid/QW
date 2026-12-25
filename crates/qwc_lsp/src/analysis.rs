@@ -68,7 +68,7 @@ impl CoreUnit {
 	fn of(triple: Triple) -> std::result::Result<Self, String> {
 		let mut sin = StrInterner::default();
 		let mut far = Files::default();
-		let mut deps = hir::Deps::default();
+		let mut deps = hir::Deps::with_size_bits(triple.0.size_bits());
 		let cfg = qwc_ast::CfgCtx::new(triple);
 		let core = CoreKrate::build(
 			&mut deps,
@@ -415,7 +415,7 @@ impl Analysis {
 		let mut sin = core.base_interner.clone();
 		let mut summary = Summary::new();
 
-		let mut deps = hir::Deps::default();
+		let mut deps = hir::Deps::with_size_bits(core.triple.0.size_bits());
 		deps.set_prims(core.core_prims);
 		let core_cid = deps.add(core.core_cre.clone());
 
