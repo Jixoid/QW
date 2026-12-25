@@ -735,6 +735,26 @@ pub fun cs_main(p: &i32) {
 	);
 }
 
+#[test]
+fn spirv_a_missing_argument_is_not_an_address_space_error() {
+	let env = ShaderTestEnv::new("missing_argument");
+	env.compile_err(
+		r#"
+use core::gpu::*;
+
+fun shade(a: &[Texture2D], s: &[Sampler]) -> vec4 {
+	a[0].sample(s[0], vec2::splat(0.5))
+}
+
+![fragment]
+pub fun paint(![group = 0, binding = 0] a: &[Texture2D]) -> ![loc = 0] vec4 {
+	shade(a)
+}
+"#,
+		"E000f",
+	);
+}
+
 
 #[test]
 fn spirv_gpu_vectors_and_matrices() {

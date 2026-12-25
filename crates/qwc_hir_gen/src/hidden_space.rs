@@ -308,6 +308,12 @@ impl HiddenSpace {
 				.collect()
 		};
 
+		// The check of the arguments reports a wrong number of them.
+		let expected = params.len() + usize::from(self_kind.is_some());
+		if user_args.len() + usize::from(this.is_some()) != expected {
+			return Success(callee);
+		}
+
 		let mut pairs = vec![];
 		let mut rest = user_args;
 		if let Some(self_kind) = self_kind {
