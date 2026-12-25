@@ -52,8 +52,6 @@ pub struct ModuleLoader<'a, S: SourceFiles> {
 	pub far: &'a mut Files,
 	pub cfg: &'a ast::CfgCtx,
 	pub src: &'a S,
-	/// Where modules are looked for that are not beside their file.
-	pub module_dirs: &'a [PathBuf],
 	active: Vec<PathBuf>,
 }
 
@@ -71,7 +69,6 @@ impl<'a, S: SourceFiles> ModuleLoader<'a, S> {
 			far,
 			cfg,
 			src,
-			module_dirs: &[],
 			active: vec![],
 		}
 	}
@@ -211,28 +208,21 @@ impl<'a, S: SourceFiles> ModuleLoader<'a, S> {
 			dir.join(word).join("mod.qw"),
 		];
 
-		let elsewhere = self.module_dirs.iter().flat_map(|dir| {
-			[
-				dir.join(format!("{word}.qw")),
-				dir.join(word).join("mod.qw"),
-			]
-		});
-		let mut found = paths.iter().cloned().chain(elsewhere);
-		let Some(path) = found.find(|p| self.src.is_file(p)) else {
+		let Some(path) = paths.iter().find(|p| self.src.is_file(p)) else {
 			let [path1, path2] = paths.map(|p| p.to_string_lossy().into_owned());
 			return Err(Message::error(
 				COULD_NOT_FIND_MODULE_FILE,
 				Label::new(name, NOT_FOUND_IN_OR2.args(&[&path1, &path2])),
 			));
 		};
-		if self.active.contains(&Self::identity(&path)) {
+		if self.active.contains(&Self::identity(path)) {
 			return Err(Message::error(
 				MODULE_X_LOADS_ITSELF.args(&[word]),
 				Label::new_pos(name),
 			));
 		}
 
-		Ok(path)
+		Ok(path.clone())
 	}
 
 	fn identity(path: &Path) -> PathBuf {

@@ -281,10 +281,10 @@ Built-in types such as `i32` have no declaration, so they have no references. Re
 
 A program that compiles single files with a library of its own, such as a game engine, starts `qw-lsp` with
 `initializationOptions`. They hold for files that belong to no project: `deps` names the folders of the crates (`"default"`
-for `std` and `sys`), and `modules` lists folders with modules that a file may name in a `mod`. Files that use `core::gpu` get the modules only.
+for `std` and `sys`), and `gpu_deps` those for files that use `core::gpu`.
 
 ```json
-{ "deps": { "engine": "/path/to/engine", "std": "default" }, "modules": ["/path/to/modules"] }
+{ "deps": { "engine": "/path/to/engine", "std": "default" }, "gpu_deps": { "engine": "/path/to/shader_library" } }
 ```
 
 The VS Code extension is in `lsp/`; the setting `qw.lsp.serverPath` gives the path of `qw-lsp`.

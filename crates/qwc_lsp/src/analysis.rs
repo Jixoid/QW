@@ -299,14 +299,21 @@ impl SourceFiles for OpenFiles<'_> {
 pub(crate) struct LoneFiles {
 	/// Folders of crates by their names.
 	deps: FxHashMap<String, qwc_config::Deps>,
-	/// Folders with modules that the files may name in a `mod`.
-	module_dirs: Vec<PathBuf>,
+	/// The same for files that are compiled for a GPU.
+	gpu_deps: FxHashMap<String, qwc_config::Deps>,
 }
 
 impl LoneFiles {
-	/// Reads `{"deps": {"name": "/folder", "std": "default"}, "modules": ["/folder"]}`.
+	/// Reads `{"deps": {"name": "/folder", "std": "default"}, "gpu_deps": {"name": "/folder"}}`.
 	pub(crate) fn read(options: &serde_json::Value) -> Self {
-		let deps = options["deps"].as_object().into_iter().flatten();
+		Self {
+			deps: Self::read_deps(&options["deps"]),
+			gpu_deps: Self::read_deps(&options["gpu_deps"]),
+		}
+	}
+
+	fn read_deps(deps: &serde_json::Value) -> FxHashMap<String, qwc_config::Deps> {
+		let deps = deps.as_object().into_iter().flatten();
 		let deps = deps.filter_map(|(name, from)| {
 			let from = match from.as_str()? {
 				"default" => qwc_config::RepoFrom::Default,
@@ -314,11 +321,7 @@ impl LoneFiles {
 			};
 			Some((name.clone(), qwc_config::Deps { feat: None, from }))
 		});
-		let dirs = options["modules"].as_array().into_iter().flatten();
-		Self {
-			deps: deps.collect(),
-			module_dirs: dirs.filter_map(|dir| dir.as_str()).map(PathBuf::from).collect(),
-		}
+		deps.collect()
 	}
 }
 
@@ -427,10 +430,9 @@ impl Analysis {
 			loaded: Vec::new(),
 			active: Vec::new(),
 		};
-		let direct = if project.is_lone && core.is_gpu() {
-			vec![]
-		} else if project.is_lone {
-			loader.load_deps(&project.dir, &lone.deps)
+		let direct = if project.is_lone {
+			let deps = if core.is_gpu() { &lone.gpu_deps } else { &lone.deps };
+			loader.load_deps(&project.dir, deps)
 		} else {
 			loader.load_deps_of(&project.dir)
 		};
@@ -455,9 +457,6 @@ impl Analysis {
 			&main_cfg,
 			&sources,
 		);
-		if project.is_lone {
-			main_loader.module_dirs = &lone.module_dirs;
-		}
 		let (main_root_item, main_ssum) = main_loader.load(&project.entry, main_root_path);
 
 		// A broken dependency is reported in its own files; it does not hold the crate back.

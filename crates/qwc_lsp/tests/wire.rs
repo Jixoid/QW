@@ -166,11 +166,11 @@ fn a_library_open_with_its_user() {
 fn a_file_without_a_project_is_compiled_with_what_the_editor_names() {
 	let files = [
 		("libs/engine/src/lib.qw", "pub fun jump() -> i32 { ret 1; }\n"),
-		("modules/shade/mod.qw", "pub fun light() -> i32 { ret 2; }\n"),
-		("a.qw", "mod shade;\nuse engine::*;\npub fun f() -> i32 { ret jump() + shade::light(); }\n"),
-		("b.qw", "mod shade;\nuse core::gpu::*;\n![fragment]\npub fun paint(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { ret vec4::new(uv.x, uv.y, shade::light() as f32, 1.0); }\n"),
+		("libs/shade/src/lib.qw", "use core::gpu::*;\npub fun light(uv: vec2) -> f32 { ret uv.x; }\n"),
+		("a.qw", "use engine::*;\npub fun f() -> i32 { ret jump(); }\n"),
+		("b.qw", "use core::gpu::*;\nuse engine::light;\n![fragment]\npub fun paint(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { ret vec4::new(uv.x, uv.y, light(uv), 1.0); }\n"),
 	];
-	let options = |dir: &std::path::Path| json!({ "deps": { "engine": dir.join("libs/engine") }, "modules": [dir.join("modules")] });
+	let options = |dir: &std::path::Path| json!({ "deps": { "engine": dir.join("libs/engine") }, "gpu_deps": { "engine": dir.join("libs/shade") } });
 	for (name, options, is_known) in [("lone", &options as &dyn Fn(&std::path::Path) -> Value, true), ("bare", &|_| Value::Null, false)] {
 		let mut editor = Editor::start_with(name, &files, options);
 		for (file, text) in &files[2..] {
