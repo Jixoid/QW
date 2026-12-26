@@ -1,7 +1,7 @@
 # Maintainer: Kadir Aydın <jixoid@gmail.com>
 
 pkgname=qw-bin
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc='Minimalist, modern systems programming language and modular compiler toolchain'
 arch=('x86_64')
