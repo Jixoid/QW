@@ -97,7 +97,9 @@ The QW compiler follows four principles:
 
 - **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Every target takes this one road (`body.rs`). A local that is set once and that nothing points to is an SSA value; the others are stack slots. Functions are lowered as they are used, from `mir::Krate::roots` on. For hardware, which has no branches, both ways of an `if` are worked out and `Select` picks the values.
 - **Layouts of shared memory:** A LIR pointer into memory that the host sees says how its target is laid out (`StructRule`), by one name for equal layouts (`ExplicitLayout::canonical`). A function is lowered once for each set of layouts its arguments have (`Instance` in `lgen.rs`); the SPIR-V and HLSL backends read the layout from the type.
-- **Checks:** Debug builds check the IR after each pass (`qwc_mir/src/verify.rs`, `qwc_lir/src/verify.rs`).
+- **Optimizer (`qwc_opt`):** Works on the LIR of the whole crate before the backend gets it. At every level it takes out the functions and variables that nothing uses, and for SPIR-V puts functions that take the address of a buffer in place of their calls, which its addressing needs. With `-O1` and up shaders get the rest: `inline` (small functions, and those called once), `vars` (variables become values, structs their parts), `fold` (what is known), `flow` (branches), `same` (one instruction for equal ones, and memory read once) and `dead`. They are repeated until nothing changes. Flow stays structured, and no result of a float changes. Processors have LLVM's passes instead. `--dump opt` shows the outcome; `qw compile --skip-pass NAME` leaves one pass out, to find the one at fault.
+- **Checks:** Debug builds check the IR after each pass (`qwc_mir/src/verify.rs`, `qwc_lir/src/verify.rs`), LIR also after each pass of the optimizer.
+- **Variants:** What the cases carry shares its memory after the tag. A shader cannot read part of a value as another type, so there each type has a field of its own (`make_tagged_struct` in `niche.rs`).
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
 - **Verifier (`qwc_lir/src/verify.rs`):** Compilers built with debug assertions, as the tests use, check that every value has the type its instruction expects and is set before it is used. On shader targets two structs match only if they are the same type; they have their number in `--dump lir`.
 - **Method Tables:** Makes the table of a type and trait where a cast to `&dyn Trait` needs it (see [`abi-vmt.md`](abi-vmt.md)).
@@ -105,7 +107,7 @@ The QW compiler follows four principles:
 
 ### Pass 5: Code Generation & Linking
 
-- **LLVM Backend (`qwc_cgen_llvm`):** Lowers LIR into LLVM IR via `inkwell`, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump target`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` starts the program.
+- **LLVM Backend (`qwc_cgen_llvm`):** Lowers LIR into LLVM IR via `inkwell`, runs LLVM's passes at `-O1` and up, writes native object files (`build/<variant>/out.o`, and optionally textual `out.ll` with `--dump target`), and links them with `ld.lld` against the per-target runtime start objects in `libs/rtl/<triple>/`. `qw run` starts the program.
 - **SPIR-V Backend (`qwc_cgen_spirv`):** Emits SPIR-V shader modules (`out.spv`) for Vulkan targets (`spirv*-unknown-vulkan`).
 - **HLSL Backend (`qwc_cgen_hlsl`):** Emits HLSL Shader Model 6.6 source (`out.hlsl`) for DirectX targets (`hlsl-unknown-directx`); for `dxil-unknown-directx`, DXC compiles each entry point to `out.<name>.dxil`.
 - **CIRCT Backend (`qwc_cgen_circt`):** Emits MLIR/CIRCT output (`out.mlir`) for hardware targets (`circt`). It has no function calls, so each function has to stand alone.
@@ -146,6 +148,7 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_lir`** | `crates/qwc_lir` | Low-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |
 | **`qwc_mir`** | `crates/qwc_mir` | Mid-level Intermediate Representation: function bodies as basic blocks over places. |
 | **`qwc_mir_gen`** | `crates/qwc_mir_gen` | HIR-to-MIR lowering, with the types, symbols and constants the later passes need. |
+| **`qwc_opt`** | `crates/qwc_opt` | Optimizer of LIR. |
 | **`qwc_ops`** | `crates/qwc_ops` | The operations and names that MIR and LIR share. |
 | **`qwc_lir_gen`** | `crates/qwc_lir_gen` | MIR-to-LIR lowering pass, method tables, layout and niches, and control-flow graph builder. |
 | **`qwc_parse`** | `crates/qwc_parse` | Recursive descent and Pratt parser constructing AST nodes from tokens. |

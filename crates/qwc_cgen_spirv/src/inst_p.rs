@@ -148,6 +148,17 @@ impl InstLow {
 		}
 
 		let res: Option<Res> = match it.kind {
+			Expr::Phi { kind, .. } => {
+				let ty = ty_low.low(b, cre, kind)?;
+				let word = b.phi(ty, None, []).map_err(err)?;
+				fctx.phis.push((word, it.kind));
+				Some(Res {
+					word,
+					ty,
+					ptr: ptr_info_of_type(cre, kind)?,
+				})
+			}
+
 			// Emitted up front by `low_alloca`.
 			Expr::StackAlloca { .. } => None,
 
@@ -376,24 +387,6 @@ impl InstLow {
 				let TypeKind::Fun { args: arg_tys, ret } = cre.get(cre.get(sym_id).ety).kind else {
 					return Err("SPIR-V: call to a non-function symbol".to_string());
 				};
-				if m.inline.contains(&sym_id) {
-					let args: Vec<_> = cre
-						.extra_get(args)
-						.map(|id| *cre.get(id))
-						.zip(cre.extra_get(arg_tys))
-						.collect();
-					let res = crate::inline_p::InlineLow::call(b, cre, ty_low, m, fctx, sym_id, &args)?;
-					return Self::bind(
-						fctx,
-						it.dest,
-						res.map(|r| Res {
-							word: r.word,
-							ty: r.ty,
-							ptr: r.ptr,
-						}),
-					);
-				}
-
 				let callee_id = val!(callee, None);
 				let arg_tys: Vec<_> = cre.extra_get(arg_tys).collect();
 				let mut arg_words = Vec::new();
@@ -532,7 +525,11 @@ impl InstLow {
 				let sel = b
 					.select(res_ty, None, cond_w, then_w, else_w)
 					.map_err(err)?;
-				Res::val(sel, res_ty)
+				Some(Res {
+					word: sel,
+					ty: res_ty,
+					ptr: ptr_info_of_type(cre, kind)?,
+				})
 			}
 
 			Expr::IntArithmetic {
@@ -825,7 +822,11 @@ impl InstLow {
 				let res = b
 					.vector_shuffle(res_ty, None, lhs_w, rhs_w, mask)
 					.map_err(err)?;
-				Res::val(res, res_ty)
+				Some(Res {
+					word: res,
+					ty: res_ty,
+					ptr: ptr_info_of_type(cre, kind)?,
+				})
 			}
 
 			Expr::Math { op, kind, args } => {
@@ -835,7 +836,11 @@ impl InstLow {
 					ws.push(val!(*cre.get(id), Some(kind)));
 				}
 				let res = Self::math(b, m, res_ty, op, &ws)?;
-				Res::val(res, res_ty)
+				Some(Res {
+					word: res,
+					ty: res_ty,
+					ptr: ptr_info_of_type(cre, kind)?,
+				})
 			}
 
 			Expr::FloatToIntCast { kind, val, signed } => {
@@ -1330,7 +1335,6 @@ impl InstLow {
 		fctx: &FunCtx,
 		block_map: &FxHashMap<lir::BlokId, Word>,
 		blk: &lir::Block,
-		merge: bool,
 	) -> Result<(), String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let label = |bb: &lir::BlokId| {
@@ -1340,7 +1344,7 @@ impl InstLow {
 				.ok_or_else(|| format!("SPIR-V: undefined block {:?}", bb))
 		};
 
-		match blk.merge.filter(|_| merge) {
+		match blk.merge {
 			Some(lir::Merge::Selection { merge_bb }) => {
 				b.selection_merge(label(&merge_bb)?, SelectionControl::NONE)
 					.map_err(err)?;

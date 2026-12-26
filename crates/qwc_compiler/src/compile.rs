@@ -57,6 +57,8 @@ pub struct CompileInfo<'a> {
 	pub outdir: PathBuf,
 	pub outfile: Option<PathBuf>,
 	pub opt_level: OptLevel,
+	/// Passes of `qwc_opt` that are left out.
+	pub skip_passes: Vec<String>,
 	pub variant: BuildVariant,
 	pub dialect: DialectOption,
 	pub start_routine: BuildStartRoutine,
@@ -244,12 +246,28 @@ pub fn build_lir_krate(
 	Ok((lir_cre, time))
 }
 
-/// Stops a compiler built with debug assertions, as the tests use, at LIR that is not well formed.
-fn check_lir(cre: &lir::Krate, dialect: DialectOption) {
-	if cfg!(debug_assertions) {
-		let faults = lir::verify(cre, dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES));
+/// Takes the LIR of a whole crate to what the backend gets.
+fn optimize(cre: &mut lir::Krate, info: &CompileInfo) -> Duration {
+	let typed = info.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
+	// The tests use a compiler built with debug assertions.
+	let verify = cfg!(debug_assertions);
+	let check = |cre: &lir::Krate| {
+		let faults = if verify { lir::verify(cre, typed) } else { vec![] };
 		assert!(faults.is_empty(), "faults in LIR:\n{}", faults.join("\n"));
-	}
+	};
+	check(cre);
+	let now = Instant::now();
+	let options = qwc_opt::Options {
+		optimize: !matches!(info.opt_level, OptLevel::O0),
+		typed,
+		logical: info.triple.0.is_spirv(),
+		verify,
+		skip: info.skip_passes.clone(),
+	};
+	qwc_opt::run(cre, &options);
+	let time = now.elapsed();
+	check(cre);
+	time
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -851,7 +869,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 4 (lgen)".red().bold())
 	}
-	let (lir_cre, time_pass4_lgen) = build_lir_krate(&mir_cre, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
+	let (mut lir_cre, time_pass4_lgen) = build_lir_krate(&mir_cre, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
 	if info.dump.contains(&DumpStage::Lir) {
 		eprint!(
 			"{}",
@@ -862,7 +880,16 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		)
 	}
 
-	check_lir(&lir_cre, info.dialect);
+	let time_pass4_opt = optimize(&mut lir_cre, &info);
+	if info.dump.contains(&DumpStage::Opt) {
+		eprint!(
+			"{}",
+			lir::Dump {
+				cre: &lir_cre,
+				sin: &sin
+			}
+		)
+	}
 
 	// Choose Backend
 	let backend: Box<dyn IBackend> = match info.triple.0 {
@@ -904,9 +931,9 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		fs::create_dir_all(&core_dir)?;
 		let (core_mir, _) =
 			build_mir_krate(deps.get(core_cid), &deps, &sin, &far, info.dialect, &rep)?;
-		let (core_lir, _) =
+		let (mut core_lir, _) =
 			build_lir_krate(&core_mir, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
-		check_lir(&core_lir, info.dialect);
+		optimize(&mut core_lir, &info);
 		build_cgen(
 			&info,
 			backend.code_gen().as_ref(),
@@ -964,7 +991,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		let pass1 = time_pass1_parse + time_pass1_scope;
 		let pass2 = time_pass2_hgen + time_pass2_export;
 		let pass3 = time_pass3_mgen;
-		let pass4 = time_pass4_lgen;
+		let pass4 = time_pass4_lgen + time_pass4_opt;
 		let pass5 = time_pass5_cgen;
 
 		eprintln!(
@@ -1024,6 +1051,12 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 					"lgen".cyan(),
 					":".bright_black(),
 					time_pass4_lgen
+				);
+				eprintln!(
+					"    {}{} {:?}",
+					"opt".cyan(),
+					":".bright_black(),
+					time_pass4_opt
 				);
 			}
 

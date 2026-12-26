@@ -17,7 +17,7 @@ use rspirv::binary::{Assemble, Disassemble};
 use rspirv::dr::{self, Builder};
 use rspirv::spirv::{AddressingModel, Capability, MemoryModel, Op, StorageClass};
 
-use crate::{entry_p::EntryLow, inline_p::InlineLow, symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
+use crate::{entry_p::EntryLow, symb_p::SymbLow, type_p::TypeLow, value_p::ModCtx};
 
 
 pub struct GenSpirV;
@@ -66,7 +66,6 @@ impl ICodeGen for GenSpirV {
 
 		// Pass 1: ids for every symbol, so functions can refer to each other in any order
 		SymbLow::declare_symbols(&mut b, mir, &mut m)?;
-		InlineLow::find(mir, &mut m)?;
 		m.nonuniform = lir::NonUniform::find(mir);
 
 		// Pass 2: module-level variables, then function bodies

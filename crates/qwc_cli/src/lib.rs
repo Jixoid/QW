@@ -452,5 +452,6 @@ enum DumpStage {
 	Export,
 	Mir,
 	Lir,
+	Opt,
 	Target,
 }

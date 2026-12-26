@@ -9,12 +9,11 @@
 
 
 use qwc_lir::{self as lir, SymbolKind, TypeKind, Value};
-use rspirv::dr::Builder;
-use rspirv::spirv::{FunctionControl, StorageClass};
+use rspirv::dr::{Builder, Operand};
+use rspirv::spirv::{FunctionControl, Op, StorageClass, Word};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
-	inline_p::InlineLow,
 	inst_p::{InstLow, ptr_info_of_type},
 	type_p::TypeLow,
 	value_p::{FunCtx, ModCtx, PtrInfo, ValueLow},
@@ -42,7 +41,7 @@ impl SymbLow {
 					m.symbols.insert(sym_id, b.id());
 				}
 
-				SymbolKind::Vmt { .. } => {}
+				SymbolKind::Vmt { .. } | SymbolKind::Dropped => {}
 			}
 		}
 
@@ -105,9 +104,6 @@ impl SymbLow {
 			let SymbolKind::Function { entry, blocks } = sym.kind else {
 				continue;
 			};
-			if m.inline.contains(&sym_id) {
-				continue;
-			}
 			let name = cre.sym_str(sym.name);
 
 			if matches!(sym.stat, lir::SymbolStat::Import) {
@@ -211,7 +207,6 @@ impl SymbLow {
 						InstLow::low_alloca(b, cre, ty_low, &mut fctx, inst_id)?;
 					}
 				}
-				InlineLow::prepare(b, cre, ty_low, m, &mut fctx, &reachable)?;
 				if is_entry {
 					let io = &m.entries[&sym_id];
 					for (idx, arg_id) in cre.extra_get(args).enumerate() {
@@ -225,22 +220,14 @@ impl SymbLow {
 				}
 			}
 
-			if i == 0 {
-				// The prologue stays in the first block; a loop starts after it
-				if InlineLow::splits(cre, m, blk) {
-					let header = b.id();
-					b.branch(header).map_err(err)?;
-					InlineLow::begin(b, cre, m, &block_map, header, blk)?;
-				}
-			} else {
-				InlineLow::begin(b, cre, m, &block_map, block_map[&blk_id], blk)?;
+			if i > 0 {
+				b.begin_block(Some(block_map[&blk_id])).map_err(err)?;
 			}
 			for inst_id in cre.extra_get(blk.insts) {
 				InstLow::low_inst(b, cre, ty_low, m, &mut fctx, inst_id)?;
 			}
 
-			let merge = !InlineLow::splits(cre, m, blk);
-			InstLow::low_term(b, cre, ty_low, m, &fctx, &block_map, blk, merge)?;
+			InstLow::low_term(b, cre, ty_low, m, &fctx, &block_map, blk)?;
 		}
 
 		for blk_id in unreachable {
@@ -248,7 +235,40 @@ impl SymbLow {
 			b.unreachable().map_err(err)?;
 		}
 
+		Self::fill_phis(b, cre, ty_low, m, &mut fctx, &block_map)?;
 		b.end_function().map_err(err)?;
+		Ok(())
+	}
+
+	fn fill_phis(
+		b: &mut Builder,
+		cre: &lir::Krate,
+		ty_low: &mut TypeLow,
+		m: &ModCtx,
+		fctx: &mut FunCtx,
+		block_map: &FxHashMap<lir::BlokId, Word>,
+	) -> Result<(), String> {
+		let mut filled = FxHashMap::default();
+		for (word, expr) in std::mem::take(&mut fctx.phis) {
+			let lir::Expr::Phi { kind, from, args } = expr else {
+				unreachable!()
+			};
+			let mut operands = vec![];
+			for (from, arg) in cre.extra_get(from).zip(cre.extra_get(args)) {
+				let arg = ValueLow::low(b, cre, ty_low, m, fctx, cre.get(arg), Some(kind))?;
+				operands.push(Operand::IdRef(arg));
+				operands.push(Operand::IdRef(block_map[&from]));
+			}
+			filled.insert(word, operands);
+		}
+		let at = b.selected_function().unwrap();
+		for inst in (b.module_mut().functions[at].blocks.iter_mut()).flat_map(|blk| &mut blk.instructions) {
+			if inst.class.opcode == Op::Phi
+				&& let Some(operands) = inst.result_id.and_then(|id| filled.remove(&id))
+			{
+				inst.operands = operands;
+			}
+		}
 		Ok(())
 	}
 }

@@ -10,6 +10,7 @@
 
 mod blocks;
 pub mod dump;
+mod doms;
 mod exprs;
 pub mod id;
 mod krate;
@@ -19,6 +20,7 @@ mod symbol;
 mod types;
 mod verify;
 
+pub use doms::Doms;
 pub use krate::{Krate, PushApi, GetApi};
 pub use layout::*;
 pub use qwc_ops::*;
@@ -29,4 +31,4 @@ pub use id::{
 	InstRng, BlokRng, ValueRng,
 };
 pub use dump::Dump;
-pub use verify::verify;
+pub use verify::{verify, verify_symbol};

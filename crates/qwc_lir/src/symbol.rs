@@ -31,6 +31,8 @@ pub enum SymbolKind {
 		align: u64,
 		table: SymbRng,
 	},
+	/// Was not used, and is not emitted.
+	Dropped,
 }
 
 

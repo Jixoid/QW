@@ -26,8 +26,13 @@ const VULKAN_TRIPLE: &str = "spirv64-unknown-vulkan";
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 
+/// A shader gives the same with and without optimization.
+fn at_every_level(test: fn(&str)) {
+	["-O0", "-O2"].into_iter().for_each(test);
+}
+
 /// Compiles `src` to SPIR-V and returns its words.
-fn compile(name: &str, src: &str) -> Vec<u32> {
+fn compile(name: &str, level: &str, src: &str) -> Vec<u32> {
 	let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
 	let dir = std::env::temp_dir().join(format!("qw_shader_run_{name}_{}_{id}", std::process::id()));
 	let _ = fs::remove_dir_all(&dir);
@@ -36,7 +41,7 @@ fn compile(name: &str, src: &str) -> Vec<u32> {
 	fs::write(&main, src).unwrap();
 	let spv: PathBuf = dir.join("main.spv");
 	let out = Command::new(env!("CARGO_BIN_EXE_qw"))
-		.args(["compile", "--path"])
+		.args(["compile", level, "--path"])
 		.arg(&main)
 		.arg("--outdir")
 		.arg(dir.join("out"))
@@ -442,11 +447,16 @@ impl Push {
 
 #[test]
 fn run_luminance_average() {
+	at_every_level(luminance_average);
+}
+
+fn luminance_average(level: &str) {
 	let Some(mut gpu) = gpu("run_luminance_average") else {
 		return;
 	};
 	let spirv = compile(
 		"luminance_avg",
+		level,
 		include_str!("../../../tests/shaders/luminance_avg.qw"),
 	);
 
@@ -499,11 +509,16 @@ fn run_luminance_average() {
 
 #[test]
 fn run_compute_extras() {
+	at_every_level(compute_extras);
+}
+
+fn compute_extras(level: &str) {
 	let Some(mut gpu) = gpu("run_compute_extras") else {
 		return;
 	};
 	let spirv = compile(
 		"compute_extras",
+		level,
 		r#"
 use core::gpu::*;
 
@@ -559,11 +574,16 @@ pub fun main(
 
 #[test]
 fn run_nested_variants() {
+	at_every_level(nested_variants);
+}
+
+fn nested_variants(level: &str) {
 	let Some(mut gpu) = gpu("run_nested_variants") else {
 		return;
 	};
 	let spirv = compile(
 		"nested_variants",
+		level,
 		r#"
 use core::gpu::*;
 use core::option::*;
@@ -587,11 +607,16 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 /// Conditions that can fail in several places leave a loop, which a shader has to have in order.
 #[test]
 fn run_let_conditions() {
+	at_every_level(let_conditions);
+}
+
+fn let_conditions(level: &str) {
 	let Some(mut gpu) = gpu("run_let_conditions") else {
 		return;
 	};
 	let spirv = compile(
 		"let_conditions",
+		level,
 		r#"
 use core::gpu::*;
 struct Ray { at: f32; hit: ?u32; }
@@ -658,11 +683,16 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 
 #[test]
 fn run_float_methods() {
+	at_every_level(float_methods);
+}
+
+fn float_methods(level: &str) {
 	let Some(mut gpu) = gpu("run_float_methods") else {
 		return;
 	};
 	let spirv = compile(
 		"float_methods",
+		level,
 		r#"
 use core::gpu::*;
 ![compute(1)]
@@ -717,11 +747,16 @@ pub fun main(![builtin: global_invocation_id] gid: uvec3, ![group = 0, binding =
 
 #[test]
 fn run_matrix_through_a_buffer_pointer() {
+	at_every_level(matrix_through_a_buffer_pointer);
+}
+
+fn matrix_through_a_buffer_pointer(level: &str) {
 	let Some(mut gpu) = gpu("run_matrix_through_a_buffer_pointer") else {
 		return;
 	};
 	let spirv = compile(
 		"matrix_pointer",
+		level,
 		r#"
 use core::gpu::*;
 
@@ -759,11 +794,16 @@ pub fun main(![push_constant] pc: Push) {
 /// A method is made for each layout of the memory `self` is in, and what it returns has it too.
 #[test]
 fn run_one_type_in_two_layouts() {
+	at_every_level(one_type_in_two_layouts);
+}
+
+fn one_type_in_two_layouts(level: &str) {
 	let Some(mut gpu) = gpu("run_one_type_in_two_layouts") else {
 		return;
 	};
 	let spirv = compile(
 		"two_layouts",
+		level,
 		r#"
 use core::gpu::*;
 
@@ -833,11 +873,16 @@ pub fun main(![push_constant] pc: Push) {
 
 #[test]
 fn run_columns_of_a_row_major_matrix() {
+	at_every_level(columns_of_a_row_major_matrix);
+}
+
+fn columns_of_a_row_major_matrix(level: &str) {
 	let Some(mut gpu) = gpu("run_columns_of_a_row_major_matrix") else {
 		return;
 	};
 	let spirv = compile(
 		"row_major",
+		level,
 		r#"
 use core::gpu::*;
 
@@ -871,4 +916,133 @@ pub fun main(![push_constant] pc: Push) {
 		gpu.buffers[rows].read::<f32>(0, 9),
 		[0.0, 1.0, 60.0, 50.0, 4.0, 61.0, 6.0, 7.0, 62.0]
 	);
+}
+
+#[test]
+fn run_ways_through_a_shader() {
+	at_every_level(ways_through_a_shader);
+}
+
+/// Loops that are left from the inside, early returns, enums, parts of variables and calls: `walk` here
+/// has to give what the shader does.
+fn ways_through_a_shader(level: &str) {
+	let Some(mut gpu) = gpu("ways_through_a_shader") else {
+		return;
+	};
+	let spirv = compile(
+		"ways_through_a_shader",
+		level,
+		r#"
+use core::gpu::*;
+
+variant Step { Stop, Go(u32), Turn(u32, bool) }
+
+struct Walker { pub at: uvec3; pub seen: [u32; 4]; }
+
+impl Walker {
+	fun go(&uniq self, n: u32) { self.at.x = self.at.x + n; self.seen[1] = self.seen[1] + 1; }
+	fun turn(&uniq self, by: u32) -> u32 {
+		if by > 6 { ret 0; }
+		let old = self.at;
+		self.at.x = old.y + by;
+		self.at.y = old.x;
+		self.seen[2] = self.seen[2] + old.y;
+		self.at.x
+	}
+}
+
+fun next(n: u32) -> Step {
+	if n % 7 == 3 { ret Step::Stop; }
+	if n % 3 == 0 { ret Step::Turn(n % 5, n % 2 == 0); }
+	Step::Go(n % 4)
+}
+
+fun first_over(data: &:3 [u32], limit: u32) -> u32 {
+	var i = 0;
+	while i < data.len() {
+		var j = 0;
+		while j < 3 {
+			if data[i] * (j + 1) > limit { ret i as u32 * 10 + j; }
+			if data[i] == 5 { break; }
+			j += 1;
+		}
+		i += 1;
+	}
+	99
+}
+
+![compute(1)]
+pub fun walk(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] data: &[u32],
+	![group = 0, binding = 1] out: &uniq [u32],
+) {
+	var w = Walker { at: uvec3::new(gid.x, 1, 2), seen: [0; 4] };
+	var n = data[gid.x as usize];
+	for round in 0..20 {
+		if round == 4 { continue; }
+		match next(n + round) {
+			Stop => { if w.at.x > 9 { break; } n += 2; },
+			Go(by) => { w.go(by); },
+			Turn(by, twice) => {
+				let to = w.turn(by);
+				if twice { w.go(to % 3); }
+			},
+		}
+		w.at.z = w.at.z ^ (w.at.x * 3 + round);
+	}
+	w.seen[3] = first_over(data, w.at.x);
+	let i = gid.x as usize * 4;
+	out[i] = w.at.x;
+	out[i + 1] = w.at.y * 100 + w.at.z;
+	out[i + 2] = w.seen[0] + w.seen[1] * 10 + w.seen[2] * 1000;
+	out[i + 3] = w.seen[3];
+}
+"#,
+	);
+
+	let data: Vec<u32> = (0..16).map(|i| (i * 7 + 3) % 11).collect();
+	let input = gpu.buffer(64);
+	let output = gpu.buffer(256);
+	gpu.buffers[input].write(0, &data);
+	gpu.dispatch(&spirv, c"walk", &[], &[input, output], [16, 1, 1]);
+
+	let mut want = vec![];
+	for x in 0..16u32 {
+		let (mut at, mut seen) = ([x, 1, 2], [0u32; 4]);
+		let mut n = data[x as usize];
+		for round in (0..20).filter(|&round| round != 4) {
+			let it = n + round;
+			if it % 7 == 3 {
+				if at[0] > 9 {
+					break;
+				}
+				n += 2;
+			} else if it.is_multiple_of(3) {
+				let by = it % 5;
+				(at[0], at[1]) = (at[1] + by, at[0]);
+				seen[2] += at[0] - by;
+				if it.is_multiple_of(2) {
+					at[0] += at[0] % 3;
+					seen[1] += 1;
+				}
+			} else {
+				at[0] += it % 4;
+				seen[1] += 1;
+			}
+			at[2] ^= at[0] * 3 + round;
+		}
+		let first = |limit: u32| {
+			for (i, &val) in (0..).zip(&data) {
+				for j in 0..if val == 5 { 1 } else { 3 } {
+					if val * (j + 1) > limit {
+						return i * 10 + j;
+					}
+				}
+			}
+			99
+		};
+		want.extend([at[0], at[1] * 100 + at[2], seen[1] * 10 + seen[2] * 1000, first(at[0])]);
+	}
+	assert_eq!(gpu.buffers[output].read::<u32>(0, 64), want, "at {level}");
 }

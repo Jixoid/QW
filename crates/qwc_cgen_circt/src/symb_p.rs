@@ -36,6 +36,8 @@ impl SymbLow {
 				// Module global variable if needed, or skip
 			}
 
+			lir::SymbolKind::Dropped => {}
+
 			lir::SymbolKind::Vmt { .. } => {
 				return Err("VMT / dynamic dispatch is not supported in CIRCT".to_string());
 			}

@@ -11,7 +11,7 @@
 use rustc_hash::FxHashMap;
 
 use crate::{
-	AtomicOp, Block, BlokId, Const, ExplicitLayout, Expr, IntArithmeticFlg, Inst, Krate, Merge,
+	AtomicOp, Block, BlokId, Const, Doms, ExplicitLayout, Expr, IntArithmeticFlg, Inst, Krate, Merge,
 	StructRule, SymbId, SymbolKind, Terminator, TypeId, TypeKind, TypeRng, Value,
 };
 
@@ -41,33 +41,38 @@ enum Ty {
 ///
 /// `typed` says that an address may only be used as what it points to, as in SPIR-V.
 pub fn verify(cre: &Krate, typed: bool) -> Vec<String> {
-	let mut faults = vec![];
-	for (at, symb) in cre.symbols().enumerate() {
-		let SymbolKind::Function { entry, blocks } = symb.kind else {
-			continue;
-		};
-		if blocks.range().is_empty() {
-			continue;
-		}
-		let TypeKind::Fun { args, ret } = cre.get(symb.ety).kind else {
-			faults.push(format!("{}: not of a function type", cre.sym_str(symb.name)));
-			continue;
-		};
-		let mut fun = Fun {
-			cre,
-			typed,
-			params: cre.extra_get(args).collect(),
-			ret,
-			ids: cre.extra_get(blocks).collect(),
-			index: FxHashMap::default(),
-			vals: FxHashMap::default(),
-			faults: vec![],
-		};
-		fun.check(entry);
-		let name = cre.sym_str(symb.name);
-		faults.extend((fun.faults.iter()).map(|fault| format!("{name} (@{at}): {fault}")));
+	(0..cre.symbols_len() as u32)
+		.flat_map(|at| verify_symbol(cre, SymbId::new(at), typed))
+		.collect()
+}
+
+/// `verify` for one symbol.
+pub fn verify_symbol(cre: &Krate, id: SymbId, typed: bool) -> Vec<String> {
+	let symb = cre.get(id);
+	let SymbolKind::Function { entry, blocks } = symb.kind else {
+		return vec![];
+	};
+	if blocks.range().is_empty() {
+		return vec![];
 	}
-	faults
+	let name = cre.sym_str(symb.name);
+	let TypeKind::Fun { args, ret } = cre.get(symb.ety).kind else {
+		return vec![format!("{name}: not of a function type")];
+	};
+	let mut fun = Fun {
+		cre,
+		typed,
+		params: cre.extra_get(args).collect(),
+		ret,
+		ids: cre.extra_get(blocks).collect(),
+		index: FxHashMap::default(),
+		vals: FxHashMap::default(),
+		faults: vec![],
+	};
+	fun.check(entry);
+	(fun.faults.iter())
+		.map(|fault| format!("{name} (@{}): {fault}", id.idx()))
+		.collect()
 }
 
 
@@ -138,8 +143,20 @@ impl Fun<'_> {
 		}
 
 		let doms = Doms::new(&next);
+		let mut before = vec![vec![]; blocks.len()];
 		for &at in &doms.order {
+			for &to in &next[at] {
+				before[to].push(at);
+			}
+		}
+		for &at in &doms.order {
+			let mut others = false;
 			for (pos, id) in cre.extra_get(blocks[at].insts).enumerate() {
+				let is_phi = matches!(cre.get(id).kind, Expr::Phi { .. });
+				if is_phi && others {
+					self.fault(format!("#{at} has a phi after another instruction"));
+				}
+				others |= !is_phi;
 				self.inst(cre.get(id), at, pos, &doms);
 			}
 			let end = usize::MAX;
@@ -161,6 +178,7 @@ impl Fun<'_> {
 				_ => {}
 			}
 		}
+		self.phis(&before, &doms);
 	}
 
 	fn fault(&mut self, text: String) {
@@ -412,13 +430,44 @@ impl Fun<'_> {
 		Ty::Is(ret)
 	}
 
+	/// Phis read values made later in a loop, so this comes after the instructions.
+	fn phis(&mut self, before: &[Vec<usize>], doms: &Doms) {
+		for &at in &doms.order {
+			for id in self.cre.extra_get(self.cre.get(self.ids[at]).insts) {
+				let Expr::Phi { kind, from, args } = self.cre.get(id).kind else {
+					break;
+				};
+				let from: Vec<_> = (self.cre.extra_get(from))
+					.map(|id| self.index.get(&id).copied().unwrap_or(usize::MAX))
+					.collect();
+				let (mut have, mut want) = (from.clone(), before[at].clone());
+				have.sort();
+				want.sort();
+				want.dedup();
+				have.retain(|&it| it == usize::MAX || doms.above[it].is_some());
+				if have != want {
+					self.fault(format!("a phi in #{at} is from {have:?}, not {want:?}"));
+				}
+				for (from, arg) in from.into_iter().zip(self.cre.extra_get(args)) {
+					let arg = *self.cre.get(arg);
+					if doms.above.get(from).is_some_and(|it| it.is_some()) {
+						self.used(arg, from, usize::MAX, doms);
+						self.expect(arg, kind, &format!("a phi in #{at}"));
+					}
+				}
+			}
+		}
+	}
+
 	fn name(&self, id: SymbId) -> &str {
 		self.cre.sym_str(self.cre.get(id).name)
 	}
 
 	fn inst(&mut self, inst: &Inst, at: usize, pos: usize, doms: &Doms) {
 		let mut used = vec![];
-		inst.kind.for_each_value(self.cre, |val| used.push(val));
+		if !matches!(inst.kind, Expr::Phi { .. }) {
+			inst.kind.for_each_value(self.cre, |val| used.push(val));
+		}
 		for val in used {
 			self.used(val, at, pos, doms);
 		}
@@ -562,7 +611,8 @@ impl Fun<'_> {
 				}
 				Ty::Is(kind)
 			}
-			Expr::ReadBuiltin { kind, .. }
+			Expr::Phi { kind, .. }
+			| Expr::ReadBuiltin { kind, .. }
 			| Expr::Texture { kind, .. }
 			| Expr::Subgroup { kind, .. }
 			| Expr::ArrayLength { kind, .. }
@@ -579,90 +629,5 @@ impl Fun<'_> {
 		if let Some(dest) = inst.dest {
 			self.vals.insert(dest.get(), (ty, at, pos));
 		}
-	}
-}
-
-
-/// Which blocks every way to a block goes through.
-struct Doms {
-	/// The blocks that can be reached, each after the ones that dominate it.
-	order: Vec<usize>,
-	/// The closest dominator of each block; its own for the entry.
-	above: Vec<Option<usize>>,
-	rank: Vec<usize>,
-}
-
-impl Doms {
-	fn new(next: &[Vec<usize>]) -> Self {
-		let mut seen = vec![false; next.len()];
-		let mut order = vec![];
-		let mut stack = vec![(0, 0)];
-		seen[0] = true;
-		while let Some((at, step)) = stack.pop() {
-			match next[at].get(step) {
-				Some(&to) => {
-					stack.push((at, step + 1));
-					if !std::mem::replace(&mut seen[to], true) {
-						stack.push((to, 0));
-					}
-				}
-				None => order.push(at),
-			}
-		}
-		order.reverse();
-
-		let mut rank = vec![usize::MAX; next.len()];
-		for (pos, &at) in order.iter().enumerate() {
-			rank[at] = pos;
-		}
-		let mut before = vec![vec![]; next.len()];
-		for &at in &order {
-			for &to in &next[at] {
-				before[to].push(at);
-			}
-		}
-		let mut this = Self {
-			order,
-			above: vec![None; next.len()],
-			rank,
-		};
-		this.above[0] = Some(0);
-		let mut changed = true;
-		while changed {
-			changed = false;
-			for pos in 1..this.order.len() {
-				let at = this.order[pos];
-				let known = before[at].iter().filter(|&&it| this.above[it].is_some());
-				let above = known.copied().reduce(|a, b| this.meet(a, b));
-				if this.above[at] != above {
-					this.above[at] = above;
-					changed = true;
-				}
-			}
-		}
-		this
-	}
-
-	fn meet(&self, mut a: usize, mut b: usize) -> usize {
-		while a != b {
-			while self.rank[a] > self.rank[b] {
-				a = self.above[a].unwrap();
-			}
-			while self.rank[b] > self.rank[a] {
-				b = self.above[b].unwrap();
-			}
-		}
-		a
-	}
-
-	fn dominates(&self, a: usize, b: usize) -> bool {
-		if self.rank[a] == usize::MAX {
-			return false;
-		}
-		let mut at = b;
-		while self.rank[at] > self.rank[a] {
-			at = self.above[at].unwrap();
-		}
-		at == a
 	}
 }

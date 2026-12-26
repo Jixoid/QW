@@ -238,7 +238,7 @@ impl FunCtx {
 		out: &mut String,
 		indent: &str,
 	) -> Result<String, String> {
-		let var = format!("_s{}", dest.get());
+		let var = ssa_name(dest);
 		if !self.far.contains(&dest.get()) {
 			let _ = writeln!(out, "{indent}{ty_name} {var} = {expr};");
 			return Ok(var);
@@ -482,6 +482,17 @@ pub fn emit_inst(
 	};
 
 	match inst.kind {
+		// Assigned by the blocks that lead here; see `emit_phi_args`.
+		E::Phi { kind, .. } => {
+			let dest = inst.dest.unwrap();
+			let ty_name = m.types.ty_name(cre, kind)?;
+			// What goes back to the head of a loop is written before each way there.
+			if fctx.ssa.insert(dest.get(), ssa_name(dest)).is_none() {
+				let _ = writeln!(fctx.locals_decl, "\t{ty_name} {};", ssa_name(dest));
+			}
+			fctx.ssa_ty.insert(dest.get(), kind);
+		}
+
 		E::StackAlloca { kind } => {
 			let Some(dest) = inst.dest else {
 				return Ok(());
@@ -1509,6 +1520,55 @@ fn emit_byte_atomic(
 	bind_res(fctx, cast_out(&old), out)
 }
 
+fn ssa_name(ssa: lir::SSA) -> String {
+	format!("_s{}", ssa.get())
+}
+
+/// Gives the phis of the blocks after `at` the values they have when the program comes from there.
+pub fn emit_phi_args(
+	m: &mut ModCtx,
+	fctx: &mut FunCtx,
+	at: lir::BlokId,
+	out: &mut String,
+	indent: &str,
+) -> Result<(), String> {
+	let cre = m.cre;
+	let after = match cre.get(at).term {
+		lir::Terminator::Jump(to) => vec![to],
+		lir::Terminator::Branch {
+			then_bb, else_bb, ..
+		} => vec![then_bb, else_bb],
+		_ => vec![],
+	};
+	for to in after {
+		let mut moves = vec![];
+		for inst in cre.extra_get(cre.get(to).insts).map(|id| cre.get(id)) {
+			let lir::Expr::Phi { kind, from, args } = inst.kind else {
+				break;
+			};
+			let nth = cre.extra_get(from).position(|id| id == at);
+			let arg = *cre.get(cre.extra_get(args).nth(nth.unwrap()).unwrap());
+			let dest = inst.dest.unwrap();
+			if arg != Value::SSA(dest) {
+				moves.push((ssa_name(dest), kind, fctx.value_expr(m, arg)?));
+			}
+		}
+		// A phi may take the value another one of the block had before.
+		if moves.iter().any(|it| moves.iter().any(|other| other.0 == it.2)) {
+			for it in &mut moves {
+				let ty_name = m.types.ty_name(cre, it.1)?;
+				let old = fctx.fresh("phi");
+				let _ = writeln!(out, "{indent}{ty_name} {old} = {};", it.2);
+				it.2 = old;
+			}
+		}
+		for (dest, _, val) in moves {
+			let _ = writeln!(out, "{indent}{dest} = {val};");
+		}
+	}
+	Ok(())
+}
+
 /// The values of the function `sym` that a block other than their own reads. What is written where
 /// it is used, as an address is, counts as read there, and so does all it is made of.
 fn far_values(cre: &lir::Krate, sym: SymbId) -> FxHashSet<u32> {
@@ -1527,6 +1587,9 @@ fn far_values(cre: &lir::Krate, sym: SymbId) -> FxHashSet<u32> {
 		}
 	}
 
+	let index: FxHashMap<_, _> = (cre.extra_get(blocks).enumerate())
+		.map(|(at, id)| (id, at))
+		.collect();
 	let mut far = FxHashSet::default();
 	let mut work = vec![];
 	let mut read = |val: Value, at: usize, work: &mut Vec<u32>| {
@@ -1540,7 +1603,14 @@ fn far_values(cre: &lir::Krate, sym: SymbId) -> FxHashSet<u32> {
 	for (at, id) in cre.extra_get(blocks).enumerate() {
 		let block = cre.get(id);
 		for inst in cre.extra_get(block.insts) {
-			(cre.get(inst).kind).for_each_value(cre, |val| read(val, at, &mut work));
+			match cre.get(inst).kind {
+				E::Phi { from, args, .. } => {
+					for (from, arg) in cre.extra_get(from).zip(cre.extra_get(args)) {
+						read(*cre.get(arg), index[&from], &mut work);
+					}
+				}
+				other => other.for_each_value(cre, |val| read(val, at, &mut work)),
+			}
 		}
 		match block.term {
 			lir::Terminator::Branch { cond, .. } => read(cond, at, &mut work),

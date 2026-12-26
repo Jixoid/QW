@@ -10,7 +10,6 @@
 
 mod cgen;
 mod entry_p;
-mod inline_p;
 mod inst_p;
 mod symb_p;
 mod type_p;

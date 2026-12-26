@@ -105,6 +105,14 @@ impl ShaderTestEnv {
 	fn compile_and_validate(&self, src: &str) {
 		let spv = self.compile_spirv(src);
 		assert_spirv_valid(&spv);
+		self.validate_optimized(src, &[]);
+	}
+
+	fn validate_optimized(&self, src: &str, val_args: &[&str]) {
+		let (out, spv) = self.run_compile(src, &["-O2"]);
+		let text = String::from_utf8_lossy(&out.stderr);
+		assert!(out.status.success(), "SPIR-V compilation failed at -O2.\n{text}");
+		assert_spirv_valid_with(&spv, val_args);
 	}
 
 	/// Compiles `src`, validates the module and returns its disassembly (`--dump target`).
@@ -121,6 +129,7 @@ impl ShaderTestEnv {
 			String::from_utf8_lossy(&out.stderr)
 		);
 		assert_spirv_valid_with(&spv_path, val_args);
+		self.validate_optimized(src, val_args);
 		strip_ansi(&String::from_utf8_lossy(&out.stderr))
 	}
 
@@ -2036,4 +2045,45 @@ fn spirv_jumps_to_outer_loops() {
 		&["--scalar-block-layout"],
 	);
 	assert_eq!(asm.matches("OpLoopMerge").count(), 3, "{asm}");
+}
+
+#[test]
+fn spirv_optimized() {
+	let env = ShaderTestEnv::new("optimized");
+	let src = r#"
+use core::gpu::*;
+
+struct Sum { pub total: f32; pub count: u32; }
+impl Sum {
+	fun add(&uniq self, x: f32) { self.total = self.total + x; self.count = self.count + 1; }
+	fun mean(&self) -> f32 { if self.count == 0 { ret 0.0; } self.total / (self.count as f32) }
+}
+
+![compute(64)]
+pub fun cs_main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![group = 0, binding = 0] data: &uniq [f32],
+) {
+	var sum = Sum { total: 0.0, count: 0 };
+	for i in 0..8 {
+		if i == 3 { continue; }
+		sum.add(data[i]);
+	}
+	data[gid.x as usize] = sum.mean() * (2.0 - 1.0);
+}
+"#;
+	let dis = |level: &str| {
+		let (out, spv) = env.run_compile(src, &[level, "--dump", "target"]);
+		assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+		assert_spirv_valid(&spv);
+		strip_ansi(&String::from_utf8_lossy(&out.stderr))
+	};
+	let (plain, small) = (dis("-O0"), dis("-O1"));
+	let is_variable = |line: &str| line.contains("OpVariable") && line.contains(" Function");
+	assert!(plain.lines().any(is_variable) && plain.contains("OpFMul"), "{plain}");
+	assert!(!small.lines().any(is_variable), "a variable is left:\n{small}");
+	assert!(!small.contains("OpFunctionCall"), "a call is left:\n{small}");
+	assert!(!small.contains("OpFMul"), "a product with 1.0 is left:\n{small}");
+	assert!(small.contains("OpPhi"), "the sum is a value:\n{small}");
+	assert!(small.len() < plain.len() / 2, "{small}");
 }

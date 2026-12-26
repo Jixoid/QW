@@ -153,6 +153,8 @@ impl SymbLow {
 					uctx.symbols.insert(symb_id, SymbolVal::Function(fv));
 				}
 
+				SymbolKind::Dropped => {}
+
 				SymbolKind::Vmt { .. } => {
 					let ty = TypeLow::low_basic_cached(uctx, ictx, it.ety);
 					let gv = ictx.mol.add_global(ty, None, name);
@@ -206,6 +208,8 @@ impl SymbLow {
 						}
 					}
 				}
+
+				SymbolKind::Dropped => {}
 
 				SymbolKind::Vmt { size, align, table } => {
 					if it.stat != SymbolStat::Import

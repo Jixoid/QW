@@ -394,6 +394,7 @@ impl Builder<'_> {
 					DumpStage::Export => "export",
 					DumpStage::Mir => "mir",
 					DumpStage::Lir => "lir",
+					DumpStage::Opt => "opt",
 					DumpStage::Target => "target",
 				}
 				.into(),

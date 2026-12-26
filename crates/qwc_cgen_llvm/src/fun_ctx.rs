@@ -9,13 +9,15 @@
 
 
 use rustc_hash::FxHashMap;
-use inkwell::values::BasicValueEnum;
-use qwc_lir::SSA;
+use inkwell::values::{BasicValueEnum, PhiValue};
+use qwc_lir::{Expr, SSA};
 
 
 pub struct FunCtx<'ctx> {
 	pub params: Vec<BasicValueEnum<'ctx>>,
 	pub ssa_map: FxHashMap<SSA, BasicValueEnum<'ctx>>,
+	/// Phis, whose arguments are given once every block is made.
+	pub phis: Vec<(PhiValue<'ctx>, Expr)>,
 }
 
 
@@ -24,6 +26,7 @@ impl<'ctx> FunCtx<'ctx> {
 		Self {
 			params,
 			ssa_map: FxHashMap::default(),
+			phis: vec![],
 		}
 	}
 }

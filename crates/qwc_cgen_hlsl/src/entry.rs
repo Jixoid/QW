@@ -102,7 +102,7 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 					fn_syms.push(sym_id);
 				}
 			}
-			SymbolKind::Vmt { .. } => {}
+			SymbolKind::Vmt { .. } | SymbolKind::Dropped => {}
 		}
 	}
 

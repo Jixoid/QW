@@ -31,6 +31,13 @@ impl InstLow {
 		dest: SSA,
 	) {
 		match *inst_kind {
+			Expr::Phi { kind, .. } => {
+				let kind = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let phi = ictx.builder.build_phi(kind, "").unwrap();
+				fctx.phis.push((phi, *inst_kind));
+				fctx.ssa_map.insert(dest, phi.as_basic_value());
+			}
+
 			// Alloca
 			Expr::StackAlloca { kind } => {
 				let kind = TypeLow::low_basic_cached(uctx, ictx, kind);
@@ -765,7 +772,7 @@ impl InstLow {
 			}
 
 			// Field
-			Expr::Gep { .. } | Expr::GepDyn { .. } | Expr::Select { .. } => panic!(),
+			Expr::Phi { .. } | Expr::Gep { .. } | Expr::GepDyn { .. } | Expr::Select { .. } => panic!(),
 
 			// Binary
 			Expr::IntArithmetic { .. }

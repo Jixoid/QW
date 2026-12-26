@@ -129,6 +129,8 @@ impl DumpHandler for Symbol {
 				write!(f, "{}", op(";"))?;
 			}
 
+			SymbolKind::Dropped => {}
+
 			SymbolKind::Vmt { size, align, table } => {
 				write!(
 					f,
@@ -398,6 +400,15 @@ impl DumpHandler for Expr {
 		indent: usize,
 	) -> fmt::Result {
 		match *self {
+			Expr::Phi { kind, from, args } => {
+				write!(f, "{} ", kw("phi"))?;
+				kind.dump(cre, sin, f, indent)?;
+				for (blk, arg) in cre.extra_get(from).zip(cre.extra_get(args)) {
+					write!(f, " #{}{} ", blk.idx(), punct(":"))?;
+					arg.dump(cre, sin, f, indent)?;
+				}
+			}
+
 			Expr::StackAlloca { kind } => {
 				write!(f, "{} ", kw("alloca"))?;
 				kind.dump(cre, sin, f, indent)?;

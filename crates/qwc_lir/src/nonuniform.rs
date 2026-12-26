@@ -88,7 +88,12 @@ impl NonUniform {
 					Expr::IntArithmetic { lhs, rhs, .. } | Expr::IntLogic { lhs, rhs, .. } => {
 						has(lhs) || has(rhs)
 					}
-					Expr::IntUnary { val, .. } | Expr::IntCast { val, .. } => has(val),
+					Expr::IntUnary { val, .. }
+					| Expr::IntCast { val, .. }
+					| Expr::Extract { val, .. } => has(val),
+					Expr::Phi { args, .. } | Expr::Construct { args, .. } => {
+						cre.extra_get(args).any(|arg| has(*cre.get(arg)))
+					}
 					Expr::HeapStore { target, value, .. } => {
 						if has(value)
 							&& let Some(mut place) = Local::of(target)

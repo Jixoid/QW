@@ -50,6 +50,10 @@ pub struct CompilerCli {
 	#[arg(short = 'O', default_value = "O0", default_missing_value = "O1", num_args = 0..=1)]
 	pub opt_level: OptLevel,
 
+	/// Leave a pass of the optimizer out, to find the one at fault
+	#[arg(long = "skip-pass", value_name = "NAME", hide = true)]
+	pub skip_passes: Vec<String>,
+
 	/// Target build destination
 	#[arg(long, default_value = "debug")]
 	pub variant: BuildVariant,
@@ -182,6 +186,7 @@ pub fn run(cli: CompilerCli) -> Result<(), Error> {
 		dialect,
 		triple,
 		opt_level: cli.opt_level,
+		skip_passes: cli.skip_passes,
 		variant: cli.variant,
 		start_routine: cli.start_routine,
 		rtl: cli.rtl,
@@ -261,5 +266,7 @@ pub enum DumpStage {
 	Export,
 	Mir,
 	Lir,
+	/// LIR as the optimizer leaves it
+	Opt,
 	Target,
 }

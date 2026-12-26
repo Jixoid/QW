@@ -45,8 +45,6 @@ pub struct ModCtx {
 	pub builtins: FxHashMap<lir::Builtin, Word>,
 	/// Capabilities the module needs besides the ones its types imply.
 	pub capabilities: Vec<Capability>,
-	/// Functions emitted in place of each call; see `InlineLow`.
-	pub inline: rustc_hash::FxHashSet<lir::SymbId>,
 	pub nonuniform: lir::NonUniform,
 	/// The pipeline variables of each entry point.
 	pub entries: FxHashMap<lir::SymbId, crate::entry_p::EntryIo>,
@@ -65,7 +63,6 @@ impl ModCtx {
 			capabilities: Vec::new(),
 			blocks: Default::default(),
 			entries: FxHashMap::default(),
-			inline: Default::default(),
 			nonuniform: Default::default(),
 			glsl: None,
 		}
@@ -99,8 +96,8 @@ pub struct FunCtx {
 	pub opaque: FxHashMap<lir::SSA, Option<Word>>,
 	/// Values that may differ between invocations, and what they index or load.
 	pub nonuniform: rustc_hash::FxHashSet<Word>,
-	/// The variables of each function inlined here, while it is not being inlined.
-	pub inlined: FxHashMap<lir::SymbId, FunCtx>,
+	/// Phis, whose arguments are given once every block is made.
+	pub phis: Vec<(Word, lir::Expr)>,
 	/// In an entry point: `return` writes its outputs and returns nothing.
 	pub entry: Option<lir::SymbId>,
 }
@@ -118,7 +115,7 @@ impl FunCtx {
 			ret_ty,
 			opaque: FxHashMap::default(),
 			nonuniform: Default::default(),
-			inlined: FxHashMap::default(),
+			phis: vec![],
 			entry: None,
 		}
 	}

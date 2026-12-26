@@ -12,7 +12,7 @@ use qwc_string_interner::Sid;
 use qwc_ops::*;
 use rustc_apfloat::ieee;
 
-use crate::{SymbId, TypeId, ValueRng};
+use crate::{BlokRng, PushOkApi, SymbId, TypeId, ValueId, ValueRng};
 
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -98,6 +98,14 @@ impl Const {
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Expr {
+	/// The one of `args` that belongs to the block of `from` the program came from. Stands before
+	/// the other instructions of its block, and has an argument for each block that leads there.
+	Phi {
+		kind: TypeId,
+		from: BlokRng,
+		args: ValueRng,
+	},
+
 	StackAlloca {
 		kind: TypeId,
 	},
@@ -320,7 +328,8 @@ impl Expr {
 				f(callee);
 				all(args, &mut f);
 			}
-			Expr::Texture { args, .. }
+			Expr::Phi { args, .. }
+			| Expr::Texture { args, .. }
 			| Expr::Subgroup { args, .. }
 			| Expr::Construct { args, .. }
 			| Expr::Math { args, .. }
@@ -349,8 +358,76 @@ impl Expr {
 		}
 	}
 
+	/// Replaces the values the instruction takes.
+	pub fn map_values(&mut self, cre: &mut crate::Krate, mut f: impl FnMut(Value) -> Value) {
+		let mut all = |rng: &mut ValueRng, f: &mut dyn FnMut(Value) -> Value| {
+			let old: Vec<Value> = cre.extra_get(*rng).map(|id| *cre.get(id)).collect();
+			let new: Vec<Value> = old.iter().map(|&val| f(val)).collect();
+			if new != old {
+				let ids: Vec<ValueId> = new.into_iter().map(|val| val.push(cre)).collect();
+				*rng = cre.extra(&ids);
+			}
+		};
+		match self {
+			Expr::StackAlloca { .. }
+			| Expr::ReadBuiltin { .. }
+			| Expr::Demote
+			| Expr::Barrier(_)
+			| Expr::AtomicFence(_) => {}
+			Expr::HeapStore {
+				target: a, value: b, ..
+			}
+			| Expr::GepDyn {
+				target: a, idx: b, ..
+			}
+			| Expr::IntArithmetic { lhs: a, rhs: b, .. }
+			| Expr::IntCondition { lhs: a, rhs: b, .. }
+			| Expr::IntLogic { lhs: a, rhs: b, .. }
+			| Expr::FloatArithmetic { lhs: a, rhs: b, .. }
+			| Expr::FloatCondition { lhs: a, rhs: b, .. }
+			| Expr::Shuffle { lhs: a, rhs: b, .. } => {
+				*a = f(*a);
+				*b = f(*b);
+			}
+			Expr::Call { callee: val, args }
+			| Expr::CallIndirect {
+				callee: val, args, ..
+			}
+			| Expr::Syscall { nr: val, args, .. }
+			| Expr::Atomic { ptr: val, args, .. } => {
+				*val = f(*val);
+				all(args, &mut f);
+			}
+			Expr::Phi { args, .. }
+			| Expr::Texture { args, .. }
+			| Expr::Subgroup { args, .. }
+			| Expr::Construct { args, .. }
+			| Expr::Math { args, .. }
+			| Expr::Simd { args, .. } => all(args, &mut f),
+			Expr::Select {
+				cond,
+				then_val,
+				else_val,
+				..
+			} => [cond, then_val, else_val].into_iter().for_each(|val| *val = f(*val)),
+			Expr::HeapLoad { target: val, .. }
+			| Expr::Gep { target: val, .. }
+			| Expr::ArrayLength { target: val, .. }
+			| Expr::NonUniform { val, .. }
+			| Expr::IntUnary { val, .. }
+			| Expr::IntCast { val, .. }
+			| Expr::IntToPtr { val, .. }
+			| Expr::FloatUnary { val, .. }
+			| Expr::FloatCast { val, .. }
+			| Expr::IntToFloatCast { val, .. }
+			| Expr::FloatToIntCast { val, .. }
+			| Expr::Extract { val, .. } => *val = f(*val),
+		}
+	}
+
 	pub fn have_result(&self) -> bool {
 		match self {
+			Expr::Phi { .. } => true,
 			Expr::StackAlloca { .. } => true,
 			Expr::HeapLoad { .. } => true,
 			Expr::HeapStore { .. } => false,

@@ -11,7 +11,7 @@
 use std::fmt::Write;
 use qwc_lir::{self as lir, BlokId, Merge, Terminator, TypeKind};
 
-use crate::inst::{FunCtx, ModCtx, emit_inst};
+use crate::inst::{FunCtx, ModCtx, emit_inst, emit_phi_args};
 
 
 #[derive(Copy, Clone)]
@@ -54,7 +54,7 @@ pub fn emit_cfg(
 				merge: merge_bb,
 				cont: continue_bb,
 			};
-			emit_block_insts(m, fctx, &block, out, &inner_indent)?;
+			emit_block_insts(m, fctx, cur, out, &inner_indent)?;
 			match block.term {
 				Terminator::Branch {
 					cond,
@@ -154,7 +154,7 @@ pub fn emit_cfg(
 			continue;
 		}
 
-		emit_block_insts(m, fctx, &block, out, indent)?;
+		emit_block_insts(m, fctx, cur, out, indent)?;
 
 		if let Some(Merge::Selection { merge_bb }) = block.merge {
 			let Terminator::Branch {
@@ -294,15 +294,15 @@ pub fn emit_cfg(
 fn emit_block_insts(
 	m: &mut ModCtx,
 	fctx: &mut FunCtx,
-	block: &lir::Block,
+	at: BlokId,
 	out: &mut String,
 	indent: &str,
 ) -> Result<(), String> {
-	for id in m.cre.extra_get(block.insts) {
+	for id in m.cre.extra_get(m.cre.get(at).insts) {
 		let inst = *m.cre.get(id);
 		emit_inst(m, fctx, &inst, out, indent)?;
 	}
-	Ok(())
+	emit_phi_args(m, fctx, at, out, indent)
 }
 
 fn emit_return(

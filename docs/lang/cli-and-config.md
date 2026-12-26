@@ -59,7 +59,7 @@ qw build [OPTIONS]
 
 **Options:**
 - `--path <PATH>`: Path to the package root containing `qw.conf` (default: `.`).
-- `-O<LEVEL>`: Optimization level: `-O0` (default), `-O1`, `-O2`, or `-O3`.
+- `-O<LEVEL>`: Optimization level: `-O0` (default), `-O1`, `-O2`, or `-O3`. The program does the same at each. For shaders `-O1` and up are alike.
 - `--variant <VARIANT>`: Build variant: `debug` (default), `release`, or `rel-with-deb-info`.
 - `--target <TRIPLE>`: Target triple (e.g. `x86_64-linux-gnu`, `aarch64-linux-android`, `spirv64-unknown-vulkan`, `hlsl-unknown-directx`, `dxil-unknown-directx`, `circt`).
 - `--start-routine <ROUTINE>`: Start routine for native executables: `crt`, `qrt`, or `cqrt` (default).
@@ -171,6 +171,7 @@ qw build --dump ast,hir,lir
 | **`export`** | Export Map | Public, private, and internal symbol visibility table. |
 | **`mir`** | MIR Bodies | Functions as basic blocks over places, with drops made explicit, as the borrow checker sees them. |
 | **`lir`** | LIR Control Flow Graph | Low-level SSA IR basic blocks, instructions, and memory layouts. |
+| **`opt`** | Optimized LIR | LIR as the backend gets it. |
 | **`target`** | Target Backend Output | Emitted backend IR/source (textual LLVM IR `out.ll`, SPIR-V disassembly, HLSL, or CIRCT MLIR). |
 
 ---

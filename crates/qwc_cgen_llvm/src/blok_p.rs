@@ -9,7 +9,7 @@
 
 
 use inkwell::values::FunctionValue;
-use qwc_lir::{Block, BlokId, BlokRng, Inst, Terminator, Type, TypeKind};
+use qwc_lir::{Block, BlokId, BlokRng, Expr, Inst, Terminator, Type, TypeKind};
 use rustc_hash::FxHashMap;
 
 use crate::{
@@ -120,6 +120,18 @@ impl BlokLow {
 				} else {
 					ictx.builder.build_unreachable().unwrap();
 				}
+			}
+		}
+
+		for (phi, expr) in std::mem::take(&mut fctx.phis) {
+			let Expr::Phi { from, args, .. } = expr else {
+				unreachable!()
+			};
+			for (id, arg) in ictx.cre.extra_get(from).zip(ictx.cre.extra_get(args)) {
+				let llvm_bb = bb_map[&id];
+				ictx.builder.position_before(&llvm_bb.get_terminator().unwrap());
+				let arg = ValueLow::low(uctx, ictx, &fctx, ictx.cre.get(arg));
+				phi.add_incoming(&[(&arg, llvm_bb)]);
 			}
 		}
 	}

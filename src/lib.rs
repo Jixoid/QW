@@ -29,6 +29,7 @@ pub use qwc_lexer as lexer;
 pub use qwc_mangling as mangling;
 pub use qwc_lir as lir;
 pub use qwc_lir_gen as lir_gen;
+pub use qwc_opt as opt;
 pub use qwc_mir as mir;
 pub use qwc_mir_gen as mir_gen;
 pub use qwc_parse as parse;
