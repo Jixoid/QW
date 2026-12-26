@@ -12,7 +12,7 @@ use inkwell::{
 	types::BasicTypeEnum,
 	values::{BasicMetadataValueEnum, BasicValueEnum, StructValue, ValueKind},
 };
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::cgen::CtxI;
 
@@ -67,18 +67,18 @@ impl<'ctx> OverflowLow<'_, 'ctx, '_> {
 	/// `Checked` gives a struct of the wrapped result and whether it overflowed.
 	pub fn low(
 		&self,
-		op: mir::IntArithmeticOp,
-		flg: mir::IntArithmeticFlg,
+		op: lir::IntArithmeticOp,
+		flg: lir::IntArithmeticFlg,
 		signed: bool,
 		lhs: BasicValueEnum<'ctx>,
 		rhs: BasicValueEnum<'ctx>,
 	) -> BasicValueEnum<'ctx> {
 		let sign = if signed { 's' } else { 'u' };
 		let op_name = match op {
-			mir::IntArithmeticOp::Add => "add",
-			mir::IntArithmeticOp::Sub => "sub",
-			mir::IntArithmeticOp::Mul => "mul",
-			mir::IntArithmeticOp::Div | mir::IntArithmeticOp::Rem => {
+			lir::IntArithmeticOp::Add => "add",
+			lir::IntArithmeticOp::Sub => "sub",
+			lir::IntArithmeticOp::Mul => "mul",
+			lir::IntArithmeticOp::Div | lir::IntArithmeticOp::Rem => {
 				unreachable!("division has no overflow form")
 			}
 		};
@@ -86,11 +86,11 @@ impl<'ctx> OverflowLow<'_, 'ctx, '_> {
 		let args = [lhs.into(), rhs.into()];
 		let with_overflow = format!("llvm.{sign}{op_name}.with.overflow");
 
-		if flg == mir::IntArithmeticFlg::Checked {
+		if flg == lir::IntArithmeticFlg::Checked {
 			let pair = Intrinsic::call(self.ictx, &with_overflow, &[ty], &args).into_struct_value();
 			return self.pair_in_memory(pair);
 		}
-		if op != mir::IntArithmeticOp::Mul {
+		if op != lir::IntArithmeticOp::Mul {
 			let name = format!("llvm.{sign}{op_name}.sat");
 			return Intrinsic::call(self.ictx, &name, &[ty], &args);
 		}

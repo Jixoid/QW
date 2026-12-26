@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, SymbolKind, Terminator, TypeKind, Value};
+use qwc_lir::{self as lir, SymbolKind, Terminator, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{LoopControl, StorageClass, Word};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -35,7 +35,7 @@ pub struct Inlined {
 
 impl InlineLow {
 	/// Marks every function to inline; entry points get their buffers from variables.
-	pub fn find(cre: &mir::Krate, m: &mut ModCtx) -> Result<(), String> {
+	pub fn find(cre: &lir::Krate, m: &mut ModCtx) -> Result<(), String> {
 		for sym_id in m.symbols.keys().copied().collect::<Vec<_>>() {
 			let sym = cre.get(sym_id);
 			if !matches!(sym.kind, SymbolKind::Function { .. })
@@ -68,7 +68,7 @@ impl InlineLow {
 
 	/// The functions called with a pointer to a part of a variable and not marked yet. What an
 	/// inlined function passes on from its own parameters may be one as well.
-	fn with_inner_pointers(cre: &mir::Krate, m: &ModCtx) -> Result<Vec<mir::SymbId>, String> {
+	fn with_inner_pointers(cre: &lir::Krate, m: &ModCtx) -> Result<Vec<lir::SymbId>, String> {
 		let mut found = vec![];
 		for &sym in m.symbols.keys() {
 			let Some((_, blocks)) = Self::blocks_of(cre, sym) else {
@@ -81,12 +81,12 @@ impl InlineLow {
 					.map(|inst| cre.get(inst))
 			};
 			let vars: FxHashSet<_> = insts()
-				.filter(|it| matches!(it.kind, mir::Expr::StackAlloca { .. }))
+				.filter(|it| matches!(it.kind, lir::Expr::StackAlloca { .. }))
 				.filter_map(|it| it.dest)
 				.collect();
 
 			for it in insts() {
-				let mir::Expr::Call {
+				let lir::Expr::Call {
 					callee: Value::GlobalRef(callee),
 					args,
 				} = it.kind
@@ -119,15 +119,15 @@ impl InlineLow {
 	}
 
 	/// Whether `blk` calls a function to inline.
-	pub fn calls_inlined(cre: &mir::Krate, m: &ModCtx, blk: &mir::Block) -> bool {
+	pub fn calls_inlined(cre: &lir::Krate, m: &ModCtx, blk: &lir::Block) -> bool {
 		!Self::callees(cre, m, std::slice::from_ref(blk)).is_empty()
 	}
 
-	fn callees(cre: &mir::Krate, m: &ModCtx, blocks: &[mir::Block]) -> Vec<mir::SymbId> {
+	fn callees(cre: &lir::Krate, m: &ModCtx, blocks: &[lir::Block]) -> Vec<lir::SymbId> {
 		let mut out = vec![];
 		for blk in blocks {
 			for inst in cre.extra_get(blk.insts) {
-				if let mir::Expr::Call {
+				if let lir::Expr::Call {
 					callee: Value::GlobalRef(sym),
 					..
 				} = cre.get(inst).kind
@@ -140,7 +140,7 @@ impl InlineLow {
 		out
 	}
 
-	fn blocks_of(cre: &mir::Krate, sym: mir::SymbId) -> Option<(mir::BlokId, Vec<mir::BlokId>)> {
+	fn blocks_of(cre: &lir::Krate, sym: lir::SymbId) -> Option<(lir::BlokId, Vec<lir::BlokId>)> {
 		let SymbolKind::Function { entry, blocks } = cre.get(sym).kind else {
 			return None;
 		};
@@ -151,13 +151,13 @@ impl InlineLow {
 	/// first block, as SPIR-V requires.
 	pub fn prepare(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &ModCtx,
 		fctx: &mut FunCtx,
-		blocks: &[mir::BlokId],
+		blocks: &[lir::BlokId],
 	) -> Result<(), String> {
-		let of = |ids: &[mir::BlokId]| ids.iter().map(|&id| *cre.get(id)).collect::<Vec<_>>();
+		let of = |ids: &[lir::BlokId]| ids.iter().map(|&id| *cre.get(id)).collect::<Vec<_>>();
 		let mut stack = Self::callees(cre, m, &of(blocks));
 		while let Some(callee) = stack.pop() {
 			if fctx.inlined.contains_key(&callee) {
@@ -185,12 +185,12 @@ impl InlineLow {
 	/// a loop that runs once, which structured control flow allows.
 	pub fn call(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 		fctx: &mut FunCtx,
-		callee: mir::SymbId,
-		args: &[(Value, mir::TypeId)],
+		callee: lir::SymbId,
+		args: &[(Value, lir::TypeId)],
 	) -> Result<Option<Inlined>, String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let (entry, blocks) =
@@ -305,23 +305,23 @@ impl InlineLow {
 
 	/// A loop header that inlines a call: the loop starts in a block of its own, before the call
 	/// splits the header.
-	pub fn splits(cre: &mir::Krate, m: &ModCtx, blk: &mir::Block) -> bool {
-		matches!(blk.merge, Some(mir::Merge::Loop { .. })) && Self::calls_inlined(cre, m, blk)
+	pub fn splits(cre: &lir::Krate, m: &ModCtx, blk: &lir::Block) -> bool {
+		matches!(blk.merge, Some(lir::Merge::Loop { .. })) && Self::calls_inlined(cre, m, blk)
 	}
 
 	/// Starts the block `label` of `blk`.
 	pub fn begin(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		m: &ModCtx,
-		block_map: &FxHashMap<mir::BlokId, Word>,
+		block_map: &FxHashMap<lir::BlokId, Word>,
 		label: Word,
-		blk: &mir::Block,
+		blk: &lir::Block,
 	) -> Result<(), String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		b.begin_block(Some(label)).map_err(err)?;
 		if Self::splits(cre, m, blk)
-			&& let Some(mir::Merge::Loop {
+			&& let Some(lir::Merge::Loop {
 				merge_bb,
 				continue_bb,
 			}) = blk.merge

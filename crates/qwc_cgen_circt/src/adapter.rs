@@ -9,7 +9,7 @@
 
 
 use std::fmt;
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 
 #[derive(Default)]
@@ -35,25 +35,25 @@ impl Module {
 }
 
 
-pub fn low_type(cre: &mir::Krate, ty: mir::TypeId) -> Result<String, String> {
+pub fn low_type(cre: &lir::Krate, ty: lir::TypeId) -> Result<String, String> {
 	match cre.get(ty).kind {
-		mir::TypeKind::Unit => Ok("none".to_string()),
-		mir::TypeKind::Bool => Ok("i1".to_string()),
-		mir::TypeKind::Int(bits, _) => Ok(format!("i{}", bits.get())),
+		lir::TypeKind::Unit => Ok("none".to_string()),
+		lir::TypeKind::Bool => Ok("i1".to_string()),
+		lir::TypeKind::Int(bits, _) => Ok(format!("i{}", bits.get())),
 
 		ref other => Err(format!("unsupported type in CIRCT backend: {:?}", other)),
 	}
 }
 
-pub fn low_val(adap: &mut Module, val: &mir::Value, ty_str: &str) -> Result<String, String> {
+pub fn low_val(adap: &mut Module, val: &lir::Value, ty_str: &str) -> Result<String, String> {
 	match val {
-		mir::Value::SSA(ssa) => Ok(format!("%{}", ssa.get())),
-		mir::Value::Param(idx) => Ok(format!("%arg{}", idx)),
-		mir::Value::Const(c) => {
+		lir::Value::SSA(ssa) => Ok(format!("%{}", ssa.get())),
+		lir::Value::Param(idx) => Ok(format!("%arg{}", idx)),
+		lir::Value::Const(c) => {
 			let cid = adap.next_const_id();
 			let name = format!("%c{cid}");
 			match c {
-				mir::Const::Bool(b) => {
+				lir::Const::Bool(b) => {
 					writeln!(
 						adap.stream(),
 						"  {name} = hw.constant {}",
@@ -62,15 +62,15 @@ pub fn low_val(adap: &mut Module, val: &mir::Value, ty_str: &str) -> Result<Stri
 					.unwrap();
 					Ok(name)
 				}
-				mir::Const::Int { val, .. } => {
+				lir::Const::Int { val, .. } => {
 					writeln!(adap.stream(), "  {name} = hw.constant {val} : {ty_str}").unwrap();
 					Ok(name)
 				}
-				mir::Const::Unit => Ok("()".to_string()),
+				lir::Const::Unit => Ok("()".to_string()),
 
 				_ => Err(format!("unsupported constant in CIRCT: {:?}", c)),
 			}
 		}
-		mir::Value::GlobalRef(..) => Err("global references not supported in CIRCT".to_string()),
+		lir::Value::GlobalRef(..) => Err("global references not supported in CIRCT".to_string()),
 	}
 }

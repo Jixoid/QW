@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, Expr, Terminator, TypeKind, Value};
+use qwc_lir::{self as lir, Expr, Terminator, TypeKind, Value};
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Capability, LoopControl, SelectionControl, StorageClass, Word};
 use rustc_hash::FxHashMap;
@@ -93,10 +93,10 @@ impl InstLow {
 	/// start of the first block, so these are emitted before anything else
 	pub fn low_alloca(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		fctx: &mut FunCtx,
-		id: mir::InstId,
+		id: lir::InstId,
 	) -> Result<(), String> {
 		let it = cre.get(id);
 		let Expr::StackAlloca { kind } = it.kind else {
@@ -131,11 +131,11 @@ impl InstLow {
 
 	pub fn low_inst(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 		fctx: &mut FunCtx,
-		id: mir::InstId,
+		id: lir::InstId,
 	) -> Result<(), String> {
 		let it = cre.get(id);
 		let err = |e: rspirv::dr::Error| e.to_string();
@@ -278,8 +278,8 @@ impl InstLow {
 			Expr::Barrier(barrier) => {
 				// GLSL's `barrier()`, and with buffer memory for `storage_barrier()`
 				let (memory, semantics) = match barrier {
-					mir::Barrier::Workgroup => (scope::WORKGROUP, sem::ACQ_REL | sem::WORKGROUP),
-					mir::Barrier::Storage => (scope::DEVICE, sem::ACQ_REL | sem::WORKGROUP | sem::UNIFORM),
+					lir::Barrier::Workgroup => (scope::WORKGROUP, sem::ACQ_REL | sem::WORKGROUP),
+					lir::Barrier::Storage => (scope::DEVICE, sem::ACQ_REL | sem::WORKGROUP | sem::UNIFORM),
 				};
 				let u32_ty = ty_low.int_type(b, 32, false);
 				let exec = ty_low.constant(b, u32_ty, scope::WORKGROUP.into(), false);
@@ -488,7 +488,7 @@ impl InstLow {
 				if fctx.nonuniform.contains(&idx_w) || fctx.nonuniform.contains(&base_w) {
 					Self::mark_nonuniform(b, m, fctx, res);
 					let cap = match cre.get(elem).kind {
-						TypeKind::Image(mir::ImageDesc {
+						TypeKind::Image(lir::ImageDesc {
 							format: Some(_), ..
 						}) => Some(Capability::StorageImageArrayNonUniformIndexing),
 						TypeKind::Image(..) | TypeKind::Sampler => {
@@ -545,18 +545,18 @@ impl InstLow {
 				let rhs_w = val!(rhs, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 
-				use mir::IntArithmeticOp::*;
+				use lir::IntArithmeticOp::*;
 				let res = match op {
 					Add => b.i_add(res_ty, None, lhs_w, rhs_w),
 					Sub => b.i_sub(res_ty, None, lhs_w, rhs_w),
 					Mul => b.i_mul(res_ty, None, lhs_w, rhs_w),
 					Div => match flg2 {
-						mir::IntArithmeticFlg2::Signed => b.s_div(res_ty, None, lhs_w, rhs_w),
-						mir::IntArithmeticFlg2::Unsigned => b.u_div(res_ty, None, lhs_w, rhs_w),
+						lir::IntArithmeticFlg2::Signed => b.s_div(res_ty, None, lhs_w, rhs_w),
+						lir::IntArithmeticFlg2::Unsigned => b.u_div(res_ty, None, lhs_w, rhs_w),
 					},
 					Rem => match flg2 {
-						mir::IntArithmeticFlg2::Signed => b.s_rem(res_ty, None, lhs_w, rhs_w),
-						mir::IntArithmeticFlg2::Unsigned => b.u_mod(res_ty, None, lhs_w, rhs_w),
+						lir::IntArithmeticFlg2::Signed => b.s_rem(res_ty, None, lhs_w, rhs_w),
+						lir::IntArithmeticFlg2::Unsigned => b.u_mod(res_ty, None, lhs_w, rhs_w),
 					},
 				}
 				.map_err(err)?;
@@ -576,7 +576,7 @@ impl InstLow {
 				let bool_ty = b.type_bool();
 				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
-				use mir::{IntConditionFlg2::*, IntConditionOp::*};
+				use lir::{IntConditionFlg2::*, IntConditionOp::*};
 				let res = match (op, flg2) {
 					(Eq, _) if is_bool => b.logical_equal(bool_ty, None, lhs_w, rhs_w),
 					(Ne, _) if is_bool => b.logical_not_equal(bool_ty, None, lhs_w, rhs_w),
@@ -601,7 +601,7 @@ impl InstLow {
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
-				use mir::IntLogicOp::*;
+				use lir::IntLogicOp::*;
 				let res = match op {
 					And | Or | Xor => {
 						let rhs_w = val!(rhs, Some(kind));
@@ -639,10 +639,10 @@ impl InstLow {
 				let is_bool = matches!(cre.get(kind).kind, TypeKind::Bool);
 
 				let res = match op {
-					mir::IntUnaryOp::Not if is_bool => b.logical_not(res_ty, None, val_w),
-					mir::IntUnaryOp::Not => b.not(res_ty, None, val_w),
-					mir::IntUnaryOp::Neg => b.s_negate(res_ty, None, val_w),
-					mir::IntUnaryOp::SwapBytes => {
+					lir::IntUnaryOp::Not if is_bool => b.logical_not(res_ty, None, val_w),
+					lir::IntUnaryOp::Not => b.not(res_ty, None, val_w),
+					lir::IntUnaryOp::Neg => b.s_negate(res_ty, None, val_w),
+					lir::IntUnaryOp::SwapBytes => {
 						return Err("SPIR-V has no byte swap".to_string());
 					}
 				}
@@ -654,7 +654,7 @@ impl InstLow {
 			Expr::IntCast { kind, val, signed } => {
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let src_ty = match val {
-					mir::Value::Const(mir::Const::Int { bits, .. }) => {
+					lir::Value::Const(lir::Const::Int { bits, .. }) => {
 						Some(ty_low.int_type(b, bits as u32, true))
 					}
 					_ => fctx.value_ty(&val),
@@ -680,7 +680,7 @@ impl InstLow {
 				let rhs_w = val!(rhs, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 
-				use mir::FloatArithmeticOp::*;
+				use lir::FloatArithmeticOp::*;
 				let res = match op {
 					Add => b.f_add(res_ty, None, lhs_w, rhs_w).map_err(err)?,
 					Sub => b.f_sub(res_ty, None, lhs_w, rhs_w).map_err(err)?,
@@ -705,7 +705,7 @@ impl InstLow {
 				let rhs_w = val!(rhs, Some(kind));
 				let bool_ty = b.type_bool();
 
-				use mir::{FloatConditionFlg::*, FloatConditionOp::*};
+				use lir::{FloatConditionFlg::*, FloatConditionOp::*};
 				let res = match (flg, op) {
 					(Ordered, Eq) => b.f_ord_equal(bool_ty, None, lhs_w, rhs_w),
 					(Ordered, Ne) => b.f_ord_not_equal(bool_ty, None, lhs_w, rhs_w),
@@ -729,20 +729,20 @@ impl InstLow {
 				let val_w = val!(val, Some(kind));
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let res = match op {
-					mir::FloatUnaryOp::Neg => b.f_negate(res_ty, None, val_w).map_err(err)?,
-					mir::FloatUnaryOp::Abs => Self::glsl(b, m, res_ty, glsl::F_ABS, &[val_w])?,
-					mir::FloatUnaryOp::Sqrt => Self::glsl(b, m, res_ty, glsl::SQRT, &[val_w])?,
-					mir::FloatUnaryOp::Floor => Self::glsl(b, m, res_ty, glsl::FLOOR, &[val_w])?,
-					mir::FloatUnaryOp::Ceil => Self::glsl(b, m, res_ty, glsl::CEIL, &[val_w])?,
-					mir::FloatUnaryOp::Sin => Self::glsl(b, m, res_ty, glsl::SIN, &[val_w])?,
-					mir::FloatUnaryOp::Cos => Self::glsl(b, m, res_ty, glsl::COS, &[val_w])?,
-					mir::FloatUnaryOp::Exp => Self::glsl(b, m, res_ty, glsl::EXP, &[val_w])?,
-					mir::FloatUnaryOp::Exp2 => Self::glsl(b, m, res_ty, glsl::EXP2, &[val_w])?,
-					mir::FloatUnaryOp::Log => Self::glsl(b, m, res_ty, glsl::LOG, &[val_w])?,
-					mir::FloatUnaryOp::Log2 => Self::glsl(b, m, res_ty, glsl::LOG2, &[val_w])?,
-					mir::FloatUnaryOp::Fwidth => b.fwidth(res_ty, None, val_w).map_err(err)?,
-					mir::FloatUnaryOp::Dpdx => b.d_pdx(res_ty, None, val_w).map_err(err)?,
-					mir::FloatUnaryOp::Dpdy => b.d_pdy(res_ty, None, val_w).map_err(err)?,
+					lir::FloatUnaryOp::Neg => b.f_negate(res_ty, None, val_w).map_err(err)?,
+					lir::FloatUnaryOp::Abs => Self::glsl(b, m, res_ty, glsl::F_ABS, &[val_w])?,
+					lir::FloatUnaryOp::Sqrt => Self::glsl(b, m, res_ty, glsl::SQRT, &[val_w])?,
+					lir::FloatUnaryOp::Floor => Self::glsl(b, m, res_ty, glsl::FLOOR, &[val_w])?,
+					lir::FloatUnaryOp::Ceil => Self::glsl(b, m, res_ty, glsl::CEIL, &[val_w])?,
+					lir::FloatUnaryOp::Sin => Self::glsl(b, m, res_ty, glsl::SIN, &[val_w])?,
+					lir::FloatUnaryOp::Cos => Self::glsl(b, m, res_ty, glsl::COS, &[val_w])?,
+					lir::FloatUnaryOp::Exp => Self::glsl(b, m, res_ty, glsl::EXP, &[val_w])?,
+					lir::FloatUnaryOp::Exp2 => Self::glsl(b, m, res_ty, glsl::EXP2, &[val_w])?,
+					lir::FloatUnaryOp::Log => Self::glsl(b, m, res_ty, glsl::LOG, &[val_w])?,
+					lir::FloatUnaryOp::Log2 => Self::glsl(b, m, res_ty, glsl::LOG2, &[val_w])?,
+					lir::FloatUnaryOp::Fwidth => b.fwidth(res_ty, None, val_w).map_err(err)?,
+					lir::FloatUnaryOp::Dpdx => b.d_pdx(res_ty, None, val_w).map_err(err)?,
+					lir::FloatUnaryOp::Dpdy => b.d_pdy(res_ty, None, val_w).map_err(err)?,
 				};
 				Res::val(res, res_ty)
 			}
@@ -862,13 +862,13 @@ impl InstLow {
 		m: &mut ModCtx,
 		ty_low: &mut TypeLow,
 		fctx: &FunCtx,
-		op: mir::TexOp,
+		op: lir::TexOp,
 		args: &[Value],
 		ws: &[Word],
 		res_ty: Word,
 	) -> Result<Option<Word>, String> {
 		use rspirv::spirv::ImageOperands as IO;
-		use mir::TexOp as T;
+		use lir::TexOp as T;
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let arg = |i: usize| {
 			ws.get(i)
@@ -1002,15 +1002,15 @@ impl InstLow {
 		b: &mut Builder,
 		m: &mut ModCtx,
 		ty_low: &mut TypeLow,
-		cre: &mir::Krate,
-		op: mir::AtomicOp,
-		kind: mir::TypeId,
+		cre: &lir::Krate,
+		op: lir::AtomicOp,
+		kind: lir::TypeId,
 		ty: Word,
 		class: StorageClass,
 		ptr: Word,
 		args: &[Word],
 	) -> Result<Option<Word>, String> {
-		use mir::AtomicOp as A;
+		use lir::AtomicOp as A;
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let arg = |i: usize| {
 			args
@@ -1064,13 +1064,13 @@ impl InstLow {
 		b: &mut Builder,
 		m: &mut ModCtx,
 		ty_low: &mut TypeLow,
-		cre: &mir::Krate,
-		op: mir::SubgroupOp,
-		kind: mir::TypeId,
+		cre: &lir::Krate,
+		op: lir::SubgroupOp,
+		kind: lir::TypeId,
 		ty: Word,
 		args: &[Word],
 	) -> Result<Word, String> {
-		use mir::SubgroupOp as G;
+		use lir::SubgroupOp as G;
 		use rspirv::spirv::GroupOperation::Reduce;
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let arg = |i: usize| {
@@ -1124,7 +1124,7 @@ impl InstLow {
 		m.capability(Capability::ShaderNonUniform);
 	}
 
-	fn bind(fctx: &mut FunCtx, dest: Option<mir::SSA>, res: Option<Res>) -> Result<(), String> {
+	fn bind(fctx: &mut FunCtx, dest: Option<lir::SSA>, res: Option<Res>) -> Result<(), String> {
 		if let (Some(dest), Some(res)) = (dest, res) {
 			fctx.ssa_map.insert(dest, res.word);
 			fctx.ssa_ty.insert(dest, res.ty);
@@ -1139,11 +1139,11 @@ impl InstLow {
 		b: &mut Builder,
 		m: &mut ModCtx,
 		res_ty: Word,
-		op: mir::MathOp,
+		op: lir::MathOp,
 		args: &[Word],
 	) -> Result<Word, String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
-		use mir::MathOp::*;
+		use lir::MathOp::*;
 		let inst = match op {
 			Abs => glsl::F_ABS,
 			Sqrt => glsl::SQRT,
@@ -1220,8 +1220,8 @@ impl InstLow {
 	fn matrix_place(
 		b: &mut Builder,
 		ty_low: &mut TypeLow,
-		cre: &mir::Krate,
-		kind: mir::TypeId,
+		cre: &lir::Krate,
+		kind: lir::TypeId,
 		mem: Option<PtrInfo>,
 		ptr: Word,
 	) -> Result<Word, String> {
@@ -1244,18 +1244,18 @@ impl InstLow {
 	/// The memory operands of an access to `kind` through `mem`: a physical storage buffer access
 	/// states its alignment.
 	fn access(
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		mem: Option<PtrInfo>,
-		kind: mir::TypeId,
+		kind: lir::TypeId,
 	) -> (
 		Option<rspirv::spirv::MemoryAccess>,
 		Vec<rspirv::dr::Operand>,
 	) {
 		match mem {
 			Some(mem) if mem.sc == StorageClass::PhysicalStorageBuffer => {
-				let lay = mir::ExplicitLayout {
+				let lay = lir::ExplicitLayout {
 					cre,
-					default: mir::LayoutRule::Std430,
+					default: lir::LayoutRule::Std430,
 				};
 				let (align, _) = lay.align_size(kind, mem.rule.rule, mem.rule.row_major);
 				(
@@ -1320,16 +1320,16 @@ impl InstLow {
 	#[allow(clippy::too_many_arguments)]
 	pub fn low_term(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &ModCtx,
 		fctx: &FunCtx,
-		block_map: &FxHashMap<mir::BlokId, Word>,
-		blk: &mir::Block,
+		block_map: &FxHashMap<lir::BlokId, Word>,
+		blk: &lir::Block,
 		merge: bool,
 	) -> Result<(), String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
-		let label = |bb: &mir::BlokId| {
+		let label = |bb: &lir::BlokId| {
 			block_map
 				.get(bb)
 				.copied()
@@ -1337,11 +1337,11 @@ impl InstLow {
 		};
 
 		match blk.merge.filter(|_| merge) {
-			Some(mir::Merge::Selection { merge_bb }) => {
+			Some(lir::Merge::Selection { merge_bb }) => {
 				b.selection_merge(label(&merge_bb)?, SelectionControl::NONE)
 					.map_err(err)?;
 			}
-			Some(mir::Merge::Loop {
+			Some(lir::Merge::Loop {
 				merge_bb,
 				continue_bb,
 			}) => {
@@ -1398,12 +1398,12 @@ impl InstLow {
 }
 
 
-fn is_unit(cre: &mir::Krate, ty: mir::TypeId) -> bool {
+fn is_unit(cre: &lir::Krate, ty: lir::TypeId) -> bool {
 	matches!(cre.get(ty).kind, TypeKind::Unit)
 }
 
 /// Pointer info for a value of the given MIR type, when it is a pointer
-pub fn ptr_info_of_type(cre: &mir::Krate, ty: mir::TypeId) -> Result<Option<PtrInfo>, String> {
+pub fn ptr_info_of_type(cre: &lir::Krate, ty: lir::TypeId) -> Result<Option<PtrInfo>, String> {
 	match cre.get(ty).kind {
 		TypeKind::Ptr { space, pointee } => {
 			let pointee = pointee

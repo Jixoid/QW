@@ -11,7 +11,7 @@
 use std::{fmt::Write, fs, path::Path, process::Command, thread};
 
 use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
-use qwc_lir as mir;
+use qwc_lir as lir;
 use qwc_string_interner::StrInterner;
 
 use crate::{entry::emit_module, inst::ModCtx};
@@ -48,16 +48,16 @@ impl GenHlsl {
 	/// DXC makes one DXIL file for each entry point.
 	fn compile_dxil(
 		entry: &str,
-		stage: mir::ShaderStage,
+		stage: lir::ShaderStage,
 		needs_sm_6_8: bool,
 		hlsl: &Path,
 		dxil: &Path,
 	) -> Result<(), String> {
 		let profile = match stage {
-			mir::ShaderStage::Vertex if needs_sm_6_8 => "vs_6_8",
-			mir::ShaderStage::Vertex => "vs_6_6",
-			mir::ShaderStage::Fragment => "ps_6_6",
-			mir::ShaderStage::Compute => "cs_6_6",
+			lir::ShaderStage::Vertex if needs_sm_6_8 => "vs_6_8",
+			lir::ShaderStage::Vertex => "vs_6_6",
+			lir::ShaderStage::Fragment => "ps_6_6",
+			lir::ShaderStage::Compute => "cs_6_6",
 		};
 		let out = Command::new("dxc")
 			.args(["-T", profile, "-E", entry, "-Fo"])
@@ -76,7 +76,7 @@ impl GenHlsl {
 impl ICodeGen for GenHlsl {
 	fn generate(
 		&self,
-		mir: &mir::Krate,
+		mir: &lir::Krate,
 		_sin: &StrInterner,
 		outdir: &Path,
 		options: &GenOptions,

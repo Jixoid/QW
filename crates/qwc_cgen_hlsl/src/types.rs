@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_lir::{self as mir, FloatKind, ImageDim, ImageFormat, TypeId, TypeKind};
+use qwc_lir::{self as lir, FloatKind, ImageDim, ImageFormat, TypeId, TypeKind};
 use rustc_hash::FxHashMap;
 
 
@@ -28,7 +28,7 @@ impl HlslTypes {
 		Self::default()
 	}
 
-	pub fn ty_name(&mut self, cre: &mir::Krate, ty: TypeId) -> Result<String, String> {
+	pub fn ty_name(&mut self, cre: &lir::Krate, ty: TypeId) -> Result<String, String> {
 		if let Some(name) = self.names.get(&ty) {
 			return Ok(name.clone());
 		}
@@ -125,7 +125,7 @@ impl HlslTypes {
 	}
 
 	/// The struct that holds `len` values of the type `elem`.
-	pub fn array_name(&mut self, cre: &mir::Krate, elem: TypeId, len: u64) -> Result<String, String> {
+	pub fn array_name(&mut self, cre: &lir::Krate, elem: TypeId, len: u64) -> Result<String, String> {
 		let ety = self.ty_name(cre, elem)?;
 		let count = len.max(1);
 		let key = (ety.clone(), count);
@@ -139,7 +139,7 @@ impl HlslTypes {
 		Ok(name)
 	}
 
-	pub fn zero_expr(&mut self, cre: &mir::Krate, ty: TypeId) -> Result<String, String> {
+	pub fn zero_expr(&mut self, cre: &lir::Krate, ty: TypeId) -> Result<String, String> {
 		let t = self.ty_name(cre, ty)?;
 		Ok(format!("({t})0"))
 	}

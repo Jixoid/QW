@@ -11,6 +11,7 @@
 use core::slice;
 
 use qwc_arena::Arena;
+use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
 use crate::{
@@ -45,6 +46,9 @@ pub struct Krate {
 	param_aliases: FxHashMap<SymbId, Vec<crate::ParamAlias>>,
 	simd_tiers: FxHashMap<SymbId, SimdTier>,
 	simd_dispatches: FxHashMap<SymbId, (SymbId, SymbId, SymbId)>,
+
+	/// What the source calls a struct, for dumps.
+	type_names: FxHashMap<TypeId, Sid>,
 }
 
 
@@ -67,6 +71,16 @@ impl Krate {
 
 	pub fn push_entry(&mut self, entry: crate::EntryPoint) {
 		self.entries.push(entry);
+	}
+
+	pub fn name_type(&mut self, ty: TypeId, name: Sid) {
+		if matches!(self.get(ty).kind, crate::TypeKind::Struct(..)) {
+			self.type_names.entry(ty).or_insert(name);
+		}
+	}
+
+	pub fn type_name(&self, ty: TypeId) -> Option<Sid> {
+		self.type_names.get(&ty).copied()
 	}
 
 	pub fn set_param_alias(&mut self, symb: SymbId, aliases: Vec<crate::ParamAlias>) {
@@ -159,6 +173,10 @@ impl Krate {
 
 	pub fn symbols(&self) -> impl Iterator<Item = &Symbol> {
 		self.list_symb.iter()
+	}
+
+	pub fn type_ids(&self) -> impl Iterator<Item = TypeId> {
+		(0..self.list_type.len() as u32).map(LirId::new)
 	}
 
 	pub fn types(&self) -> impl Iterator<Item = &Type> {

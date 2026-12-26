@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, FloatKind, TypeId, TypeKind};
+use qwc_lir::{self as lir, FloatKind, TypeId, TypeKind};
 use rspirv::dr::Builder;
 use rspirv::spirv::{Decoration, StorageClass, Word};
 use qwc_target::GpuAddrSpace;
@@ -17,15 +17,15 @@ use rustc_hash::FxHashMap;
 
 pub struct TypeLow {
 	type_cache: FxHashMap<TypeId, Word>,
-	ptr_cache: FxHashMap<(TypeId, StorageClass, mir::StructRule), Word>,
+	ptr_cache: FxHashMap<(TypeId, StorageClass, lir::StructRule), Word>,
 	/// The block around a runtime array, per element type and rule.
-	block_cache: FxHashMap<(TypeId, mir::StructRule), Word>,
+	block_cache: FxHashMap<(TypeId, lir::StructRule), Word>,
 	int_words: FxHashMap<Word, (u32, bool)>,
 	/// rspirv does not deduplicate constants; equal constants must share an id, or types built
 	/// from them (array lengths) would differ.
 	const_cache: FxHashMap<(Word, u64), Word>,
 	bool_cache: FxHashMap<bool, Word>,
-	explicit_cache: FxHashMap<(TypeId, mir::LayoutRule, bool), Word>,
+	explicit_cache: FxHashMap<(TypeId, lir::LayoutRule, bool), Word>,
 	sampled_image_cache: FxHashMap<Word, Word>,
 }
 
@@ -75,7 +75,7 @@ impl TypeLow {
 	pub fn array_type(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		elem: TypeId,
 		len: u64,
 	) -> Result<Word, String> {
@@ -96,7 +96,7 @@ impl TypeLow {
 		self.int_words.get(&ty).copied()
 	}
 
-	pub fn low(&mut self, b: &mut Builder, cre: &mir::Krate, ty: TypeId) -> Result<Word, String> {
+	pub fn low(&mut self, b: &mut Builder, cre: &lir::Krate, ty: TypeId) -> Result<Word, String> {
 		if let Some(&w) = self.type_cache.get(&ty) {
 			return Ok(w);
 		}
@@ -166,27 +166,27 @@ impl TypeLow {
 				let elem = self.low(b, cre, elem)?;
 				b.type_runtime_array(elem)
 			}
-			TypeKind::RuntimeArray(_) => self.explicit(b, cre, ty, mir::LayoutRule::Natural, false)?,
+			TypeKind::RuntimeArray(_) => self.explicit(b, cre, ty, lir::LayoutRule::Natural, false)?,
 			TypeKind::Image(desc) => {
 				use rspirv::spirv::{Dim, ImageFormat as F};
 				let texel = self.low(b, cre, desc.texel)?;
 				let dim = match desc.dim {
-					mir::ImageDim::D2 => Dim::Dim2D,
-					mir::ImageDim::D3 => Dim::Dim3D,
-					mir::ImageDim::Cube => Dim::DimCube,
+					lir::ImageDim::D2 => Dim::Dim2D,
+					lir::ImageDim::D3 => Dim::Dim3D,
+					lir::ImageDim::Cube => Dim::DimCube,
 				};
 				let (sampled, format) = match desc.format {
 					None => (1, F::Unknown),
 					Some(format) => (
 						2,
 						match format {
-							mir::ImageFormat::Rgba8 => F::Rgba8,
-							mir::ImageFormat::Rgba8Snorm => F::Rgba8Snorm,
-							mir::ImageFormat::Rgba16f => F::Rgba16f,
-							mir::ImageFormat::Rgba32f => F::Rgba32f,
-							mir::ImageFormat::R32f => F::R32f,
-							mir::ImageFormat::R32ui => F::R32ui,
-							mir::ImageFormat::R32i => F::R32i,
+							lir::ImageFormat::Rgba8 => F::Rgba8,
+							lir::ImageFormat::Rgba8Snorm => F::Rgba8Snorm,
+							lir::ImageFormat::Rgba16f => F::Rgba16f,
+							lir::ImageFormat::Rgba32f => F::Rgba32f,
+							lir::ImageFormat::R32f => F::R32f,
+							lir::ImageFormat::R32ui => F::R32ui,
+							lir::ImageFormat::R32i => F::R32i,
 						},
 					),
 				};
@@ -204,17 +204,17 @@ impl TypeLow {
 	pub fn explicit(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty: TypeId,
-		rule: mir::LayoutRule,
+		rule: lir::LayoutRule,
 		row_major: bool,
 	) -> Result<Word, String> {
 		if let Some(&w) = self.explicit_cache.get(&(ty, rule, row_major)) {
 			return Ok(w);
 		}
-		let lay = mir::ExplicitLayout {
+		let lay = lir::ExplicitLayout {
 			cre,
-			default: mir::LayoutRule::Std430,
+			default: lir::LayoutRule::Std430,
 		};
 		// The plain type first: rspirv matches a later plain type to the first equal one, and
 		// memory that is not shared must not have explicit layout
@@ -224,11 +224,11 @@ impl TypeLow {
 		let word = match cre.get(ty).kind {
 			TypeKind::Struct(rng, own) => {
 				let rule = match own.rule {
-					mir::LayoutRule::Natural => rule,
+					lir::LayoutRule::Natural => rule,
 					own => own,
 				};
 				let row_major = row_major || own.row_major;
-				let own = mir::StructRule { rule, row_major };
+				let own = lir::StructRule { rule, row_major };
 				let fields: Vec<TypeId> = cre.extra_get(rng).collect();
 				let mut field_ws = Vec::with_capacity(fields.len());
 				for &f in &fields {
@@ -269,7 +269,7 @@ impl TypeLow {
 
 	/// Whether memory in `sc` is laid out explicitly, shared with the host.
 	/// A texture or sampler, which only descriptors hold.
-	pub fn is_opaque(cre: &mir::Krate, ty: TypeId) -> bool {
+	pub fn is_opaque(cre: &lir::Krate, ty: TypeId) -> bool {
 		matches!(cre.get(ty).kind, TypeKind::Image(..) | TypeKind::Sampler)
 	}
 
@@ -285,23 +285,23 @@ impl TypeLow {
 
 	/// The rule of a value that sits directly in `sc`: std140 for uniform buffers, std430 (or
 	/// the struct's own) elsewhere.
-	pub fn root_rule(sc: StorageClass) -> mir::StructRule {
+	pub fn root_rule(sc: StorageClass) -> lir::StructRule {
 		let rule = match sc {
-			StorageClass::Uniform => mir::LayoutRule::Std140,
-			_ => mir::LayoutRule::Natural,
+			StorageClass::Uniform => lir::LayoutRule::Std140,
+			_ => lir::LayoutRule::Natural,
 		};
-		mir::StructRule {
+		lir::StructRule {
 			rule,
 			row_major: false,
 		}
 	}
 
 	/// The rule of the members of `parent`, a value laid out by `rule`.
-	pub fn inner_rule(cre: &mir::Krate, rule: mir::StructRule, parent: TypeId) -> mir::StructRule {
+	pub fn inner_rule(cre: &lir::Krate, rule: lir::StructRule, parent: TypeId) -> lir::StructRule {
 		match cre.get(parent).kind {
-			TypeKind::Struct(_, own) => mir::StructRule {
+			TypeKind::Struct(_, own) => lir::StructRule {
 				rule: match own.rule {
-					mir::LayoutRule::Natural => rule.rule,
+					lir::LayoutRule::Natural => rule.rule,
 					own => own,
 				},
 				row_major: rule.row_major || own.row_major,
@@ -314,7 +314,7 @@ impl TypeLow {
 	pub fn explicit_of(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty: TypeId,
 		mem: crate::value_p::PtrInfo,
 	) -> Result<Option<Word>, String> {
@@ -331,7 +331,7 @@ impl TypeLow {
 	pub fn pointer_type(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		elem_ty: TypeId,
 		sc: StorageClass,
 	) -> Result<Word, String> {
@@ -339,7 +339,7 @@ impl TypeLow {
 	}
 
 	/// Whether `ty` is a matrix, or an array of them.
-	pub fn holds_matrices(cre: &mir::Krate, ty: TypeId) -> bool {
+	pub fn holds_matrices(cre: &lir::Krate, ty: TypeId) -> bool {
 		let mut inner = ty;
 		while let TypeKind::Array(elem, _) | TypeKind::RuntimeArray(elem) = cre.get(inner).kind {
 			inner = elem;
@@ -351,15 +351,15 @@ impl TypeLow {
 	pub fn pointer_type_in(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		elem_ty: TypeId,
 		sc: StorageClass,
-		rule: mir::StructRule,
+		rule: lir::StructRule,
 	) -> Result<Word, String> {
 		let rule = if Self::is_explicit(sc) {
 			rule
 		} else {
-			mir::StructRule::NATURAL
+			lir::StructRule::NATURAL
 		};
 		if let Some(&w) = self.ptr_cache.get(&(elem_ty, sc, rule)) {
 			return Ok(w);
@@ -377,11 +377,11 @@ impl TypeLow {
 	/// The majorness and stride of the member `idx` of `w` when it holds matrices.
 	fn matrix_member(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		w: Word,
 		idx: u32,
 		ty: TypeId,
-		rule: mir::LayoutRule,
+		rule: lir::LayoutRule,
 		row_major: bool,
 	) {
 		let mut inner = ty;
@@ -389,9 +389,9 @@ impl TypeLow {
 			inner = elem;
 		}
 		if matches!(cre.get(inner).kind, TypeKind::Matrix { .. }) {
-			let lay = mir::ExplicitLayout {
+			let lay = lir::ExplicitLayout {
 				cre,
-				default: mir::LayoutRule::Std430,
+				default: lir::LayoutRule::Std430,
 			};
 			let major = if row_major {
 				Decoration::RowMajor
@@ -408,9 +408,9 @@ impl TypeLow {
 	pub fn block(
 		&mut self,
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty: TypeId,
-		rule: mir::StructRule,
+		rule: lir::StructRule,
 	) -> Result<Word, String> {
 		if let Some(&w) = self.block_cache.get(&(ty, rule)) {
 			return Ok(w);

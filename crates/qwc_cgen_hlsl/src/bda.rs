@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_lir::{self as mir, ExplicitLayout, FloatKind, LayoutRule, StructRule, TypeId, TypeKind};
+use qwc_lir::{self as lir, ExplicitLayout, FloatKind, LayoutRule, StructRule, TypeId, TypeKind};
 use qwc_target::GpuAddrSpace;
 use rustc_hash::FxHashMap;
 
@@ -39,7 +39,7 @@ impl BdaHelpers {
 
 	pub fn load_fn(
 		&mut self,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		types: &mut HlslTypes,
 		kind: BufKind,
 		ty: TypeId,
@@ -242,7 +242,7 @@ impl BdaHelpers {
 
 	pub fn store_fn(
 		&mut self,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		types: &mut HlslTypes,
 		kind: BufKind,
 		ty: TypeId,

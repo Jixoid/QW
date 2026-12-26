@@ -9,7 +9,7 @@
 
 
 use inkwell::values::BasicValue;
-use qwc_lir::{self as mir, Expr, SSA};
+use qwc_lir::{self as lir, Expr, SSA};
 
 use crate::{
 	FunCtx, TypeLow, ValueLow,
@@ -213,22 +213,22 @@ impl InstLow {
 				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
 
 				use inkwell::values::InstructionOpcode as Op;
-				use mir::IntArithmeticFlg2::*;
+				use lir::IntArithmeticFlg2::*;
 
-				if flg != mir::IntArithmeticFlg::Overflow {
+				if flg != lir::IntArithmeticFlg::Overflow {
 					let res = OverflowLow { ictx }.low(op, flg, flg2 == Signed, lhs, rhs);
 					fctx.ssa_map.insert(dest, res);
 					return;
 				}
 
 				let op = match (op, flg2) {
-					(mir::IntArithmeticOp::Add, _) => Op::Add,
-					(mir::IntArithmeticOp::Sub, _) => Op::Sub,
-					(mir::IntArithmeticOp::Mul, _) => Op::Mul,
-					(mir::IntArithmeticOp::Div, Signed) => Op::SDiv,
-					(mir::IntArithmeticOp::Div, Unsigned) => Op::UDiv,
-					(mir::IntArithmeticOp::Rem, Signed) => Op::SRem,
-					(mir::IntArithmeticOp::Rem, Unsigned) => Op::URem,
+					(lir::IntArithmeticOp::Add, _) => Op::Add,
+					(lir::IntArithmeticOp::Sub, _) => Op::Sub,
+					(lir::IntArithmeticOp::Mul, _) => Op::Mul,
+					(lir::IntArithmeticOp::Div, Signed) => Op::SDiv,
+					(lir::IntArithmeticOp::Div, Unsigned) => Op::UDiv,
+					(lir::IntArithmeticOp::Rem, Signed) => Op::SRem,
+					(lir::IntArithmeticOp::Rem, Unsigned) => Op::URem,
 				};
 				let res = ictx.builder.build_binop(op, lhs, rhs, "").unwrap();
 				fctx.ssa_map.insert(dest, res);
@@ -244,29 +244,29 @@ impl InstLow {
 				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
 				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
 
-				use mir::IntConditionFlg2::*;
+				use lir::IntConditionFlg2::*;
 
 				let op = match op {
-					mir::IntConditionOp::GtEq => match flg2 {
+					lir::IntConditionOp::GtEq => match flg2 {
 						Signed => inkwell::IntPredicate::SGE,
 						Unsigned => inkwell::IntPredicate::UGE,
 					},
-					mir::IntConditionOp::LtEq => match flg2 {
+					lir::IntConditionOp::LtEq => match flg2 {
 						Signed => inkwell::IntPredicate::SLE,
 						Unsigned => inkwell::IntPredicate::ULE,
 					},
 
-					mir::IntConditionOp::Gt => match flg2 {
+					lir::IntConditionOp::Gt => match flg2 {
 						Signed => inkwell::IntPredicate::SGT,
 						Unsigned => inkwell::IntPredicate::UGT,
 					},
-					mir::IntConditionOp::Lt => match flg2 {
+					lir::IntConditionOp::Lt => match flg2 {
 						Signed => inkwell::IntPredicate::SLT,
 						Unsigned => inkwell::IntPredicate::ULT,
 					},
 
-					mir::IntConditionOp::Eq => inkwell::IntPredicate::EQ,
-					mir::IntConditionOp::Ne => inkwell::IntPredicate::NE,
+					lir::IntConditionOp::Eq => inkwell::IntPredicate::EQ,
+					lir::IntConditionOp::Ne => inkwell::IntPredicate::NE,
 				};
 
 				let cmp = if lhs.is_pointer_value() {
@@ -284,7 +284,7 @@ impl InstLow {
 			Expr::IntLogic { op, kind, lhs, rhs } => {
 				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs);
 				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs);
-				let is_signed = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Int(_, true));
+				let is_signed = matches!(ictx.cre.get(kind).kind, lir::TypeKind::Int(_, true));
 
 				if let (
 					inkwell::values::BasicValueEnum::VectorValue(lhs),
@@ -292,11 +292,11 @@ impl InstLow {
 				) = (lhs, rhs)
 				{
 					let res = match op {
-						mir::IntLogicOp::And => ictx.builder.build_and(lhs, rhs, "").unwrap(),
-						mir::IntLogicOp::Xor => ictx.builder.build_xor(lhs, rhs, "").unwrap(),
-						mir::IntLogicOp::Or => ictx.builder.build_or(lhs, rhs, "").unwrap(),
-						mir::IntLogicOp::Shl => ictx.builder.build_left_shift(lhs, rhs, "").unwrap(),
-						mir::IntLogicOp::Shr => ictx
+						lir::IntLogicOp::And => ictx.builder.build_and(lhs, rhs, "").unwrap(),
+						lir::IntLogicOp::Xor => ictx.builder.build_xor(lhs, rhs, "").unwrap(),
+						lir::IntLogicOp::Or => ictx.builder.build_or(lhs, rhs, "").unwrap(),
+						lir::IntLogicOp::Shl => ictx.builder.build_left_shift(lhs, rhs, "").unwrap(),
+						lir::IntLogicOp::Shr => ictx
 							.builder
 							.build_right_shift(lhs, rhs, is_signed, "")
 							.unwrap(),
@@ -308,32 +308,32 @@ impl InstLow {
 				let rhs = rhs.into_int_value();
 
 				match op {
-					mir::IntLogicOp::And => {
+					lir::IntLogicOp::And => {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_and(lhs, rhs, "").unwrap().into());
 					}
 
-					mir::IntLogicOp::Xor => {
+					lir::IntLogicOp::Xor => {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_xor(lhs, rhs, "").unwrap().into());
 					}
 
-					mir::IntLogicOp::Or => {
+					lir::IntLogicOp::Or => {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_or(lhs, rhs, "").unwrap().into());
 					}
 
-					mir::IntLogicOp::Shl => {
+					lir::IntLogicOp::Shl => {
 						fctx.ssa_map.insert(
 							dest,
 							ictx.builder.build_left_shift(lhs, rhs, "").unwrap().into(),
 						);
 					}
 
-					mir::IntLogicOp::Shr => {
+					lir::IntLogicOp::Shr => {
 						fctx.ssa_map.insert(
 							dest,
 							ictx
@@ -350,23 +350,23 @@ impl InstLow {
 				let val = ValueLow::low(uctx, ictx, fctx, &val);
 				if let inkwell::values::BasicValueEnum::VectorValue(v) = val {
 					let res = match op {
-						mir::IntUnaryOp::Neg => ictx.builder.build_int_neg(v, "").unwrap(),
-						mir::IntUnaryOp::Not => ictx.builder.build_not(v, "").unwrap(),
-						mir::IntUnaryOp::SwapBytes => unreachable!("an operation on scalars"),
+						lir::IntUnaryOp::Neg => ictx.builder.build_int_neg(v, "").unwrap(),
+						lir::IntUnaryOp::Not => ictx.builder.build_not(v, "").unwrap(),
+						lir::IntUnaryOp::SwapBytes => unreachable!("an operation on scalars"),
 					};
 					fctx.ssa_map.insert(dest, res.into());
 					return;
 				}
 				let val = val.into_int_value();
-				let is_bool = matches!(ictx.cre.get(kind).kind, mir::TypeKind::Bool);
+				let is_bool = matches!(ictx.cre.get(kind).kind, lir::TypeKind::Bool);
 
 				match op {
-					mir::IntUnaryOp::SwapBytes => {
+					lir::IntUnaryOp::SwapBytes => {
 						let ty = val.get_type().into();
 						let res = Intrinsic::call(ictx, "llvm.bswap", &[ty], &[val.into()]);
 						fctx.ssa_map.insert(dest, res);
 					}
-					mir::IntUnaryOp::Not => {
+					lir::IntUnaryOp::Not => {
 						let res = if is_bool {
 							let i8_ty = ictx.ctx.i8_type();
 							let val_i8 = ictx.builder.build_int_z_extend(val, i8_ty, "").unwrap();
@@ -382,7 +382,7 @@ impl InstLow {
 						};
 						fctx.ssa_map.insert(dest, res);
 					}
-					mir::IntUnaryOp::Neg => {
+					lir::IntUnaryOp::Neg => {
 						fctx
 							.ssa_map
 							.insert(dest, ictx.builder.build_int_neg(val, "").unwrap().into());
@@ -425,11 +425,11 @@ impl InstLow {
 				use inkwell::values::InstructionOpcode as Op;
 				let binop = |op| Some(ictx.builder.build_binop(op, lhs, rhs, "").unwrap());
 				let res = match op {
-					mir::FloatArithmeticOp::Add => binop(Op::FAdd),
-					mir::FloatArithmeticOp::Sub => binop(Op::FSub),
-					mir::FloatArithmeticOp::Mul => binop(Op::FMul),
-					mir::FloatArithmeticOp::Div => binop(Op::FDiv),
-					mir::FloatArithmeticOp::Rem => binop(Op::FRem),
+					lir::FloatArithmeticOp::Add => binop(Op::FAdd),
+					lir::FloatArithmeticOp::Sub => binop(Op::FSub),
+					lir::FloatArithmeticOp::Mul => binop(Op::FMul),
+					lir::FloatArithmeticOp::Div => binop(Op::FDiv),
+					lir::FloatArithmeticOp::Rem => binop(Op::FRem),
 					_ => None,
 				};
 				if let Some(res) = res {
@@ -440,12 +440,12 @@ impl InstLow {
 				let rhs = rhs.into_float_value();
 
 				match op {
-					mir::FloatArithmeticOp::Add
-					| mir::FloatArithmeticOp::Sub
-					| mir::FloatArithmeticOp::Mul
-					| mir::FloatArithmeticOp::Div
-					| mir::FloatArithmeticOp::Rem => unreachable!(),
-					mir::FloatArithmeticOp::Min => {
+					lir::FloatArithmeticOp::Add
+					| lir::FloatArithmeticOp::Sub
+					| lir::FloatArithmeticOp::Mul
+					| lir::FloatArithmeticOp::Div
+					| lir::FloatArithmeticOp::Rem => unreachable!(),
+					lir::FloatArithmeticOp::Min => {
 						let cond = ictx
 							.builder
 							.build_float_compare(inkwell::FloatPredicate::OLT, lhs, rhs, "")
@@ -453,7 +453,7 @@ impl InstLow {
 						let sel = ictx.builder.build_select(cond, lhs, rhs, "").unwrap();
 						fctx.ssa_map.insert(dest, sel)
 					}
-					mir::FloatArithmeticOp::Max => {
+					lir::FloatArithmeticOp::Max => {
 						let cond = ictx
 							.builder
 							.build_float_compare(inkwell::FloatPredicate::OGT, lhs, rhs, "")
@@ -474,32 +474,32 @@ impl InstLow {
 				let lhs = ValueLow::low(uctx, ictx, fctx, &lhs).into_float_value();
 				let rhs = ValueLow::low(uctx, ictx, fctx, &rhs).into_float_value();
 
-				use mir::FloatConditionFlg::*;
+				use lir::FloatConditionFlg::*;
 
 				let op = match op {
-					mir::FloatConditionOp::GtEq => match flg {
+					lir::FloatConditionOp::GtEq => match flg {
 						Ordered => inkwell::FloatPredicate::OGE,
 						Unordered => inkwell::FloatPredicate::UGE,
 					},
-					mir::FloatConditionOp::LtEq => match flg {
+					lir::FloatConditionOp::LtEq => match flg {
 						Ordered => inkwell::FloatPredicate::OLE,
 						Unordered => inkwell::FloatPredicate::ULE,
 					},
 
-					mir::FloatConditionOp::Gt => match flg {
+					lir::FloatConditionOp::Gt => match flg {
 						Ordered => inkwell::FloatPredicate::OGT,
 						Unordered => inkwell::FloatPredicate::UGT,
 					},
-					mir::FloatConditionOp::Lt => match flg {
+					lir::FloatConditionOp::Lt => match flg {
 						Ordered => inkwell::FloatPredicate::OLT,
 						Unordered => inkwell::FloatPredicate::ULT,
 					},
 
-					mir::FloatConditionOp::Eq => match flg {
+					lir::FloatConditionOp::Eq => match flg {
 						Ordered => inkwell::FloatPredicate::OEQ,
 						Unordered => inkwell::FloatPredicate::UEQ,
 					},
-					mir::FloatConditionOp::Ne => match flg {
+					lir::FloatConditionOp::Ne => match flg {
 						Ordered => inkwell::FloatPredicate::ONE,
 						Unordered => inkwell::FloatPredicate::UNE,
 					},
@@ -518,18 +518,18 @@ impl InstLow {
 			Expr::FloatUnary { op, kind: _, val } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val);
 				let math = match op {
-					mir::FloatUnaryOp::Neg => None,
-					mir::FloatUnaryOp::Abs => Some((mir::MathOp::Abs, "llvm.fabs")),
-					mir::FloatUnaryOp::Sqrt => Some((mir::MathOp::Sqrt, "llvm.sqrt")),
-					mir::FloatUnaryOp::Floor => Some((mir::MathOp::Floor, "llvm.floor")),
-					mir::FloatUnaryOp::Ceil => Some((mir::MathOp::Ceil, "llvm.ceil")),
-					mir::FloatUnaryOp::Sin => Some((mir::MathOp::Sin, "llvm.sin")),
-					mir::FloatUnaryOp::Cos => Some((mir::MathOp::Cos, "llvm.cos")),
-					mir::FloatUnaryOp::Exp => Some((mir::MathOp::Exp, "llvm.exp")),
-					mir::FloatUnaryOp::Exp2 => Some((mir::MathOp::Exp2, "llvm.exp2")),
-					mir::FloatUnaryOp::Log => Some((mir::MathOp::Log, "llvm.log")),
-					mir::FloatUnaryOp::Log2 => Some((mir::MathOp::Log2, "llvm.log2")),
-					mir::FloatUnaryOp::Fwidth | mir::FloatUnaryOp::Dpdx | mir::FloatUnaryOp::Dpdy => {
+					lir::FloatUnaryOp::Neg => None,
+					lir::FloatUnaryOp::Abs => Some((lir::MathOp::Abs, "llvm.fabs")),
+					lir::FloatUnaryOp::Sqrt => Some((lir::MathOp::Sqrt, "llvm.sqrt")),
+					lir::FloatUnaryOp::Floor => Some((lir::MathOp::Floor, "llvm.floor")),
+					lir::FloatUnaryOp::Ceil => Some((lir::MathOp::Ceil, "llvm.ceil")),
+					lir::FloatUnaryOp::Sin => Some((lir::MathOp::Sin, "llvm.sin")),
+					lir::FloatUnaryOp::Cos => Some((lir::MathOp::Cos, "llvm.cos")),
+					lir::FloatUnaryOp::Exp => Some((lir::MathOp::Exp, "llvm.exp")),
+					lir::FloatUnaryOp::Exp2 => Some((lir::MathOp::Exp2, "llvm.exp2")),
+					lir::FloatUnaryOp::Log => Some((lir::MathOp::Log, "llvm.log")),
+					lir::FloatUnaryOp::Log2 => Some((lir::MathOp::Log2, "llvm.log2")),
+					lir::FloatUnaryOp::Fwidth | lir::FloatUnaryOp::Dpdx | lir::FloatUnaryOp::Dpdy => {
 						unreachable!("shader-only operation")
 					}
 				};
@@ -714,7 +714,7 @@ impl InstLow {
 				args,
 			} => {
 				let atomic = AtomicLow::new(uctx, ictx, fctx, kind, ptr, args);
-				if op == mir::AtomicOp::Store {
+				if op == lir::AtomicOp::Store {
 					atomic.store(order);
 				} else {
 					atomic.result(op, order, fail_order);
@@ -783,9 +783,9 @@ fn emit_llvm_syscall<'ctx>(
 	uctx: &mut CtxM<'ctx>,
 	ictx: &CtxI<'ctx, '_>,
 	fctx: &mut FunCtx<'ctx>,
-	nr: mir::Value,
-	args: mir::ValueRng,
-	ret: mir::TypeId,
+	nr: lir::Value,
+	args: lir::ValueRng,
+	ret: lir::TypeId,
 ) -> inkwell::values::BasicValueEnum<'ctx> {
 	let ret_ty = TypeLow::low_basic_cached(uctx, ictx, ret).into_int_type();
 

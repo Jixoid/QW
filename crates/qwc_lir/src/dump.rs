@@ -39,12 +39,23 @@ pub struct Dump<'a> {
 
 impl<'a> fmt::Display for Dump<'a> {
 	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-		writeln!(f, "{}", "MIR Crate Dump".cyan().bold())?;
+		writeln!(f, "{}", "LIR Crate Dump".cyan().bold())?;
 
 		if self.cre.symbols_len() == 0 && self.cre.types_len() == 0 {
 			writeln!(f, "  {}", punct("<empty crate>"))?;
 			return Ok(());
 		}
+
+		for id in self.cre.type_ids() {
+			let it: &Type = self.cre.get(id);
+			if let TypeKind::Struct(..) = it.kind {
+				id.dump(self.cre, self.sin, f, 0)?;
+				write!(f, " {} ", op("="))?;
+				it.dump(self.cre, self.sin, f, 0)?;
+				writeln!(f)?;
+			}
+		}
+		writeln!(f)?;
 
 		for symb in self.cre.symbols() {
 			symb.dump(self.cre, self.sin, f, 0)?;
@@ -1081,7 +1092,6 @@ macro_rules! impl_dump_id {
 }
 
 impl_dump_id!(SymbId, Symbol);
-impl_dump_id!(TypeId, Type);
 impl_dump_id!(BlokId, Block);
 impl_dump_id!(InstId, Inst);
 impl_dump_id!(ValueId, Value);
@@ -1114,5 +1124,25 @@ impl DumpHandler for AnyId {
 		indent: usize,
 	) -> fmt::Result {
 		(self.id(), self.kind()).dump(cre, sin, f, indent)
+	}
+}
+
+impl DumpHandler for TypeId {
+	fn dump(
+		&self,
+		cre: &Krate,
+		sin: &StrInterner,
+		f: &mut fmt::Formatter,
+		indent: usize,
+	) -> fmt::Result {
+		let it: &Type = cre.get(*self);
+		if let TypeKind::Struct(..) = it.kind {
+			let of = cre
+				.type_name(*self)
+				.map(|id| sin.str(id))
+				.unwrap_or_default();
+			return write!(f, "{}", ty(format!("{of}${}", self.idx())));
+		}
+		it.dump(cre, sin, f, indent)
 	}
 }

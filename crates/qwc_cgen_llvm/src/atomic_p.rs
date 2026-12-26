@@ -13,7 +13,7 @@ use inkwell::{
 	types::BasicTypeEnum,
 	values::{BasicValue, BasicValueEnum, IntValue, PointerValue},
 };
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::{
 	FunCtx, TypeLow, ValueLow,
@@ -37,14 +37,14 @@ impl<'a, 'ctx, 'b> AtomicLow<'a, 'ctx, 'b> {
 		uctx: &mut CtxM<'ctx>,
 		ictx: &'a CtxI<'ctx, 'b>,
 		fctx: &FunCtx<'ctx>,
-		kind: mir::TypeId,
-		ptr: mir::Value,
-		args: mir::ValueRng,
+		kind: lir::TypeId,
+		ptr: lir::Value,
+		args: lir::ValueRng,
 	) -> Self {
 		let ty = TypeLow::low_basic_cached(uctx, ictx, kind);
-		let it: &mir::Type = ictx.cre.get(kind);
+		let it: &lir::Type = ictx.cre.get(kind);
 		let memory_ty = match it.kind {
-			mir::TypeKind::Bool => ictx.ctx.i8_type().into(),
+			lir::TypeKind::Bool => ictx.ctx.i8_type().into(),
 			_ => ty,
 		};
 		let args = ictx
@@ -66,23 +66,23 @@ impl<'a, 'ctx, 'b> AtomicLow<'a, 'ctx, 'b> {
 			ty,
 			memory_ty,
 			align: it.layout.align().unwrap(),
-			signed: matches!(it.kind, mir::TypeKind::Int(_, true)),
+			signed: matches!(it.kind, lir::TypeKind::Int(_, true)),
 			ptr: ValueLow::low(uctx, ictx, fctx, &ptr).into_pointer_value(),
 			args,
 		}
 	}
 
-	pub fn ordering(order: mir::AtomicOrdering) -> AtomicOrdering {
+	pub fn ordering(order: lir::AtomicOrdering) -> AtomicOrdering {
 		match order {
-			mir::AtomicOrdering::Relaxed => AtomicOrdering::Monotonic,
-			mir::AtomicOrdering::Acquire => AtomicOrdering::Acquire,
-			mir::AtomicOrdering::Release => AtomicOrdering::Release,
-			mir::AtomicOrdering::AcqRel => AtomicOrdering::AcquireRelease,
-			mir::AtomicOrdering::SeqCst => AtomicOrdering::SequentiallyConsistent,
+			lir::AtomicOrdering::Relaxed => AtomicOrdering::Monotonic,
+			lir::AtomicOrdering::Acquire => AtomicOrdering::Acquire,
+			lir::AtomicOrdering::Release => AtomicOrdering::Release,
+			lir::AtomicOrdering::AcqRel => AtomicOrdering::AcquireRelease,
+			lir::AtomicOrdering::SeqCst => AtomicOrdering::SequentiallyConsistent,
 		}
 	}
 
-	pub fn store(&self, order: mir::AtomicOrdering) {
+	pub fn store(&self, order: lir::AtomicOrdering) {
 		let inst = self
 			.ictx
 			.builder
@@ -95,11 +95,11 @@ impl<'a, 'ctx, 'b> AtomicLow<'a, 'ctx, 'b> {
 	/// The value the operation found in memory.
 	pub fn result(
 		&self,
-		op: mir::AtomicOp,
-		order: mir::AtomicOrdering,
-		fail_order: mir::AtomicOrdering,
+		op: lir::AtomicOp,
+		order: lir::AtomicOrdering,
+		fail_order: lir::AtomicOrdering,
 	) -> BasicValueEnum<'ctx> {
-		use mir::AtomicOp as A;
+		use lir::AtomicOp as A;
 
 		let bld = &self.ictx.builder;
 		let order = Self::ordering(order);

@@ -17,6 +17,7 @@ mod layout;
 mod nonuniform;
 mod symbol;
 mod types;
+mod verify;
 
 pub use krate::{Krate, PushApi, GetApi, SimdTier};
 pub use layout::*;
@@ -27,3 +28,4 @@ pub use id::{
 	InstRng, BlokRng, ValueRng,
 };
 pub use dump::Dump;
+pub use verify::verify;

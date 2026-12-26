@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use qwc_cgen::{GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkOptions};
-use qwc_lir as mir;
+use qwc_lir as lir;
 use qwc_string_interner::StrInterner;
 
 use crate::{SymbLow, adapter};
@@ -34,7 +34,7 @@ impl IBackend for GenCIRCT {
 impl ICodeGen for GenCIRCT {
 	fn generate(
 		&self,
-		mir: &mir::Krate,
+		mir: &lir::Krate,
 		sin: &StrInterner,
 		outdir: &Path,
 		_options: &GenOptions,
@@ -48,7 +48,7 @@ impl ICodeGen for GenCIRCT {
 		};
 
 		for idx in 0..mir.symbols_len() {
-			let id = mir::SymbId::from_any(mir::AnyId::new(idx as u32, mir::id::NodeKind::Symb));
+			let id = lir::SymbId::from_any(lir::AnyId::new(idx as u32, lir::id::NodeKind::Symb));
 
 			SymbLow::low(&mut ctx, id)?;
 		}
@@ -81,7 +81,7 @@ impl ILinkObj for GenCIRCT {
 
 
 pub struct Ctx<'mir, 'adap> {
-	pub src: &'mir mir::Krate,
+	pub src: &'mir lir::Krate,
 	#[allow(dead_code)]
 	pub sin: &'mir StrInterner,
 	pub adap: &'adap mut adapter::Module,

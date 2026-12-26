@@ -242,6 +242,14 @@ pub fn build_lir_krate(
 	Ok((lir_cre.unwrap(), time))
 }
 
+/// Stops a compiler built with debug assertions, as the tests use, at LIR that is not well formed.
+fn check_lir(cre: &lir::Krate, dialect: DialectOption) {
+	if cfg!(debug_assertions) {
+		let faults = lir::verify(cre, dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES));
+		assert!(faults.is_empty(), "faults in LIR:\n{}", faults.join("\n"));
+	}
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_cgen(
 	info: &CompileInfo,
@@ -857,6 +865,8 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		)
 	}
 
+	check_lir(&lir_cre, info.dialect);
+
 	// Choose Backend
 	let backend: Box<dyn IBackend> = match info.triple.0 {
 		Arch::X86_64 | Arch::I686 | Arch::ARM | Arch::AArch64 | Arch::RiscV32 | Arch::RiscV64 => {
@@ -907,6 +917,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 			info.dialect,
 			&rep,
 		)?;
+		check_lir(&core_lir, info.dialect);
 		build_cgen(
 			&info,
 			backend.code_gen().as_ref(),

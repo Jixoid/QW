@@ -10,7 +10,7 @@
 
 use std::fmt::Write;
 use qwc_lir::{
-	self as mir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind,
+	self as lir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind,
 	TypeId, TypeKind, id::NodeKind,
 };
 use qwc_target::GpuAddrSpace;
@@ -61,7 +61,7 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 		let name = cre.sym_str(sym.name).to_string();
 		if matches!(
 			(sym.kind, sym.stat),
-			(SymbolKind::Variable { .. }, mir::SymbolStat::Import)
+			(SymbolKind::Variable { .. }, lir::SymbolStat::Import)
 		) {
 			return Err(format!("HLSL: external variable `{name}` is not supported"));
 		}
@@ -81,7 +81,7 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 				let gname = format!("_g{idx}_{}", sanitize_ident(&name));
 				if space == GpuAddrSpace::Workgroup.as_u16() {
 					let _ = writeln!(m.resource_decls, "groupshared {hlsl_ty} {gname};");
-				} else if let Some(mir::Value::Const(c)) = value {
+				} else if let Some(lir::Value::Const(c)) = value {
 					let init = emit_const(m, c)?;
 					let _ = writeln!(m.resource_decls, "static {hlsl_ty} {gname} = {init};");
 				} else {
@@ -122,7 +122,7 @@ pub fn emit_module(m: &mut ModCtx) -> Result<(), String> {
 
 /// The bindless array of descriptors that a parameter of type `ty` is. The heap it reads is global,
 /// so a function does not take it as an argument.
-pub fn descriptor_array(cre: &mir::Krate, ty: TypeId) -> Result<Option<HlslPtr>, String> {
+pub fn descriptor_array(cre: &lir::Krate, ty: TypeId) -> Result<Option<HlslPtr>, String> {
 	let TypeKind::Ptr {
 		space,
 		pointee: Some(pointee),
@@ -161,7 +161,7 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 	let SymbolKind::Function { entry, blocks: _ } = sym.kind else {
 		return Ok(());
 	};
-	if matches!(sym.stat, mir::SymbolStat::Import) {
+	if matches!(sym.stat, lir::SymbolStat::Import) {
 		return Err(format!(
 			"HLSL: external function `{}` is not supported (every function needs a body)",
 			cre.sym_str(sym.name)
@@ -238,7 +238,7 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 
 fn emit_entry(
 	m: &mut ModCtx,
-	ep: &mir::EntryPoint,
+	ep: &lir::EntryPoint,
 	declared_res: &mut FxHashSet<(u32, u32, bool)>,
 ) -> Result<(), String> {
 	let cre = m.cre;
@@ -260,7 +260,7 @@ fn emit_entry(
 	for b_id in cre.extra_get(blocks) {
 		let b = cre.get(b_id);
 		for i_id in cre.extra_get(b.insts) {
-			if let mir::Expr::ReadBuiltin { builtin, kind } = cre.get(i_id).kind
+			if let lir::Expr::ReadBuiltin { builtin, kind } = cre.get(i_id).kind
 				&& !matches!(
 					builtin,
 					Builtin::SubgroupSize | Builtin::SubgroupInvocationId
@@ -289,7 +289,7 @@ fn emit_entry(
 				let (_, size) = layout.align_size(io.ty, LayoutRule::Scalar, false);
 				m.push_const_size = m.push_const_size.max(size);
 
-				let mir::IoSlot::Param(idx) = io.slot else {
+				let lir::IoSlot::Param(idx) = io.slot else {
 					continue;
 				};
 				let rule = struct_rule(cre, io.ty);
@@ -320,7 +320,7 @@ fn emit_entry(
 				binding,
 				writable,
 			} => {
-				let mir::IoSlot::Param(idx) = io.slot else {
+				let lir::IoSlot::Param(idx) = io.slot else {
 					continue;
 				};
 				let pty = arg_tys.get(idx as usize).copied().unwrap_or(io.ty);
@@ -378,15 +378,15 @@ fn emit_entry(
 				}
 			}
 			IoKind::Location(loc) => {
-				let mir::IoSlot::Param(idx) = io.slot else {
+				let lir::IoSlot::Param(idx) = io.slot else {
 					continue;
 				};
 				let pty = arg_tys.get(idx as usize).copied().unwrap_or(io.ty);
 				let hlsl_ty = m.types.ty_name(cre, pty)?;
 				let interp = match io.interp {
-					mir::Interpolation::Flat => "nointerpolation ",
-					mir::Interpolation::NoPerspective => "noperspective ",
-					mir::Interpolation::Smooth => "",
+					lir::Interpolation::Flat => "nointerpolation ",
+					lir::Interpolation::NoPerspective => "noperspective ",
+					lir::Interpolation::Smooth => "",
 				};
 				let fname = format!("l{loc}");
 				in_loc_fields.push((
@@ -398,10 +398,10 @@ fn emit_entry(
 			IoKind::Builtin(b) => {
 				let (hlsl_ty, sem) = builtin_semantic(b)?;
 				let fname = format!("b_{b:?}");
-				if ep.stage == mir::ShaderStage::Compute {
+				if ep.stage == lir::ShaderStage::Compute {
 					extra_params.push(format!("{hlsl_ty} {fname} : {sem}"));
 					fctx.builtins.insert(b, fname.clone());
-					if let mir::IoSlot::Param(idx) = io.slot {
+					if let lir::IoSlot::Param(idx) = io.slot {
 						ensure_param_slot(&mut fctx.params, idx, fname, io.ty);
 					}
 				} else {
@@ -419,7 +419,7 @@ fn emit_entry(
 						})
 						.clone();
 					fctx.builtins.insert(b, expr.clone());
-					if let mir::IoSlot::Param(idx) = io.slot {
+					if let lir::IoSlot::Param(idx) = io.slot {
 						ensure_param_slot(&mut fctx.params, idx, expr, io.ty);
 					}
 				}
@@ -433,7 +433,7 @@ fn emit_entry(
 		}
 		let (hlsl_ty, sem) = builtin_semantic(b)?;
 		let fname = format!("b_{b:?}");
-		if ep.stage == mir::ShaderStage::Compute {
+		if ep.stage == lir::ShaderStage::Compute {
 			extra_params.push(format!("{hlsl_ty} {fname} : {sem}"));
 			fctx.builtins.insert(b, fname);
 		} else {
@@ -458,21 +458,21 @@ fn emit_entry(
 		for io in &ep.outputs {
 			let hlsl_ty = m.types.ty_name(cre, io.ty)?;
 			let out_name = match io.slot {
-				mir::IoSlot::RetField(idx) => format!("o{idx}"),
+				lir::IoSlot::RetField(idx) => format!("o{idx}"),
 				_ => "o0".to_string(),
 			};
 			let precise = if io.invariant { "precise " } else { "" };
 			let interp = match io.interp {
-				mir::Interpolation::Flat => "nointerpolation ",
-				mir::Interpolation::NoPerspective => "noperspective ",
-				mir::Interpolation::Smooth => "",
+				lir::Interpolation::Flat => "nointerpolation ",
+				lir::Interpolation::NoPerspective => "noperspective ",
+				lir::Interpolation::Smooth => "",
 			};
 			match io.kind {
 				IoKind::Location(loc) => {
 					let sem = match ep.stage {
-						mir::ShaderStage::Vertex => format!("TEXCOORD{loc}"),
-						mir::ShaderStage::Fragment => format!("SV_Target{loc}"),
-						mir::ShaderStage::Compute => {
+						lir::ShaderStage::Vertex => format!("TEXCOORD{loc}"),
+						lir::ShaderStage::Fragment => format!("SV_Target{loc}"),
+						lir::ShaderStage::Compute => {
 							return Err("HLSL: compute cannot have location outputs".to_string());
 						}
 					};
@@ -520,7 +520,7 @@ fn emit_entry(
 		in_fields.push_str(&line);
 	}
 
-	let sig_params = if ep.stage == mir::ShaderStage::Compute {
+	let sig_params = if ep.stage == lir::ShaderStage::Compute {
 		extra_params.join(", ")
 	} else if in_fields.is_empty() {
 		String::new()
@@ -530,7 +530,7 @@ fn emit_entry(
 		format!("{in_struct} _in")
 	};
 
-	if ep.stage == mir::ShaderStage::Compute {
+	if ep.stage == lir::ShaderStage::Compute {
 		let [x, y, z] = ep.workgroup;
 		let _ = writeln!(m.entry_decls, "[numthreads({x}, {y}, {z})]");
 	}
@@ -558,7 +558,7 @@ fn ensure_param_slot(params: &mut Vec<(String, TypeId)>, idx: u32, expr: String,
 fn builtin_input_field(
 	needs_sm_6_8: &mut bool,
 	fields: &mut Vec<String>,
-	stage: mir::ShaderStage,
+	stage: lir::ShaderStage,
 	b: Builtin,
 	hlsl_ty: &str,
 	sem: &str,
@@ -571,7 +571,7 @@ fn builtin_input_field(
 		_ => None,
 	};
 	match start {
-		Some((start_ty, start_sem)) if stage == mir::ShaderStage::Vertex => {
+		Some((start_ty, start_sem)) if stage == lir::ShaderStage::Vertex => {
 			*needs_sm_6_8 = true;
 			fields.push(format!("\t{start_ty} {fname}_start : {start_sem};\n"));
 			format!("(_in.{fname} + uint(_in.{fname}_start))")

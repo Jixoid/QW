@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::{
 	adapter::{low_type, low_val},
@@ -20,23 +20,23 @@ use crate::{
 pub struct SymbLow;
 
 impl SymbLow {
-	pub fn low(ctx: &mut Ctx, id: mir::SymbId) -> Result<(), String> {
+	pub fn low(ctx: &mut Ctx, id: lir::SymbId) -> Result<(), String> {
 		let it = ctx.src.get(id);
 		let name = ctx.src.sym_str(it.name);
 
 		match it.kind {
-			mir::SymbolKind::Function { entry, blocks: _ } => {
-				if matches!(it.stat, mir::SymbolStat::Import) {
+			lir::SymbolKind::Function { entry, blocks: _ } => {
+				if matches!(it.stat, lir::SymbolStat::Import) {
 					return Ok(());
 				}
 				Self::low_function(ctx, name, it.ety, entry)?;
 			}
 
-			mir::SymbolKind::Variable { .. } => {
+			lir::SymbolKind::Variable { .. } => {
 				// Module global variable if needed, or skip
 			}
 
-			mir::SymbolKind::Vmt { .. } => {
+			lir::SymbolKind::Vmt { .. } => {
 				return Err("VMT / dynamic dispatch is not supported in CIRCT".to_string());
 			}
 		}
@@ -48,11 +48,11 @@ impl SymbLow {
 	fn low_function(
 		ctx: &mut Ctx,
 		name: &str,
-		ety: mir::TypeId,
-		entry: mir::BlokId,
+		ety: lir::TypeId,
+		entry: lir::BlokId,
 	) -> Result<(), String> {
 		let fun_ty = ctx.src.get(ety);
-		let mir::TypeKind::Fun { args, ret } = fun_ty.kind else {
+		let lir::TypeKind::Fun { args, ret } = fun_ty.kind else {
 			return Err(format!(
 				"expected function type for symbol {}, got {:?}",
 				name, fun_ty.kind
@@ -65,7 +65,7 @@ impl SymbLow {
 			ports.push(format!("in %arg{} : {}", idx, ty_str));
 		}
 
-		let is_ret_unit = matches!(ctx.src.get(ret).kind, mir::TypeKind::Unit);
+		let is_ret_unit = matches!(ctx.src.get(ret).kind, lir::TypeKind::Unit);
 		if !is_ret_unit {
 			let ret_ty_str = low_type(ctx.src, ret)?;
 			ports.push(format!("out out : {}", ret_ty_str));
@@ -80,7 +80,7 @@ impl SymbLow {
 		}
 
 		match entry_block.term {
-			mir::Terminator::Return(Some(val)) => {
+			lir::Terminator::Return(Some(val)) => {
 				let ret_ty_str = low_type(ctx.src, ret)?;
 				let val_str = low_val(ctx.adap, &val, &ret_ty_str)?;
 				writeln!(
@@ -91,7 +91,7 @@ impl SymbLow {
 				)
 				.unwrap();
 			}
-			mir::Terminator::Return(None) => {
+			lir::Terminator::Return(None) => {
 				writeln!(ctx.adap.stream(), "  hw.output").unwrap();
 			}
 			_ => {

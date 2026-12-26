@@ -10,7 +10,7 @@
 
 use std::{collections::hash_map::Entry, fmt::Write};
 use qwc_lir::{
-	self as mir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind,
+	self as lir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind,
 	Value,
 };
 use rustc_apfloat::Float;
@@ -71,8 +71,8 @@ pub enum DescriptorKind {
 
 
 pub struct ModCtx<'a> {
-	pub cre: &'a mir::Krate,
-	pub nonuniform: mir::NonUniform,
+	pub cre: &'a lir::Krate,
+	pub nonuniform: lir::NonUniform,
 	pub types: HlslTypes,
 	pub bda: BdaHelpers,
 	pub globals: FxHashMap<SymbId, (String, TypeId, u16)>,
@@ -90,10 +90,10 @@ pub struct ModCtx<'a> {
 }
 
 impl<'a> ModCtx<'a> {
-	pub fn new(cre: &'a mir::Krate) -> Self {
+	pub fn new(cre: &'a lir::Krate) -> Self {
 		Self {
 			cre,
-			nonuniform: mir::NonUniform::find(cre),
+			nonuniform: lir::NonUniform::find(cre),
 			types: HlslTypes::new(),
 			bda: BdaHelpers::new(),
 			globals: FxHashMap::default(),
@@ -110,16 +110,16 @@ impl<'a> ModCtx<'a> {
 	}
 
 	/// A constant where any expression may stand; HLSL has braces only in initializers.
-	fn const_expr(&mut self, c: mir::Const) -> Result<String, String> {
+	fn const_expr(&mut self, c: lir::Const) -> Result<String, String> {
 		let init = emit_const(self, c)?;
 		if !init.starts_with('{') {
 			return Ok(init);
 		}
 		let ty = match c {
-			mir::Const::Array { kind, rng } => {
+			lir::Const::Array { kind, rng } => {
 				self.types.array_name(self.cre, kind, rng.count() as u64)?
 			}
-			mir::Const::Struct { kind, .. } => self.types.ty_name(self.cre, kind)?,
+			lir::Const::Struct { kind, .. } => self.types.ty_name(self.cre, kind)?,
 			_ => unreachable!(),
 		};
 		let next = format!("_c{}", self.consts.len());
@@ -142,9 +142,9 @@ pub struct FunCtx {
 	pub ptrs: FxHashMap<u32, HlslPtr>,
 	pub params: Vec<(String, TypeId)>,
 	pub param_ptrs: FxHashMap<u32, HlslPtr>,
-	pub builtins: FxHashMap<mir::Builtin, String>,
+	pub builtins: FxHashMap<lir::Builtin, String>,
 	pub is_entry: bool,
-	pub entry_outputs: Vec<mir::IoValue>,
+	pub entry_outputs: Vec<lir::IoValue>,
 	pub next_tmp: u32,
 	pub locals_decl: String,
 }
@@ -280,7 +280,7 @@ impl FunCtx {
 }
 
 
-pub fn struct_rule(cre: &mir::Krate, ty: TypeId) -> StructRule {
+pub fn struct_rule(cre: &lir::Krate, ty: TypeId) -> StructRule {
 	match cre.get(ty).kind {
 		TypeKind::Struct(_, rule) => StructRule {
 			rule: if rule.rule == LayoutRule::Natural {
@@ -298,8 +298,8 @@ pub fn struct_rule(cre: &mir::Krate, ty: TypeId) -> StructRule {
 }
 
 
-pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
-	use mir::Const as C;
+pub fn emit_const(m: &mut ModCtx, c: lir::Const) -> Result<String, String> {
+	use lir::Const as C;
 	Ok(match c {
 		C::Unit => "0u".to_string(),
 		C::Bool(b) => if b { "true" } else { "false" }.to_string(),
@@ -339,7 +339,7 @@ pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
 			let mut elems = Vec::new();
 			for id in m.cre.extra_get(rng) {
 				let val = *m.cre.get(id);
-				let mir::Value::Const(c) = val else {
+				let lir::Value::Const(c) = val else {
 					return Err("HLSL: array constant with non-constant element".to_string());
 				};
 				elems.push(emit_const(m, c)?);
@@ -351,7 +351,7 @@ pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
 			let mut elems = Vec::new();
 			for id in m.cre.extra_get(rng) {
 				let val = *m.cre.get(id);
-				let mir::Value::Const(c) = val else {
+				let lir::Value::Const(c) = val else {
 					return Err("HLSL: struct constant with non-constant element".to_string());
 				};
 				if !matches!(c, C::Unit) {
@@ -373,7 +373,7 @@ pub fn emit_const(m: &mut ModCtx, c: mir::Const) -> Result<String, String> {
 fn bind_val(
 	m: &mut ModCtx,
 	fctx: &mut FunCtx,
-	dest: Option<mir::SSA>,
+	dest: Option<lir::SSA>,
 	expr: String,
 	ty: TypeId,
 	out: &mut String,
@@ -393,11 +393,11 @@ fn bind_val(
 pub fn emit_inst(
 	m: &mut ModCtx,
 	fctx: &mut FunCtx,
-	inst: &mir::Inst,
+	inst: &lir::Inst,
 	out: &mut String,
 	indent: &str,
 ) -> Result<(), String> {
-	use mir::Expr as E;
+	use lir::Expr as E;
 	let cre = m.cre;
 	let bind = |m: &mut ModCtx, fctx: &mut FunCtx, expr: String, ty: TypeId, out: &mut String| {
 		bind_val(m, fctx, inst.dest, expr, ty, out, indent)
@@ -836,8 +836,8 @@ pub fn emit_inst(
 			let expr = match fctx.builtins.get(&builtin) {
 				Some(v) => v.clone(),
 				None => match builtin {
-					mir::Builtin::SubgroupSize => "WaveGetLaneCount()".to_string(),
-					mir::Builtin::SubgroupInvocationId => "WaveGetLaneIndex()".to_string(),
+					lir::Builtin::SubgroupSize => "WaveGetLaneCount()".to_string(),
+					lir::Builtin::SubgroupInvocationId => "WaveGetLaneIndex()".to_string(),
 					other => {
 						return Err(format!(
 							"HLSL: builtin {other:?} is not available in this stage"
@@ -853,10 +853,10 @@ pub fn emit_inst(
 		}
 
 		E::Barrier(b) => match b {
-			mir::Barrier::Workgroup => {
+			lir::Barrier::Workgroup => {
 				let _ = writeln!(out, "{indent}GroupMemoryBarrierWithGroupSync();");
 			}
-			mir::Barrier::Storage => {
+			lir::Barrier::Storage => {
 				let _ = writeln!(out, "{indent}AllMemoryBarrierWithGroupSync();");
 			}
 		},
@@ -872,11 +872,11 @@ pub fn emit_inst(
 			let l = fctx.value_expr(m, lhs)?;
 			let r = fctx.value_expr(m, rhs)?;
 			let sym = match op {
-				mir::IntArithmeticOp::Add => "+",
-				mir::IntArithmeticOp::Sub => "-",
-				mir::IntArithmeticOp::Mul => "*",
-				mir::IntArithmeticOp::Div => "/",
-				mir::IntArithmeticOp::Rem => "%",
+				lir::IntArithmeticOp::Add => "+",
+				lir::IntArithmeticOp::Sub => "-",
+				lir::IntArithmeticOp::Mul => "*",
+				lir::IntArithmeticOp::Div => "/",
+				lir::IntArithmeticOp::Rem => "%",
 			};
 			bind(m, fctx, format!("({l} {sym} {r})"), kind, out)?;
 		}
@@ -891,12 +891,12 @@ pub fn emit_inst(
 			let l = fctx.value_expr(m, lhs)?;
 			let r = fctx.value_expr(m, rhs)?;
 			let sym = match op {
-				mir::IntConditionOp::GtEq => ">=",
-				mir::IntConditionOp::LtEq => "<=",
-				mir::IntConditionOp::Gt => ">",
-				mir::IntConditionOp::Lt => "<",
-				mir::IntConditionOp::Eq => "==",
-				mir::IntConditionOp::Ne => "!=",
+				lir::IntConditionOp::GtEq => ">=",
+				lir::IntConditionOp::LtEq => "<=",
+				lir::IntConditionOp::Gt => ">",
+				lir::IntConditionOp::Lt => "<",
+				lir::IntConditionOp::Eq => "==",
+				lir::IntConditionOp::Ne => "!=",
 			};
 			if let Some(dest) = inst.dest {
 				let bool_ty = match cre.get(kind).kind {
@@ -913,11 +913,11 @@ pub fn emit_inst(
 			let l = fctx.value_expr(m, lhs)?;
 			let r = fctx.value_expr(m, rhs)?;
 			let sym = match op {
-				mir::IntLogicOp::And => "&",
-				mir::IntLogicOp::Or => "|",
-				mir::IntLogicOp::Xor => "^",
-				mir::IntLogicOp::Shl => "<<",
-				mir::IntLogicOp::Shr => ">>",
+				lir::IntLogicOp::And => "&",
+				lir::IntLogicOp::Or => "|",
+				lir::IntLogicOp::Xor => "^",
+				lir::IntLogicOp::Shl => "<<",
+				lir::IntLogicOp::Shr => ">>",
 			};
 			bind(m, fctx, format!("({l} {sym} {r})"), kind, out)?;
 		}
@@ -925,9 +925,9 @@ pub fn emit_inst(
 		E::IntUnary { op, kind, val } => {
 			let v = fctx.value_expr(m, val)?;
 			let expr = match op {
-				mir::IntUnaryOp::Neg => format!("(-{v})"),
-				mir::IntUnaryOp::SwapBytes => return Err("HLSL has no byte swap".to_string()),
-				mir::IntUnaryOp::Not => {
+				lir::IntUnaryOp::Neg => format!("(-{v})"),
+				lir::IntUnaryOp::SwapBytes => return Err("HLSL has no byte swap".to_string()),
+				lir::IntUnaryOp::Not => {
 					if matches!(cre.get(kind).kind, TypeKind::Bool) {
 						format!("(!{v})")
 					} else {
@@ -963,13 +963,13 @@ pub fn emit_inst(
 			let l = fctx.value_expr(m, lhs)?;
 			let r = fctx.value_expr(m, rhs)?;
 			let expr = match op {
-				mir::FloatArithmeticOp::Add => format!("({l} + {r})"),
-				mir::FloatArithmeticOp::Sub => format!("({l} - {r})"),
-				mir::FloatArithmeticOp::Mul => format!("({l} * {r})"),
-				mir::FloatArithmeticOp::Div => format!("({l} / {r})"),
-				mir::FloatArithmeticOp::Rem => format!("fmod({l}, {r})"),
-				mir::FloatArithmeticOp::Min => format!("min({l}, {r})"),
-				mir::FloatArithmeticOp::Max => format!("max({l}, {r})"),
+				lir::FloatArithmeticOp::Add => format!("({l} + {r})"),
+				lir::FloatArithmeticOp::Sub => format!("({l} - {r})"),
+				lir::FloatArithmeticOp::Mul => format!("({l} * {r})"),
+				lir::FloatArithmeticOp::Div => format!("({l} / {r})"),
+				lir::FloatArithmeticOp::Rem => format!("fmod({l}, {r})"),
+				lir::FloatArithmeticOp::Min => format!("min({l}, {r})"),
+				lir::FloatArithmeticOp::Max => format!("max({l}, {r})"),
 			};
 			bind(m, fctx, expr, kind, out)?;
 		}
@@ -984,12 +984,12 @@ pub fn emit_inst(
 			let l = fctx.value_expr(m, lhs)?;
 			let r = fctx.value_expr(m, rhs)?;
 			let sym = match op {
-				mir::FloatConditionOp::GtEq => ">=",
-				mir::FloatConditionOp::LtEq => "<=",
-				mir::FloatConditionOp::Gt => ">",
-				mir::FloatConditionOp::Lt => "<",
-				mir::FloatConditionOp::Eq => "==",
-				mir::FloatConditionOp::Ne => "!=",
+				lir::FloatConditionOp::GtEq => ">=",
+				lir::FloatConditionOp::LtEq => "<=",
+				lir::FloatConditionOp::Gt => ">",
+				lir::FloatConditionOp::Lt => "<",
+				lir::FloatConditionOp::Eq => "==",
+				lir::FloatConditionOp::Ne => "!=",
 			};
 			if let Some(dest) = inst.dest {
 				let bool_ty = match cre.get(kind).kind {
@@ -1005,20 +1005,20 @@ pub fn emit_inst(
 		E::FloatUnary { op, kind, val } => {
 			let v = fctx.value_expr(m, val)?;
 			let expr = match op {
-				mir::FloatUnaryOp::Neg => format!("(-{v})"),
-				mir::FloatUnaryOp::Abs => format!("abs({v})"),
-				mir::FloatUnaryOp::Sqrt => format!("sqrt({v})"),
-				mir::FloatUnaryOp::Floor => format!("floor({v})"),
-				mir::FloatUnaryOp::Ceil => format!("ceil({v})"),
-				mir::FloatUnaryOp::Sin => format!("sin({v})"),
-				mir::FloatUnaryOp::Cos => format!("cos({v})"),
-				mir::FloatUnaryOp::Exp => format!("exp({v})"),
-				mir::FloatUnaryOp::Exp2 => format!("exp2({v})"),
-				mir::FloatUnaryOp::Log => format!("log({v})"),
-				mir::FloatUnaryOp::Log2 => format!("log2({v})"),
-				mir::FloatUnaryOp::Fwidth => format!("fwidth({v})"),
-				mir::FloatUnaryOp::Dpdx => format!("ddx({v})"),
-				mir::FloatUnaryOp::Dpdy => format!("ddy({v})"),
+				lir::FloatUnaryOp::Neg => format!("(-{v})"),
+				lir::FloatUnaryOp::Abs => format!("abs({v})"),
+				lir::FloatUnaryOp::Sqrt => format!("sqrt({v})"),
+				lir::FloatUnaryOp::Floor => format!("floor({v})"),
+				lir::FloatUnaryOp::Ceil => format!("ceil({v})"),
+				lir::FloatUnaryOp::Sin => format!("sin({v})"),
+				lir::FloatUnaryOp::Cos => format!("cos({v})"),
+				lir::FloatUnaryOp::Exp => format!("exp({v})"),
+				lir::FloatUnaryOp::Exp2 => format!("exp2({v})"),
+				lir::FloatUnaryOp::Log => format!("log({v})"),
+				lir::FloatUnaryOp::Log2 => format!("log2({v})"),
+				lir::FloatUnaryOp::Fwidth => format!("fwidth({v})"),
+				lir::FloatUnaryOp::Dpdx => format!("ddx({v})"),
+				lir::FloatUnaryOp::Dpdy => format!("ddy({v})"),
 			};
 			bind(m, fctx, expr, kind, out)?;
 		}
@@ -1171,10 +1171,10 @@ pub fn emit_inst(
 			}
 			let tex = &es[0];
 			let volume = fctx.value_ty(m, arg_vals[0]).is_some_and(
-				|ty| matches!(cre.get(ty).kind, TypeKind::Image(desc) if desc.dim == mir::ImageDim::D3),
+				|ty| matches!(cre.get(ty).kind, TypeKind::Image(desc) if desc.dim == lir::ImageDim::D3),
 			);
 			match op {
-				mir::TexOp::Sample => {
+				lir::TexOp::Sample => {
 					bind(
 						m,
 						fctx,
@@ -1183,7 +1183,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::SampleLod => {
+				lir::TexOp::SampleLod => {
 					bind(
 						m,
 						fctx,
@@ -1192,7 +1192,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::SampleLodOffset => {
+				lir::TexOp::SampleLodOffset => {
 					bind(
 						m,
 						fctx,
@@ -1204,7 +1204,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::SampleGrad => {
+				lir::TexOp::SampleGrad => {
 					bind(
 						m,
 						fctx,
@@ -1216,7 +1216,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::SampleCmp => {
+				lir::TexOp::SampleCmp => {
 					bind(
 						m,
 						fctx,
@@ -1225,17 +1225,17 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::Gather => {
+				lir::TexOp::Gather => {
 					let gather_fn = match arg_vals.get(3) {
-						Some(Value::Const(mir::Const::Int {
+						Some(Value::Const(lir::Const::Int {
 							bits: 8 | 16 | 32,
 							val: 1,
 						})) => "GatherGreen",
-						Some(Value::Const(mir::Const::Int {
+						Some(Value::Const(lir::Const::Int {
 							bits: 8 | 16 | 32,
 							val: 2,
 						})) => "GatherBlue",
-						Some(Value::Const(mir::Const::Int {
+						Some(Value::Const(lir::Const::Int {
 							bits: 8 | 16 | 32,
 							val: 3,
 						})) => "GatherAlpha",
@@ -1249,7 +1249,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::Fetch => {
+				lir::TexOp::Fetch => {
 					bind(
 						m,
 						fctx,
@@ -1263,7 +1263,7 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::Size => {
+				lir::TexOp::Size => {
 					let w = fctx.fresh("w");
 					let h = fctx.fresh("h");
 					let mut dims = format!("{w}, {h}");
@@ -1291,10 +1291,10 @@ pub fn emit_inst(
 						out,
 					)?;
 				}
-				mir::TexOp::Load => {
+				lir::TexOp::Load => {
 					bind(m, fctx, format!("{tex}[{}]", es[1]), kind, out)?;
 				}
-				mir::TexOp::Store => {
+				lir::TexOp::Store => {
 					let _ = writeln!(out, "{indent}{tex}[{}] = {};", es[1], es[2]);
 				}
 			}
@@ -1340,11 +1340,11 @@ pub fn emit_inst(
 					let old = fctx.fresh("old");
 					let ty = m.types.ty_name(cre, kind)?;
 					match op {
-						mir::AtomicOp::Load => bind(m, fctx, expr, kind, out)?,
-						mir::AtomicOp::Store => {
+						lir::AtomicOp::Load => bind(m, fctx, expr, kind, out)?,
+						lir::AtomicOp::Store => {
 							let _ = writeln!(out, "{indent}{expr} = {};", arg_exprs[0]);
 						}
-						mir::AtomicOp::Add => {
+						lir::AtomicOp::Add => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedAdd({expr}, {}, {old});",
@@ -1352,7 +1352,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Sub => {
+						lir::AtomicOp::Sub => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedAdd({expr}, -({}), {old});",
@@ -1360,7 +1360,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Min => {
+						lir::AtomicOp::Min => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedMin({expr}, {}, {old});",
@@ -1368,7 +1368,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Max => {
+						lir::AtomicOp::Max => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedMax({expr}, {}, {old});",
@@ -1376,7 +1376,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::And => {
+						lir::AtomicOp::And => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedAnd({expr}, {}, {old});",
@@ -1384,7 +1384,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Or => {
+						lir::AtomicOp::Or => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedOr({expr}, {}, {old});",
@@ -1392,7 +1392,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Xor => {
+						lir::AtomicOp::Xor => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedXor({expr}, {}, {old});",
@@ -1400,7 +1400,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::Exchange => {
+						lir::AtomicOp::Exchange => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedExchange({expr}, {}, {old});",
@@ -1408,7 +1408,7 @@ pub fn emit_inst(
 							);
 							bind(m, fctx, old, kind, out)?;
 						}
-						mir::AtomicOp::CompareExchange => {
+						lir::AtomicOp::CompareExchange => {
 							let _ = writeln!(
 								out,
 								"{indent}{ty} {old}; InterlockedCompareExchange({expr}, {}, {}, {old});",
@@ -1428,14 +1428,14 @@ pub fn emit_inst(
 				.map(|id| fctx.value_expr(m, *cre.get(id)))
 				.collect::<Result<_, _>>()?;
 			let expr = match op {
-				mir::SubgroupOp::Add => format!("WaveActiveSum({})", arg_exprs[0]),
-				mir::SubgroupOp::Min => format!("WaveActiveMin({})", arg_exprs[0]),
-				mir::SubgroupOp::Max => format!("WaveActiveMax({})", arg_exprs[0]),
-				mir::SubgroupOp::All => format!("WaveActiveAllTrue({})", arg_exprs[0]),
-				mir::SubgroupOp::Any => format!("WaveActiveAnyTrue({})", arg_exprs[0]),
-				mir::SubgroupOp::BroadcastFirst => format!("WaveReadLaneFirst({})", arg_exprs[0]),
-				mir::SubgroupOp::Shuffle => format!("WaveReadLaneAt({}, {})", arg_exprs[0], arg_exprs[1]),
-				mir::SubgroupOp::Elect => "WaveIsFirstLane()".to_string(),
+				lir::SubgroupOp::Add => format!("WaveActiveSum({})", arg_exprs[0]),
+				lir::SubgroupOp::Min => format!("WaveActiveMin({})", arg_exprs[0]),
+				lir::SubgroupOp::Max => format!("WaveActiveMax({})", arg_exprs[0]),
+				lir::SubgroupOp::All => format!("WaveActiveAllTrue({})", arg_exprs[0]),
+				lir::SubgroupOp::Any => format!("WaveActiveAnyTrue({})", arg_exprs[0]),
+				lir::SubgroupOp::BroadcastFirst => format!("WaveReadLaneFirst({})", arg_exprs[0]),
+				lir::SubgroupOp::Shuffle => format!("WaveReadLaneAt({}, {})", arg_exprs[0], arg_exprs[1]),
+				lir::SubgroupOp::Elect => "WaveIsFirstLane()".to_string(),
 			};
 			bind(m, fctx, expr, kind, out)?;
 		}
@@ -1477,12 +1477,12 @@ pub fn emit_inst(
 
 #[allow(clippy::too_many_arguments)]
 fn emit_byte_atomic(
-	op: mir::AtomicOp,
+	op: lir::AtomicOp,
 	buf: &str,
 	off: &str,
 	args: &[String],
 	kind: TypeId,
-	dest: Option<mir::SSA>,
+	dest: Option<lir::SSA>,
 	fctx: &mut FunCtx,
 	m: &mut ModCtx,
 	out: &mut String,
@@ -1514,7 +1514,7 @@ fn emit_byte_atomic(
 		}
 	};
 
-	if op == mir::AtomicOp::Load {
+	if op == lir::AtomicOp::Load {
 		let expr = if is_signed {
 			format!("asint({buf}.Load({off}))")
 		} else {
@@ -1523,7 +1523,7 @@ fn emit_byte_atomic(
 		bind_res(fctx, expr, out);
 		return Ok(());
 	}
-	if op == mir::AtomicOp::Store {
+	if op == lir::AtomicOp::Store {
 		let _ = writeln!(out, "{indent}{buf}.Store({off}, {});", cast_in(&args[0]));
 		return Ok(());
 	}
@@ -1531,63 +1531,63 @@ fn emit_byte_atomic(
 	let old = fctx.fresh("old");
 	let _ = writeln!(out, "{indent}uint {old} = 0u;");
 	match op {
-		mir::AtomicOp::Add => {
+		lir::AtomicOp::Add => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedAdd({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::Sub => {
+		lir::AtomicOp::Sub => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedAdd({off}, uint(-int({})), {old});",
 				args[0]
 			);
 		}
-		mir::AtomicOp::Min => {
+		lir::AtomicOp::Min => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedMin({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::Max => {
+		lir::AtomicOp::Max => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedMax({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::And => {
+		lir::AtomicOp::And => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedAnd({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::Or => {
+		lir::AtomicOp::Or => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedOr({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::Xor => {
+		lir::AtomicOp::Xor => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedXor({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::Exchange => {
+		lir::AtomicOp::Exchange => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedExchange({off}, {}, {old});",
 				cast_in(&args[0])
 			);
 		}
-		mir::AtomicOp::CompareExchange => {
+		lir::AtomicOp::CompareExchange => {
 			let _ = writeln!(
 				out,
 				"{indent}{buf}.InterlockedCompareExchange({off}, {}, {}, {old});",
@@ -1595,7 +1595,7 @@ fn emit_byte_atomic(
 				cast_in(&args[1])
 			);
 		}
-		mir::AtomicOp::Load | mir::AtomicOp::Store => unreachable!(),
+		lir::AtomicOp::Load | lir::AtomicOp::Store => unreachable!(),
 	}
 	bind_res(fctx, cast_out(&old), out);
 	Ok(())
@@ -1604,7 +1604,7 @@ fn emit_byte_atomic(
 type FieldInfoFn = Box<dyn Fn(&ExplicitLayout<'_>, LayoutRule, bool) -> u64>;
 
 fn gep_field_info(
-	cre: &mir::Krate,
+	cre: &lir::Krate,
 	kind: TypeId,
 	idx: u32,
 ) -> Result<(TypeId, FieldInfoFn, LayoutRule, bool), String> {
@@ -1659,7 +1659,7 @@ fn gep_field_info(
 ///
 /// HLSL matrices hold `M[row][col]` (loads/stores and `Construct` transpose QW's column-major data),
 /// so `m[idx]` would be a row; a zero-based component swizzle selects the column and stays assignable.
-fn matrix_column(cre: &mir::Krate, expr: &str, col: TypeId, idx: u32) -> Result<String, String> {
+fn matrix_column(cre: &lir::Krate, expr: &str, col: TypeId, idx: u32) -> Result<String, String> {
 	let TypeKind::Vector(_, rows) = cre.get(col).kind else {
 		return Err("HLSL: matrix column must be a vector".to_string());
 	};

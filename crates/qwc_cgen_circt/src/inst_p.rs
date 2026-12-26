@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::{
 	adapter::{low_type, low_val},
@@ -19,10 +19,10 @@ use crate::{
 pub struct InstLow;
 
 impl InstLow {
-	pub fn low(ctx: &mut Ctx, id: mir::InstId) -> Result<(), String> {
+	pub fn low(ctx: &mut Ctx, id: lir::InstId) -> Result<(), String> {
 		let it = ctx.src.get(id);
 
-		use mir::Expr::*;
+		use lir::Expr::*;
 		match it.kind {
 			StackAlloca { .. } | HeapStore { .. } | HeapLoad { .. } => {
 				return Err(
@@ -46,16 +46,16 @@ impl InstLow {
 				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
 				let op_str = match op {
-					mir::IntArithmeticOp::Add => "comb.add",
-					mir::IntArithmeticOp::Sub => "comb.sub",
-					mir::IntArithmeticOp::Mul => "comb.mul",
-					mir::IntArithmeticOp::Div => match flg2 {
-						mir::IntArithmeticFlg2::Signed => "comb.divs",
-						mir::IntArithmeticFlg2::Unsigned => "comb.divu",
+					lir::IntArithmeticOp::Add => "comb.add",
+					lir::IntArithmeticOp::Sub => "comb.sub",
+					lir::IntArithmeticOp::Mul => "comb.mul",
+					lir::IntArithmeticOp::Div => match flg2 {
+						lir::IntArithmeticFlg2::Signed => "comb.divs",
+						lir::IntArithmeticFlg2::Unsigned => "comb.divu",
 					},
-					mir::IntArithmeticOp::Rem => match flg2 {
-						mir::IntArithmeticFlg2::Signed => "comb.mods",
-						mir::IntArithmeticFlg2::Unsigned => "comb.modu",
+					lir::IntArithmeticOp::Rem => match flg2 {
+						lir::IntArithmeticFlg2::Signed => "comb.mods",
+						lir::IntArithmeticFlg2::Unsigned => "comb.modu",
 					},
 				};
 
@@ -86,23 +86,23 @@ impl InstLow {
 				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
 				let pred = match op {
-					mir::IntConditionOp::Eq => "eq",
-					mir::IntConditionOp::Ne => "ne",
-					mir::IntConditionOp::Gt => match flg2 {
-						mir::IntConditionFlg2::Signed => "sgt",
-						mir::IntConditionFlg2::Unsigned => "ugt",
+					lir::IntConditionOp::Eq => "eq",
+					lir::IntConditionOp::Ne => "ne",
+					lir::IntConditionOp::Gt => match flg2 {
+						lir::IntConditionFlg2::Signed => "sgt",
+						lir::IntConditionFlg2::Unsigned => "ugt",
 					},
-					mir::IntConditionOp::GtEq => match flg2 {
-						mir::IntConditionFlg2::Signed => "sge",
-						mir::IntConditionFlg2::Unsigned => "uge",
+					lir::IntConditionOp::GtEq => match flg2 {
+						lir::IntConditionFlg2::Signed => "sge",
+						lir::IntConditionFlg2::Unsigned => "uge",
 					},
-					mir::IntConditionOp::Lt => match flg2 {
-						mir::IntConditionFlg2::Signed => "slt",
-						mir::IntConditionFlg2::Unsigned => "ult",
+					lir::IntConditionOp::Lt => match flg2 {
+						lir::IntConditionFlg2::Signed => "slt",
+						lir::IntConditionFlg2::Unsigned => "ult",
 					},
-					mir::IntConditionOp::LtEq => match flg2 {
-						mir::IntConditionFlg2::Signed => "sle",
-						mir::IntConditionFlg2::Unsigned => "ule",
+					lir::IntConditionOp::LtEq => match flg2 {
+						lir::IntConditionFlg2::Signed => "sle",
+						lir::IntConditionFlg2::Unsigned => "ule",
 					},
 				};
 
@@ -126,13 +126,13 @@ impl InstLow {
 				let lhs_str = low_val(ctx.adap, &lhs, &ty_str)?;
 				let rhs_str = low_val(ctx.adap, &rhs, &ty_str)?;
 
-				let is_signed = matches!(ctx.src.get(kind).kind, mir::TypeKind::Int(_, true));
+				let is_signed = matches!(ctx.src.get(kind).kind, lir::TypeKind::Int(_, true));
 				let op_str = match op {
-					mir::IntLogicOp::And => "comb.and",
-					mir::IntLogicOp::Or => "comb.or",
-					mir::IntLogicOp::Xor => "comb.xor",
-					mir::IntLogicOp::Shl => "comb.shl",
-					mir::IntLogicOp::Shr => {
+					lir::IntLogicOp::And => "comb.and",
+					lir::IntLogicOp::Or => "comb.or",
+					lir::IntLogicOp::Xor => "comb.xor",
+					lir::IntLogicOp::Shl => "comb.shl",
+					lir::IntLogicOp::Shr => {
 						if is_signed {
 							"comb.shrs"
 						} else {
@@ -187,8 +187,8 @@ impl InstLow {
 				let val_str = low_val(ctx.adap, &val, &ty_str)?;
 
 				match op {
-					mir::IntUnaryOp::Not => {
-						let is_bool = matches!(ctx.src.get(kind).kind, mir::TypeKind::Bool);
+					lir::IntUnaryOp::Not => {
+						let is_bool = matches!(ctx.src.get(kind).kind, lir::TypeKind::Bool);
 						if is_bool {
 							writeln!(
 								ctx.adap.stream(),
@@ -223,10 +223,10 @@ impl InstLow {
 							.unwrap();
 						}
 					}
-					mir::IntUnaryOp::SwapBytes => {
+					lir::IntUnaryOp::SwapBytes => {
 						return Err("byte swaps are not supported in CIRCT".to_string());
 					}
-					mir::IntUnaryOp::Neg => {
+					lir::IntUnaryOp::Neg => {
 						writeln!(
 							ctx.adap.stream(),
 							"  %c_zero_{} = hw.constant 0 : {}",

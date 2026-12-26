@@ -13,7 +13,7 @@ use inkwell::{
 	types::{BasicTypeEnum, VectorType},
 	values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum, IntValue, VectorValue},
 };
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::{
 	FunCtx, TypeLow, ValueLow,
@@ -21,7 +21,7 @@ use crate::{
 };
 
 
-/// LLVM lowering for `mir::Expr::Simd`.
+/// LLVM lowering for `lir::Expr::Simd`.
 pub struct SimdLow;
 
 impl SimdLow {
@@ -65,12 +65,12 @@ impl SimdLow {
 		uctx: &mut CtxM<'ctx>,
 		ictx: &CtxI<'ctx, '_>,
 		fctx: &FunCtx<'ctx>,
-		op: mir::SimdOp,
-		vec_ty_id: mir::TypeId,
-		ret_ty_id: mir::TypeId,
-		args_rng: mir::ValueRng,
+		op: lir::SimdOp,
+		vec_ty_id: lir::TypeId,
+		ret_ty_id: lir::TypeId,
+		args_rng: lir::ValueRng,
 	) -> Option<BasicValueEnum<'ctx>> {
-		use mir::SimdOp as S;
+		use lir::SimdOp as S;
 
 		let bld = &ictx.builder;
 		let args: Vec<BasicValueEnum<'ctx>> = ictx
@@ -79,16 +79,16 @@ impl SimdLow {
 			.map(|vid| ValueLow::low(uctx, ictx, fctx, ictx.cre.get(vid)))
 			.collect();
 
-		let mir::TypeKind::Vector(elem_ty_id, lanes) = ictx.cre.get(vec_ty_id).kind else {
+		let lir::TypeKind::Vector(elem_ty_id, lanes) = ictx.cre.get(vec_ty_id).kind else {
 			unreachable!("Simd vec_ty must be Vector")
 		};
 		let elem_kind = ictx.cre.get(elem_ty_id).kind;
-		let is_float = matches!(elem_kind, mir::TypeKind::Float(_));
-		let is_signed = matches!(elem_kind, mir::TypeKind::Int(_, true));
+		let is_float = matches!(elem_kind, lir::TypeKind::Float(_));
+		let is_signed = matches!(elem_kind, lir::TypeKind::Int(_, true));
 
 		let vec_basic = TypeLow::low_basic_cached(uctx, ictx, vec_ty_id);
 		let vec_llvm = vec_basic.into_vector_type();
-		let ret_basic = if ictx.cre.get(ret_ty_id).kind != mir::TypeKind::Unit {
+		let ret_basic = if ictx.cre.get(ret_ty_id).kind != lir::TypeKind::Unit {
 			Some(TypeLow::low_basic_cached(uctx, ictx, ret_ty_id))
 		} else {
 			None

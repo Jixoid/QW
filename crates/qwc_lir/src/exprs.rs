@@ -548,6 +548,62 @@ pub enum Expr {
 }
 
 impl Expr {
+	/// The values the instruction takes.
+	pub fn for_each_value(&self, cre: &crate::Krate, mut f: impl FnMut(Value)) {
+		let all = |rng: ValueRng, f: &mut dyn FnMut(Value)| {
+			cre.extra_get(rng).for_each(|id| f(*cre.get(id)));
+		};
+		match *self {
+			Expr::StackAlloca { .. }
+			| Expr::ReadBuiltin { .. }
+			| Expr::Demote
+			| Expr::Barrier(_)
+			| Expr::AtomicFence(_) => {}
+			Expr::HeapStore { target, value, .. } => [target, value].into_iter().for_each(f),
+			Expr::HeapLoad { target, .. }
+			| Expr::Gep { target, .. }
+			| Expr::ArrayLength { target, .. } => f(target),
+			Expr::GepDyn { target, idx, .. } => [target, idx].into_iter().for_each(f),
+			Expr::Call { callee, args }
+			| Expr::CallIndirect { callee, args, .. }
+			| Expr::Syscall {
+				nr: callee, args, ..
+			}
+			| Expr::Atomic {
+				ptr: callee, args, ..
+			} => {
+				f(callee);
+				all(args, &mut f);
+			}
+			Expr::Texture { args, .. }
+			| Expr::Subgroup { args, .. }
+			| Expr::Construct { args, .. }
+			| Expr::Math { args, .. }
+			| Expr::Simd { args, .. } => all(args, &mut f),
+			Expr::Select {
+				cond,
+				then_val,
+				else_val,
+				..
+			} => [cond, then_val, else_val].into_iter().for_each(f),
+			Expr::IntArithmetic { lhs, rhs, .. }
+			| Expr::IntCondition { lhs, rhs, .. }
+			| Expr::IntLogic { lhs, rhs, .. }
+			| Expr::FloatArithmetic { lhs, rhs, .. }
+			| Expr::FloatCondition { lhs, rhs, .. }
+			| Expr::Shuffle { lhs, rhs, .. } => [lhs, rhs].into_iter().for_each(f),
+			Expr::NonUniform { val, .. }
+			| Expr::IntUnary { val, .. }
+			| Expr::IntCast { val, .. }
+			| Expr::IntToPtr { val, .. }
+			| Expr::FloatUnary { val, .. }
+			| Expr::FloatCast { val, .. }
+			| Expr::IntToFloatCast { val, .. }
+			| Expr::FloatToIntCast { val, .. }
+			| Expr::Extract { val, .. } => f(val),
+		}
+	}
+
 	pub fn have_result(&self) -> bool {
 		match self {
 			Expr::StackAlloca { .. } => true,

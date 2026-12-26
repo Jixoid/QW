@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_lir::{self as mir, BlokId, Merge, Terminator, TypeKind};
+use qwc_lir::{self as lir, BlokId, Merge, Terminator, TypeKind};
 
 use crate::inst::{FunCtx, ModCtx, emit_inst};
 
@@ -294,7 +294,7 @@ pub fn emit_cfg(
 fn emit_block_insts(
 	m: &mut ModCtx,
 	fctx: &mut FunCtx,
-	block: &mir::Block,
+	block: &lir::Block,
 	out: &mut String,
 	indent: &str,
 ) -> Result<(), String> {
@@ -308,7 +308,7 @@ fn emit_block_insts(
 fn emit_return(
 	m: &mut ModCtx,
 	fctx: &mut FunCtx,
-	val: Option<mir::Value>,
+	val: Option<lir::Value>,
 	out: &mut String,
 	indent: &str,
 ) -> Result<(), String> {
@@ -339,11 +339,11 @@ fn emit_return(
 		let e = fctx.value_expr(m, v)?;
 		for io in &fctx.entry_outputs {
 			let field = match io.slot {
-				mir::IoSlot::RetField(idx) => format!("{e}.f{idx}"),
+				lir::IoSlot::RetField(idx) => format!("{e}.f{idx}"),
 				_ => e.clone(),
 			};
 			let out_name = match io.slot {
-				mir::IoSlot::RetField(idx) => format!("o{idx}"),
+				lir::IoSlot::RetField(idx) => format!("o{idx}"),
 				_ => "o0".to_string(),
 			};
 			let _ = writeln!(out, "{indent}_out.{out_name} = {field};");

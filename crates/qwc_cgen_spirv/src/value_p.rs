@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, Const, TypeKind, Value};
+use qwc_lir::{self as lir, Const, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{Capability, StorageClass, Word};
 use rustc_apfloat::Float;
@@ -19,14 +19,14 @@ use crate::type_p::TypeLow;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct PtrInfo {
-	pub pointee: mir::TypeId,
+	pub pointee: lir::TypeId,
 	pub sc: StorageClass,
 	/// The layout rule of the memory it points into, where that is laid out explicitly.
-	pub rule: mir::StructRule,
+	pub rule: lir::StructRule,
 }
 
 impl PtrInfo {
-	pub fn new(pointee: mir::TypeId, sc: StorageClass) -> Self {
+	pub fn new(pointee: lir::TypeId, sc: StorageClass) -> Self {
 		Self {
 			pointee,
 			sc,
@@ -37,18 +37,18 @@ impl PtrInfo {
 
 
 pub struct ModCtx {
-	pub symbols: FxHashMap<mir::SymbId, Word>,
-	pub globals: FxHashMap<mir::SymbId, PtrInfo>,
+	pub symbols: FxHashMap<lir::SymbId, Word>,
+	pub globals: FxHashMap<lir::SymbId, PtrInfo>,
 	pub interface: Vec<Word>,
 	/// The `Input` variable of each built-in, shared by every function and entry point that reads it.
-	pub builtins: FxHashMap<mir::Builtin, Word>,
+	pub builtins: FxHashMap<lir::Builtin, Word>,
 	/// Capabilities the module needs besides the ones its types imply.
 	pub capabilities: Vec<Capability>,
 	/// Functions emitted in place of each call; see `InlineLow`.
-	pub inline: rustc_hash::FxHashSet<mir::SymbId>,
-	pub nonuniform: mir::NonUniform,
+	pub inline: rustc_hash::FxHashSet<lir::SymbId>,
+	pub nonuniform: lir::NonUniform,
 	/// The pipeline variables of each entry point.
-	pub entries: FxHashMap<mir::SymbId, crate::entry_p::EntryIo>,
+	pub entries: FxHashMap<lir::SymbId, crate::entry_p::EntryIo>,
 	/// Struct types already decorated `Block`.
 	pub blocks: rustc_hash::FxHashSet<Word>,
 	glsl: Option<Word>,
@@ -86,26 +86,26 @@ impl ModCtx {
 
 
 pub struct FunCtx {
-	pub sym: mir::SymbId,
-	pub ssa_map: FxHashMap<mir::SSA, Word>,
-	pub ssa_ty: FxHashMap<mir::SSA, Word>,
-	pub ssa_ptr: FxHashMap<mir::SSA, PtrInfo>,
+	pub sym: lir::SymbId,
+	pub ssa_map: FxHashMap<lir::SSA, Word>,
+	pub ssa_ty: FxHashMap<lir::SSA, Word>,
+	pub ssa_ptr: FxHashMap<lir::SSA, PtrInfo>,
 	pub param_map: Vec<Word>,
 	pub param_ty: Vec<Word>,
 	pub param_ptr: Vec<Option<PtrInfo>>,
-	pub ret_ty: Option<mir::TypeId>,
+	pub ret_ty: Option<lir::TypeId>,
 	/// Slots of textures and samplers, which cannot be in memory: the value stored in each.
-	pub opaque: FxHashMap<mir::SSA, Option<Word>>,
+	pub opaque: FxHashMap<lir::SSA, Option<Word>>,
 	/// Values that may differ between invocations, and what they index or load.
 	pub nonuniform: rustc_hash::FxHashSet<Word>,
 	/// The variables of each function inlined here, while it is not being inlined.
-	pub inlined: FxHashMap<mir::SymbId, FunCtx>,
+	pub inlined: FxHashMap<lir::SymbId, FunCtx>,
 	/// In an entry point: `return` writes its outputs and returns nothing.
-	pub entry: Option<mir::SymbId>,
+	pub entry: Option<lir::SymbId>,
 }
 
 impl FunCtx {
-	pub fn new(sym: mir::SymbId, ret_ty: Option<mir::TypeId>) -> Self {
+	pub fn new(sym: lir::SymbId, ret_ty: Option<lir::TypeId>) -> Self {
 		Self {
 			sym,
 			ssa_map: FxHashMap::default(),
@@ -147,12 +147,12 @@ pub struct ValueLow;
 impl ValueLow {
 	pub fn low(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &ModCtx,
 		fctx: &FunCtx,
 		val: &Value,
-		hint_ty: Option<mir::TypeId>,
+		hint_ty: Option<lir::TypeId>,
 	) -> Result<Word, String> {
 		match val {
 			Value::SSA(ssa) => fctx
@@ -177,10 +177,10 @@ impl ValueLow {
 
 	pub fn low_const(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		c: &Const,
-		hint_ty: Option<mir::TypeId>,
+		hint_ty: Option<lir::TypeId>,
 	) -> Result<Word, String> {
 		// Integer constants take the width and signedness of the hinted type.
 		let int_ty =
@@ -266,9 +266,9 @@ impl ValueLow {
 
 fn float_ty(
 	b: &mut Builder,
-	cre: &mir::Krate,
+	cre: &lir::Krate,
 	ty_low: &mut TypeLow,
-	hint_ty: Option<mir::TypeId>,
+	hint_ty: Option<lir::TypeId>,
 	bits: u32,
 ) -> Result<Word, String> {
 	match hint_ty {

@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, SymbolKind, TypeKind, Value};
+use qwc_lir::{self as lir, SymbolKind, TypeKind, Value};
 use rspirv::dr::Builder;
 use rspirv::spirv::{FunctionControl, StorageClass};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -24,12 +24,12 @@ use crate::{
 pub struct SymbLow;
 
 impl SymbLow {
-	fn symbol_ids(cre: &mir::Krate) -> impl Iterator<Item = mir::SymbId> {
+	fn symbol_ids(cre: &lir::Krate) -> impl Iterator<Item = lir::SymbId> {
 		(0..cre.symbols_len())
-			.map(|idx| mir::SymbId::from_any(mir::AnyId::new(idx as u32, mir::id::NodeKind::Symb)))
+			.map(|idx| lir::SymbId::from_any(lir::AnyId::new(idx as u32, lir::id::NodeKind::Symb)))
 	}
 
-	pub fn declare_symbols(b: &mut Builder, cre: &mir::Krate, m: &mut ModCtx) -> Result<(), String> {
+	pub fn declare_symbols(b: &mut Builder, cre: &lir::Krate, m: &mut ModCtx) -> Result<(), String> {
 		for sym_id in Self::symbol_ids(cre) {
 			let sym = cre.get(sym_id);
 
@@ -52,7 +52,7 @@ impl SymbLow {
 	/// Module-level variables become `Private` variables, or `Workgroup` ones without a value.
 	pub fn define_globals(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 	) -> Result<(), String> {
@@ -63,7 +63,7 @@ impl SymbLow {
 			};
 			let name = cre.sym_str(sym.name);
 
-			if matches!(sym.stat, mir::SymbolStat::Import) {
+			if matches!(sym.stat, lir::SymbolStat::Import) {
 				return Err(format!(
 					"SPIR-V: external variable `{name}` is not supported"
 				));
@@ -96,7 +96,7 @@ impl SymbLow {
 
 	pub fn define_functions(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 	) -> Result<(), String> {
@@ -110,7 +110,7 @@ impl SymbLow {
 			}
 			let name = cre.sym_str(sym.name);
 
-			if matches!(sym.stat, mir::SymbolStat::Import) {
+			if matches!(sym.stat, lir::SymbolStat::Import) {
 				return Err(format!(
 					"SPIR-V: external function `{name}` is not supported (every function needs a body)"
 				));
@@ -126,12 +126,12 @@ impl SymbLow {
 	#[allow(clippy::too_many_arguments)]
 	fn define_function(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
-		sym_id: mir::SymbId,
-		entry: mir::BlokId,
-		blocks: mir::BlokRng,
+		sym_id: lir::SymbId,
+		entry: lir::BlokId,
+		blocks: lir::BlokRng,
 	) -> Result<(), String> {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let sym = cre.get(sym_id);
@@ -173,7 +173,7 @@ impl SymbLow {
 			}
 			let arg_w = ty_low.low(b, cre, arg_id)?;
 			let param_w = b.function_parameter(arg_w).map_err(err)?;
-			let param = mir::Value::Param(fctx.param_map.len() as u32);
+			let param = lir::Value::Param(fctx.param_map.len() as u32);
 			if m.nonuniform.has(sym_id, param) {
 				InstLow::mark_nonuniform(b, m, &mut fctx, param_w);
 			}
@@ -253,7 +253,7 @@ impl SymbLow {
 	}
 }
 
-pub(crate) fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::BlokId> {
+pub(crate) fn compute_rpo(cre: &lir::Krate, entry: lir::BlokId) -> Vec<lir::BlokId> {
 	// Iterative DFS, so deeply nested code does not overflow the stack.
 	let mut visited = FxHashSet::default();
 	let mut post_order = Vec::new();
@@ -270,15 +270,15 @@ pub(crate) fn compute_rpo(cre: &mir::Krate, entry: mir::BlokId) -> Vec<mir::Blok
 		stack.push((blk_id, true));
 
 		// Successors are pushed in reverse so they are visited in order.
-		let mut succs: Vec<mir::BlokId> = match &cre.get(blk_id).term {
-			mir::Terminator::Jump(to) => vec![*to],
-			mir::Terminator::Branch {
+		let mut succs: Vec<lir::BlokId> = match &cre.get(blk_id).term {
+			lir::Terminator::Jump(to) => vec![*to],
+			lir::Terminator::Branch {
 				then_bb, else_bb, ..
 			} => vec![*then_bb, *else_bb],
-			mir::Terminator::Return(..) | mir::Terminator::Unreachable | mir::Terminator::Trap => vec![],
+			lir::Terminator::Return(..) | lir::Terminator::Unreachable | lir::Terminator::Trap => vec![],
 		};
 		// The way back to the head of a loop has to be there even if no round ends.
-		if let Some(mir::Merge::Loop { continue_bb, .. }) = cre.get(blk_id).merge {
+		if let Some(lir::Merge::Loop { continue_bb, .. }) = cre.get(blk_id).merge {
 			succs.push(continue_bb);
 		}
 		for succ in succs.into_iter().rev() {

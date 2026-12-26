@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use qwc_lir::{self as mir, TypeKind};
+use qwc_lir::{self as lir, TypeKind};
 use rspirv::dr::{self, Builder, Operand};
 use rspirv::spirv::{
 	BuiltIn, Capability, Decoration, ExecutionMode, ExecutionModel, Op, StorageClass, Word,
@@ -27,15 +27,15 @@ pub struct EntryLow;
 /// The variables of one entry point, made before the functions.
 pub struct EntryIo {
 	/// Per input: the value, its variable, and for a push constant its explicitly laid out type.
-	pub inputs: Vec<(mir::IoValue, Word, Option<Word>)>,
-	pub outputs: Vec<(mir::IoValue, Word)>,
+	pub inputs: Vec<(lir::IoValue, Word, Option<Word>)>,
+	pub outputs: Vec<(lir::IoValue, Word)>,
 }
 
 impl EntryLow {
 	/// The pipeline variables of every entry point.
 	pub fn declare_io(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 	) -> Result<(), String> {
@@ -61,21 +61,21 @@ impl EntryLow {
 	/// resource's variable.
 	pub fn param(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		io: &EntryIo,
 		idx: u32,
-		ty: mir::TypeId,
+		ty: lir::TypeId,
 	) -> Result<Word, String> {
 		let err = |e: dr::Error| e.to_string();
 		let Some(&(value, var, pc)) = io
 			.inputs
 			.iter()
-			.find(|(v, ..)| v.slot == mir::IoSlot::Param(idx))
+			.find(|(v, ..)| v.slot == lir::IoSlot::Param(idx))
 		else {
 			return Err(format!("parameter {idx} is not a pipeline value"));
 		};
-		if let mir::IoKind::Resource { .. } = value.kind
+		if let lir::IoKind::Resource { .. } = value.kind
 			&& matches!(cre.get(ty).kind, TypeKind::Ptr { .. })
 		{
 			return Ok(var);
@@ -93,7 +93,7 @@ impl EntryLow {
 	/// Writes `res`, the value the entry point `io` returns, to its outputs.
 	pub fn write_outputs(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		io: &EntryIo,
 		res: Option<Word>,
@@ -104,7 +104,7 @@ impl EntryLow {
 				continue;
 			};
 			let val = match value.slot {
-				mir::IoSlot::RetField(idx) => {
+				lir::IoSlot::RetField(idx) => {
 					let ty_w = ty_low.low(b, cre, value.ty)?;
 					b.composite_extract(ty_w, None, res, [idx]).map_err(err)?
 				}
@@ -116,7 +116,7 @@ impl EntryLow {
 	}
 
 	/// `OpEntryPoint` and the execution modes of every entry point.
-	pub fn register_all(b: &mut Builder, cre: &mir::Krate, m: &ModCtx) -> Result<(), String> {
+	pub fn register_all(b: &mut Builder, cre: &lir::Krate, m: &ModCtx) -> Result<(), String> {
 		let calls = Self::call_graph(b.module_ref(), m);
 		for ep in cre.entries() {
 			let name = cre.sym_str(cre.get(ep.fun).name).to_string();
@@ -129,7 +129,7 @@ impl EntryLow {
 		b: &mut Builder,
 		m: &ModCtx,
 		calls: &FxHashMap<Word, (Vec<Word>, Vec<Word>)>,
-		ep: &mir::EntryPoint,
+		ep: &lir::EntryPoint,
 		name: &str,
 	) {
 		let wrapper = m.symbols[&ep.fun];
@@ -153,26 +153,26 @@ impl EntryLow {
 		}
 
 		let model = match ep.stage {
-			mir::ShaderStage::Vertex => ExecutionModel::Vertex,
-			mir::ShaderStage::Fragment => ExecutionModel::Fragment,
-			mir::ShaderStage::Compute => ExecutionModel::GLCompute,
+			lir::ShaderStage::Vertex => ExecutionModel::Vertex,
+			lir::ShaderStage::Fragment => ExecutionModel::Fragment,
+			lir::ShaderStage::Compute => ExecutionModel::GLCompute,
 		};
 		b.entry_point(model, wrapper, name, interface);
 		match ep.stage {
-			mir::ShaderStage::Fragment => {
+			lir::ShaderStage::Fragment => {
 				b.execution_mode(wrapper, ExecutionMode::OriginUpperLeft, []);
 				let depth = ep
 					.outputs
 					.iter()
-					.any(|io| io.kind == mir::IoKind::Builtin(mir::Builtin::FragDepth));
+					.any(|io| io.kind == lir::IoKind::Builtin(lir::Builtin::FragDepth));
 				if depth {
 					b.execution_mode(wrapper, ExecutionMode::DepthReplacing, []);
 				}
 			}
-			mir::ShaderStage::Compute => {
+			lir::ShaderStage::Compute => {
 				b.execution_mode(wrapper, ExecutionMode::LocalSize, ep.workgroup);
 			}
-			mir::ShaderStage::Vertex => {}
+			lir::ShaderStage::Vertex => {}
 		}
 	}
 
@@ -180,18 +180,18 @@ impl EntryLow {
 	/// it holds.
 	fn variable(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
-		io: &mir::IoValue,
+		io: &lir::IoValue,
 		sc: StorageClass,
 	) -> Result<(Word, Option<Word>), String> {
 		match io.kind {
-			mir::IoKind::PushConstant => {
+			lir::IoKind::PushConstant => {
 				if !matches!(cre.get(io.ty).kind, TypeKind::Struct(..)) {
 					return Err("a push constant must be a struct".to_string());
 				}
-				let explicit = ty_low.explicit(b, cre, io.ty, mir::LayoutRule::Natural, false)?;
+				let explicit = ty_low.explicit(b, cre, io.ty, lir::LayoutRule::Natural, false)?;
 				if m.blocks.insert(explicit) {
 					b.decorate(explicit, Decoration::Block, []);
 				}
@@ -199,7 +199,7 @@ impl EntryLow {
 				let var = b.variable(ptr, None, StorageClass::PushConstant, None);
 				Ok((var, Some(explicit)))
 			}
-			mir::IoKind::Resource {
+			lir::IoKind::Resource {
 				group,
 				binding,
 				writable,
@@ -240,20 +240,20 @@ impl EntryLow {
 				}
 				Ok((var, None))
 			}
-			mir::IoKind::Location(loc) => {
+			lir::IoKind::Location(loc) => {
 				if matches!(cre.get(io.ty).kind, TypeKind::Bool) {
 					return Err("SPIR-V: `bool` cannot cross the pipeline interface".to_string());
 				}
 				let var = Self::plain(b, cre, ty_low, io, sc)?;
 				b.decorate(var, Decoration::Location, [loc.into()]);
 				match io.interp {
-					mir::Interpolation::Flat => b.decorate(var, Decoration::Flat, []),
-					mir::Interpolation::NoPerspective => b.decorate(var, Decoration::NoPerspective, []),
-					mir::Interpolation::Smooth => {}
+					lir::Interpolation::Flat => b.decorate(var, Decoration::Flat, []),
+					lir::Interpolation::NoPerspective => b.decorate(var, Decoration::NoPerspective, []),
+					lir::Interpolation::Smooth => {}
 				}
 				Ok((var, None))
 			}
-			mir::IoKind::Builtin(builtin) => {
+			lir::IoKind::Builtin(builtin) => {
 				let var = match m.builtins.get(&builtin) {
 					Some(&var) if sc == StorageClass::Input => var,
 					_ => Self::builtin_var(b, cre, ty_low, m, builtin, io.ty, sc)?,
@@ -261,7 +261,7 @@ impl EntryLow {
 				if io.invariant {
 					b.decorate(var, Decoration::Invariant, []);
 				}
-				if matches!(io.interp, mir::Interpolation::Flat) && sc == StorageClass::Input {
+				if matches!(io.interp, lir::Interpolation::Flat) && sc == StorageClass::Input {
 					b.decorate(var, Decoration::Flat, []);
 				}
 				Ok((var, None))
@@ -273,21 +273,21 @@ impl EntryLow {
 	/// can load from it.
 	pub fn declare_builtins(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
 	) -> Result<(), String> {
 		for idx in 0..cre.symbols_len() {
-			let sym = cre.get(mir::SymbId::from_any(mir::AnyId::new(
+			let sym = cre.get(lir::SymbId::from_any(lir::AnyId::new(
 				idx as u32,
-				mir::id::NodeKind::Symb,
+				lir::id::NodeKind::Symb,
 			)));
-			let mir::SymbolKind::Function { blocks, .. } = sym.kind else {
+			let lir::SymbolKind::Function { blocks, .. } = sym.kind else {
 				continue;
 			};
 			for blk in cre.extra_get(blocks) {
 				for inst in cre.extra_get(cre.get(blk).insts) {
-					if let mir::Expr::ReadBuiltin { builtin, kind } = cre.get(inst).kind
+					if let lir::Expr::ReadBuiltin { builtin, kind } = cre.get(inst).kind
 						&& !m.builtins.contains_key(&builtin)
 					{
 						Self::builtin_var(b, cre, ty_low, m, builtin, kind, StorageClass::Input)?;
@@ -300,11 +300,11 @@ impl EntryLow {
 
 	fn builtin_var(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
-		builtin: mir::Builtin,
-		ty: mir::TypeId,
+		builtin: lir::Builtin,
+		ty: lir::TypeId,
 		sc: StorageClass,
 	) -> Result<Word, String> {
 		let ptr = ty_low.pointer_type(b, cre, ty, sc)?;
@@ -313,27 +313,27 @@ impl EntryLow {
 			m.builtins.insert(builtin, var);
 		}
 		let builtin = match builtin {
-			mir::Builtin::Position => BuiltIn::Position,
-			mir::Builtin::PointSize => BuiltIn::PointSize,
-			mir::Builtin::VertexIndex => BuiltIn::VertexIndex,
-			mir::Builtin::InstanceIndex => BuiltIn::InstanceIndex,
-			mir::Builtin::FragCoord => BuiltIn::FragCoord,
-			mir::Builtin::FrontFacing => BuiltIn::FrontFacing,
-			mir::Builtin::FragDepth => BuiltIn::FragDepth,
-			mir::Builtin::SampleIndex => {
+			lir::Builtin::Position => BuiltIn::Position,
+			lir::Builtin::PointSize => BuiltIn::PointSize,
+			lir::Builtin::VertexIndex => BuiltIn::VertexIndex,
+			lir::Builtin::InstanceIndex => BuiltIn::InstanceIndex,
+			lir::Builtin::FragCoord => BuiltIn::FragCoord,
+			lir::Builtin::FrontFacing => BuiltIn::FrontFacing,
+			lir::Builtin::FragDepth => BuiltIn::FragDepth,
+			lir::Builtin::SampleIndex => {
 				m.capability(Capability::SampleRateShading);
 				BuiltIn::SampleId
 			}
-			mir::Builtin::GlobalInvocationId => BuiltIn::GlobalInvocationId,
-			mir::Builtin::LocalInvocationId => BuiltIn::LocalInvocationId,
-			mir::Builtin::LocalInvocationIndex => BuiltIn::LocalInvocationIndex,
-			mir::Builtin::WorkgroupId => BuiltIn::WorkgroupId,
-			mir::Builtin::NumWorkgroups => BuiltIn::NumWorkgroups,
-			mir::Builtin::SubgroupSize => {
+			lir::Builtin::GlobalInvocationId => BuiltIn::GlobalInvocationId,
+			lir::Builtin::LocalInvocationId => BuiltIn::LocalInvocationId,
+			lir::Builtin::LocalInvocationIndex => BuiltIn::LocalInvocationIndex,
+			lir::Builtin::WorkgroupId => BuiltIn::WorkgroupId,
+			lir::Builtin::NumWorkgroups => BuiltIn::NumWorkgroups,
+			lir::Builtin::SubgroupSize => {
 				m.capability(Capability::GroupNonUniform);
 				BuiltIn::SubgroupSize
 			}
-			mir::Builtin::SubgroupInvocationId => {
+			lir::Builtin::SubgroupInvocationId => {
 				m.capability(Capability::GroupNonUniform);
 				BuiltIn::SubgroupLocalInvocationId
 			}
@@ -344,9 +344,9 @@ impl EntryLow {
 
 	fn plain(
 		b: &mut Builder,
-		cre: &mir::Krate,
+		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
-		io: &mir::IoValue,
+		io: &lir::IoValue,
 		sc: StorageClass,
 	) -> Result<Word, String> {
 		let ptr = ty_low.pointer_type(b, cre, io.ty, sc)?;
