@@ -8,6 +8,8 @@
 // Copyright Kadir Aydın
 
 
+use qwc_target::GpuAddrSpace;
+
 use std::num::{NonZeroU32, NonZeroU64};
 use rustc_hash::FxHashMap;
 
@@ -127,7 +129,7 @@ impl Layout {
 /// The rule a struct's members are laid out by in memory a shader shares with the host.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum LayoutRule {
-	/// No rule of its own: the one of the struct it is in, or the target's default.
+	/// No rule of its own: the one of the struct it is in.
 	Natural,
 	Scalar,
 	Std430,
@@ -145,21 +147,85 @@ impl StructRule {
 		rule: LayoutRule::Natural,
 		row_major: false,
 	};
+
+	/// The rule for the members of a struct with the rule `own`, in memory laid out by `self`.
+	fn within(self, own: Self) -> Self {
+		let rule = match own.rule {
+			LayoutRule::Natural => self.rule,
+			rule => rule,
+		};
+		let row_major = self.row_major || own.row_major;
+		Self { rule, row_major }
+	}
 }
 
 
 /// Offsets and strides under an explicit layout rule (`Offset`, `ArrayStride`, `MatrixStride`).
 pub struct ExplicitLayout<'a> {
 	pub cre: &'a Krate,
-	/// The rule of a struct that has none.
-	pub default: LayoutRule,
 }
 
 impl ExplicitLayout<'_> {
-	fn rule(&self, rule: LayoutRule) -> LayoutRule {
-		match rule {
-			LayoutRule::Natural => self.default,
-			rule => rule,
+	/// The rule of a value of type `ty` that is the whole content of memory in `space`; natural if
+	/// that memory is not shared with the host.
+	pub fn root(&self, space: u16, ty: TypeId) -> StructRule {
+		use GpuAddrSpace as S;
+
+		let rule = match S::from_u16(space) {
+			Some(S::Uniform) => LayoutRule::Std140,
+			Some(S::StorageBuffer | S::PushConstant | S::PhysicalStorageBuffer) => LayoutRule::Std430,
+			_ => return StructRule::NATURAL,
+		};
+		let row_major = false;
+		self.canonical(ty, StructRule { rule, row_major })
+	}
+
+	/// The rule of a part of type `ty` of a `parent` that lies in memory laid out by `rule`.
+	pub fn part(&self, rule: StructRule, parent: TypeId, ty: TypeId) -> StructRule {
+		if rule == StructRule::NATURAL {
+			return rule;
+		}
+		match self.cre.get(parent).kind {
+			TypeKind::Struct(_, own) => self.canonical(ty, rule.within(own)),
+			_ => self.canonical(ty, rule),
+		}
+	}
+
+	/// The first of the rules that lay `ty` out as `rule` does, so that equal layouts have one name.
+	/// Scalar comes first, as it promises the least alignment.
+	pub fn canonical(&self, ty: TypeId, rule: StructRule) -> StructRule {
+		for row_major in [false, true] {
+			for it in [LayoutRule::Scalar, LayoutRule::Std430, LayoutRule::Std140] {
+				let it = StructRule {
+					rule: it,
+					row_major,
+				};
+				if it == rule || self.same(ty, it, rule) {
+					return it;
+				}
+			}
+		}
+		rule
+	}
+
+	/// Whether every part of `ty` has the same place under `a` and `b`.
+	fn same(&self, ty: TypeId, a: StructRule, b: StructRule) -> bool {
+		match self.cre.get(ty).kind {
+			TypeKind::Matrix { .. } => {
+				let stride = |it: StructRule| self.matrix_stride(ty, it);
+				a.row_major == b.row_major && stride(a) == stride(b)
+			}
+			TypeKind::Array(elem, _) | TypeKind::RuntimeArray(elem) => {
+				let stride = |it: StructRule| self.array_stride(elem, it);
+				stride(a) == stride(b) && self.same(elem, a, b)
+			}
+			TypeKind::Struct(fields, own) => {
+				let (a, b) = (a.within(own), b.within(own));
+				a == b
+					|| (self.offsets(fields, a) == self.offsets(fields, b)
+						&& (self.cre.extra_get(fields)).all(|field| self.same(field, a, b)))
+			}
+			_ => true,
 		}
 	}
 
@@ -170,13 +236,12 @@ impl ExplicitLayout<'_> {
 		}
 	}
 
-	/// The alignment and size of `ty` inside a struct laid out by `rule`.
-	pub fn align_size(&self, ty: TypeId, rule: LayoutRule, row_major: bool) -> (u64, u64) {
-		let rule = self.rule(rule);
+	/// The alignment and size of `ty` inside a struct laid out by `it`.
+	pub fn align_size(&self, ty: TypeId, it: StructRule) -> (u64, u64) {
 		match self.cre.get(ty).kind {
 			TypeKind::Vector(elem, n) => {
 				let s = self.scalar(elem);
-				let align = match (rule, n) {
+				let align = match (it.rule, n) {
 					(LayoutRule::Scalar, _) => s,
 					(_, 2) => 2 * s,
 					_ => 4 * s,
@@ -184,8 +249,8 @@ impl ExplicitLayout<'_> {
 				(align, s * n as u64)
 			}
 			TypeKind::Matrix { cols, .. } => {
-				let (stride, align) = self.matrix_stride_align(ty, rule, row_major);
-				let count = if row_major {
+				let (stride, align) = self.matrix_stride_align(ty, it);
+				let count = if it.row_major {
 					self.matrix_rows(ty)
 				} else {
 					cols as u64
@@ -193,23 +258,19 @@ impl ExplicitLayout<'_> {
 				(align, stride * count)
 			}
 			TypeKind::Array(elem, n) => {
-				let (stride, align) = self.elem_stride_align(elem, rule, row_major);
+				let (stride, align) = self.elem_stride_align(elem, it);
 				(align, stride * n)
 			}
 			TypeKind::Struct(fields, own) => {
-				let rule = match own.rule {
-					LayoutRule::Natural => rule,
-					own => own,
-				};
-				let row_major = row_major || own.row_major;
+				let it = it.within(own);
 				let mut align = 1u64;
 				let mut end = 0u64;
 				for f in self.cre.extra_get(fields) {
-					let (a, s) = self.align_size(f, rule, row_major);
+					let (a, s) = self.align_size(f, it);
 					align = align.max(a);
 					end = end.next_multiple_of(a) + s;
 				}
-				if rule == LayoutRule::Std140 {
+				if it.rule == LayoutRule::Std140 {
 					align = align.max(16);
 				}
 				(align, end.next_multiple_of(align))
@@ -221,15 +282,21 @@ impl ExplicitLayout<'_> {
 		}
 	}
 
-	/// The offset of each field of a struct laid out by `rule`.
-	pub fn offsets(&self, fields: TypeRng, own: StructRule) -> Vec<u64> {
-		let rule = self.rule(own.rule);
+	/// The offset of each field of the struct `ty`, in memory laid out by `rule`.
+	pub fn offsets_in(&self, ty: TypeId, rule: StructRule) -> Vec<u64> {
+		let TypeKind::Struct(fields, own) = self.cre.get(ty).kind else {
+			unreachable!()
+		};
+		self.offsets(fields, rule.within(own))
+	}
+
+	fn offsets(&self, fields: TypeRng, it: StructRule) -> Vec<u64> {
 		let mut off = 0u64;
 		self
 			.cre
 			.extra_get(fields)
 			.map(|f| {
-				let (a, s) = self.align_size(f, rule, own.row_major);
+				let (a, s) = self.align_size(f, it);
 				let at = off.next_multiple_of(a);
 				off = at + s;
 				at
@@ -237,18 +304,17 @@ impl ExplicitLayout<'_> {
 			.collect()
 	}
 
-	fn elem_stride_align(&self, elem: TypeId, rule: LayoutRule, row_major: bool) -> (u64, u64) {
-		let rule = self.rule(rule);
-		let (mut align, size) = self.align_size(elem, rule, row_major);
-		if rule == LayoutRule::Std140 {
+	fn elem_stride_align(&self, elem: TypeId, it: StructRule) -> (u64, u64) {
+		let (mut align, size) = self.align_size(elem, it);
+		if it.rule == LayoutRule::Std140 {
 			align = align.max(16);
 		}
 		(size.next_multiple_of(align), align)
 	}
 
 	/// The `ArrayStride` of an array of `elem`.
-	pub fn array_stride(&self, elem: TypeId, rule: LayoutRule, row_major: bool) -> u64 {
-		self.elem_stride_align(elem, rule, row_major).0
+	pub fn array_stride(&self, elem: TypeId, it: StructRule) -> u64 {
+		self.elem_stride_align(elem, it).0
 	}
 
 	fn matrix_rows(&self, ty: TypeId) -> u64 {
@@ -261,7 +327,7 @@ impl ExplicitLayout<'_> {
 		rows as u64
 	}
 
-	fn matrix_stride_align(&self, ty: TypeId, rule: LayoutRule, row_major: bool) -> (u64, u64) {
+	fn matrix_stride_align(&self, ty: TypeId, it: StructRule) -> (u64, u64) {
 		let TypeKind::Matrix { col, cols } = self.cre.get(ty).kind else {
 			unreachable!()
 		};
@@ -269,22 +335,21 @@ impl ExplicitLayout<'_> {
 			unreachable!()
 		};
 		// A row-major matrix is laid out as its rows: vectors of `cols` components
-		let n = if row_major { cols } else { rows };
+		let n = if it.row_major { cols } else { rows };
 		let s = self.scalar(elem);
-		let rule = self.rule(rule);
-		let mut align = match (rule, n) {
+		let mut align = match (it.rule, n) {
 			(LayoutRule::Scalar, _) => s,
 			(_, 2) => 2 * s,
 			_ => 4 * s,
 		};
-		if rule == LayoutRule::Std140 {
+		if it.rule == LayoutRule::Std140 {
 			align = align.max(16);
 		}
 		((s * n as u64).next_multiple_of(align), align)
 	}
 
 	/// The `MatrixStride` of the matrix `ty`.
-	pub fn matrix_stride(&self, ty: TypeId, rule: LayoutRule, row_major: bool) -> u64 {
-		self.matrix_stride_align(ty, rule, row_major).0
+	pub fn matrix_stride(&self, ty: TypeId, it: StructRule) -> u64 {
+		self.matrix_stride_align(ty, it).0
 	}
 }

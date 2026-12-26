@@ -11,8 +11,11 @@
 use std::borrow::Cow;
 
 use qwc_diagnostic::{
+	Label, Message, Span,
 	Status::{self, Success},
 	Summary,
+	msg::{COLUMN_OF_ROW_MAJOR_MATRIX_HAS_NO_ADDRESS, REFERENCE_TO_LAYOUT_X_KEPT_AS_X},
+	ret_err,
 };
 use qwc_lir::{self as lir, PushOkApi, TypeKind, Value};
 use qwc_mir::{self as mir, AggregateKind, Operand, Place, Projection, Rvalue, StatementKind};
@@ -61,6 +64,12 @@ pub struct BodyLow<'x, 'h, 'm, 'a> {
 	shader: bool,
 	/// The target has no memory and no branches.
 	circuit: bool,
+	/// The type of what is returned, and whether a returned pointer has settled its layout.
+	ret: (lir::TypeId, bool),
+	/// The types of the parameters, for these layouts of what they point to.
+	params: Vec<lir::TypeId>,
+	/// Where what is being lowered is written.
+	span: Span,
 }
 
 /// How a walk through the blocks of a circuit ends.
@@ -74,8 +83,8 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 		ctx: &mut Ctx<'h, 'm, 'a>,
 		sum: &mut Summary,
 		body: &mir::Body,
-		ret: lir::TypeId,
-	) -> Status<(lir::BlokId, lir::BlokRng)> {
+		(params, ret): (Vec<lir::TypeId>, lir::TypeId),
+	) -> Status<(lir::BlokId, lir::BlokRng, lir::TypeId)> {
 		let shader = (ctx.dialect).contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
 		let circuit = ctx.dialect.contains(DialectOption::DENY_STACK);
 		let mut body = Cow::Borrowed(body);
@@ -94,6 +103,9 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			blocks: vec![],
 			shader,
 			circuit,
+			ret: (ret, false),
+			params,
+			span: body.span,
 		};
 		it.make_homes()?;
 		if circuit {
@@ -108,7 +120,9 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			it.make_flags();
 			it.low_blocks(is_ret_unit)?;
 		}
-		Success(it.fbld.finish(it.ctx.cre))
+		let ret = it.ret.0;
+		let (entry, blocks) = it.fbld.finish(it.ctx.cre);
+		Success((entry, blocks, ret))
 	}
 
 	fn types(&self) -> &'h mir::Types {
@@ -291,8 +305,10 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 
 	fn low_block(&mut self, bb: &mir::BasicBlock, is_ret_unit: bool) -> Status<()> {
 		for stmt in &bb.stmts {
+			self.span = stmt.span;
 			self.low_stmt(&stmt.kind)?;
 		}
+		self.span = bb.term.span;
 
 		let term = match &bb.term.kind {
 			mir::TerminatorKind::Goto(to) => RawTerminator::Jump(self.block(*to)),
@@ -318,7 +334,11 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			}
 			mir::TerminatorKind::Return(val) => {
 				let val = match val {
-					Some(val) if !is_ret_unit => Some(self.operand(val)?),
+					Some(val) if !is_ret_unit => {
+						let val = self.operand(val)?;
+						self.settle_return(val)?;
+						Some(val)
+					}
 					_ => None,
 				};
 				RawTerminator::Return(val)
@@ -695,25 +715,42 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 
 	/// Follows `place` to where it is, or to its value if it is in no memory.
 	fn follow(&mut self, place: &Place) -> Status<(At, mir::TypeId)> {
-		let types = self.types();
-		let mut ty = self.body.local(place.local).ty;
-		let mut at = match self.homes[place.local.0 as usize] {
+		let ty = self.body.local(place.local).ty;
+		let at = match self.homes[place.local.0 as usize] {
 			Home::Nothing => At::Value(UNIT),
 			Home::Memory(ptr) => At::Memory(ptr),
 			Home::Value(Some(val)) => At::Value(val),
 			Home::Value(None) => panic!("_{} is read before it is set", place.local.0),
 		};
+		self.follow_from((at, ty), &place.proj, place.volatile)
+	}
+
+	/// Follows `proj` from a place of the type `ty`.
+	fn follow_from(
+		&mut self,
+		(mut at, mut ty): (At, mir::TypeId),
+		proj: &[Projection],
+		volatile: bool,
+	) -> Status<(At, mir::TypeId)> {
+		let types = self.types();
 
 		// A pointer read through another pointer is a volatile access of its own.
 		let mut through_ptr = false;
-		for &proj in &place.proj {
+		for &proj in proj {
 			let next = types.project(ty, proj).expect("MIR was verified");
+			// The numbers of a column are not side by side in such a matrix.
+			if let At::Memory(ptr) = at
+				&& self.is_row_major(ptr, ty)?
+			{
+				let kind = self.lir(ty)?;
+				at = At::Value(self.fbld.build_load_as(ptr, kind, volatile));
+			}
 			at = match (proj, at) {
 				(Projection::Deref, at) => {
 					let kind = self.lir(ty)?;
 					let val = match at {
 						At::Value(val) => val,
-						At::Memory(ptr) => (self.fbld).build_load_as(ptr, kind, place.volatile && through_ptr),
+						At::Memory(ptr) => (self.fbld).build_load_as(ptr, kind, volatile && through_ptr),
 					};
 					through_ptr = true;
 					At::Memory(match self.is_fat(kind) {
@@ -762,6 +799,14 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			ty = next;
 		}
 		Success((at, ty))
+	}
+
+	/// Whether `ptr` is of a matrix that is stored as its rows.
+	fn is_row_major(&mut self, ptr: Value, ty: mir::TypeId) -> Status<bool> {
+		if !self.shader || !self.types().is_matrix(ty) {
+			return Success(false);
+		}
+		Success(self.layout_of(ptr).row_major)
 	}
 
 	/// The address of what `at` leads to; of a copy if it is a value.
@@ -817,14 +862,121 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			*home = Some(val);
 			return Success(());
 		}
+		if self.shader && self.write_in_row_major(place, val)? {
+			return Success(());
+		}
 		let (at, ty) = self.follow(place)?;
 		if let At::Memory(ptr) = at
 			&& !self.is_nothing(ty)
 		{
 			let kind = self.lir(ty)?;
+			self.expect_layout(val, kind)?;
 			self.fbld.build_store_as(ptr, kind, val, place.volatile);
 		}
 		Success(())
+	}
+
+	/// Writes a part of a matrix that is stored as its rows, by way of the whole matrix; `false` if
+	/// `place` is no such part.
+	fn write_in_row_major(&mut self, place: &Place, val: Value) -> Status<bool> {
+		let tys = self.body.place_tys(self.types(), place);
+		let Some(len) = (0..place.proj.len()).find(|&len| self.types().is_matrix(tys[len])) else {
+			return Success(false);
+		};
+		let mut whole = place.clone();
+		whole.proj.truncate(len);
+		let (At::Memory(ptr), ty) = self.follow(&whole)? else {
+			return Success(false);
+		};
+		if !self.is_row_major(ptr, ty)? {
+			return Success(false);
+		}
+		let kind = self.lir(ty)?;
+		let slot = self.fbld.build_alloca(kind);
+		let before = self.fbld.build_load_as(ptr, kind, place.volatile);
+		self.fbld.build_store(slot, kind, before);
+		let (at, part) = self.follow_from((At::Memory(slot), ty), &place.proj[len..], false)?;
+		let At::Memory(at) = at else { unreachable!() };
+		let part = self.lir(part)?;
+		self.fbld.build_store(at, part, val);
+		let after = self.fbld.build_load(slot, kind);
+		self.fbld.build_store_as(ptr, kind, after, place.volatile);
+		Success(true)
+	}
+
+	/// How the memory that `val` points to is laid out; natural if it is not shared with the host.
+	fn layout_of(&self, val: Value) -> lir::StructRule {
+		let cre = &*self.ctx.cre;
+		let of_type = |ty: lir::TypeId| match cre.get(ty).kind {
+			TypeKind::Ptr { rule, .. } => rule,
+			_ => lir::StructRule::NATURAL,
+		};
+		let part = |target, kind, part| {
+			lir::ExplicitLayout { cre }.part(self.layout_of(target), kind, part)
+		};
+		match val {
+			Value::Param(idx) => of_type(self.params[idx as usize]),
+			Value::SSA(ssa) => match *self.fbld.def(ssa) {
+				lir::Expr::Gep { target, kind, idx } => {
+					part(target, kind, parts_of(cre, kind).get(idx as usize))
+				}
+				lir::Expr::GepDyn { target, kind, .. } => part(target, kind, kind),
+				lir::Expr::HeapLoad { kind, .. }
+				| lir::Expr::Extract { kind, .. }
+				| lir::Expr::Select { kind, .. }
+				| lir::Expr::IntToPtr { kind, .. }
+				| lir::Expr::Math { kind, .. }
+				| lir::Expr::Subgroup { kind, .. }
+				| lir::Expr::NonUniform { kind, .. } => of_type(kind),
+				lir::Expr::Call {
+					callee: Value::GlobalRef(symb),
+					..
+				} => match cre.get(cre.get(symb).ety).kind {
+					TypeKind::Fun { ret, .. } => of_type(ret),
+					_ => unreachable!(),
+				},
+				_ => lir::StructRule::NATURAL,
+			},
+			_ => lir::StructRule::NATURAL,
+		}
+	}
+
+	/// Checks that `val` may be kept as a `kind`: what a pointer in memory points to has one layout.
+	fn expect_layout(&mut self, val: Value, kind: lir::TypeId) -> Status<()> {
+		let TypeKind::Ptr { rule, .. } = self.ctx.cre.get(kind).kind else {
+			return Success(());
+		};
+		let found = self.layout_of(val);
+		if rule == lir::StructRule::NATURAL || found == rule || matches!(val, Value::Const(_)) {
+			return Success(());
+		}
+		let name = |it: lir::StructRule| {
+			let major = if it.row_major { ", matrix: row_major" } else { "" };
+			format!("layout: {:?}{major}", it.rule).to_lowercase()
+		};
+		let msg = REFERENCE_TO_LAYOUT_X_KEPT_AS_X.args(&[&name(found), &name(rule)]);
+		ret_err!(self.sum, Message::error(msg, Label::new_pos(self.span)))
+	}
+
+	/// The first pointer that is returned gives the layout of what the function returns.
+	fn settle_return(&mut self, val: Value) -> Status<()> {
+		let TypeKind::Ptr {
+			space,
+			pointee,
+			rule,
+		} = self.ctx.cre.get(self.ret.0).kind
+		else {
+			return Success(());
+		};
+		if rule == lir::StructRule::NATURAL || matches!(val, Value::Const(_)) {
+			return Success(());
+		}
+		if !self.ret.1 {
+			let rule = self.layout_of(val);
+			let ty = (self.ctx.tin).ty_ptr_in(self.ctx.cre, self.sum, space, pointee, rule)?;
+			self.ret = (ty, true);
+		}
+		self.expect_layout(val, self.ret.0)
 	}
 
 	fn operand(&mut self, op: &Operand) -> Status<Value> {
@@ -859,6 +1011,9 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 			} => {
 				let shape = VariantShape::of(self.ctx, self.sum, ty)?;
 				let val = self.operand(&operands[0])?;
+				let payload = self.types().parts(ty)[*case as usize];
+				let payload = self.lir(payload)?;
+				self.expect_layout(val, payload)?;
 				if is_const(self.ctx, val)
 					&& let Some(val) = shape.constant(self.ctx, *case, val)
 				{
@@ -903,6 +1058,9 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 	) -> Status<()> {
 		let kind = self.lir(ty)?;
 		let parts = parts_of(self.ctx.cre, kind);
+		for (idx, &val) in vals.iter().enumerate() {
+			self.expect_layout(val, parts.get(idx))?;
+		}
 		let in_parts = matches!(
 			self.ctx.cre.get(kind).kind,
 			TypeKind::Struct(..) | TypeKind::Array(..)
@@ -955,7 +1113,7 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 	fn rvalue(&mut self, rvalue: &Rvalue, ty: mir::TypeId) -> Status<Value> {
 		match rvalue {
 			Rvalue::Use(op) => self.operand(op),
-			Rvalue::Ref { place, .. } => {
+			Rvalue::Ref { place, kind, .. } => {
 				// `&s.^` of a slice is `s`, with its length.
 				let of = self.body.place_ty(self.types(), place);
 				if let [base @ .., Projection::Deref] = &place.proj[..]
@@ -967,7 +1125,17 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 					whole.proj.truncate(base.len());
 					return self.read(&whole);
 				}
-				Success(self.address(place)?.0)
+				let (at, of) = self.follow(place)?;
+				if *kind == mir::BorrowKind::Unique
+					&& matches!(at, At::Value(_))
+					&& let kind = self.lir(of)?
+					&& !self.ctx.cre.get(kind).layout.is_zst()
+				{
+					let label = Label::new_pos(self.span);
+					let msg = COLUMN_OF_ROW_MAJOR_MATRIX_HAS_NO_ADDRESS;
+					ret_err!(self.sum, Message::error(msg, label));
+				}
+				self.in_memory(at, of)
 			}
 			Rvalue::Reborrow { place, .. } => self.read(place),
 			Rvalue::Aggregate { .. } | Rvalue::Repeat { .. } => unreachable!("see `assign`"),
@@ -1198,8 +1366,25 @@ impl<'x, 'h, 'm, 'a> BodyLow<'x, 'h, 'm, 'a> {
 		let types = self.types();
 		let expr = match callee {
 			mir::Callee::Fun(of) => {
-				let callee = self.operand(of)?;
+				let known = match of {
+					Operand::Const(it) => match it.val {
+						mir::Const::Fun(sym) => Some(sym),
+						_ => None,
+					},
+					_ => None,
+				};
+				let callee = match known {
+					Some(_) => UNIT,
+					None => self.operand(of)?,
+				};
 				let vals = self.operands(args)?;
+				let callee = match known {
+					Some(sym) => {
+						let layouts: Vec<_> = vals.iter().map(|&val| self.layout_of(val)).collect();
+						Value::GlobalRef(SymbLow::get_for(self.ctx, self.sum, sym, &layouts)?)
+					}
+					None => callee,
+				};
 				let args = self.values(&vals);
 				match callee {
 					Value::GlobalRef(_) => lir::Expr::Call { callee, args },

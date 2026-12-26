@@ -119,7 +119,8 @@ impl InstLow {
 			_ => {}
 		}
 
-		let ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function)?;
+		let natural = lir::StructRule::NATURAL;
+		let ptr_ty = ty_low.pointer_type(b, cre, kind, StorageClass::Function, natural)?;
 		let var_id = b.variable(ptr_ty, None, StorageClass::Function, None);
 		fctx.ssa_map.insert(dest, var_id);
 		fctx.ssa_ty.insert(dest, ptr_ty);
@@ -437,8 +438,8 @@ impl InstLow {
 				let base_w = val!(target, None);
 				let u32_ty = ty_low.int_type(b, 32, false);
 				let idx_w = ty_low.constant(b, u32_ty, idx as u64, false);
-				let rule = TypeLow::inner_rule(cre, base.rule, kind);
-				let ptr_ty = ty_low.pointer_type_in(b, cre, field_ty, base.sc, rule)?;
+				let rule = lir::ExplicitLayout { cre }.part(base.rule, kind, field_ty);
+				let ptr_ty = ty_low.pointer_type(b, cre, field_ty, base.sc, rule)?;
 				let res = b
 					.access_chain(ptr_ty, None, base_w, vec![idx_w])
 					.map_err(err)?;
@@ -475,7 +476,8 @@ impl InstLow {
 
 				let base_w = val!(target, None);
 				let idx_w = val!(idx, None);
-				let ptr_ty = ty_low.pointer_type_in(b, cre, elem, base.sc, base.rule)?;
+				let rule = lir::ExplicitLayout { cre }.part(base.rule, base.pointee, elem);
+				let ptr_ty = ty_low.pointer_type(b, cre, elem, base.sc, rule)?;
 				// A runtime array is the only member of the block that holds it
 				let mut indices = vec![idx_w];
 				if matches!(cre.get(base.pointee).kind, TypeKind::RuntimeArray(_))
@@ -509,7 +511,7 @@ impl InstLow {
 					ptr: Some(PtrInfo {
 						pointee: elem,
 						sc: base.sc,
-						rule: base.rule,
+						rule,
 					}),
 				})
 			}
@@ -1240,7 +1242,7 @@ impl InstLow {
 		let err = |e: rspirv::dr::Error| e.to_string();
 		let holder = ty_low.block(b, cre, kind, mem.rule)?;
 		let holder_ptr = b.type_pointer(None, mem.sc, holder);
-		let place = ty_low.pointer_type_in(b, cre, kind, mem.sc, mem.rule)?;
+		let place = ty_low.pointer_type(b, cre, kind, mem.sc, mem.rule)?;
 		let u32_ty = ty_low.int_type(b, 32, false);
 		let first = ty_low.constant(b, u32_ty, 0, false);
 		let ptr = b.bitcast(holder_ptr, None, ptr).map_err(err)?;
@@ -1259,11 +1261,7 @@ impl InstLow {
 	) {
 		match mem {
 			Some(mem) if mem.sc == StorageClass::PhysicalStorageBuffer => {
-				let lay = lir::ExplicitLayout {
-					cre,
-					default: lir::LayoutRule::Std430,
-				};
-				let (align, _) = lay.align_size(kind, mem.rule.rule, mem.rule.row_major);
+				let (align, _) = lir::ExplicitLayout { cre }.align_size(kind, mem.rule);
 				(
 					Some(rspirv::spirv::MemoryAccess::ALIGNED),
 					vec![rspirv::dr::Operand::LiteralBit32(align as u32)],
@@ -1411,13 +1409,18 @@ fn is_unit(cre: &lir::Krate, ty: lir::TypeId) -> bool {
 /// Pointer info for a value of the given MIR type, when it is a pointer
 pub fn ptr_info_of_type(cre: &lir::Krate, ty: lir::TypeId) -> Result<Option<PtrInfo>, String> {
 	match cre.get(ty).kind {
-		TypeKind::Ptr { space, pointee } => {
+		TypeKind::Ptr {
+			space,
+			pointee,
+			rule,
+		} => {
 			let pointee = pointee
 				.ok_or("SPIR-V: pointer without a pointee type (untyped pointers are not supported)")?;
-			Ok(Some(PtrInfo::new(
+			Ok(Some(PtrInfo {
 				pointee,
-				crate::type_p::storage_class(space)?,
-			)))
+				sc: crate::type_p::storage_class(space)?,
+				rule,
+			}))
 		}
 		_ => Ok(None),
 	}

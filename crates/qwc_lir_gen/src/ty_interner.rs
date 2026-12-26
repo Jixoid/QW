@@ -33,7 +33,7 @@ pub struct TypeInterner<'a> {
 	ty_bool: TypeId,
 
 	// Ptr
-	ty_ptr: FxHashMap<(u16, Option<TypeId>), TypeId>,
+	ty_ptr: FxHashMap<(u16, Option<TypeId>, lir::StructRule), TypeId>,
 	ty_fatptr: FxHashMap<u16, TypeId>,
 	ty_fatptrint: FxHashMap<u16, TypeId>,
 	ty_runtime_array: FxHashMap<TypeId, TypeId>,
@@ -226,8 +226,24 @@ impl<'a> TypeInterner<'a> {
 		addrspace: u16,
 		pointee: Option<TypeId>,
 	) -> Status<TypeId> {
+		let rule = match pointee {
+			Some(to) => lir::ExplicitLayout { cre }.root(addrspace, to),
+			None => lir::StructRule::NATURAL,
+		};
+		self.ty_ptr_in(cre, sum, addrspace, pointee, rule)
+	}
+
+	/// A pointer to memory laid out by `rule`.
+	pub fn ty_ptr_in(
+		&mut self,
+		cre: &mut Krate,
+		sum: &mut Summary,
+		addrspace: u16,
+		pointee: Option<TypeId>,
+		rule: lir::StructRule,
+	) -> Status<TypeId> {
 		use std::collections::hash_map::Entry::*;
-		match self.ty_ptr.entry((addrspace, pointee)) {
+		match self.ty_ptr.entry((addrspace, pointee, rule)) {
 			Occupied(entry) => Success(*entry.get()),
 
 			Vacant(entry) => {
@@ -246,6 +262,7 @@ impl<'a> TypeInterner<'a> {
 					kind: TypeKind::Ptr {
 						space: addrspace,
 						pointee,
+						rule,
 					},
 					layout,
 				}

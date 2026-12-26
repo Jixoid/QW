@@ -85,7 +85,7 @@ impl SymbLow {
 			};
 
 			let var_id = m.symbols[&sym_id];
-			let ptr_ty = ty_low.pointer_type(b, cre, sym.ety, class)?;
+			let ptr_ty = ty_low.pointer_type(b, cre, sym.ety, class, lir::StructRule::NATURAL)?;
 			b.variable(ptr_ty, Some(var_id), class, init);
 			m.globals.insert(sym_id, PtrInfo::new(sym.ety, class));
 			m.interface.push(var_id);

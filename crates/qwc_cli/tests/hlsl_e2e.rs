@@ -220,6 +220,27 @@ pub fun vs_main(![push_constant] pc: Push) -> ![builtin: position] vec4 {
 	}
 }
 
+/// Memory has the same layout as in SPIR-V: std430 where a struct says nothing.
+#[test]
+fn hlsl_default_layout_is_std430() {
+	let env = HlslTestEnv::new("default_layout");
+	let hlsl = env.compile(
+		r#"
+use core::gpu::*;
+
+struct Inner { pub a: f32; pub b: vec3; }
+![layout: scalar]
+struct Push { pub p: BufPtr<Inner>; }
+
+![vertex]
+pub fun vs_main(![push_constant] pc: Push) -> ![builtin: position] vec4 {
+	vec4::splat(pc.p.b.x)
+}
+"#,
+	);
+	assert!(hlsl.contains("+ 16ULL"), "{hlsl}");
+}
+
 #[test]
 fn hlsl_vertex_and_instance_index_include_draw_base() {
 	let src = r#"

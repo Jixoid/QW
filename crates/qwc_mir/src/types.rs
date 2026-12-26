@@ -411,6 +411,10 @@ impl Types {
 		})
 	}
 
+	pub fn is_matrix(&self, id: TypeId) -> bool {
+		matches!(self.kind(id), TypeKind::Struct(it) if matches!(it.role, Role::Matrix(_)))
+	}
+
 	/// Whether a part of `id` may change behind a shared reference.
 	pub fn has_unsafe_cell(&self, id: TypeId) -> bool {
 		self.any(id, &|id| match self.kind(id) {

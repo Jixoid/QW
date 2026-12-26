@@ -21,16 +21,17 @@ use crate::type_p::TypeLow;
 pub struct PtrInfo {
 	pub pointee: lir::TypeId,
 	pub sc: StorageClass,
-	/// The layout rule of the memory it points into, where that is laid out explicitly.
+	/// The layout rule of the memory it points into, where that is laid out explicitly; canonical.
 	pub rule: lir::StructRule,
 }
 
 impl PtrInfo {
+	/// A pointer to memory of the shader's own.
 	pub fn new(pointee: lir::TypeId, sc: StorageClass) -> Self {
 		Self {
 			pointee,
 			sc,
-			rule: crate::type_p::TypeLow::root_rule(sc),
+			rule: lir::StructRule::NATURAL,
 		}
 	}
 }

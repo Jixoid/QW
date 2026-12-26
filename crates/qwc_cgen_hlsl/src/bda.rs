@@ -9,7 +9,7 @@
 
 
 use std::fmt::Write;
-use qwc_lir::{self as lir, ExplicitLayout, FloatKind, LayoutRule, StructRule, TypeId, TypeKind};
+use qwc_lir::{self as lir, ExplicitLayout, FloatKind, StructRule, TypeId, TypeKind};
 use qwc_target::GpuAddrSpace;
 use rustc_hash::FxHashMap;
 
@@ -26,8 +26,8 @@ pub enum BufKind {
 
 #[derive(Default)]
 pub struct BdaHelpers {
-	load_cache: FxHashMap<(BufKind, TypeId, LayoutRule, bool), String>,
-	store_cache: FxHashMap<(BufKind, TypeId, LayoutRule, bool), String>,
+	load_cache: FxHashMap<(BufKind, TypeId, StructRule), String>,
+	store_cache: FxHashMap<(BufKind, TypeId, StructRule), String>,
 	pub decls: String,
 	next_id: u32,
 }
@@ -43,10 +43,9 @@ impl BdaHelpers {
 		types: &mut HlslTypes,
 		kind: BufKind,
 		ty: TypeId,
-		rule: LayoutRule,
-		row_major: bool,
+		rule: StructRule,
 	) -> Result<String, String> {
-		let key = (kind, ty, rule, row_major);
+		let key = (kind, ty, rule);
 		if let Some(name) = self.load_cache.get(&key) {
 			return Ok(name.clone());
 		}
@@ -58,7 +57,7 @@ impl BdaHelpers {
 		self.load_cache.insert(key, fn_name.clone());
 
 		let mut body = String::new();
-		let layout = ExplicitLayout { cre, default: rule };
+		let layout = ExplicitLayout { cre };
 
 		let (sig_param, buf_arg, off_var) = match kind {
 			BufKind::Bda => {
@@ -143,7 +142,7 @@ impl BdaHelpers {
 			}
 			TypeKind::Vector(elem, n) => {
 				let elem_size = cre.get(elem).layout.size().unwrap_or(4);
-				let elem_fn = self.load_fn(cre, types, inner_kind, elem, rule, row_major)?;
+				let elem_fn = self.load_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
 				let mut args = Vec::with_capacity(n as usize);
 				for i in 0..n {
 					let o = format!("{}u", u64::from(i) * elem_size);
@@ -155,11 +154,11 @@ impl BdaHelpers {
 				let TypeKind::Vector(elem, rows) = cre.get(col).kind else {
 					return Err("HLSL: matrix column must be a vector".to_string());
 				};
-				let stride = layout.matrix_stride(ty, rule, row_major);
+				let stride = layout.matrix_stride(ty, rule);
 				let elem_size = cre.get(elem).layout.size().unwrap_or(4);
 				let elem_ty = types.ty_name(cre, elem)?;
-				let elem_fn = self.load_fn(cre, types, inner_kind, elem, rule, row_major)?;
-				if row_major {
+				let elem_fn = self.load_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
+				if rule.row_major {
 					let mut row_exprs = Vec::with_capacity(rows as usize);
 					for r in 0..rows {
 						let mut comps = Vec::with_capacity(cols as usize);
@@ -189,8 +188,8 @@ impl BdaHelpers {
 				}
 			}
 			TypeKind::Array(elem, len) => {
-				let stride = layout.array_stride(elem, rule, row_major);
-				let elem_fn = self.load_fn(cre, types, inner_kind, elem, rule, row_major)?;
+				let stride = layout.array_stride(elem, rule);
+				let elem_fn = self.load_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
 				let _ = writeln!(body, "\t{hlsl_ty} _res = ({hlsl_ty})0;");
 				let _ = writeln!(body, "\t[unroll] for (uint _i = 0u; _i < {len}u; ++_i) {{");
 				let o = format!("(_i * {stride}u)");
@@ -199,26 +198,14 @@ impl BdaHelpers {
 				let _ = writeln!(body, "\t}}");
 				let _ = writeln!(body, "\treturn _res;");
 			}
-			TypeKind::Struct(fields, own) => {
-				let eff_rule = if own.rule == LayoutRule::Natural {
-					rule
-				} else {
-					own.rule
-				};
-				let eff_rm = row_major || own.row_major;
-				let offsets = layout.offsets(
-					fields,
-					StructRule {
-						rule: eff_rule,
-						row_major: eff_rm,
-					},
-				);
+			TypeKind::Struct(fields, _) => {
+				let offsets = layout.offsets_in(ty, rule);
 				let _ = writeln!(body, "\t{hlsl_ty} _res = ({hlsl_ty})0;");
 				for (i, (fid, foff)) in cre.extra_get(fields).zip(offsets).enumerate() {
 					if matches!(cre.get(fid).kind, TypeKind::Unit) {
 						continue;
 					}
-					let ffn = self.load_fn(cre, types, inner_kind, fid, eff_rule, eff_rm)?;
+					let ffn = self.load_fn(cre, types, inner_kind, fid, layout.part(rule, ty, fid))?;
 					let o = format!("{foff}u");
 					let call = call_inner(&ffn, &o);
 					let _ = writeln!(body, "\t_res.f{i} = {call};");
@@ -246,10 +233,9 @@ impl BdaHelpers {
 		types: &mut HlslTypes,
 		kind: BufKind,
 		ty: TypeId,
-		rule: LayoutRule,
-		row_major: bool,
+		rule: StructRule,
 	) -> Result<String, String> {
-		let key = (kind, ty, rule, row_major);
+		let key = (kind, ty, rule);
 		if let Some(name) = self.store_cache.get(&key) {
 			return Ok(name.clone());
 		}
@@ -260,7 +246,7 @@ impl BdaHelpers {
 		self.store_cache.insert(key, fn_name.clone());
 
 		let mut body = String::new();
-		let layout = ExplicitLayout { cre, default: rule };
+		let layout = ExplicitLayout { cre };
 
 		let (sig_param, off_var) = match kind {
 			BufKind::Bda => {
@@ -310,7 +296,7 @@ impl BdaHelpers {
 			}
 			TypeKind::Vector(elem, n) => {
 				let elem_size = cre.get(elem).layout.size().unwrap_or(4);
-				let elem_fn = self.store_fn(cre, types, inner_kind, elem, rule, row_major)?;
+				let elem_fn = self.store_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
 				let swiz = ["x", "y", "z", "w"];
 				for (i, comp) in swiz.iter().enumerate().take(n as usize) {
 					let o = u64::from(i as u32) * elem_size;
@@ -321,12 +307,12 @@ impl BdaHelpers {
 				let TypeKind::Vector(elem, rows) = cre.get(col).kind else {
 					return Err("HLSL: matrix column must be a vector".to_string());
 				};
-				let stride = layout.matrix_stride(ty, rule, row_major);
+				let stride = layout.matrix_stride(ty, rule);
 				let elem_size = cre.get(elem).layout.size().unwrap_or(4);
-				let elem_fn = self.store_fn(cre, types, inner_kind, elem, rule, row_major)?;
+				let elem_fn = self.store_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
 				for r in 0..rows {
 					for c in 0..cols {
-						let o = if row_major {
+						let o = if rule.row_major {
 							u64::from(r) * stride + u64::from(c) * elem_size
 						} else {
 							u64::from(c) * stride + u64::from(r) * elem_size
@@ -336,8 +322,8 @@ impl BdaHelpers {
 				}
 			}
 			TypeKind::Array(elem, len) => {
-				let stride = layout.array_stride(elem, rule, row_major);
-				let elem_fn = self.store_fn(cre, types, inner_kind, elem, rule, row_major)?;
+				let stride = layout.array_stride(elem, rule);
+				let elem_fn = self.store_fn(cre, types, inner_kind, elem, layout.part(rule, ty, elem))?;
 				let _ = writeln!(body, "\t[unroll] for (uint _i = 0u; _i < {len}u; ++_i) {{");
 				let _ = writeln!(
 					body,
@@ -345,25 +331,13 @@ impl BdaHelpers {
 				);
 				let _ = writeln!(body, "\t}}");
 			}
-			TypeKind::Struct(fields, own) => {
-				let eff_rule = if own.rule == LayoutRule::Natural {
-					rule
-				} else {
-					own.rule
-				};
-				let eff_rm = row_major || own.row_major;
-				let offsets = layout.offsets(
-					fields,
-					StructRule {
-						rule: eff_rule,
-						row_major: eff_rm,
-					},
-				);
+			TypeKind::Struct(fields, _) => {
+				let offsets = layout.offsets_in(ty, rule);
 				for (i, (fid, foff)) in cre.extra_get(fields).zip(offsets).enumerate() {
 					if matches!(cre.get(fid).kind, TypeKind::Unit) {
 						continue;
 					}
-					let ffn = self.store_fn(cre, types, inner_kind, fid, eff_rule, eff_rm)?;
+					let ffn = self.store_fn(cre, types, inner_kind, fid, layout.part(rule, ty, fid))?;
 					let _ = writeln!(body, "\t{ffn}(_b, {off_var} + {foff}u, val.f{i});");
 				}
 			}

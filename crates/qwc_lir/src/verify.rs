@@ -11,8 +11,8 @@
 use rustc_hash::FxHashMap;
 
 use crate::{
-	AtomicOp, Block, BlokId, Const, Expr, IntArithmeticFlg, Inst, Krate, Merge, SymbId, SymbolKind,
-	Terminator, TypeId, TypeKind, TypeRng, Value,
+	AtomicOp, Block, BlokId, Const, ExplicitLayout, Expr, IntArithmeticFlg, Inst, Krate, Merge,
+	StructRule, SymbId, SymbolKind, Terminator, TypeId, TypeKind, TypeRng, Value,
 };
 
 
@@ -24,6 +24,7 @@ enum Ty {
 	Address {
 		space: Option<u16>,
 		to: TypeId,
+		rule: StructRule,
 	},
 	Int(u32),
 	Float(u32),
@@ -206,6 +207,7 @@ impl Fun<'_> {
 					SymbolKind::Variable { .. } => Ty::Address {
 						space: None,
 						to: symb.ety,
+						rule: StructRule::NATURAL,
 					},
 					_ => Ty::Unknown,
 				}
@@ -248,12 +250,14 @@ impl Fun<'_> {
 				}
 				_ => false,
 			},
-			Ty::Address { space, to } => match kind {
+			Ty::Address { space, to, rule } => match kind {
 				TypeKind::Ptr {
 					space: want,
 					pointee,
+					rule: want_rule,
 				} => {
 					space.is_none_or(|space| space == want)
+						&& (rule == want_rule || pointee.is_none())
 						&& pointee.is_none_or(|want| !self.typed || self.same(to, want))
 				}
 				_ => false,
@@ -280,17 +284,19 @@ impl Fun<'_> {
 				TypeKind::Ptr {
 					space: s,
 					pointee: a,
+					rule: r,
 				},
 				TypeKind::Ptr {
 					space: t,
 					pointee: b,
+					rule: q,
 				},
 			) => {
 				let to = match (a, b) {
 					(Some(a), Some(b)) if self.typed => self.same(a, b),
 					_ => true,
 				};
-				s == t && to
+				s == t && r == q && to
 			}
 			(TypeKind::Struct(..), TypeKind::Struct(..)) => !self.typed && self.same_fields(a, b),
 			(TypeKind::Fun { .. }, TypeKind::Fun { .. }) => true,
@@ -326,7 +332,8 @@ impl Fun<'_> {
 			TypeKind::Ptr {
 				space,
 				pointee: Some(to),
-			} => format!("ptr({space}, {})", self.show_id(to)),
+				rule,
+			} => format!("ptr({space}, {}, {:?})", self.show_id(to), rule.rule),
 			kind => format!("${at} {kind:?}"),
 		}
 	}
@@ -370,6 +377,18 @@ impl Fun<'_> {
 		}
 	}
 
+	fn part_rule(&self, target: Value, parent: TypeId, part: TypeId) -> StructRule {
+		let rule = match self.ty(target) {
+			Ty::Address { rule, .. } => rule,
+			Ty::Is(id) => match self.kind(id) {
+				TypeKind::Ptr { rule, .. } => rule,
+				_ => StructRule::NATURAL,
+			},
+			_ => StructRule::NATURAL,
+		};
+		ExplicitLayout { cre: self.cre }.part(rule, parent, part)
+	}
+
 	fn lanes(&self, kind: TypeId) -> u32 {
 		match self.kind(kind) {
 			TypeKind::Vector(_, len) => len,
@@ -410,6 +429,7 @@ impl Fun<'_> {
 			Expr::StackAlloca { kind } => Ty::Address {
 				space: None,
 				to: kind,
+				rule: StructRule::NATURAL,
 			},
 			Expr::HeapStore {
 				target,
@@ -440,6 +460,7 @@ impl Fun<'_> {
 					Some(to) => Ty::Address {
 						space: self.space_of(target),
 						to,
+						rule: self.part_rule(target, kind, to),
 					},
 					None => {
 						let kind = self.show_id(kind);
@@ -451,6 +472,7 @@ impl Fun<'_> {
 			Expr::GepDyn { target, kind, .. } => Ty::Address {
 				space: self.space_of(target),
 				to: kind,
+				rule: self.part_rule(target, kind, kind),
 			},
 			Expr::Call { callee, args } => match callee {
 				Value::GlobalRef(id) => {

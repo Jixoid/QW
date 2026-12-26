@@ -179,11 +179,20 @@ impl DumpHandler for Type {
 
 			TypeKind::Bool => write!(f, "{}", ty("bool"))?,
 
-			TypeKind::Ptr { space, pointee } => {
+			TypeKind::Ptr {
+				space,
+				pointee,
+				rule,
+			} => {
 				write!(f, "{}{}{}", ty("ptr"), punct("("), space)?;
 				if let Some(pointee) = pointee {
 					write!(f, "{} ", punct(","))?;
 					pointee.dump(cre, sin, f, indent)?;
+				}
+				if rule != crate::StructRule::NATURAL {
+					let major = if rule.row_major { " row_major" } else { "" };
+					let name = format!("{:?}{major}", rule.rule).to_lowercase();
+					write!(f, "{} {}", punct(","), kw(name))?;
 				}
 				write!(f, "{}", punct(")"))?;
 			}

@@ -10,7 +10,7 @@
 
 use std::{collections::hash_map::Entry, fmt::Write};
 use qwc_lir::{
-	self as lir, ExplicitLayout, FloatKind, LayoutRule, MathOp, StructRule, SymbId, TypeId, TypeKind,
+	self as lir, ExplicitLayout, FloatKind, MathOp, StructRule, SymbId, TypeId, TypeKind,
 	Value,
 };
 use rustc_apfloat::Float;
@@ -32,15 +32,13 @@ pub enum HlslPtr {
 	Bda {
 		addr_expr: String,
 		pointee: TypeId,
-		rule: LayoutRule,
-		row_major: bool,
+		rule: StructRule,
 	},
 	/// Push constant byte offset.
 	PushConst {
 		off_expr: String,
 		pointee: TypeId,
-		rule: LayoutRule,
-		row_major: bool,
+		rule: StructRule,
 	},
 	/// Explicit resource buffer (`register(t/u)`).
 	ResourceBuf {
@@ -48,8 +46,7 @@ pub enum HlslPtr {
 		writable: bool,
 		off_expr: String,
 		pointee: TypeId,
-		rule: LayoutRule,
-		row_major: bool,
+		rule: StructRule,
 	},
 	/// Bindless descriptor array (`&[Texture2D]`, `&[Sampler]`, `&[RWTexture2D<F>]` and the like).
 	DescriptorArray {
@@ -57,6 +54,60 @@ pub enum HlslPtr {
 		elem_ty: TypeId,
 		index_expr: Option<String>,
 	},
+}
+
+impl HlslPtr {
+	fn pointee(&self) -> TypeId {
+		match self {
+			HlslPtr::Local { pointee, .. }
+			| HlslPtr::Bda { pointee, .. }
+			| HlslPtr::PushConst { pointee, .. }
+			| HlslPtr::ResourceBuf { pointee, .. } => *pointee,
+			HlslPtr::DescriptorArray { elem_ty, .. } => *elem_ty,
+		}
+	}
+
+	fn rule(&self) -> StructRule {
+		match self {
+			HlslPtr::Bda { rule, .. }
+			| HlslPtr::PushConst { rule, .. }
+			| HlslPtr::ResourceBuf { rule, .. } => *rule,
+			_ => StructRule::NATURAL,
+		}
+	}
+
+	/// This address of a buffer, moved by the number of bytes `by`, as one of a `pointee`.
+	fn moved(self, by: Option<String>, pointee: TypeId, rule: StructRule) -> Self {
+		let add = |at: String, suffix: &str| match &by {
+			Some(by) => format!("({at} + {by}{suffix})"),
+			None => at,
+		};
+		match self {
+			HlslPtr::Bda { addr_expr, .. } => HlslPtr::Bda {
+				addr_expr: add(addr_expr, "ULL"),
+				pointee,
+				rule,
+			},
+			HlslPtr::PushConst { off_expr, .. } => HlslPtr::PushConst {
+				off_expr: add(off_expr, "u"),
+				pointee,
+				rule,
+			},
+			HlslPtr::ResourceBuf {
+				var_name,
+				writable,
+				off_expr,
+				..
+			} => HlslPtr::ResourceBuf {
+				var_name,
+				writable,
+				off_expr: add(off_expr, "u"),
+				pointee,
+				rule,
+			},
+			other => other,
+		}
+	}
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -208,6 +259,18 @@ impl FunCtx {
 		Ok(var)
 	}
 
+	fn bind_ptr(&mut self, dest: lir::SSA, ptr: HlslPtr, pointee: TypeId) {
+		if let HlslPtr::Local { expr, .. }
+		| HlslPtr::Bda {
+			addr_expr: expr, ..
+		} = &ptr
+		{
+			self.ssa.insert(dest.get(), expr.clone());
+		}
+		self.ptrs.insert(dest.get(), ptr);
+		self.ssa_ty.insert(dest.get(), pointee);
+	}
+
 	pub fn value_expr(&mut self, m: &mut ModCtx, v: Value) -> Result<String, String> {
 		match v {
 			Value::SSA(ssa) => self
@@ -248,16 +311,15 @@ impl FunCtx {
 					&& let TypeKind::Ptr {
 						space,
 						pointee: Some(pointee),
+						rule,
 					} = m.cre.get(ty).kind
 					&& space == GpuAddrSpace::PhysicalStorageBuffer.as_u16()
 				{
 					let expr = self.ssa[&ssa.get()].clone();
-					let rule = struct_rule(m.cre, pointee);
 					return Ok(HlslPtr::Bda {
 						addr_expr: expr,
 						pointee,
-						rule: rule.rule,
-						row_major: rule.row_major,
+						rule,
 					});
 				}
 				Err(format!("HLSL: SSA %{} is not a pointer", ssa.get()))
@@ -270,15 +332,14 @@ impl FunCtx {
 					&& let TypeKind::Ptr {
 						space,
 						pointee: Some(pointee),
+						rule,
 					} = m.cre.get(*ty).kind
 					&& space == GpuAddrSpace::PhysicalStorageBuffer.as_u16()
 				{
-					let rule = struct_rule(m.cre, pointee);
 					return Ok(HlslPtr::Bda {
 						addr_expr: name.clone(),
 						pointee,
-						rule: rule.rule,
-						row_major: rule.row_major,
+						rule,
 					});
 				}
 				Err(format!("HLSL: param {i} is not a pointer"))
@@ -289,19 +350,19 @@ impl FunCtx {
 					.get(&sym)
 					.cloned()
 					.ok_or_else(|| format!("HLSL: undefined global {sym:?}"))?;
-				let pointee = match m.cre.get(ty).kind {
+				let (pointee, rule) = match m.cre.get(ty).kind {
 					TypeKind::Ptr {
-						pointee: Some(p), ..
-					} => p,
-					_ => ty,
+						pointee: Some(to),
+						rule,
+						..
+					} => (to, rule),
+					_ => (ty, StructRule::NATURAL),
 				};
 				if space == GpuAddrSpace::PhysicalStorageBuffer.as_u16() {
-					let rule = struct_rule(m.cre, pointee);
 					Ok(HlslPtr::Bda {
 						addr_expr: name,
 						pointee,
-						rule: rule.rule,
-						row_major: rule.row_major,
+						rule,
 					})
 				} else {
 					Ok(HlslPtr::Local {
@@ -312,24 +373,6 @@ impl FunCtx {
 			}
 			Value::Const(c) => Err(format!("HLSL: constant {c:?} cannot be dereferenced")),
 		}
-	}
-}
-
-
-pub fn struct_rule(cre: &lir::Krate, ty: TypeId) -> StructRule {
-	match cre.get(ty).kind {
-		TypeKind::Struct(_, rule) => StructRule {
-			rule: if rule.rule == LayoutRule::Natural {
-				LayoutRule::Scalar
-			} else {
-				rule.rule
-			},
-			row_major: rule.row_major,
-		},
-		_ => StructRule {
-			rule: LayoutRule::Scalar,
-			row_major: false,
-		},
 	}
 }
 
@@ -479,18 +522,16 @@ pub fn emit_inst(
 					addr_expr,
 					pointee,
 					rule,
-					row_major,
 				} => {
 					let load_fn = m
 						.bda
-						.load_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
+						.load_fn(cre, &mut m.types, BufKind::Bda, pointee, rule)?;
 					bind(m, fctx, format!("{load_fn}({addr_expr})"), kind, out)?;
 				}
 				HlslPtr::PushConst {
 					off_expr,
 					pointee,
 					rule,
-					row_major,
 				} => {
 					let load_fn = m.bda.load_fn(
 						cre,
@@ -498,7 +539,6 @@ pub fn emit_inst(
 						BufKind::PushConst,
 						pointee,
 						rule,
-						row_major,
 					)?;
 					bind(m, fctx, format!("{load_fn}({off_expr})"), kind, out)?;
 				}
@@ -508,7 +548,6 @@ pub fn emit_inst(
 					off_expr,
 					pointee,
 					rule,
-					row_major,
 				} => {
 					let bk = if writable {
 						BufKind::ResWrite
@@ -517,7 +556,7 @@ pub fn emit_inst(
 					};
 					let load_fn = m
 						.bda
-						.load_fn(cre, &mut m.types, bk, pointee, rule, row_major)?;
+						.load_fn(cre, &mut m.types, bk, pointee, rule)?;
 					bind(
 						m,
 						fctx,
@@ -567,11 +606,10 @@ pub fn emit_inst(
 					addr_expr,
 					pointee,
 					rule,
-					row_major,
 				} => {
 					let st_fn = m
 						.bda
-						.store_fn(cre, &mut m.types, BufKind::Bda, pointee, rule, row_major)?;
+						.store_fn(cre, &mut m.types, BufKind::Bda, pointee, rule)?;
 					let _ = writeln!(out, "{indent}{st_fn}({addr_expr}, {val_expr});");
 				}
 				HlslPtr::ResourceBuf {
@@ -580,7 +618,6 @@ pub fn emit_inst(
 					off_expr,
 					pointee,
 					rule,
-					row_major,
 				} => {
 					let st_fn = m.bda.store_fn(
 						cre,
@@ -588,7 +625,6 @@ pub fn emit_inst(
 						BufKind::ResWrite,
 						pointee,
 						rule,
-						row_major,
 					)?;
 					let _ = writeln!(out, "{indent}{st_fn}({var_name}, {off_expr}, {val_expr});");
 				}
@@ -601,10 +637,10 @@ pub fn emit_inst(
 				return Ok(());
 			};
 			let base = fctx.ptr_of(m, target)?;
-			let (field_ty, elem_offset, inner_rule, inner_rm) = gep_field_info(cre, kind, idx)?;
-			match base {
+			let (field_ty, offset) = field_place(cre, kind, idx, base.rule())?;
+			let ptr = match base {
 				HlslPtr::Local { expr, .. } => {
-					let access = match cre.get(kind).kind {
+					let expr = match cre.get(kind).kind {
 						TypeKind::Struct(..) => format!("{expr}.f{idx}"),
 						TypeKind::Array(..) => format!("{expr}.d[{idx}]"),
 						TypeKind::Vector(..) => {
@@ -614,121 +650,19 @@ pub fn emit_inst(
 						TypeKind::Matrix { col, .. } => matrix_column(cre, &expr, col, idx)?,
 						_ => return Err("HLSL: invalid GEP base".to_string()),
 					};
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::Local {
-							expr: access.clone(),
-							pointee: field_ty,
-						},
-					);
-					fctx.ssa.insert(dest.get(), access);
-				}
-				HlslPtr::Bda {
-					addr_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural {
-						rule
-					} else {
-						inner_rule
-					};
-					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout {
-						cre,
-						default: eff_rule,
-					};
-					let off = elem_offset(&layout, eff_rule, eff_rm);
-					let new_addr = if off == 0 {
-						addr_expr
-					} else {
-						format!("({addr_expr} + {off}ULL)")
-					};
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::Bda {
-							addr_expr: new_addr.clone(),
-							pointee: field_ty,
-							rule: eff_rule,
-							row_major: eff_rm,
-						},
-					);
-					fctx.ssa.insert(dest.get(), new_addr);
-				}
-				HlslPtr::PushConst {
-					off_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural {
-						rule
-					} else {
-						inner_rule
-					};
-					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout {
-						cre,
-						default: eff_rule,
-					};
-					let off = elem_offset(&layout, eff_rule, eff_rm);
-					let new_off = if off == 0 {
-						off_expr
-					} else {
-						format!("({off_expr} + {off}u)")
-					};
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::PushConst {
-							off_expr: new_off,
-							pointee: field_ty,
-							rule: eff_rule,
-							row_major: eff_rm,
-						},
-					);
-				}
-				HlslPtr::ResourceBuf {
-					var_name,
-					writable,
-					off_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let eff_rule = if inner_rule == LayoutRule::Natural {
-						rule
-					} else {
-						inner_rule
-					};
-					let eff_rm = row_major || inner_rm;
-					let layout = ExplicitLayout {
-						cre,
-						default: eff_rule,
-					};
-					let off = elem_offset(&layout, eff_rule, eff_rm);
-					let new_off = if off == 0 {
-						off_expr
-					} else {
-						format!("({off_expr} + {off}u)")
-					};
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::ResourceBuf {
-							var_name,
-							writable,
-							off_expr: new_off,
-							pointee: field_ty,
-							rule: eff_rule,
-							row_major: eff_rm,
-						},
-					);
+					let pointee = field_ty;
+					HlslPtr::Local { expr, pointee }
 				}
 				HlslPtr::DescriptorArray { .. } => {
 					return Err("HLSL: GEP on descriptor array is not supported".to_string());
 				}
-			}
-			fctx.ssa_ty.insert(dest.get(), field_ty);
+				base => {
+					let rule = ExplicitLayout { cre }.part(base.rule(), kind, field_ty);
+					let offset = (offset != 0).then(|| offset.to_string());
+					base.moved(offset, field_ty, rule)
+				}
+			};
+			fctx.bind_ptr(dest, ptr, field_ty);
 		}
 
 		E::GepDyn { target, kind, idx } => {
@@ -736,109 +670,49 @@ pub fn emit_inst(
 				return Ok(());
 			};
 			let base = fctx.ptr_of(m, target)?;
-			let mut idx_expr = fctx.value_expr(m, idx)?;
+			let idx_expr = fctx.value_expr(m, idx)?;
 			let is_nu = m.nonuniform.has(fctx.sym, idx) || m.nonuniform.has(fctx.sym, target);
-			match base {
+			let ptr = match base {
 				HlslPtr::Local { expr, pointee } => {
-					let access = match cre.get(pointee).kind {
+					let expr = match cre.get(pointee).kind {
 						TypeKind::Array(..) => format!("{expr}.d[uint({idx_expr})]"),
 						TypeKind::Vector(..) => format!("{expr}[uint({idx_expr})]"),
 						// Swizzles cannot be indexed at runtime, so a dynamic column is read-only (dxc rejects stores).
 						TypeKind::Matrix { .. } => format!("transpose({expr})[uint({idx_expr})]"),
 						_ => return Err("HLSL: invalid local dynamic index".to_string()),
 					};
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::Local {
-							expr: access.clone(),
-							pointee: kind,
-						},
-					);
-					fctx.ssa.insert(dest.get(), access);
-				}
-				HlslPtr::Bda {
-					addr_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let layout = ExplicitLayout { cre, default: rule };
-					let stride = layout.array_stride(kind, rule, row_major);
-					let new_addr = format!("({addr_expr} + uint64_t({idx_expr}) * {stride}ULL)");
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::Bda {
-							addr_expr: new_addr.clone(),
-							pointee: kind,
-							rule,
-							row_major,
-						},
-					);
-					fctx.ssa.insert(dest.get(), new_addr);
-				}
-				HlslPtr::PushConst {
-					off_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let layout = ExplicitLayout { cre, default: rule };
-					let stride = layout.array_stride(kind, rule, row_major);
-					let new_off = format!("({off_expr} + uint({idx_expr}) * {stride}u)");
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::PushConst {
-							off_expr: new_off,
-							pointee: kind,
-							rule,
-							row_major,
-						},
-					);
-				}
-				HlslPtr::ResourceBuf {
-					var_name,
-					writable,
-					off_expr,
-					rule,
-					row_major,
-					..
-				} => {
-					let layout = ExplicitLayout { cre, default: rule };
-					let stride = layout.array_stride(kind, rule, row_major);
-					let new_off = format!("({off_expr} + uint({idx_expr}) * {stride}u)");
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::ResourceBuf {
-							var_name,
-							writable,
-							off_expr: new_off,
-							pointee: kind,
-							rule,
-							row_major,
-						},
-					);
+					let pointee = kind;
+					HlslPtr::Local { expr, pointee }
 				}
 				HlslPtr::DescriptorArray {
 					kind: dkind,
 					elem_ty,
 					..
 				} => {
+					let mut index = format!("uint({idx_expr})");
 					if is_nu {
-						idx_expr = format!("NonUniformResourceIndex(uint({idx_expr}))");
-					} else {
-						idx_expr = format!("uint({idx_expr})");
+						index = format!("NonUniformResourceIndex({index})");
 					}
-					fctx.ptrs.insert(
-						dest.get(),
-						HlslPtr::DescriptorArray {
-							kind: dkind,
-							elem_ty,
-							index_expr: Some(idx_expr),
-						},
-					);
+					HlslPtr::DescriptorArray {
+						kind: dkind,
+						elem_ty,
+						index_expr: Some(index),
+					}
 				}
-			}
-			fctx.ssa_ty.insert(dest.get(), kind);
+				base => {
+					let layout = ExplicitLayout { cre };
+					let (rule, of) = (base.rule(), base.pointee());
+					let stride = match cre.get(of).kind {
+						TypeKind::Matrix { .. } => layout.matrix_stride(of, rule),
+						TypeKind::Vector(..) => cre.get(kind).layout.size().unwrap_or(4),
+						_ => layout.array_stride(kind, rule),
+					};
+					let int = if let HlslPtr::Bda { .. } = base { "uint64_t" } else { "uint" };
+					let offset = format!("{int}({idx_expr}) * {stride}");
+					base.moved(Some(offset), kind, layout.part(rule, of, kind))
+				}
+			};
+			fctx.bind_ptr(dest, ptr, kind);
 		}
 
 		E::NonUniform { kind, val } => {
@@ -1683,57 +1557,26 @@ fn far_values(cre: &lir::Krate, sym: SymbId) -> FxHashSet<u32> {
 	far
 }
 
-type FieldInfoFn = Box<dyn Fn(&ExplicitLayout<'_>, LayoutRule, bool) -> u64>;
-
-fn gep_field_info(
+/// The type of the part `idx` of a `kind`, and where it is in memory laid out by `rule`.
+fn field_place(
 	cre: &lir::Krate,
 	kind: TypeId,
 	idx: u32,
-) -> Result<(TypeId, FieldInfoFn, LayoutRule, bool), String> {
-	match cre.get(kind).kind {
-		TypeKind::Struct(fields, own) => {
-			let field_ty = cre
-				.extra_get(fields)
-				.nth(idx as usize)
-				.ok_or_else(|| format!("HLSL: field index {idx} out of bounds"))?;
-			Ok((
-				field_ty,
-				Box::new(move |layout, rule, rm| {
-					layout.offsets(
-						fields,
-						StructRule {
-							rule,
-							row_major: rm,
-						},
-					)[idx as usize]
-				}),
-				own.rule,
-				own.row_major,
-			))
+	rule: StructRule,
+) -> Result<(TypeId, u64), String> {
+	let layout = ExplicitLayout { cre };
+	let nth = u64::from(idx);
+	Ok(match cre.get(kind).kind {
+		TypeKind::Struct(fields, _) => {
+			let field = cre.extra_get(fields).nth(idx as usize);
+			let field = field.ok_or_else(|| format!("HLSL: field index {idx} out of bounds"))?;
+			(field, layout.offsets_in(kind, rule)[idx as usize])
 		}
-		TypeKind::Array(elem, _) => Ok((
-			elem,
-			Box::new(move |layout, rule, rm| u64::from(idx) * layout.array_stride(elem, rule, rm)),
-			LayoutRule::Natural,
-			false,
-		)),
-		TypeKind::Vector(elem, _) => {
-			let sz = cre.get(elem).layout.size().unwrap_or(4);
-			Ok((
-				elem,
-				Box::new(move |_, _, _| u64::from(idx) * sz),
-				LayoutRule::Natural,
-				false,
-			))
-		}
-		TypeKind::Matrix { col, .. } => Ok((
-			col,
-			Box::new(move |layout, rule, rm| u64::from(idx) * layout.matrix_stride(kind, rule, rm)),
-			LayoutRule::Natural,
-			false,
-		)),
-		other => Err(format!("HLSL: GEP target is not an aggregate: {other:?}")),
-	}
+		TypeKind::Array(elem, _) => (elem, nth * layout.array_stride(elem, rule)),
+		TypeKind::Vector(elem, _) => (elem, nth * cre.get(elem).layout.size().unwrap_or(4)),
+		TypeKind::Matrix { col, .. } => (col, nth * layout.matrix_stride(kind, rule)),
+		other => return Err(format!("HLSL: GEP target is not an aggregate: {other:?}")),
+	})
 }
 
 

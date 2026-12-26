@@ -21,6 +21,7 @@ use crate::{
 	Ctx, Layouter, TypeLow,
 	body::{self, BodyLow},
 	builder::{FunBuilder, RawTerminator},
+	lgen::Instance,
 };
 
 
@@ -32,9 +33,9 @@ impl SymbLow {
 		for &id in &ctx.mir.roots {
 			Self::get(ctx, sum, id)?;
 		}
-		while let Some((id, tier, symb)) = ctx.cmap.pending.pop_front() {
-			ctx.set_tier(tier);
-			Self::body(ctx, sum, id, symb)?;
+		while let Some((it, symb)) = ctx.cmap.pending.pop_front() {
+			ctx.set_tier(it.tier);
+			Self::body(ctx, sum, it.id, symb)?;
 		}
 		Success(())
 	}
@@ -47,6 +48,16 @@ impl SymbLow {
 
 	/// The symbol `id`; the body of a function follows later.
 	pub fn get(ctx: &mut Ctx, sum: &mut Summary, id: mir::SymId) -> Status<lir::SymbId> {
+		Self::get_for(ctx, sum, id, &[])
+	}
+
+	/// The symbol `id`, as a function for pointers to memory laid out by `layouts`.
+	pub fn get_for(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		id: mir::SymId,
+		layouts: &[lir::StructRule],
+	) -> Status<lir::SymbId> {
 		let symbol = ctx.mir.symbol(id);
 		// What a function made for a tier of SIMD calls is made for the same tier.
 		let tier = match &symbol.kind {
@@ -55,22 +66,75 @@ impl SymbLow {
 			}
 			_ => None,
 		};
-		if let Some(&symb) = ctx.cmap.symbols.get(&(id, tier)) {
+		let layouts = match layouts.iter().all(|it| *it == lir::StructRule::NATURAL) {
+			true => vec![],
+			false => Self::layouts(ctx, sum, symbol, layouts)?,
+		};
+		let key = Instance { id, tier, layouts };
+		if let Some(&symb) = ctx.cmap.symbols.get(&key) {
 			return Success(symb);
 		}
 		let before = ctx.simd_tier;
 		ctx.set_tier(tier);
-		let symb = Self::make(ctx, sum, id, tier)?;
+		let symb = Self::make(ctx, sum, key)?;
 		ctx.set_tier(before);
 		Success(symb)
 	}
 
-	fn make(
+	/// `layouts` for the parameters of `symbol`; none if they are the ones its type has.
+	fn layouts(
 		ctx: &mut Ctx,
 		sum: &mut Summary,
-		id: mir::SymId,
-		tier: Option<lir::SimdTier>,
-	) -> Status<lir::SymbId> {
+		symbol: &mir::Symbol,
+		layouts: &[lir::StructRule],
+	) -> Status<Vec<lir::StructRule>> {
+		let mir::SymbolKind::Fun(fun) = &symbol.kind else {
+			return Success(vec![]);
+		};
+		let sign = TypeLow::sign(ctx, sum, fun.sig)?;
+		let lir::TypeKind::Fun { args, .. } = ctx.cre.get(sign).kind else {
+			unreachable!()
+		};
+		let has = ctx.cre.extra_get(args).map(|arg| match ctx.cre.get(arg).kind {
+			lir::TypeKind::Ptr { rule, .. } => rule,
+			_ => lir::StructRule::NATURAL,
+		});
+		Success(match has.eq(layouts.iter().copied()) {
+			true => vec![],
+			false => layouts.to_vec(),
+		})
+	}
+
+	/// The type of a function whose pointers are to memory laid out by `layouts`.
+	fn sign(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		sig: mir::TypeId,
+		layouts: &[lir::StructRule],
+	) -> Status<lir::TypeId> {
+		let sign = TypeLow::sign(ctx, sum, sig)?;
+		if layouts.is_empty() {
+			return Success(sign);
+		}
+		let (mut args, ret) = Self::parts(ctx, sign);
+		for (arg, &rule) in args.iter_mut().zip(layouts) {
+			if let lir::TypeKind::Ptr { space, pointee, .. } = ctx.cre.get(*arg).kind {
+				*arg = ctx.tin.ty_ptr_in(ctx.cre, sum, space, pointee, rule)?;
+			}
+		}
+		ctx.tin.ty_fun(ctx.cre, sum, &args, ret)
+	}
+
+	/// The parameters and the result of the function type `ety`.
+	fn parts(ctx: &Ctx, ety: lir::TypeId) -> (Vec<lir::TypeId>, lir::TypeId) {
+		let lir::TypeKind::Fun { args, ret } = ctx.cre.get(ety).kind else {
+			unreachable!()
+		};
+		(ctx.cre.extra_get(args).collect(), ret)
+	}
+
+	fn make(ctx: &mut Ctx, sum: &mut Summary, key: Instance) -> Status<lir::SymbId> {
+		let (id, tier) = (key.id, key.tier);
 		let mir = ctx.mir;
 		let symbol = mir.symbol(id);
 		let mut it = lir::Symbol {
@@ -82,17 +146,30 @@ impl SymbLow {
 		};
 		match &symbol.kind {
 			mir::SymbolKind::Fun(fun) => {
-				it.ety = TypeLow::sign(ctx, sum, fun.sig)?;
+				it.ety = Self::sign(ctx, sum, fun.sig, &key.layouts)?;
 				it.shader = fun.shader.as_ref().map(|shader| shader.stage);
 				if let Some(tier) = tier {
 					it.name = (ctx.cre).sym(&format!("{}__{}", symbol.name, tier_suffix(tier)));
 					it.stat = lir::SymbolStat::Private;
 				}
+				if !key.layouts.is_empty() {
+					let name = format!("{}__{}", symbol.name, ctx.cmap.symbols.len());
+					it.name = ctx.cre.sym(&name);
+				}
 				let symb = it.push(ctx.cre);
-				ctx.cmap.symbols.insert((id, tier), symb);
+				ctx.cmap.symbols.insert(key.clone(), symb);
 				if fun.body.is_some() {
 					Self::aliases(ctx, fun, symb);
-					ctx.cmap.pending.push_back((id, tier, symb));
+					// How memory that is returned is laid out is known only from the body. Shaders have
+					// no recursion.
+					let (_, ret) = Self::parts(ctx, it.ety);
+					if let lir::TypeKind::Ptr { rule, .. } = ctx.cre.get(ret).kind
+						&& rule != lir::StructRule::NATURAL
+					{
+						Self::body(ctx, sum, id, symb)?;
+					} else {
+						ctx.cmap.pending.push_back((key, symb));
+					}
 				}
 				Success(symb)
 			}
@@ -116,7 +193,7 @@ impl SymbLow {
 					},
 				};
 				let symb = it.push(ctx.cre);
-				ctx.cmap.symbols.insert((id, tier), symb);
+				ctx.cmap.symbols.insert(key, symb);
 				Success(symb)
 			}
 			mir::SymbolKind::Vmt { of, iface, methods } => {
@@ -133,7 +210,7 @@ impl SymbLow {
 					table: ctx.cre.extra(&table),
 				};
 				let symb = it.push(ctx.cre);
-				ctx.cmap.symbols.insert((id, tier), symb);
+				ctx.cmap.symbols.insert(key, symb);
 				Success(symb)
 			}
 		}
@@ -156,11 +233,13 @@ impl SymbLow {
 			return Self::tiers(ctx, sum, id, fun, body, symb);
 		}
 
-		let ety = ctx.cre.get(symb).ety;
-		let lir::TypeKind::Fun { ret, .. } = ctx.cre.get(ety).kind else {
-			unreachable!()
-		};
-		let (entry, blocks) = BodyLow::low(ctx, sum, body, ret)?;
+		let mut ety = ctx.cre.get(symb).ety;
+		let (args, declared) = Self::parts(ctx, ety);
+		let (entry, blocks, ret) = BodyLow::low(ctx, sum, body, (args.clone(), declared))?;
+		if ret != declared {
+			ety = ctx.tin.ty_fun(ctx.cre, sum, &args, ret)?;
+			ctx.cre.get_mut(symb).ety = ety;
+		}
 		ctx.cre.get_mut(symb).kind = lir::SymbolKind::Function { entry, blocks };
 		if let Some(tier) = ctx.simd_tier {
 			ctx.cre.set_simd_tier(symb, tier);
@@ -201,9 +280,7 @@ impl SymbLow {
 		] {
 			ctx.set_tier(Some(tier));
 			let ety = TypeLow::sign(ctx, sum, fun.sig)?;
-			let lir::TypeKind::Fun { ret, .. } = ctx.cre.get(ety).kind else {
-				unreachable!()
-			};
+			let sign = Self::parts(ctx, ety);
 			let name = format!("{}__{}", ctx.mir.symbol(id).name, tier_suffix(tier));
 			let clone = lir::Symbol {
 				name: ctx.cre.sym(&name),
@@ -214,7 +291,7 @@ impl SymbLow {
 			}
 			.push(ctx.cre);
 			Self::aliases(ctx, fun, clone);
-			let (entry, blocks) = BodyLow::low(ctx, sum, body, ret)?;
+			let (entry, blocks, _) = BodyLow::low(ctx, sum, body, sign)?;
 			ctx.cre.get_mut(clone).kind = lir::SymbolKind::Function { entry, blocks };
 			ctx.cre.set_simd_tier(clone, tier);
 			clones.push(clone);

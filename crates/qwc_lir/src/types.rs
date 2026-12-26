@@ -27,6 +27,9 @@ pub enum TypeKind {
 	Ptr {
 		space: u16,
 		pointee: Option<TypeId>,
+		/// How the pointee is laid out, in memory shared with the host; natural elsewhere. Always
+		/// `ExplicitLayout::canonical`.
+		rule: crate::StructRule,
 	},
 
 	// Combinated

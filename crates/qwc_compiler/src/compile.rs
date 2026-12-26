@@ -814,6 +814,10 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	}
 
 	if info.check_only {
+		// How memory shared with the host is laid out is known only there.
+		if info.dialect.contains(DialectOption::SPECIFIED_ADDRESS_SPACES) {
+			build_lir_krate(&mir_cre, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
+		}
 		return Ok(());
 	}
 

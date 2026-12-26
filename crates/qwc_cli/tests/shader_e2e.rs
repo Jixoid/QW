@@ -1323,7 +1323,6 @@ pub fun cs_main(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc
 		"OpTypePointer PhysicalStorageBuffer",
 		"OpConvertUToPtr",
 		"OpConvertPtrToU",
-		"Aligned 16",
 		"Aligned 4",
 		"ArrayStride 16",
 	] {

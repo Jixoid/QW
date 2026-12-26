@@ -96,6 +96,7 @@ The QW compiler follows four principles:
 ### Pass 4: Low-Level Intermediate Representation (LIR) & Layout
 
 - **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Every target takes this one road (`body.rs`). A local that is set once and that nothing points to is an SSA value; the others are stack slots. Functions are lowered as they are used, from `mir::Krate::roots` on. For hardware, which has no branches, both ways of an `if` are worked out and `Select` picks the values.
+- **Layouts of shared memory:** A LIR pointer into memory that the host sees says how its target is laid out (`StructRule`), by one name for equal layouts (`ExplicitLayout::canonical`). A function is lowered once for each set of layouts its arguments have (`Instance` in `lgen.rs`); the SPIR-V and HLSL backends read the layout from the type.
 - **Checks:** Debug builds check the IR after each pass (`qwc_mir/src/verify.rs`, `qwc_lir/src/verify.rs`).
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
 - **Verifier (`qwc_lir/src/verify.rs`):** Compilers built with debug assertions, as the tests use, check that every value has the type its instruction expects and is set before it is used. On shader targets two structs match only if they are the same type; they have their number in `--dump lir`.

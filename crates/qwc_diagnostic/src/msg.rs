@@ -500,6 +500,14 @@ pub const ARGUMENT_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(
 	0x00b7,
 	"this argument is a part of the instruction and must be written as a constant",
 );
+pub const REFERENCE_TO_LAYOUT_X_KEPT_AS_X: CodedMsg = CodedMsg::new(
+	0x00b8,
+	"this reference is to memory with `{}`, and is kept where one to `{}` is expected",
+);
+pub const COLUMN_OF_ROW_MAJOR_MATRIX_HAS_NO_ADDRESS: CodedMsg = CodedMsg::new(
+	0x00b9,
+	"a column of a `row_major` matrix cannot be borrowed as `&uniq`",
+);
 pub const NOT_FOUND_CASE_X_IN_X: CodedMsg = CodedMsg::new(0x00b6, "`{}` is not a case of `{}`");
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");

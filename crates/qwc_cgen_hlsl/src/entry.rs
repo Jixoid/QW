@@ -10,7 +10,7 @@
 
 use std::fmt::Write;
 use qwc_lir::{
-	self as lir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, LayoutRule, SymbId, SymbolKind,
+	self as lir, AnyId, Builtin, ExplicitLayout, ImageDim, IoKind, SymbId, SymbolKind,
 	TypeId, TypeKind, id::NodeKind,
 };
 use qwc_target::GpuAddrSpace;
@@ -18,7 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
 	cfg::emit_cfg,
-	inst::{DescriptorKind, FunCtx, HlslPtr, ModCtx, emit_const, struct_rule},
+	inst::{DescriptorKind, FunCtx, HlslPtr, ModCtx, emit_const},
 };
 
 
@@ -126,6 +126,7 @@ pub fn descriptor_array(cre: &lir::Krate, ty: TypeId) -> Result<Option<HlslPtr>,
 	let TypeKind::Ptr {
 		space,
 		pointee: Some(pointee),
+		..
 	} = cre.get(ty).kind
 	else {
 		return Ok(None);
@@ -188,19 +189,18 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 		} else if let TypeKind::Ptr {
 			space,
 			pointee: Some(pointee),
+			rule,
 		} = cre.get(pty).kind
 		{
 			if space == GpuAddrSpace::PhysicalStorageBuffer.as_u16() {
 				param_decls.push(format!("uint64_t {pname}"));
 				fctx.params.push((pname.clone(), pty));
-				let rule = struct_rule(cre, pointee);
 				fctx.param_ptrs.insert(
 					i as u32,
 					HlslPtr::Bda {
 						addr_expr: pname,
 						pointee,
-						rule: rule.rule,
-						row_major: rule.row_major,
+						rule,
 					},
 				);
 			} else {
@@ -282,24 +282,20 @@ fn emit_entry(
 		match io.kind {
 			IoKind::PushConstant => {
 				m.uses_push_const = true;
-				let layout = ExplicitLayout {
-					cre,
-					default: LayoutRule::Scalar,
-				};
-				let (_, size) = layout.align_size(io.ty, LayoutRule::Scalar, false);
+				let layout = ExplicitLayout { cre };
+				let rule = layout.root(GpuAddrSpace::PushConstant.as_u16(), io.ty);
+				let (_, size) = layout.align_size(io.ty, rule);
 				m.push_const_size = m.push_const_size.max(size);
 
 				let lir::IoSlot::Param(idx) = io.slot else {
 					continue;
 				};
-				let rule = struct_rule(cre, io.ty);
 				let load_fn = m.bda.load_fn(
 					cre,
 					&mut m.types,
 					crate::bda::BufKind::PushConst,
 					io.ty,
-					rule.rule,
-					rule.row_major,
+					rule,
 				)?;
 				let pc_ty = m.types.ty_name(cre, io.ty)?;
 				let pc_var = format!("_pc{idx}");
@@ -310,8 +306,7 @@ fn emit_entry(
 					HlslPtr::PushConst {
 						off_expr: "0u".to_string(),
 						pointee: io.ty,
-						rule: rule.rule,
-						row_major: rule.row_major,
+						rule,
 					},
 				);
 			}
@@ -326,6 +321,7 @@ fn emit_entry(
 				let pty = arg_tys.get(idx as usize).copied().unwrap_or(io.ty);
 				if let TypeKind::Ptr {
 					pointee: Some(pointee),
+					rule,
 					..
 				} = cre.get(pty).kind
 				{
@@ -347,7 +343,6 @@ fn emit_entry(
 								"{ty_kw} {var_name} : register({reg}{binding}, space{group});"
 							);
 						}
-						let rule = struct_rule(cre, pointee);
 						fctx.param_ptrs.insert(
 							idx,
 							HlslPtr::ResourceBuf {
@@ -355,8 +350,7 @@ fn emit_entry(
 								writable,
 								off_expr: "0u".to_string(),
 								pointee,
-								rule: rule.rule,
-								row_major: rule.row_major,
+								rule,
 							},
 						);
 					}

@@ -191,7 +191,9 @@ impl EntryLow {
 				if !matches!(cre.get(io.ty).kind, TypeKind::Struct(..)) {
 					return Err("a push constant must be a struct".to_string());
 				}
-				let explicit = ty_low.explicit(b, cre, io.ty, lir::LayoutRule::Natural, false)?;
+				let space = qwc_target::GpuAddrSpace::PushConstant.as_u16();
+				let rule = lir::ExplicitLayout { cre }.root(space, io.ty);
+				let explicit = ty_low.explicit(b, cre, io.ty, rule)?;
 				if m.blocks.insert(explicit) {
 					b.decorate(explicit, Decoration::Block, []);
 				}
@@ -207,6 +209,7 @@ impl EntryLow {
 				let TypeKind::Ptr {
 					space,
 					pointee: Some(pointee),
+					rule,
 				} = cre.get(io.ty).kind
 				else {
 					// A texture or sampler, read by value
@@ -218,11 +221,10 @@ impl EntryLow {
 					return Ok((var, None));
 				};
 				let sc = crate::type_p::storage_class(space)?;
-				let ptr = ty_low.pointer_type(b, cre, pointee, sc)?;
+				let ptr = ty_low.pointer_type(b, cre, pointee, sc, rule)?;
 				// A runtime array's block is decorated when it is made
 				if TypeLow::is_explicit(sc) && !matches!(cre.get(pointee).kind, TypeKind::RuntimeArray(_)) {
-					let rule = TypeLow::root_rule(sc);
-					let block = ty_low.explicit(b, cre, pointee, rule.rule, rule.row_major)?;
+					let block = ty_low.explicit(b, cre, pointee, rule)?;
 					if m.blocks.insert(block) {
 						b.decorate(block, Decoration::Block, []);
 					}
@@ -307,7 +309,7 @@ impl EntryLow {
 		ty: lir::TypeId,
 		sc: StorageClass,
 	) -> Result<Word, String> {
-		let ptr = ty_low.pointer_type(b, cre, ty, sc)?;
+		let ptr = ty_low.pointer_type(b, cre, ty, sc, lir::StructRule::NATURAL)?;
 		let var = b.variable(ptr, None, sc, None);
 		if sc == StorageClass::Input {
 			m.builtins.insert(builtin, var);
@@ -349,7 +351,7 @@ impl EntryLow {
 		io: &lir::IoValue<lir::TypeId>,
 		sc: StorageClass,
 	) -> Result<Word, String> {
-		let ptr = ty_low.pointer_type(b, cre, io.ty, sc)?;
+		let ptr = ty_low.pointer_type(b, cre, io.ty, sc, lir::StructRule::NATURAL)?;
 		let var = b.variable(ptr, None, sc, None);
 		if io.invariant {
 			b.decorate(var, Decoration::Invariant, []);

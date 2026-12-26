@@ -61,13 +61,22 @@ pub struct TypeCache {
 	pub open: FxHashSet<mir::TypeId>,
 }
 
+/// What a symbol of MIR is lowered for.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Instance {
+	pub id: mir::SymId,
+	pub tier: Option<lir::SimdTier>,
+	/// How the memory is laid out that each parameter points to; empty for what the types say.
+	pub layouts: Vec<lir::StructRule>,
+}
+
 #[derive(Default)]
 pub struct CacheMap {
 	pub types: TypeCache,
 	pub other_types: FxHashMap<Option<lir::SimdTier>, TypeCache>,
-	pub symbols: FxHashMap<(mir::SymId, Option<lir::SimdTier>), lir::SymbId>,
+	pub symbols: FxHashMap<Instance, lir::SymbId>,
 	/// Functions whose bodies are still to be lowered.
-	pub pending: VecDeque<(mir::SymId, Option<lir::SimdTier>, lir::SymbId)>,
+	pub pending: VecDeque<(Instance, lir::SymbId)>,
 	pub strs: FxHashMap<Sid, lir::SymbId>,
 }
 

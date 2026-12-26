@@ -57,7 +57,8 @@ pub struct FunBuilder {
 	pub dialect: DialectOption,
 	pub blocks: Vec<BasicBlockData>,
 	pub current_bb: BlockHandle,
-	next_ssa: u32,
+	/// What each SSA value is made by.
+	defs: Vec<lir::Expr>,
 }
 
 
@@ -73,7 +74,7 @@ impl FunBuilder {
 			dialect: ctx.dialect,
 			blocks: vec![entry],
 			current_bb: BlockHandle(0),
-			next_ssa: 0,
+			defs: vec![],
 		}
 	}
 
@@ -105,13 +106,7 @@ impl FunBuilder {
 			//return None;
 		}
 
-		let ret = if expr.have_result() {
-			let dest = lir::SSA::new(self.next_ssa);
-			self.next_ssa += 1;
-			Some(dest)
-		} else {
-			None
-		};
+		let ret = expr.have_result().then(|| self.define(expr));
 
 		self.blocks[self.current_bb.0].insts.push(lir::Inst {
 			kind: expr,
@@ -120,6 +115,15 @@ impl FunBuilder {
 		ret
 	}
 
+
+	fn define(&mut self, expr: lir::Expr) -> lir::SSA {
+		self.defs.push(expr);
+		lir::SSA::new(self.defs.len() as u32 - 1)
+	}
+
+	pub fn def(&self, ssa: lir::SSA) -> &lir::Expr {
+		&self.defs[ssa.get() as usize]
+	}
 
 	pub fn is_current_terminated(&self) -> bool {
 		self.blocks[self.current_bb.0].term.is_some()
@@ -218,8 +222,7 @@ impl FunBuilder {
 			panic!("dialect setted: DENY_STACK")
 		}
 
-		let dest = lir::SSA::new(self.next_ssa);
-		self.next_ssa += 1;
+		let dest = self.define(lir::Expr::StackAlloca { kind });
 		self.blocks[0].pre_insts.push(lir::Inst {
 			kind: lir::Expr::StackAlloca { kind },
 			dest: Some(dest),

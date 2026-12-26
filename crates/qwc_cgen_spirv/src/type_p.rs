@@ -25,7 +25,7 @@ pub struct TypeLow {
 	/// from them (array lengths) would differ.
 	const_cache: FxHashMap<(Word, u64), Word>,
 	bool_cache: FxHashMap<bool, Word>,
-	explicit_cache: FxHashMap<(TypeId, lir::LayoutRule, bool), Word>,
+	explicit_cache: FxHashMap<(TypeId, lir::StructRule), Word>,
 	sampled_image_cache: FxHashMap<Word, Word>,
 }
 
@@ -112,12 +112,16 @@ impl TypeLow {
 				FloatKind::F64 => b.type_float(64, None),
 				FloatKind::F128 => return Err("128-bit float is not supported in SPIR-V".to_string()),
 			},
-			TypeKind::Ptr { space, pointee } => {
+			TypeKind::Ptr {
+				space,
+				pointee,
+				rule,
+			} => {
 				let sc = storage_class(space)?;
 				let pointee = pointee.ok_or_else(|| {
 					"SPIR-V: pointer without a pointee type (untyped pointers are not supported)".to_string()
 				})?;
-				self.pointer_type(b, cre, pointee, sc)?
+				self.pointer_type(b, cre, pointee, sc, rule)?
 			}
 			TypeKind::Fun { args, ret } => {
 				let ret_w = self.low(b, cre, ret)?;
@@ -166,7 +170,9 @@ impl TypeLow {
 				let elem = self.low(b, cre, elem)?;
 				b.type_runtime_array(elem)
 			}
-			TypeKind::RuntimeArray(_) => self.explicit(b, cre, ty, lir::LayoutRule::Natural, false)?,
+			TypeKind::RuntimeArray(_) => {
+				return Err("SPIR-V: a runtime array is only behind a pointer".to_string());
+			},
 			TypeKind::Image(desc) => {
 				use rspirv::spirv::{Dim, ImageFormat as F};
 				let texel = self.low(b, cre, desc.texel)?;
@@ -206,73 +212,63 @@ impl TypeLow {
 		b: &mut Builder,
 		cre: &lir::Krate,
 		ty: TypeId,
-		rule: lir::LayoutRule,
-		row_major: bool,
+		rule: lir::StructRule,
 	) -> Result<Word, String> {
-		if let Some(&w) = self.explicit_cache.get(&(ty, rule, row_major)) {
+		if let Some(&w) = self.explicit_cache.get(&(ty, rule)) {
 			return Ok(w);
 		}
-		let lay = lir::ExplicitLayout {
-			cre,
-			default: lir::LayoutRule::Std430,
-		};
+		let lay = lir::ExplicitLayout { cre };
 		// The plain type first: rspirv matches a later plain type to the first equal one, and
 		// memory that is not shared must not have explicit layout
 		if matches!(cre.get(ty).kind, TypeKind::Struct(..) | TypeKind::Array(..)) {
 			self.low(b, cre, ty)?;
 		}
 		let word = match cre.get(ty).kind {
-			TypeKind::Struct(rng, own) => {
-				let rule = match own.rule {
-					lir::LayoutRule::Natural => rule,
-					own => own,
-				};
-				let row_major = row_major || own.row_major;
-				let own = lir::StructRule { rule, row_major };
+			TypeKind::Struct(rng, _) => {
 				let fields: Vec<TypeId> = cre.extra_get(rng).collect();
 				let mut field_ws = Vec::with_capacity(fields.len());
 				for &f in &fields {
-					field_ws.push(self.explicit(b, cre, f, rule, row_major)?);
+					field_ws.push(self.explicit(b, cre, f, lay.part(rule, ty, f))?);
 				}
 				let id = b.id();
 				let w = b.type_struct_id(Some(id), field_ws);
-				for (idx, (&f, off)) in fields.iter().zip(lay.offsets(rng, own)).enumerate() {
+				for (idx, (&f, off)) in fields.iter().zip(lay.offsets_in(ty, rule)).enumerate() {
 					let idx = idx as u32;
 					b.member_decorate(w, idx, Decoration::Offset, [(off as u32).into()]);
-					Self::matrix_member(b, cre, w, idx, f, rule, row_major);
+					Self::matrix_member(b, cre, w, idx, f, lay.part(rule, ty, f));
 				}
 				w
 			}
 			TypeKind::RuntimeArray(elem) => {
-				let elem_w = self.explicit(b, cre, elem, rule, row_major)?;
+				let elem_w = self.explicit(b, cre, elem, lay.part(rule, ty, elem))?;
 				let id = b.id();
 				let w = b.type_runtime_array_id(Some(id), elem_w);
-				let stride = lay.array_stride(elem, rule, row_major) as u32;
+				let stride = lay.array_stride(elem, rule) as u32;
 				b.decorate(w, Decoration::ArrayStride, [stride.into()]);
 				w
 			}
 			TypeKind::Array(elem, len) => {
-				let elem_w = self.explicit(b, cre, elem, rule, row_major)?;
+				let elem_w = self.explicit(b, cre, elem, lay.part(rule, ty, elem))?;
 				let u32_ty = self.int_type(b, 32, false);
 				let len_id = self.constant(b, u32_ty, len, false);
 				let id = b.id();
 				let w = b.type_array_id(Some(id), elem_w, len_id);
-				let stride = lay.array_stride(elem, rule, row_major) as u32;
+				let stride = lay.array_stride(elem, rule) as u32;
 				b.decorate(w, Decoration::ArrayStride, [stride.into()]);
 				w
 			}
 			_ => self.low(b, cre, ty)?,
 		};
-		self.explicit_cache.insert((ty, rule, row_major), word);
+		self.explicit_cache.insert((ty, rule), word);
 		Ok(word)
 	}
 
-	/// Whether memory in `sc` is laid out explicitly, shared with the host.
 	/// A texture or sampler, which only descriptors hold.
 	pub fn is_opaque(cre: &lir::Krate, ty: TypeId) -> bool {
 		matches!(cre.get(ty).kind, TypeKind::Image(..) | TypeKind::Sampler)
 	}
 
+	/// Whether memory in `sc` is laid out explicitly, shared with the host.
 	pub fn is_explicit(sc: StorageClass) -> bool {
 		matches!(
 			sc,
@@ -281,33 +277,6 @@ impl TypeLow {
 				| StorageClass::PushConstant
 				| StorageClass::PhysicalStorageBuffer
 		)
-	}
-
-	/// The rule of a value that sits directly in `sc`: std140 for uniform buffers, std430 (or
-	/// the struct's own) elsewhere.
-	pub fn root_rule(sc: StorageClass) -> lir::StructRule {
-		let rule = match sc {
-			StorageClass::Uniform => lir::LayoutRule::Std140,
-			_ => lir::LayoutRule::Natural,
-		};
-		lir::StructRule {
-			rule,
-			row_major: false,
-		}
-	}
-
-	/// The rule of the members of `parent`, a value laid out by `rule`.
-	pub fn inner_rule(cre: &lir::Krate, rule: lir::StructRule, parent: TypeId) -> lir::StructRule {
-		match cre.get(parent).kind {
-			TypeKind::Struct(_, own) => lir::StructRule {
-				rule: match own.rule {
-					lir::LayoutRule::Natural => rule.rule,
-					own => own,
-				},
-				row_major: rule.row_major || own.row_major,
-			},
-			_ => rule,
-		}
 	}
 
 	/// The explicitly laid out type `ty` has in the memory `mem`, where that differs from `ty`.
@@ -323,19 +292,9 @@ impl TypeLow {
 		{
 			return Ok(None);
 		}
-		let explicit = self.explicit(b, cre, ty, mem.rule.rule, mem.rule.row_major)?;
+		let explicit = self.explicit(b, cre, ty, mem.rule)?;
 		// rspirv gives a plain type made after an equal explicit one the same id
 		Ok((explicit != self.low(b, cre, ty)?).then_some(explicit))
-	}
-
-	pub fn pointer_type(
-		&mut self,
-		b: &mut Builder,
-		cre: &lir::Krate,
-		elem_ty: TypeId,
-		sc: StorageClass,
-	) -> Result<Word, String> {
-		self.pointer_type_in(b, cre, elem_ty, sc, Self::root_rule(sc))
 	}
 
 	/// Whether `ty` is a matrix, or an array of them.
@@ -348,7 +307,7 @@ impl TypeLow {
 	}
 
 	/// A pointer into `sc` to `elem_ty` laid out by `rule`.
-	pub fn pointer_type_in(
+	pub fn pointer_type(
 		&mut self,
 		b: &mut Builder,
 		cre: &lir::Krate,
@@ -356,17 +315,12 @@ impl TypeLow {
 		sc: StorageClass,
 		rule: lir::StructRule,
 	) -> Result<Word, String> {
-		let rule = if Self::is_explicit(sc) {
-			rule
-		} else {
-			lir::StructRule::NATURAL
-		};
 		if let Some(&w) = self.ptr_cache.get(&(elem_ty, sc, rule)) {
 			return Ok(w);
 		}
 		let inner_w = match cre.get(elem_ty).kind {
 			TypeKind::RuntimeArray(_) if Self::is_explicit(sc) => self.block(b, cre, elem_ty, rule)?,
-			_ if Self::is_explicit(sc) => self.explicit(b, cre, elem_ty, rule.rule, rule.row_major)?,
+			_ if Self::is_explicit(sc) => self.explicit(b, cre, elem_ty, rule)?,
 			_ => self.low(b, cre, elem_ty)?,
 		};
 		let ptr_w = b.type_pointer(None, sc, inner_w);
@@ -381,25 +335,21 @@ impl TypeLow {
 		w: Word,
 		idx: u32,
 		ty: TypeId,
-		rule: lir::LayoutRule,
-		row_major: bool,
+		rule: lir::StructRule,
 	) {
 		let mut inner = ty;
 		while let TypeKind::Array(elem, _) | TypeKind::RuntimeArray(elem) = cre.get(inner).kind {
 			inner = elem;
 		}
 		if matches!(cre.get(inner).kind, TypeKind::Matrix { .. }) {
-			let lay = lir::ExplicitLayout {
-				cre,
-				default: lir::LayoutRule::Std430,
-			};
-			let major = if row_major {
+			let lay = lir::ExplicitLayout { cre };
+			let major = if rule.row_major {
 				Decoration::RowMajor
 			} else {
 				Decoration::ColMajor
 			};
 			b.member_decorate(w, idx, major, []);
-			let stride = lay.matrix_stride(inner, rule, row_major) as u32;
+			let stride = lay.matrix_stride(inner, rule) as u32;
 			b.member_decorate(w, idx, Decoration::MatrixStride, [stride.into()]);
 		}
 	}
@@ -415,11 +365,11 @@ impl TypeLow {
 		if let Some(&w) = self.block_cache.get(&(ty, rule)) {
 			return Ok(w);
 		}
-		let ty_w = self.explicit(b, cre, ty, rule.rule, rule.row_major)?;
+		let ty_w = self.explicit(b, cre, ty, rule)?;
 		let id = b.id();
 		let w = b.type_struct_id(Some(id), [ty_w]);
 		b.member_decorate(w, 0, Decoration::Offset, [0u32.into()]);
-		Self::matrix_member(b, cre, w, 0, ty, rule.rule, rule.row_major);
+		Self::matrix_member(b, cre, w, 0, ty, rule);
 		b.decorate(w, Decoration::Block, []);
 		self.block_cache.insert((ty, rule), w);
 		Ok(w)

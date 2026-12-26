@@ -1552,3 +1552,36 @@ The offset of `sample_lod_offset` and the component of `gather` are written into
 use core::gpu::*;
 fun f(t: Texture2D, s: Sampler, uv: vec2, o: ivec2) -> vec4 { t.sample_lod_offset(s, uv, 0.0, o) }
 ```
+
+## E00b8
+
+A shader reads the memory behind a reference by the layout it has there. A field or variable that holds references knows one layout: that of the type itself. Pass the reference to a function instead, or give the struct it points to a `![layout: ...]` of its own.
+
+```qw spirv64-unknown-vulkan
+use core::gpu::*;
+struct Inner { a: f32; b: vec3; }
+![layout: scalar] struct Outer { n: f32; i: Inner; }
+struct Keep { r: &:5 Inner; }
+![layout: scalar] struct Push { p: BufPtr<Outer>; }
+![compute]
+pub fun main(![push_constant] pc: Push) {
+  let k = Keep { r: pc.p.i.& };
+  let _a = k.r.a;
+}
+```
+
+## E00b9
+
+The numbers of a column are apart in a `row_major` matrix, so there is no address for all of them. Assign to the column, or borrow the matrix.
+
+```qw spirv64-unknown-vulkan
+use core::gpu::*;
+![layout: scalar, matrix: row_major] struct Rows { m: mat3; }
+![layout: scalar] struct Push { p: BufPtr<Rows>; }
+fun clear(v: &uniq vec3) { v.^ = vec3::splat(0.0); }
+![compute]
+pub fun main(![push_constant] pc: Push) {
+  var p = pc.p;
+  clear(p.^.m.c1.&uniq);
+}
+```

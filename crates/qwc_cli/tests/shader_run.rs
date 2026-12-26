@@ -755,3 +755,120 @@ pub fun main(![push_constant] pc: Push) {
 		[&columns[..], &columns[..]].concat()
 	);
 }
+
+/// A method is made for each layout of the memory `self` is in, and what it returns has it too.
+#[test]
+fn run_one_type_in_two_layouts() {
+	let Some(mut gpu) = gpu("run_one_type_in_two_layouts") else {
+		return;
+	};
+	let spirv = compile(
+		"two_layouts",
+		r#"
+use core::gpu::*;
+
+![derive(Copy)]
+pub struct Inner { pub a: f32; pub b: vec3; }
+impl Inner {
+	pub fun sum(&self) -> f32 { self.a + self.b.x * 10.0 + self.b.z * 100.0 }
+	pub fun side(&self) -> &vec3 { self.b.& }
+	pub fun double(&uniq self) { self.b.y = self.b.y * 2.0; }
+}
+pub fun last(all: &[Inner; 2]) -> &Inner { all[1].& }
+
+![layout: scalar]
+pub struct Tight { pub n: f32; pub i: Inner; pub all: [Inner; 2]; pub after: f32; }
+![layout: std430]
+pub struct Loose { pub n: f32; pub i: Inner; pub all: [Inner; 2]; pub after: f32; }
+
+![layout: scalar]
+pub struct Push { pub tight: BufPtr<Tight>; pub loose: BufPtr<Loose>; pub out: BufPtr<[f32]>; }
+
+![compute(1)]
+pub fun main(![push_constant] pc: Push) {
+	var out = pc.out;
+	var tight = pc.tight;
+	var loose = pc.loose;
+	out[0] = tight.i.sum();
+	out[1] = loose.i.sum();
+	out[2] = tight.i.side().y;
+	out[3] = loose.i.side().y;
+	out[4] = last(tight.all.&).sum();
+	out[5] = last(loose.all.&).sum();
+	out[6] = tight.after;
+	out[7] = loose.after;
+	tight.i.double();
+	loose.i.double();
+}
+"#,
+	);
+	let out = gpu.buffer(32);
+	let tight = gpu.buffer(56);
+	let loose = gpu.buffer(144);
+	let numbers = |from: f32| [from, from + 1.0, from + 2.0, from + 3.0];
+	gpu.buffers[tight].write(0, &[0.5f32]);
+	gpu.buffers[loose].write(0, &[0.5f32]);
+	for (nth, from) in [1.0, 5.0, 9.0].into_iter().enumerate() {
+		let [a, b @ ..] = numbers(from);
+		gpu.buffers[tight].write(4 + nth * 16, &[a]);
+		gpu.buffers[tight].write(8 + nth * 16, &b);
+		gpu.buffers[loose].write(16 + nth * 32, &[a]);
+		gpu.buffers[loose].write(32 + nth * 32, &b);
+	}
+	gpu.buffers[tight].write(52, &[7.0f32]);
+	gpu.buffers[loose].write(112, &[7.0f32]);
+
+	let push = Push::default()
+		.u64(gpu.buffers[tight].address)
+		.u64(gpu.buffers[loose].address)
+		.u64(gpu.buffers[out].address);
+	gpu.dispatch(&spirv, c"main", &push.0, &[], [1, 1, 1]);
+	assert_eq!(
+		gpu.buffers[out].read::<f32>(0, 8),
+		[421.0, 421.0, 3.0, 3.0, 1309.0, 1309.0, 7.0, 7.0]
+	);
+	assert_eq!(gpu.buffers[tight].read::<f32>(12, 1), [6.0]);
+	assert_eq!(gpu.buffers[loose].read::<f32>(36, 1), [6.0]);
+}
+
+#[test]
+fn run_columns_of_a_row_major_matrix() {
+	let Some(mut gpu) = gpu("run_columns_of_a_row_major_matrix") else {
+		return;
+	};
+	let spirv = compile(
+		"row_major",
+		r#"
+use core::gpu::*;
+
+![layout: scalar, matrix: row_major]
+pub struct Rows { pub m: mat3; }
+![layout: scalar]
+pub struct Push { pub rows: BufPtr<Rows>; pub out: BufPtr<[f32]>; }
+
+![compute(1)]
+pub fun main(![push_constant] pc: Push) {
+	var out = pc.out;
+	var rows = pc.rows;
+	out[0] = rows.m.c1.x;
+	out[1] = rows.m.c1.y;
+	out[2] = rows.m.c2.dot(vec3::new(1.0, 0.0, 0.0));
+	rows.^.m.c0.y = 50.0;
+	rows.^.m.c2 = vec3::new(60.0, 61.0, 62.0);
+}
+"#,
+	);
+	let rows = gpu.buffer(36);
+	let out = gpu.buffer(12);
+	let numbers: Vec<f32> = (0..9).map(|n| n as f32).collect();
+	gpu.buffers[rows].write(0, &numbers);
+	let push = Push::default()
+		.u64(gpu.buffers[rows].address)
+		.u64(gpu.buffers[out].address);
+	gpu.dispatch(&spirv, c"main", &push.0, &[], [1, 1, 1]);
+	assert_eq!(gpu.buffers[out].read::<f32>(0, 3), [1.0, 4.0, 2.0]);
+	assert_eq!(
+		gpu.buffers[rows].read::<f32>(0, 9),
+		[0.0, 1.0, 60.0, 50.0, 4.0, 61.0, 6.0, 7.0, 62.0]
+	);
+}
