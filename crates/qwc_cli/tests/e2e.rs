@@ -152,7 +152,14 @@ impl QwTestEnv {
 			.unwrap_or_else(|| panic!("no function `{name}` in:\n{ir}"))
 	}
 
+	/// How the program ends, which has to be the same with and without optimization.
 	fn compile_and_status(&self, src: &str) -> ExitStatus {
+		let [plain, optimized] = ["-O0", "-O2"].map(|level| self.status_at(src, level));
+		assert_eq!(plain, optimized, "-O0 and -O2 differ");
+		plain
+	}
+
+	fn status_at(&self, src: &str, level: &str) -> ExitStatus {
 		let main_path = self.write_src("main.qw", src);
 		let outdir = self.dir.join("out");
 		fs::create_dir_all(&outdir).unwrap();
@@ -163,6 +170,7 @@ impl QwTestEnv {
 		let compile = Command::new(Self::qw_bin())
 			.args([
 				"compile",
+				level,
 				"--path",
 				main_path.to_str().unwrap(),
 				"--outdir",

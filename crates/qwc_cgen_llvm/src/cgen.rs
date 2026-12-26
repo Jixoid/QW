@@ -18,6 +18,7 @@ use inkwell::{
 	builder::Builder,
 	context::Context,
 	module::Module,
+	passes::PassBuilderOptions,
 	types::BasicTypeEnum,
 	values::{FunctionValue, GlobalValue},
 };
@@ -80,7 +81,7 @@ impl ICodeGen for GenLLVM {
 			}
 		}
 
-		let binary = Target::from_triple(&triple)
+		let machine = Target::from_triple(&triple)
 			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
 			.create_target_machine(
 				&triple,
@@ -90,7 +91,15 @@ impl ICodeGen for GenLLVM {
 				reloc_into(options.reloc_mode.unwrap_or(RelocMode::PIC)),
 				mcmodel_into(options.code_model.unwrap_or(CodeModel::Small)),
 			)
-			.ok_or_else(|| String::from("target machine cannot created"))?
+			.ok_or_else(|| String::from("target machine cannot created"))?;
+
+		if let Some(passes) = passes_of(options.opt_level) {
+			mol
+				.run_passes(passes, &machine, PassBuilderOptions::create())
+				.map_err(|err| err.to_string())?;
+		}
+
+		let binary = machine
 			.write_to_memory_buffer(&mol, inkwell::targets::FileType::Object)
 			.map_err(|err| err.to_string())?
 			.as_slice()
@@ -367,6 +376,17 @@ fn reloc_into(it: RelocMode) -> inkwell::targets::RelocMode {
 	match it {
 		RelocMode::PIC => inkwell::targets::RelocMode::PIC,
 		RelocMode::Static => inkwell::targets::RelocMode::Static,
+	}
+}
+
+/// The passes LLVM runs over the whole module; the level of the target machine is only for the
+/// choice of instructions.
+fn passes_of(it: Optimization) -> Option<&'static str> {
+	match it {
+		Optimization::None => None,
+		Optimization::Less => Some("default<O1>"),
+		Optimization::Default => Some("default<O2>"),
+		Optimization::Aggressive => Some("default<O3>"),
 	}
 }
 

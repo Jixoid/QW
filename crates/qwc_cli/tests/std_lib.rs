@@ -141,10 +141,12 @@ fn std_programs_print_what_they_should() {
 #[test]
 fn the_tests_in_std_pass() {
 	let libs = Libs::build(None);
-	let mut cmd = Command::new(QW);
-	cmd.arg("test").current_dir(libs.dir.join("std"));
-	cmd.env("QW_SYS", libs.dir.join("sys"));
-	Libs::succeed(&mut cmd, "std");
+	for level in ["-O0", "-O2"] {
+		let mut cmd = Command::new(QW);
+		cmd.args(["test", level]).current_dir(libs.dir.join("std"));
+		cmd.env("QW_SYS", libs.dir.join("sys"));
+		Libs::succeed(&mut cmd, "std");
+	}
 }
 
 #[test]
