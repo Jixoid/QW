@@ -8,7 +8,7 @@
 ; Copyright Kadir Aydın
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.2"
+  #define MyAppVersion "0.6.0"
 #endif
 
 #ifndef SourceDir

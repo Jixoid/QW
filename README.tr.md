@@ -58,7 +58,7 @@ Kaynak (.qw) ──> Aşama 1: Ayrıştırma ve Kapsam ──> Aşama 2: HIR ve 
 1. **Aşama 1 (Önyüz):** Bayt seviyesinde hızlı sözcüksel analiz (`qwc_lexer`), Pratt sözdizim analizi (`qwc_parse`), AST arenası (`qwc_ast`), sözcüksel kapsam/içe aktarma çözümlemesi (`qwc_resolve`) ve `qwc_intrinsic::CoreKrate` ile `libs/core` derlemesi.
 2. **Aşama 2 (Anlamsal Analiz):** HIR üretimi (`qwc_hir_gen` / `qwc_hir`), tip denetimi ve çıkarımı, monomorfizasyon, derleme zamanı değerlendirme (`qwc_comptime`), `ExportMap` üretimi ve artımlı `.qwu` birim serileştirmesi (`qwc_unit`, `qwc_serial`).
 3. **Aşama 3 (Taşımalar ve Ödünçler):** Fonksiyon gövdelerinin yerler üzerinde temel bloklara dökülmesi (`qwc_mir_gen` / `qwc_mir`), taşıma/ödünç denetimi ve drop yerleştirme (`qwc_borrow`).
-4. **Aşama 4 (Alt Seviye IR ve Yerleşim):** SSA kontrol akış çizgesi (`qwc_lir_gen` / `qwc_lir`), hedef bellek yerleşimi ve niche optimizasyonu (`qwc_target`), VMT üretimi ve fat-pointer çözümlemesi.
+4. **Aşama 4 (Alt Seviye IR ve Yerleşim):** SSA kontrol akış çizgesi (`qwc_lir_gen` / `qwc_lir`), hedef bellek yerleşimi ve niche optimizasyonu (`qwc_target`), VMT üretimi, fat-pointer çözümlemesi ve optimize edici (`qwc_opt`).
 5. **Aşama 5 (Arka Uçlar ve Bağlama):** Inkwell üzerinden yerel LLVM nesne çıktısı (`qwc_cgen_llvm`) ve `libs/rtl/<triple>/` ile `ld.lld` bağlaması, SPIR-V (`qwc_cgen_spirv`), HLSL SM 6.6 / DXC ile DXIL (`qwc_cgen_hlsl`) ve CIRCT/MLIR (`qwc_cgen_circt`).
 
 Ayrıntılı bilgi için [Derleyici Mimarisi](docs/internals/architecture.md) belgesine göz atabilirsiniz.

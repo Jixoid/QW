@@ -58,7 +58,7 @@ Source (.qw) ──> Pass 1: Parse & Scope ──> Pass 2: HIR & Types ──> P
 1. **Pass 1 (Front-end):** Byte-level tokenization (`qwc_lexer`), Pratt parsing (`qwc_parse`), AST arena construction (`qwc_ast`), lexical scope/import resolution (`qwc_resolve`), and building `libs/core` via `qwc_intrinsic::CoreKrate`.
 2. **Pass 2 (Semantic Analysis):** HIR lowering (`qwc_hir_gen` / `qwc_hir`), type checking and inference, monomorphization, compile-time evaluation (`qwc_comptime`), `ExportMap` generation, and incremental `.qwu` unit serialization (`qwc_unit`, `qwc_serial`).
 3. **Pass 3 (Moves & Borrows):** Function bodies lowered to basic blocks over places (`qwc_mir_gen` / `qwc_mir`), move and borrow checking, and drop elaboration (`qwc_borrow`).
-4. **Pass 4 (Low-Level IR & Layout):** SSA control-flow graph (`qwc_lir_gen` / `qwc_lir`), target layout and niche optimization (`qwc_target`), VMT generation, and fat-pointer lowering.
+4. **Pass 4 (Low-Level IR & Layout):** SSA control-flow graph (`qwc_lir_gen` / `qwc_lir`), target layout and niche optimization (`qwc_target`), VMT generation, fat-pointer lowering, and the optimizer (`qwc_opt`).
 5. **Pass 5 (Backends & Linking):** Native LLVM object generation via Inkwell (`qwc_cgen_llvm`) linked with `ld.lld` against `libs/rtl/<triple>/`, SPIR-V (`qwc_cgen_spirv`), HLSL SM 6.6 / DXIL via DXC (`qwc_cgen_hlsl`), and CIRCT/MLIR (`qwc_cgen_circt`).
 
 For detailed information, see [Compiler Architecture](docs/internals/architecture.md).
