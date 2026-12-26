@@ -51,7 +51,10 @@ impl SymbLow {
 
 			match it.kind {
 				SymbolKind::Variable { ism, .. } => {
-					let ty = TypeLow::low_basic_cached(uctx, ictx, it.ety);
+					let ty = match TypeLow::is_bools(ictx, it.ety) {
+						true => TypeLow::low_part(ictx, it.ety),
+						false => TypeLow::low_basic_cached(uctx, ictx, it.ety),
+					};
 					let gv = ictx.mol.add_global(ty, None, name);
 					if !matches!(it.stat, SymbolStat::Import) {
 						gv.set_initializer(&ty.const_zero());
@@ -186,7 +189,10 @@ impl SymbLow {
 						&& let Some(SymbolVal::Global(gv)) = uctx.symbols.get(&symb_id).copied()
 					{
 						gv.set_initializer(&match value {
-							Some(Value::Const(cons)) => ValueLow::low_const(uctx, ictx, &cons),
+							Some(Value::Const(cons)) => match TypeLow::is_bools(ictx, it.ety) {
+								true => ValueLow::low_const_in_memory(uctx, ictx, &cons),
+								false => ValueLow::low_const(uctx, ictx, &cons),
+							},
 							Some(Value::GlobalRef(symb)) => ValueLow::low_global_ref(uctx, symb),
 							None => continue,
 							_ => unreachable!(),

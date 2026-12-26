@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-use inkwell::values::BasicValue;
+use inkwell::{types::BasicType, values::BasicValue};
 use qwc_lir::{self as lir, Expr, SSA};
 
 use crate::{
@@ -40,7 +40,7 @@ impl InstLow {
 
 			// Alloca
 			Expr::StackAlloca { kind } => {
-				let kind = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let kind = TypeLow::low_part(ictx, kind);
 
 				let a = ictx.builder.build_alloca(kind, "").unwrap();
 
@@ -56,11 +56,18 @@ impl InstLow {
 				volatile,
 			} => {
 				let target = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
-				let kind = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let bools = TypeLow::is_bools(ictx, kind);
+				let kind = match bools {
+					true => TypeLow::low_part(ictx, kind),
+					false => TypeLow::low_basic_cached(uctx, ictx, kind),
+				};
 
-				let loaded = ictx.builder.build_load(kind, target, "").unwrap();
+				let mut loaded = ictx.builder.build_load(kind, target, "").unwrap();
 				if volatile && let Some(inst) = loaded.as_instruction_value() {
 					inst.set_volatile(true).unwrap();
+				}
+				if bools {
+					loaded = MathLow { ictx }.bools(loaded);
 				}
 
 				fctx.ssa_map.insert(dest, loaded);
@@ -135,7 +142,7 @@ impl InstLow {
 
 			Expr::Gep { target, kind, idx } => {
 				let target_ptr = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
-				let base_ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let base_ty = TypeLow::low_part(ictx, kind);
 				let field_ptr = match base_ty {
 					inkwell::types::BasicTypeEnum::StructType(struct_ty) => ictx
 						.builder
@@ -168,7 +175,7 @@ impl InstLow {
 			Expr::GepDyn { target, kind, idx } => {
 				let target_ptr = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
 				let idx_val = ValueLow::low(uctx, ictx, fctx, &idx).into_int_value();
-				let elem_ty = TypeLow::low_basic_cached(uctx, ictx, kind);
+				let elem_ty = TypeLow::low_part(ictx, kind);
 				let elem_ptr = unsafe {
 					ictx
 						.builder
@@ -595,6 +602,9 @@ impl InstLow {
 			Expr::Extract { kind, val, idx } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val);
 				let mut part = MathLow { ictx }.extract(val, idx);
+				if TypeLow::is_bools(ictx, kind) {
+					part = MathLow { ictx }.bools(part);
+				}
 				// See `TypeLow::low_part`.
 				if let lir::TypeKind::Bool = ictx.cre.get(kind).kind
 					&& let int = part.into_int_value()
@@ -661,6 +671,32 @@ impl InstLow {
 	}
 
 
+	/// Copies what `load` reads to where `store` writes it.
+	pub fn low_copy<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		fctx: &FunCtx<'ctx>,
+		load: &Expr,
+		store: &Expr,
+	) {
+		let (
+			Expr::HeapLoad {
+				target: from, kind, ..
+			},
+			Expr::HeapStore { target: to, .. },
+		) = (load, store)
+		else {
+			unreachable!()
+		};
+		let from = ValueLow::low(uctx, ictx, fctx, from).into_pointer_value();
+		let to = ValueLow::low(uctx, ictx, fctx, to).into_pointer_value();
+		let align = ictx.cre.get(*kind).layout.align().unwrap_or(1);
+		let size = TypeLow::low_basic_cached(uctx, ictx, *kind).size_of().unwrap();
+		(ictx.builder)
+			.build_memmove(to, align, from, align, size)
+			.unwrap();
+	}
+
 	pub fn low_sideff<'ctx>(
 		uctx: &mut CtxM<'ctx>,
 		ictx: &CtxI<'ctx, '_>,
@@ -674,12 +710,15 @@ impl InstLow {
 			// Memory
 			Expr::HeapStore {
 				target,
-				kind: _,
+				kind,
 				value,
 				volatile,
 			} => {
 				let target = ValueLow::low(uctx, ictx, fctx, &target).into_pointer_value();
-				let value = ValueLow::low(uctx, ictx, fctx, &value);
+				let mut value = ValueLow::low(uctx, ictx, fctx, &value);
+				if TypeLow::is_bools(ictx, kind) {
+					value = MathLow { ictx }.part(value, TypeLow::low_part(ictx, kind));
+				}
 
 				let inst = ictx.builder.build_store(target, value).unwrap();
 				inst.set_volatile(volatile).unwrap();

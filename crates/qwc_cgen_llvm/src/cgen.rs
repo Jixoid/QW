@@ -22,7 +22,7 @@ use inkwell::{
 	types::BasicTypeEnum,
 	values::{FunctionValue, GlobalValue},
 };
-use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
+use inkwell::targets::{InitializationConfig, Target, TargetData, TargetMachine, TargetTriple};
 use qwc_cgen::{
 	CodeModel, GenOptions, GenOutput, IBackend, ICodeGen, ILinkObj, IRun, LinkFlavor, LinkOptions,
 	LinkTarget, Optimization, RelocMode,
@@ -66,7 +66,19 @@ impl ICodeGen for GenLLVM {
 			.unwrap_or_else(TargetMachine::get_default_triple);
 
 		let ctx = Context::create();
-		let mol = Self::compile_to_module(&ctx, "main", cre, sin, Some(&triple));
+		let machine = Target::from_triple(&triple)
+			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
+			.create_target_machine(
+				&triple,
+				"generic",
+				"",
+				opt_into(options.opt_level),
+				reloc_into(options.reloc_mode.unwrap_or(RelocMode::PIC)),
+				mcmodel_into(options.code_model.unwrap_or(CodeModel::Small)),
+			)
+			.ok_or_else(|| String::from("target machine cannot created"))?;
+
+		let mol = Self::compile_to_module(&ctx, "main", cre, sin, Some(&machine));
 
 		if options.dll_export {
 			SymbLow::mark_dll_exports(&mol, cre);
@@ -80,18 +92,6 @@ impl ICodeGen for GenLLVM {
 				fun.set_section(Some(&section));
 			}
 		}
-
-		let machine = Target::from_triple(&triple)
-			.map_err(|err| format!("{} for {}", err.to_string(), triple))?
-			.create_target_machine(
-				&triple,
-				"generic",
-				"",
-				opt_into(options.opt_level),
-				reloc_into(options.reloc_mode.unwrap_or(RelocMode::PIC)),
-				mcmodel_into(options.code_model.unwrap_or(CodeModel::Small)),
-			)
-			.ok_or_else(|| String::from("target machine cannot created"))?;
 
 		if let Some(passes) = passes_of(options.opt_level) {
 			mol
@@ -302,6 +302,7 @@ pub struct CtxI<'ctx, 'a> {
 	pub sin: &'a StrInterner,
 	pub builder: &'a Builder<'ctx>,
 	pub cre: &'a Krate,
+	pub data: Option<TargetData>,
 }
 
 pub struct CtxM<'ctx> {
@@ -315,11 +316,12 @@ impl GenLLVM {
 		module_name: &str,
 		cre: &Krate,
 		sin: &StrInterner,
-		triple: Option<&TargetTriple>,
+		machine: Option<&TargetMachine>,
 	) -> Module<'ctx> {
 		let mol = ctx.create_module(module_name);
-		if let Some(t) = triple {
-			mol.set_triple(t);
+		if let Some(machine) = machine {
+			mol.set_triple(&machine.get_triple());
+			mol.set_data_layout(&machine.get_target_data().get_data_layout());
 		}
 		let builder = ctx.create_builder();
 
@@ -329,6 +331,7 @@ impl GenLLVM {
 			builder: &builder,
 			cre,
 			sin,
+			data: machine.map(TargetMachine::get_target_data),
 		};
 		let mut uctx = CtxM {
 			type_cache: FxHashMap::default(),

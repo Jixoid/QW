@@ -9,7 +9,9 @@
 
 
 use inkwell::values::FunctionValue;
-use qwc_lir::{Block, BlokId, BlokRng, Expr, Inst, Terminator, Type, TypeKind};
+use qwc_lir::{
+	Block, BlokId, BlokRng, Expr, Inst, Krate, SSA, Terminator, Type, TypeKind, Value,
+};
 use rustc_hash::FxHashMap;
 
 use crate::{
@@ -53,15 +55,24 @@ impl BlokLow {
 		}
 
 
+		let uses = Self::uses(ictx.cre, blocks);
+
 		// Populate each block
 		for id in ictx.cre.extra_get(blocks) {
 			let blok: &Block = ictx.cre.get(id);
 			let llvm_bb = bb_map[&id];
 			ictx.builder.position_at_end(llvm_bb);
 
-			for id in ictx.cre.extra_get(blok.insts) {
-				let it: &Inst = ictx.cre.get(id);
-
+			let insts: Vec<Inst> = (ictx.cre.extra_get(blok.insts).map(|id| *ictx.cre.get(id))).collect();
+			let copies = Self::copies(ictx.cre, &insts, &uses);
+			for (at, it) in insts.iter().enumerate() {
+				if copies.values().any(|&load| load == at) {
+					continue;
+				}
+				if let Some(&load) = copies.get(&at) {
+					InstLow::low_copy(uctx, ictx, &fctx, &insts[load].kind, &it.kind);
+					continue;
+				}
 				match it.dest {
 					None => InstLow::low_sideff(uctx, ictx, &mut fctx, &it.kind),
 					Some(dest) => InstLow::low_result(uctx, ictx, &mut fctx, &it.kind, dest),
@@ -134,5 +145,66 @@ impl BlokLow {
 				phi.add_incoming(&[(&arg, llvm_bb)]);
 			}
 		}
+	}
+
+	/// How often each value is used.
+	fn uses(cre: &Krate, blocks: BlokRng) -> FxHashMap<SSA, usize> {
+		let mut uses = FxHashMap::default();
+		let mut add = |val| {
+			if let Value::SSA(ssa) = val {
+				*uses.entry(ssa).or_default() += 1;
+			}
+		};
+		for blk in cre.extra_get(blocks).map(|id| cre.get(id)) {
+			for inst in cre.extra_get(blk.insts).map(|id| cre.get(id)) {
+				inst.kind.for_each_value(cre, &mut add);
+			}
+			if let Terminator::Return(Some(val)) | Terminator::Branch { cond: val, .. } = blk.term {
+				add(val);
+			}
+		}
+		uses
+	}
+
+	/// The stores of large values that are only read for it, each with its load. LLVM sees that one
+	/// place is a copy of another if it is told so, but not from the store of a whole struct.
+	fn copies(cre: &Krate, insts: &[Inst], uses: &FxHashMap<SSA, usize>) -> FxHashMap<usize, usize> {
+		let mut loads = FxHashMap::default();
+		let mut copies = FxHashMap::default();
+		for (at, inst) in insts.iter().enumerate() {
+			match inst.kind {
+				Expr::HeapLoad {
+					kind,
+					volatile: false,
+					..
+				} => {
+					let ty = cre.get(kind);
+					let large = ty.layout.size().is_some_and(|size| size > 16);
+					let parts = matches!(ty.kind, TypeKind::Struct(..) | TypeKind::Array(..));
+					let dest = inst.dest.unwrap();
+					if large && parts && uses.get(&dest) == Some(&1) {
+						loads.insert(dest, at);
+					}
+				}
+				Expr::HeapStore {
+					target,
+					value,
+					volatile,
+					..
+				} => {
+					if let Value::SSA(ssa) = value
+						&& let Some(&load) = loads.get(&ssa)
+						&& !volatile
+						&& target != value
+					{
+						copies.insert(at, load);
+					}
+					loads.clear();
+				}
+				Expr::Gep { .. } | Expr::GepDyn { .. } | Expr::StackAlloca { .. } => {}
+				_ => loads.clear(),
+			}
+		}
+		copies
 	}
 }

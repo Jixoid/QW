@@ -65,14 +65,31 @@ impl<'ctx> MathLow<'ctx, '_, '_> {
 	}
 
 	/// `val` as it is inside a struct or array, see `TypeLow::low_part`.
-	fn part(&self, val: BasicValueEnum<'ctx>, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+	pub fn part(&self, val: BasicValueEnum<'ctx>, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
 		match (val, ty) {
 			(BasicValueEnum::IntValue(val), BasicTypeEnum::IntType(ty)) if val.get_type() != ty => {
 				let b = self.ictx.builder;
 				b.build_int_z_extend(val, ty, "").unwrap().into()
 			}
+			(BasicValueEnum::VectorValue(val), BasicTypeEnum::VectorType(ty))
+				if ty.get_element_type().is_int_type() && val.get_type() != ty =>
+			{
+				let b = self.ictx.builder;
+				b.build_int_z_extend(val, ty, "").unwrap().into()
+			}
 			_ => val,
 		}
+	}
+
+	/// `val`, a vector of `bool` from memory, a struct or an array, as it is computed with.
+	pub fn bools(&self, val: BasicValueEnum<'ctx>) -> BasicValueEnum<'ctx> {
+		let val = val.into_vector_value();
+		let ty = self.ictx.ctx.bool_type().vec_type(val.get_type().get_size());
+		if val.get_type() == ty {
+			return val.into();
+		}
+		let b = self.ictx.builder;
+		b.build_int_truncate(val, ty, "").unwrap().into()
 	}
 
 	pub fn extract(&self, val: BasicValueEnum<'ctx>, idx: u32) -> BasicValueEnum<'ctx> {

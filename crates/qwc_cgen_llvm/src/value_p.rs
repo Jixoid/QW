@@ -59,7 +59,26 @@ impl ValueLow {
 	) -> BasicValueEnum<'ctx> {
 		match ictx.cre.get(id) {
 			Value::Const(Const::Bool(b)) => ictx.ctx.i8_type().const_int(*b as u64, false).into(),
+			Value::Const(cons) => Self::low_const_in_memory(uctx, ictx, cons),
 			_ => Self::low_const_item(uctx, ictx, id),
+		}
+	}
+
+	/// `cons` as a variable starts with it, see `TypeLow::low_part`.
+	pub fn low_const_in_memory<'ctx>(
+		uctx: &mut CtxM<'ctx>,
+		ictx: &CtxI<'ctx, '_>,
+		cons: &Const,
+	) -> BasicValueEnum<'ctx> {
+		match *cons {
+			Const::Zero(kind) => TypeLow::low_part(ictx, kind).const_zero(),
+			Const::Struct { kind, rng } if TypeLow::is_bools(ictx, kind) => {
+				let vals = (ictx.cre.extra_get(rng))
+					.map(|id| Self::low_const_part(uctx, ictx, id))
+					.collect_vec();
+				VectorType::const_vector(&vals).as_basic_value_enum()
+			}
+			_ => Self::low_const(uctx, ictx, cons),
 		}
 	}
 
@@ -161,7 +180,7 @@ impl ValueLow {
 				.as_basic_value_enum()
 			}
 
-			Const::Zero(kind) => TypeLow::low_part(ictx, kind).const_zero(),
+			Const::Zero(kind) => any_type_to_basic(TypeLow::low(ictx, ictx.cre.get(kind))).const_zero(),
 
 			Const::Array { kind, rng } => {
 				let elem_ty = TypeLow::low_part(ictx, kind);

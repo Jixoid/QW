@@ -5578,6 +5578,37 @@ use core::sync::atomic::*;
 
 
 #[test]
+fn e2e_masks_and_large_values_in_memory() {
+	let env = QwTestEnv::new("masks_in_memory");
+	let src = r#"
+use core::marker::Copy;
+
+![C] fun exit(code: i32);
+
+using V4i = [i32 * 4];
+
+struct Row { small: i32; mask: core::simd::Mask<V4i>; wide: i64; rest: [i64; 9]; last: i32; }
+impl Row: Copy {}
+
+fun moved(row: Row) -> Row { var it = row; it.last = it.last + 1; it }
+
+![entry]
+pub fun main() {
+	let some = V4i::from_array([-1, 2, -3, 4]).simd_lt(V4i::splat(0));
+	var row = Row { small: 7, mask: some, wide: 11, rest: [1; 9], last: 3 };
+	let copy = moved(moved(row));
+	row.small = 0;
+	row.wide = 0;
+	var code = copy.small + (copy.wide as i32) + copy.last;
+	for i in 0..9 { code = code + (copy.rest[i] as i32); }
+	if copy.mask.any() && !copy.mask.all() { code = code + 10; }
+	exit(code);
+}
+"#;
+	assert_eq!(env.compile_and_run(src), 42);
+}
+
+#[test]
 fn e2e_phase8_fixed_simd_ops() {
 	let env = QwTestEnv::new("phase8_fixed_simd");
 	let code = env.compile_and_run(

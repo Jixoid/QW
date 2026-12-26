@@ -9,6 +9,7 @@
 
 
 use inkwell::{
+	targets::TargetData,
 	AddressSpace,
 	types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicType, BasicTypeEnum},
 };
@@ -110,13 +111,24 @@ impl TypeLow {
 		}
 	}
 
-	/// `id` inside a struct or array. A `bool` there is a whole byte, since the byte may hold a
-	/// niche that has to survive when the outer value is copied.
+	/// `id` in memory and inside a struct or array. A `bool` there is a whole byte, since the byte may
+	/// hold a niche that has to survive when the outer value is copied; so is each of a vector.
 	pub fn low_part<'ctx>(ictx: &CtxI<'ctx, '_>, id: TypeId) -> BasicTypeEnum<'ctx> {
 		let it = ictx.cre.get(id);
 		match it.kind {
 			TypeKind::Bool => ictx.ctx.i8_type().into(),
+			TypeKind::Vector(_, count) if Self::is_bools(ictx, id) => {
+				ictx.ctx.i8_type().vec_type(count).into()
+			}
 			_ => any_type_to_basic(Self::low(ictx, it)),
+		}
+	}
+
+	/// Whether `id` is a vector of `bool`.
+	pub fn is_bools(ictx: &CtxI<'_, '_>, id: TypeId) -> bool {
+		match ictx.cre.get(id).kind {
+			TypeKind::Vector(elem, _) => matches!(ictx.cre.get(elem).kind, TypeKind::Bool),
+			_ => false,
 		}
 	}
 
@@ -133,7 +145,20 @@ impl TypeLow {
 
 		let basic_ty = any_type_to_basic(Self::low(ictx, ty));
 
+		if let Some(data) = &ictx.data {
+			Self::check(ictx, data, id, Self::low_part(ictx, id));
+		}
 		uctx.type_cache.insert(id, basic_ty);
 		basic_ty
+	}
+
+	/// LLVM has to lay values out as LIR does.
+	fn check<'ctx>(ictx: &CtxI<'ctx, '_>, data: &TargetData, id: TypeId, ty: BasicTypeEnum<'ctx>) {
+		let layout = ictx.cre.get(id).layout;
+		if let (Some(size), Some(align)) = (layout.aligned_size(), layout.align()) {
+			let ours = (size, u64::from(align));
+			let theirs = (data.get_abi_size(&ty), u64::from(data.get_abi_alignment(&ty)));
+			debug_assert_eq!(ours, theirs, "size and alignment of {id:?}, for LLVM {ty}");
+		}
 	}
 }
