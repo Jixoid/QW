@@ -15,7 +15,6 @@ use qwc_diagnostic::{
 	msg::{THE_ADDRESS_SPACE_MUST_BE_SPECIFIED, THERE_ARE_NO_ADDRESS_SPACES_IN_THIS_DIALECT},
 	ret_err,
 };
-use qwc_hir as hir;
 use qwc_lir::{self as lir, PushOkApi};
 use qwc_mir::{self as mir, Len, Role, TypeKind};
 use qwc_target::DialectOption;
@@ -26,28 +25,23 @@ use crate::{Ctx, Layouter};
 pub struct TypeLow;
 
 impl TypeLow {
-	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<lir::TypeId> {
-		let id = ctx.conv.ty(id);
-		Self::of(ctx, sum, id)
-	}
-
 	pub fn of(ctx: &mut Ctx, sum: &mut Summary, id: mir::TypeId) -> Status<lir::TypeId> {
-		if let Some(&id) = ctx.cmap.cache_type.get(&id) {
+		if let Some(&id) = ctx.cmap.types.types.get(&id) {
 			return Success(id);
 		}
-		ctx.cmap.lowering_types.insert(id);
+		ctx.cmap.types.open.insert(id);
 		let ty = Self::of_uncached(ctx, sum, id);
-		ctx.cmap.lowering_types.remove(&id);
+		ctx.cmap.types.open.remove(&id);
 		let ty = ty?;
-		ctx.cmap.cache_type.insert(id, ty);
-		if let Some(name) = ctx.conv.types.get(id).name {
+		ctx.cmap.types.types.insert(id, ty);
+		if let Some(name) = ctx.mir.types.get(id).name {
 			ctx.cre.name_type(ty, name);
 		}
 		Success(ty)
 	}
 
 	fn of_uncached(ctx: &mut Ctx, sum: &mut Summary, id: mir::TypeId) -> Status<lir::TypeId> {
-		let ty = match ctx.conv.types.kind(id).clone() {
+		let ty = match ctx.mir.types.kind(id).clone() {
 			TypeKind::Unit | TypeKind::Never => ctx.tin.ty_unit(),
 			TypeKind::Bool => ctx.tin.ty_bool(),
 			TypeKind::Char => ctx.tin.ty_u32(),
@@ -74,15 +68,21 @@ impl TypeLow {
 						unreachable!("type::SimdMask expects vector type argument")
 					};
 					let bool_ty = ctx.tin.ty_bool();
-					ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Vector(bool_ty, count))?
+					ctx
+						.tin
+						.ty_of(ctx.cre, sum, lir::TypeKind::Vector(bool_ty, count))?
 				}
 				Role::Vector(len) => {
 					let elem = Self::of(ctx, sum, it.fields[0])?;
-					ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, len))?
+					ctx
+						.tin
+						.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, len))?
 				}
 				Role::Matrix(cols) => {
 					let col = Self::of(ctx, sum, it.fields[0])?;
-					ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Matrix { col, cols })?
+					ctx
+						.tin
+						.ty_of(ctx.cre, sum, lir::TypeKind::Matrix { col, cols })?
 				}
 				_ => Self::structure(ctx, sum, &it.fields, it.repr)?,
 			},
@@ -94,11 +94,15 @@ impl TypeLow {
 
 			TypeKind::Array(elem, Len::Known(count)) => {
 				let elem = Self::of(ctx, sum, elem)?;
-				ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Array(elem, count))?
+				ctx
+					.tin
+					.ty_of(ctx.cre, sum, lir::TypeKind::Array(elem, count))?
 			}
 			TypeKind::Vector(elem, Len::Known(count)) => {
 				let elem = Self::of(ctx, sum, elem)?;
-				ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, count as u32))?
+				ctx
+					.tin
+					.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, count as u32))?
 			}
 			TypeKind::Scalable(elem) => {
 				let elem = Self::of(ctx, sum, elem)?;
@@ -110,8 +114,10 @@ impl TypeLow {
 					// Standalone `[bool *]` defaults to 32-bit lane granularity (4 lanes on 128-bit).
 					_ => 32,
 				};
-				let count = (ctx.simd_bits / elem_bits).max(1);
-				ctx.tin.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, count))?
+				let count = (ctx.simd_bits() / elem_bits).max(1);
+				ctx
+					.tin
+					.ty_of(ctx.cre, sum, lir::TypeKind::Vector(elem, count))?
 			}
 
 			TypeKind::Fun { .. } => ctx.tin.ty_ptr(ctx.cre, sum, 0)?,
@@ -148,7 +154,7 @@ impl TypeLow {
 			(false, None) => 0,
 		};
 
-		match *ctx.conv.types.kind(to) {
+		match *ctx.mir.types.kind(to) {
 			// No fat pointers: a slice is a pointer to a runtime array, its length kept by the buffer
 			TypeKind::Slice(elem) if specified => {
 				let elem = Self::of(ctx, sum, elem)?;
@@ -158,7 +164,7 @@ impl TypeLow {
 			TypeKind::Str | TypeKind::Slice(_) => ctx.tin.ty_fatptrint(ctx.cre, sum, space),
 			TypeKind::Dyn(_) => ctx.tin.ty_fatptr(ctx.cre, sum, space),
 
-			_ if specified && !ctx.cmap.lowering_types.contains(&to) => {
+			_ if specified && !ctx.cmap.types.open.contains(&to) => {
 				let to = Self::of(ctx, sum, to)?;
 				ctx.tin.ty_ptr_to(ctx.cre, sum, space, Some(to))
 			}
@@ -245,13 +251,8 @@ impl TypeLow {
 	}
 
 	/// The type of a function itself; a value of the type `id` is a pointer to one.
-	pub fn low_sign(ctx: &mut Ctx, sum: &mut Summary, id: hir::TypeId) -> Status<lir::TypeId> {
-		let id = ctx.conv.ty(id);
-		Self::sign(ctx, sum, id)
-	}
-
 	pub fn sign(ctx: &mut Ctx, sum: &mut Summary, id: mir::TypeId) -> Status<lir::TypeId> {
-		let TypeKind::Fun { args, ret } = ctx.conv.types.kind(id).clone() else {
+		let TypeKind::Fun { args, ret } = ctx.mir.types.kind(id).clone() else {
 			unreachable!()
 		};
 		let mut parts = Vec::with_capacity(args.len());

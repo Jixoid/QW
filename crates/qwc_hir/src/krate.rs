@@ -120,7 +120,7 @@ pub trait LazyLoader: Send + Sync {
 	fn load_dpath(&self, idx: usize) -> DefPath;
 }
 
-/// The impls, language items, shader interfaces, template locals and hidden nodes of a loaded
+/// The impls, language items, shader interfaces, locals of functions and hidden nodes of a loaded
 /// crate.
 #[cfg(feature = "unit-internal")]
 pub type UnitTables = (
@@ -143,7 +143,7 @@ pub struct LazyKrateData {
 	pub impl_items: Vec<ItemId>,
 	pub lang_items: Vec<(crate::LangKey, ItemId)>,
 	pub shader_meta: Vec<crate::ShaderMeta>,
-	pub template_locals: FxHashMap<ItemId, crate::LocalTable>,
+	pub fun_locals: FxHashMap<ItemId, crate::LocalTable>,
 	pub hidden: FxHashSet<AnyId>,
 }
 
@@ -215,7 +215,7 @@ impl Krate {
 		tables: UnitTables,
 	) -> Self {
 		let (t_cnt, e_cnt, i_cnt, th_cnt, d_cnt) = counts;
-		let (impl_items, lang_items, shader_meta, template_locals, hidden) = tables;
+		let (impl_items, lang_items, shader_meta, fun_locals, hidden) = tables;
 		Self {
 			root,
 			cid,
@@ -231,7 +231,7 @@ impl Krate {
 				impl_items,
 				lang_items,
 				shader_meta,
-				template_locals: template_locals.into_iter().collect(),
+				fun_locals: fun_locals.into_iter().collect(),
 				hidden: hidden.into_iter().collect(),
 			})),
 		}
@@ -362,8 +362,7 @@ impl Krate {
 		}
 	}
 
-	/// Records the locals of a function lowered in this crate; a loaded crate holds only those of
-	/// its templates.
+	/// Records the locals of a function lowered in this crate.
 	pub fn set_locals(&mut self, item: ItemId, table: crate::LocalTable) {
 		if let KrateData::Eager(eager) = &mut self.data {
 			eager
@@ -380,15 +379,13 @@ impl Krate {
 				let &idx = eager.local_index.get(&item)?;
 				Some(&eager.local_tables[idx].1)
 			}
-			KrateData::Lazy(lazy) => lazy.template_locals.get(&item),
+			KrateData::Lazy(lazy) => lazy.fun_locals.get(&item),
 		}
 	}
 
-	/// The locals of the functions written in generic blocks, which dependents copy.
-	pub fn template_locals(&self) -> Vec<(ItemId, &crate::LocalTable)> {
-		self
-			.templates()
-			.into_iter()
+	/// The locals of every function, as dependents copy templates and shaders hold all they use.
+	pub fn fun_locals(&self) -> Vec<(ItemId, &crate::LocalTable)> {
+		(self.ids::<crate::Item>())
 			.filter_map(|id| Some((id, self.locals(id)?)))
 			.collect()
 	}

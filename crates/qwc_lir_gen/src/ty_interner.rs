@@ -300,7 +300,7 @@ impl<'a> TypeInterner<'a> {
 		addrspace: u16,
 	) -> Status<TypeId> {
 		let ty_ptr = self.ty_ptr(cre, sum, addrspace)?;
-		let ty_int = self.ty_arch_int();
+		let ty_int = self.ty_arch_uint();
 
 		use std::collections::hash_map::Entry::*;
 		match self.ty_fatptrint.entry(addrspace) {

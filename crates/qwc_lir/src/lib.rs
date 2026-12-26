@@ -19,8 +19,9 @@ mod symbol;
 mod types;
 mod verify;
 
-pub use krate::{Krate, PushApi, GetApi, SimdTier};
+pub use krate::{Krate, PushApi, GetApi};
 pub use layout::*;
+pub use qwc_ops::*;
 pub use nonuniform::NonUniform;
 pub use {types::*, symbol::*, exprs::*, blocks::*};
 pub use id::{

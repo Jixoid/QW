@@ -8,10 +8,8 @@
 // Copyright Kadir Aydın
 
 
-use qwc_hir as hir;
-use qwc_lir::{self as lir, PushOkApi, SSA, TypeId, Value};
+use qwc_lir::{self as lir, PushOkApi, TypeId, Value};
 use qwc_target::DialectOption;
-use rustc_hash::FxHashMap;
 
 use crate::Ctx;
 
@@ -55,43 +53,11 @@ pub struct BasicBlockData {
 }
 
 
-#[derive(Debug, Clone)]
-pub struct LoopTargets {
-	pub continue_bb: BlockHandle,
-	pub exit_bb: BlockHandle,
-	pub result_slot: Option<SSA>,
-	pub result_ty: lir::TypeId,
-	/// The jumps, as indices of `FunBuilder::far_jumps`, that go through the end of this loop.
-	pub passing: Vec<usize>,
-}
-
-/// Where a `break` or `continue` goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoopJump {
-	pub target: hir::LoopId,
-	pub is_continue: bool,
-}
-
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LocalBinding {
-	Value(lir::Value),
-	StackSlot(lir::Value),
-}
-
-
 pub struct FunBuilder {
 	pub dialect: DialectOption,
 	pub blocks: Vec<BasicBlockData>,
 	pub current_bb: BlockHandle,
 	next_ssa: u32,
-	/// The loops around the current block, the innermost last.
-	loops: Vec<(hir::LoopId, LoopTargets)>,
-	/// The jumps that leave more than one loop, see `jump`.
-	far_jumps: Vec<LoopJump>,
-	/// Holds the number of the far jump under way, or 0.
-	far_slot: Option<Value>,
-	pub local_bindings: FxHashMap<u32, LocalBinding>,
 }
 
 
@@ -108,35 +74,8 @@ impl FunBuilder {
 			blocks: vec![entry],
 			current_bb: BlockHandle(0),
 			next_ssa: 0,
-			loops: Vec::new(),
-			far_jumps: Vec::new(),
-			far_slot: None,
-			local_bindings: FxHashMap::default(),
 		}
 	}
-
-	/// Whether a local of this type is kept as an SSA value instead of a stack slot
-	pub fn binds_as_value(&self, ctx: &Ctx, ty: TypeId) -> bool {
-		self
-			.dialect
-			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
-			&& matches!(ctx.cre.get(ty).kind, lir::TypeKind::Ptr { .. })
-	}
-
-	pub fn set_local_value(&mut self, local: u32, val: lir::Value) {
-		self.local_bindings.insert(local, LocalBinding::Value(val));
-	}
-
-	pub fn set_local_slot(&mut self, local: u32, slot: lir::Value) {
-		self
-			.local_bindings
-			.insert(local, LocalBinding::StackSlot(slot));
-	}
-
-	pub fn get_local(&self, local: u32) -> Option<LocalBinding> {
-		self.local_bindings.get(&local).copied()
-	}
-
 
 	pub fn create_block(&mut self) -> BlockHandle {
 		let idx = self.blocks.len();
@@ -195,112 +134,15 @@ impl FunBuilder {
 	}
 
 
-	pub fn enter_loop(&mut self, id: hir::LoopId, targets: LoopTargets) {
-		self.loops.push((id, targets));
-	}
-
-	/// Ends the innermost loop and goes to its exit.
-	pub fn leave_loop(&mut self, int_ty: TypeId) {
-		let (_, targets) = self.loops.pop().expect("a loop is open");
-		self.switch_to(targets.exit_bb);
-		for index in targets.passing {
-			let slot = self.far_slot.expect("set by the jump");
-			let number = Self::jump_number(index);
-			let under_way = self.build_load(slot, int_ty);
-			let cond = self
-				.emit(lir::Expr::IntCondition {
-					op: lir::IntConditionOp::Eq,
-					flg2: lir::IntConditionFlg2::Signed,
-					kind: int_ty,
-					lhs: under_way,
-					rhs: number,
-				})
-				.unwrap();
-			let (then_bb, merge_bb) = (self.create_block(), self.create_block());
-			self.set_merge(RawMerge::Selection { merge_bb });
-			self.terminate(RawTerminator::Branch {
-				cond: cond.into(),
-				then_bb,
-				else_bb: merge_bb,
-			});
-			self.switch_to(then_bb);
-			self.pass_on(index, int_ty);
-			self.switch_to(merge_bb);
-		}
-	}
-
-	/// Ends the current block with a `break` or `continue`. A shader may only leave the innermost
-	/// loop, so a jump further out notes where it goes and each loop on the way passes it on.
-	pub fn jump(&mut self, jump: LoopJump, int_ty: TypeId) {
-		let is_innermost = self.loops.last().is_some_and(|(id, _)| *id == jump.target);
-		if is_innermost || self.dialect.contains(DialectOption::DENY_STACK) {
-			let targets = self.loop_targets(jump.target);
-			let bb = match jump.is_continue {
-				true => targets.continue_bb,
-				false => targets.exit_bb,
-			};
-			return self.terminate(RawTerminator::Jump(bb));
-		}
-
-		let slot = self.far_slot.unwrap_or_else(|| {
-			let slot = self.build_alloca(int_ty);
-			let none = lir::Expr::HeapStore {
-				target: slot,
-				kind: int_ty,
-				value: lir::Const::int(32, 0).into(),
-				volatile: false,
-			};
-			self.blocks[0].insts.insert(
-				0,
-				lir::Inst {
-					kind: none,
-					dest: None,
-				},
-			);
-			slot
-		});
-		self.far_slot = Some(slot);
-		let index = self.far_jumps.iter().position(|it| *it == jump);
-		let index = index.unwrap_or_else(|| {
-			self.far_jumps.push(jump);
-			self.far_jumps.len() - 1
-		});
-		self.build_store(slot, int_ty, Self::jump_number(index));
-		self.pass_on(index, int_ty);
-	}
-
-	fn jump_number(index: usize) -> Value {
-		lir::Const::int(32, index as u128 + 1).into()
-	}
-
-	/// Takes a far jump one loop further, or to its target.
-	fn pass_on(&mut self, index: usize, int_ty: TypeId) {
-		let jump = self.far_jumps[index];
-		let (id, targets) = self.loops.last_mut().expect("the target is open");
-		if *id == jump.target {
-			let slot = self.far_slot.expect("set by the jump");
-			self.build_store(slot, int_ty, lir::Const::int(32, 0).into());
-			return self.jump(jump, int_ty);
-		}
-		if !targets.passing.contains(&index) {
-			targets.passing.push(index);
-		}
-		let exit_bb = targets.exit_bb;
-		self.terminate(RawTerminator::Jump(exit_bb));
-	}
-
-	pub fn loop_targets(&self, id: hir::LoopId) -> &LoopTargets {
-		self
-			.loops
-			.iter()
-			.rfind(|(it, _)| *it == id)
-			.map(|(_, targets)| targets)
-			.expect("HIR names a loop that does not enclose this `break`/`continue`")
-	}
-
-
-	pub fn finish(self, cre: &mut lir::Krate, is_ret_unit: bool) -> (lir::BlokId, lir::BlokRng) {
+	pub fn finish(self, cre: &mut lir::Krate) -> (lir::BlokId, lir::BlokRng) {
 		let count = self.blocks.len();
+		let mut order = crate::body::reverse_post_order(count, |at| match self.blocks[at].term {
+			Some(RawTerminator::Jump(to)) => vec![to.0],
+			Some(RawTerminator::Branch {
+				then_bb, else_bb, ..
+			}) => vec![else_bb.0, then_bb.0],
+			_ => vec![],
+		});
 
 		let mut block_ids: Vec<lir::BlokId> = Vec::with_capacity(count);
 		for _ in 0..count {
@@ -338,13 +180,7 @@ impl FunBuilder {
 				Some(RawTerminator::Return(val)) => lir::Terminator::Return(val),
 				Some(RawTerminator::Unreachable) => lir::Terminator::Unreachable,
 				Some(RawTerminator::Trap) => lir::Terminator::Trap,
-				None => {
-					if is_ret_unit {
-						lir::Terminator::Return(None)
-					} else {
-						lir::Terminator::Unreachable
-					}
-				}
+				None => panic!("a block without an end"),
 			};
 
 			let merge = block_data.merge.map(|merge| match merge {
@@ -363,11 +199,13 @@ impl FunBuilder {
 			*cre.get_mut(block_ids[i]) = lir::Block { insts, term, merge };
 		}
 
-		let blocks = if block_ids.is_empty() {
-			lir::Rng::empty()
-		} else {
-			cre.extra(&block_ids)
-		};
+		let mut placed = vec![false; count];
+		for &at in &order {
+			placed[at] = true;
+		}
+		order.extend((0..count).filter(|&at| !placed[at]));
+		let in_order: Vec<_> = order.into_iter().map(|at| block_ids[at]).collect();
+		let blocks = cre.extra(&in_order);
 
 		let entry = block_ids[0];
 		(entry, blocks)
@@ -423,23 +261,5 @@ impl FunBuilder {
 			})
 			.unwrap()
 			.into()
-	}
-}
-
-
-pub trait ExprEmit {
-	fn emit(self, bbld: &mut FunBuilder) -> Option<lir::SSA>;
-}
-
-impl ExprEmit for lir::Expr {
-	fn emit(self, bbld: &mut FunBuilder) -> Option<qwc_lir::SSA> {
-		bbld.emit(self)
-	}
-}
-
-
-impl RawTerminator {
-	pub fn terminate(self, bbld: &mut FunBuilder) {
-		bbld.terminate(self);
 	}
 }

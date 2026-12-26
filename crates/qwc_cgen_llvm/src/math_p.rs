@@ -11,7 +11,7 @@
 use inkwell::{
 	FloatPredicate,
 	types::{BasicTypeEnum, VectorType},
-	values::{BasicValue, BasicValueEnum, InstructionOpcode, IntValue},
+	values::{AggregateValueEnum, BasicValue, BasicValueEnum, InstructionOpcode, IntValue},
 };
 use qwc_lir::MathOp;
 
@@ -45,16 +45,33 @@ impl<'ctx> MathLow<'ctx, '_, '_> {
 				acc.into()
 			}
 			BasicTypeEnum::ArrayType(at) => {
-				let mut acc = at.get_poison().as_basic_value_enum();
+				let mut acc: AggregateValueEnum = at.get_poison().into();
 				for (i, &a) in args.iter().enumerate() {
-					acc = b
-						.build_insert_value(acc.into_array_value(), a, i as u32, "")
-						.unwrap()
-						.as_basic_value_enum();
+					let a = self.part(a, at.get_element_type());
+					acc = b.build_insert_value(acc, a, i as u32, "").unwrap();
 				}
-				acc
+				acc.as_basic_value_enum()
+			}
+			BasicTypeEnum::StructType(st) => {
+				let mut acc: AggregateValueEnum = st.get_poison().into();
+				for (i, &a) in args.iter().enumerate() {
+					let a = self.part(a, st.get_field_type_at_index(i as u32).unwrap());
+					acc = b.build_insert_value(acc, a, i as u32, "").unwrap();
+				}
+				acc.as_basic_value_enum()
 			}
 			other => panic!("cannot construct {other:?}"),
+		}
+	}
+
+	/// `val` as it is inside a struct or array, see `TypeLow::low_part`.
+	fn part(&self, val: BasicValueEnum<'ctx>, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+		match (val, ty) {
+			(BasicValueEnum::IntValue(val), BasicTypeEnum::IntType(ty)) if val.get_type() != ty => {
+				let b = self.ictx.builder;
+				b.build_int_z_extend(val, ty, "").unwrap().into()
+			}
+			_ => val,
 		}
 	}
 

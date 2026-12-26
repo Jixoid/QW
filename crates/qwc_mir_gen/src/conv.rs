@@ -14,7 +14,7 @@ use qwc_hir::{self as hir, LangKey, TypeAttr};
 use qwc_mir::{self as mir, Len, Role, TexelFormat, TextureDim, TypeKind};
 use qwc_string_interner::Sid;
 use rustc_apfloat::Float;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 
 /// Gives every HIR type its one [`mir::TypeId`].
@@ -30,6 +30,8 @@ pub struct TypeConv<'a> {
 	params: FxHashMap<Param, u32>,
 	langs: FxHashMap<hir::TypeId, LangKey>,
 	copy_trait: Option<hir::DefPathId>,
+	drop_methods: FxHashMap<mir::TypeId, hir::ItemId>,
+	all_drop_methods: FxHashSet<hir::ItemId>,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -72,6 +74,8 @@ impl<'a> TypeConv<'a> {
 			params: FxHashMap::default(),
 			langs: FxHashMap::default(),
 			copy_trait: None,
+			drop_methods: FxHashMap::default(),
+			all_drop_methods: FxHashSet::default(),
 		};
 		for &key in LangKey::ALL {
 			if key.ns() == hir::LangNs::Type
@@ -123,6 +127,7 @@ impl<'a> TypeConv<'a> {
 				let hir::ItemKind::Impl {
 					type_ty,
 					trait_ty: Some(trait_ty),
+					methods,
 					..
 				} = krate.get(id).kind
 				else {
@@ -142,9 +147,27 @@ impl<'a> TypeConv<'a> {
 				if path == drop_trait {
 					let ty = self.ty(type_ty);
 					self.types.add_drop(ty);
+					for method in krate.extra_get(methods) {
+						self.all_drop_methods.insert(method);
+						// An instance in another crate is private to it; this crate has its own.
+						if krate.cid() == self.cre.cid() {
+							self.drop_methods.insert(ty, method);
+						} else {
+							self.drop_methods.entry(ty).or_insert(method);
+						}
+					}
 				}
 			}
 		}
+	}
+
+	/// The `Drop::drop` of the type `id` itself.
+	pub fn drop_method(&self, id: mir::TypeId) -> Option<hir::ItemId> {
+		self.drop_methods.get(&id).copied()
+	}
+
+	pub fn is_drop_method(&self, id: hir::ItemId) -> bool {
+		self.all_drop_methods.contains(&id)
 	}
 
 	pub fn ty(&mut self, id: hir::TypeId) -> mir::TypeId {

@@ -8,27 +8,21 @@
 // Copyright Kadir Aydın
 
 
-#![feature(char_to_u32)]
-
-mod atomic;
-mod blok_p;
+mod body;
 mod builder;
-mod expr_p;
 mod layout;
 mod lgen;
-mod mir_body;
 mod niche;
 mod symb_p;
 mod ty_interner;
 mod type_p;
 mod variant;
 
-use lgen::Ctx;
-use {symb_p::*, type_p::*, blok_p::*, expr_p::*};
 use builder::*;
 use layout::Layouter;
+use lgen::Ctx;
 use variant::VariantShape;
-use atomic::AtomicLow;
+use {symb_p::*, type_p::*};
 
-pub use lgen::{LGen, CacheMap};
+pub use lgen::LGen;
 pub use niche::{Niche, VariantEncoding};

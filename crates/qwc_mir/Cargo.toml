@@ -8,6 +8,6 @@ license.workspace = true
 owo-colors = "4.4.0"
 qwc_diagnostic = { path = "../qwc_diagnostic" }
 qwc_dump = { path = "../qwc_dump" }
-qwc_hir = { path = "../qwc_hir" }
+qwc_ops = { path = "../qwc_ops" }
 qwc_string_interner = { path = "../qwc_string_interner" }
 rustc-hash = "2.1.3"

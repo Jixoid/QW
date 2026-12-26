@@ -178,7 +178,7 @@ fn emit_helper_fn(m: &mut ModCtx, sym_id: SymbId) -> Result<(), String> {
 		m.types.ty_name(cre, ret)?
 	};
 
-	let mut fctx = FunCtx::new(sym_id, false);
+	let mut fctx = FunCtx::new(m.cre, sym_id, false);
 	let mut param_decls = Vec::new();
 	for (i, pty) in cre.extra_get(args).enumerate() {
 		let pname = format!("_p{i}");
@@ -252,7 +252,7 @@ fn emit_entry(
 	let ep_name = m.fn_names[&ep.fun].clone();
 	let arg_tys: Vec<TypeId> = cre.extra_get(args).collect();
 
-	let mut fctx = FunCtx::new(ep.fun, true);
+	let mut fctx = FunCtx::new(m.cre, ep.fun, true);
 	fctx.entry_outputs = ep.outputs.clone();
 
 	// Collect builtins used via ReadBuiltin anywhere in the entry point

@@ -12,9 +12,7 @@ mod loan_check;
 mod move_check;
 
 use qwc_diagnostic::Summary;
-use qwc_hir as hir;
 use qwc_mir as mir;
-use qwc_mir_gen::TypeInfo;
 use qwc_string_interner::StrInterner;
 
 
@@ -23,24 +21,21 @@ pub struct BorrowChecker;
 impl BorrowChecker {
 	/// Runs Move/Copy/`![linear]` analysis, Drop elaboration, and Polonius borrow checking on every
 	/// MIR body in `mir_cre`.
-	pub fn check(
-		hir_cre: &hir::Krate,
-		deps: &hir::Deps,
-		mir_cre: &mut mir::Krate,
-		ty_info: &TypeInfo,
-		sin: &StrInterner,
-		sum: &mut Summary,
-	) {
+	pub fn check(mir_cre: &mut mir::Krate, sin: &StrInterner, sum: &mut Summary) {
 		// What is wrong with a template is wrong with each instance.
 		let mut instances = Summary::new();
+		let mut foreign = Summary::new();
+		let types = &mir_cre.types;
 		for body in &mut mir_cre.bodies {
-			let path = hir_cre.get(body.item).path;
-			let sum = match hir_cre.get(path) {
-				hir::DefPath::Spec { .. } => &mut instances,
-				_ => &mut *sum,
+			let sum = match (body.foreign, body.instance) {
+				(true, _) => &mut foreign,
+				(false, true) => &mut instances,
+				(false, false) => &mut *sum,
 			};
-			move_check::MoveCheck::check_and_elaborate(hir_cre, deps, body, ty_info, sin, sum);
-			loan_check::check_borrows(hir_cre, deps, body, ty_info, sin, sum);
+			move_check::MoveCheck::check_and_elaborate(types, body, sin, sum);
+			if !body.foreign {
+				loan_check::check_borrows(types, body, sin, sum);
+			}
 		}
 		sum.add_unseen(instances);
 	}

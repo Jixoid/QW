@@ -62,7 +62,7 @@ fn ptr_bits(ctx: &Ctx) -> u16 {
 
 /// The width of the integer `ty`.
 fn int_bits(ctx: &Ctx, ty: mir::TypeId) -> Option<u16> {
-	match *ctx.conv.types.kind(ty) {
+	match *ctx.mir.types.kind(ty) {
 		TypeKind::Int { bits, .. } => Some(bits),
 		TypeKind::Size { .. } => ctx.tin.layinfo.nint,
 		_ => None,
@@ -83,10 +83,10 @@ fn zero_niche(bits: u16) -> Niche {
 ///
 /// Note: flags intentionally have none.
 pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: mir::TypeId) -> Status<Option<Niche>> {
-	if ctx.conv.types.is_uninhabited(ty) {
+	if ctx.mir.types.is_uninhabited(ty) {
 		return Success(None);
 	}
-	let kind = ctx.conv.types.kind(ty).clone();
+	let kind = ctx.mir.types.kind(ty).clone();
 
 	// A shader cannot read part of a value as another type, so only a whole integer has room.
 	let in_shader = ctx
@@ -133,12 +133,14 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: mir::TypeId) -> Status<Opt
 				(1u128 << bits) - 1
 			};
 			let mut used = values.iter().map(|val| val & max_val).collect();
-			Success(find_largest_gap(&mut used, max_val).map(|(start, count)| Niche {
-				offset: 0,
-				bits,
-				start,
-				count,
-			}))
+			Success(
+				find_largest_gap(&mut used, max_val).map(|(start, count)| Niche {
+					offset: 0,
+					bits,
+					start,
+					count,
+				}),
+			)
 		}
 
 		TypeKind::Struct(it) => match it.role {
@@ -192,7 +194,9 @@ pub fn low_variant_type(
 	let (enc, lir_ty) = match payloads[..] {
 		[sub, err] => return low_two_case_type(ctx, sum, id, sub, err),
 		[] => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
-		[only] if ctx.conv.types.is_uninhabited(only) => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
+		[only] if ctx.mir.types.is_uninhabited(only) => {
+			(VariantEncoding::Uninhabited, ctx.tin.ty_unit())
+		}
 		[only] => (
 			VariantEncoding::Single { variant: 0 },
 			TypeLow::of(ctx, sum, only)?,
@@ -222,7 +226,7 @@ pub fn low_variant_type(
 		}
 	};
 
-	ctx.cmap.cache_variant.insert(id, enc);
+	ctx.cmap.types.variants.insert(id, enc);
 	Success(lir_ty)
 }
 
@@ -289,8 +293,8 @@ pub fn encode_two_case(
 	sub: mir::TypeId,
 	err: mir::TypeId,
 ) -> Status<VariantEncoding> {
-	let sub_uninh = ctx.conv.types.is_uninhabited(sub);
-	let err_uninh = ctx.conv.types.is_uninhabited(err);
+	let sub_uninh = ctx.mir.types.is_uninhabited(sub);
+	let err_uninh = ctx.mir.types.is_uninhabited(err);
 
 	match (sub_uninh, err_uninh) {
 		(true, true) => return Success(VariantEncoding::Uninhabited),
@@ -339,7 +343,7 @@ pub fn low_two_case_type(
 	err: mir::TypeId,
 ) -> Status<lir::TypeId> {
 	let enc = encode_two_case(ctx, sum, sub, err)?;
-	ctx.cmap.cache_variant.insert(id, enc);
+	ctx.cmap.types.variants.insert(id, enc);
 
 	let lir_ty = match enc {
 		VariantEncoding::Uninhabited => ctx.tin.ty_unit(),
@@ -470,15 +474,17 @@ mod tests {
 	use std::num::NonZeroU32;
 
 	use qwc_diagnostic::Summary;
-	use qwc_hir::{self as hir, TypeAttr};
-	use qwc_mir_gen::TypeConv;
 	use qwc_lir::{self as lir, FloatKind, Layout, LayoutInfo};
+	use qwc_mir::ViewMask;
 	use qwc_string_interner::StrInterner;
 	use qwc_target::DialectOption;
 	use rustc_hash::FxHashMap;
 
 	use super::*;
-	use crate::{CacheMap, lgen::Ctx, ty_interner::TypeInterner};
+	use crate::{
+		lgen::{CacheMap, Ctx},
+		ty_interner::TypeInterner,
+	};
 
 	fn test_layinfo() -> LayoutInfo {
 		let mut ptr = FxHashMap::default();
@@ -506,14 +512,6 @@ mod tests {
 		}
 	}
 
-	fn push_ty(krate: &mut hir::Krate, kind: hir::TypeKind) -> hir::TypeId {
-		krate.push(hir::Type {
-			kind,
-			layout: hir::Layout::new_inhabited(),
-			attr: TypeAttr::empty(),
-		})
-	}
-
 	#[test]
 	fn largest_gap_basic_and_signed() {
 		let mut v = vec![0, 1, 2];
@@ -531,84 +529,56 @@ mod tests {
 
 	#[test]
 	fn option_and_result_niche_layouts() {
-		let mut sin = StrInterner::default();
-		let mut deps = hir::Deps::default();
-		let cid = deps.get_next_id();
-		let mut hcre = hir::Krate::new(cid);
+		let sin = StrInterner::default();
+		let mut krate = mir::Krate::default();
+		let types = &mut krate.types;
+		let int = |bits, signed| mir::TypeKind::Int { bits, signed };
 
-		let ty_unit = push_ty(&mut hcre, hir::TypeKind::Unit);
-		let ty_never = hcre.push(hir::Type {
-			kind: hir::TypeKind::Never,
-			layout: hir::Layout::STATIC,
-			attr: TypeAttr::empty(),
+		let ty_unit = mir::Types::UNIT;
+		let ty_never = types.of(mir::TypeKind::Never);
+		let ty_bool = mir::Types::BOOL;
+		let ty_u8 = types.of(int(8, false));
+		let ty_i32 = mir::Types::I32;
+		let ty_i64 = types.of(int(64, true));
+		let ty_ref_i32 = types.of(mir::TypeKind::Ref {
+			to: ty_i32,
+			uniq: false,
+			poly: false,
+			space: None,
+			view: ViewMask::NONE,
 		});
-		let ty_bool = push_ty(&mut hcre, hir::TypeKind::Bool);
-		let ty_u8 = push_ty(&mut hcre, hir::TypeKind::Int(8, false));
-		let ty_i32 = push_ty(&mut hcre, hir::TypeKind::Int(32, true));
-		let ty_i64 = push_ty(&mut hcre, hir::TypeKind::Int(64, true));
-		let ty_ref_i32 = push_ty(
-			&mut hcre,
-			hir::TypeKind::Ref {
-				kind: ty_i32,
-				ism: false,
-				poly_mut: false,
-				addrspace: None,
-				lifetime: hir::Lifetime::Elided,
-				view: hir::ViewMask::NONE,
-			},
-		);
-		let ty_ptr_i32 = push_ty(
-			&mut hcre,
-			hir::TypeKind::Ptr {
-				kind: ty_i32,
-				ism: false,
-				addrspace: None,
-			},
-		);
+		let ty_ptr_i32 = types.of(mir::TypeKind::Ptr {
+			to: ty_i32,
+			uniq: false,
+			space: None,
+		});
 
-		let path = hcre.push(hir::DefPath::Root(sin.sid("test")));
-
-		// 3-variant enum (u8)
-		let e0 = hcre.push(hir::Thing::NamedConst(sin.sid("A"), hir::Const::U8(0)));
-		let e1 = hcre.push(hir::Thing::NamedConst(sin.sid("B"), hir::Const::U8(1)));
-		let e2 = hcre.push(hir::Thing::NamedConst(sin.sid("C"), hir::Const::U8(2)));
-		let enum_vals = hcre.extra(&[e0, e1, e2]);
-		let ty_enum = push_ty(
-			&mut hcre,
-			hir::TypeKind::ItemEnum {
-				repr: ty_u8,
-				values: enum_vals,
-				path,
-			},
-		);
-
-		// 3-bit flags (u8) -> MUST NOT have a niche
-		let f0 = hcre.push(hir::Thing::NamedConst(sin.sid("R"), hir::Const::U8(1)));
-		let f1 = hcre.push(hir::Thing::NamedConst(sin.sid("W"), hir::Const::U8(2)));
-		let f2 = hcre.push(hir::Thing::NamedConst(sin.sid("X"), hir::Const::U8(4)));
-		let flag_vals = hcre.extra(&[f0, f1, f2]);
-		let ty_flags = push_ty(
-			&mut hcre,
-			hir::TypeKind::ItemFlag {
-				repr: ty_u8,
-				values: flag_vals,
-				path,
-			},
-		);
-
-		// Struct { a: i32, p: &i32 } -> size 16, niche at offset 8
-		let sf0 = hcre.push(hir::Thing::NamedType(sin.sid("a"), ty_i32));
-		let sf1 = hcre.push(hir::Thing::NamedType(sin.sid("p"), ty_ref_i32));
-		let sfields = hcre.extra(&[sf0, sf1]);
-		let ty_struct_ref = push_ty(&mut hcre, hir::TypeKind::Struct(sfields));
+		let mut declare = |kind| {
+			let id = types.declare();
+			let ty = mir::Type {
+				kind,
+				name: None,
+				linear: false,
+			};
+			types.define(id, ty);
+			id
+		};
+		let ty_enum = declare(mir::TypeKind::Enum {
+			repr: ty_u8,
+			values: [0, 1, 2].into(),
+		});
+		// Any bits may be set, so there is no niche.
+		let ty_flags = declare(mir::TypeKind::Flags { repr: ty_u8 });
+		// { a: i32, p: &i32 } -> size 16, niche at offset 8
+		let ty_struct_ref = declare(mir::TypeKind::Struct(mir::Struct {
+			fields: [ty_i32, ty_ref_i32].into(),
+			role: mir::Role::Plain,
+			repr: mir::Repr::default(),
+			copy_by_fields: false,
+		}));
 
 		// Option types: `None` then `Some(T)`
-		let mut variant = |a: hir::TypeId, b: hir::TypeId| {
-			let c0 = hcre.push(hir::Thing::Case(sin.sid("A"), a, None));
-			let c1 = hcre.push(hir::Thing::Case(sin.sid("B"), b, None));
-			let cases = hcre.extra(&[c0, c1]);
-			push_ty(&mut hcre, hir::TypeKind::ItemVariant { cases, path })
-		};
+		let mut variant = |a, b| declare(mir::TypeKind::Variant([a, b].into()));
 		let opt_bool = variant(ty_unit, ty_bool);
 		let opt_opt_bool = variant(ty_unit, opt_bool);
 		let opt_ref = variant(ty_unit, ty_ref_i32);
@@ -629,39 +599,25 @@ mod tests {
 		let res_i32_i64 = variant(ty_i32, ty_i64);
 
 		let layinfo = test_layinfo();
-		let mut mcre = lir::Krate::default();
-		let mut tin = TypeInterner::new(&mut mcre, &layinfo);
-		let mut cmap = CacheMap {
-			cache_type: FxHashMap::default(),
-			cache_item: FxHashMap::default(),
-			cache_tier_item: FxHashMap::default(),
-			cache_vmt: FxHashMap::default(),
-			cache_variant: FxHashMap::default(),
-			lowering_types: Default::default(),
-		};
+		let mut cre = lir::Krate::default();
+		let mut tin = TypeInterner::new(&mut cre, &layinfo);
 		let mut sum = Summary::new();
 		let mut ctx = Ctx {
-			src: &hcre,
-			home: &hcre,
-			deps: &deps,
-			mir: None,
-			conv: TypeConv::new(&hcre, &deps),
+			mir: &krate,
 			sin: &sin,
-			cre: &mut mcre,
+			cre: &mut cre,
 			tin: &mut tin,
-			cmap: &mut cmap,
+			cmap: &mut CacheMap::default(),
 			dialect: DialectOption::empty(),
-			simd_bits: 128,
 			simd_tier: None,
-			expmaps: FxHashMap::default(),
 		};
 
-		let mut check = |hty: hir::TypeId, exp_size: Option<u64>, exp_align: Option<u32>| {
-			let mty = TypeLow::low(&mut ctx, &mut sum, hty).unwrap();
-			let ty = ctx.cre.get(mty);
-			assert_eq!(ty.layout.size(), exp_size, "size mismatch for {hty:?}");
-			assert_eq!(ty.layout.align(), exp_align, "align mismatch for {hty:?}");
-			(ty.kind, ctx.cmap.cache_variant[&ctx.conv.ty(hty)])
+		let mut check = |id: mir::TypeId, exp_size: Option<u64>, exp_align: Option<u32>| {
+			let ty = TypeLow::of(&mut ctx, &mut sum, id).unwrap();
+			let ty = ctx.cre.get(ty);
+			assert_eq!(ty.layout.size(), exp_size, "size mismatch for {id:?}");
+			assert_eq!(ty.layout.align(), exp_align, "align mismatch for {id:?}");
+			(ty.kind, ctx.cmap.types.variants[&id])
 		};
 
 		// ?bool and ??bool -> 1 byte (u8 niche)

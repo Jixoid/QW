@@ -522,6 +522,24 @@ impl Fun<'_> {
 				}
 			}
 			Expr::Simd { ret_ty, .. } => Ty::Is(ret_ty),
+			Expr::Construct { kind, args } => {
+				let parts: Vec<TypeId> = match self.kind(kind) {
+					TypeKind::Struct(fields, _) => self.cre.extra_get(fields).collect(),
+					TypeKind::Array(elem, len) => vec![elem; len as usize],
+					TypeKind::Vector(elem, len) => vec![elem; len as usize],
+					TypeKind::Matrix { col, cols } => vec![col; cols as usize],
+					_ => vec![],
+				};
+				if parts.len() != args.count() as usize {
+					let (kind, count) = (self.show_id(kind), args.count());
+					self.fault(format!("{}: {count} parts for {kind}", what("the value")));
+				}
+				let vals: Vec<Value> = self.cre.extra_get(args).map(|id| *self.cre.get(id)).collect();
+				for (val, part) in vals.into_iter().zip(parts) {
+					self.expect(val, part, &what("the value"));
+				}
+				Ty::Is(kind)
+			}
 			Expr::ReadBuiltin { kind, .. }
 			| Expr::Texture { kind, .. }
 			| Expr::Subgroup { kind, .. }
@@ -531,7 +549,6 @@ impl Fun<'_> {
 			| Expr::FloatCast { kind, .. }
 			| Expr::IntToFloatCast { kind, .. }
 			| Expr::FloatToIntCast { kind, .. }
-			| Expr::Construct { kind, .. }
 			| Expr::Extract { kind, .. }
 			| Expr::Shuffle { kind, .. }
 			| Expr::Math { kind, .. } => Ty::Is(kind),

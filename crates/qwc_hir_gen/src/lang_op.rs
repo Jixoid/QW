@@ -843,6 +843,18 @@ impl LangOp {
 		.push_ok(ctx.cre)
 	}
 
+	/// Whether `id` is a literal, or a struct of them.
+	fn is_written_out(ctx: &Ctx, id: hir::ExprId) -> bool {
+		match ctx.cre.get(id).kind {
+			hir::ExprKind::Const(_) => true,
+			hir::ExprKind::IntNeg(val) => Self::is_written_out(ctx, val),
+			hir::ExprKind::CombinatedInit { fields, .. } => {
+				(ctx.cre.extra_get(fields)).all(|field| Self::is_written_out(ctx, field))
+			}
+			_ => false,
+		}
+	}
+
 	/// A call of a method bound to an operation, emitted inline; `None` for any other callee.
 	pub fn inline(
 		ctx: &mut Ctx,
@@ -874,6 +886,18 @@ impl LangOp {
 				sum,
 				Message::error(REQUIRES_UNSAFE_BLOCK, Label::new_pos(pos))
 			);
+		}
+
+		let of_instruction = match key {
+			LangKey::OpTexSampleLodOffset => args.get(4),
+			LangKey::OpTexGather => args.get(3),
+			_ => None,
+		};
+		if let Some(&arg) = of_instruction
+			&& !Self::is_written_out(ctx, arg)
+		{
+			let label = Label::new_pos(ctx.cre.get(arg).pos);
+			ret_err!(sum, Message::error(ARGUMENT_MUST_BE_CONSTANT, label));
 		}
 
 		if let Some(op) = Self::atomic_op(key)

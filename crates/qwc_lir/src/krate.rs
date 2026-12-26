@@ -11,6 +11,7 @@
 use core::slice;
 
 use qwc_arena::Arena;
+use qwc_ops::SimdTier;
 use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
@@ -18,14 +19,6 @@ use crate::{
 	AnyId, AnyRng, Block, BlokId, Inst, Rng, SymbId, Symbol, Type, TypeId, Value, ValueId,
 	id::{InstId, LirId, LirKind, NodeKind, SpecAny},
 };
-
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum SimdTier {
-	Sse2,
-	Avx2,
-	Avx512,
-}
 
 
 #[derive(Default)]

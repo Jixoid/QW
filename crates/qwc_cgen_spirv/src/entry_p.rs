@@ -27,8 +27,8 @@ pub struct EntryLow;
 /// The variables of one entry point, made before the functions.
 pub struct EntryIo {
 	/// Per input: the value, its variable, and for a push constant its explicitly laid out type.
-	pub inputs: Vec<(lir::IoValue, Word, Option<Word>)>,
-	pub outputs: Vec<(lir::IoValue, Word)>,
+	pub inputs: Vec<(lir::IoValue<lir::TypeId>, Word, Option<Word>)>,
+	pub outputs: Vec<(lir::IoValue<lir::TypeId>, Word)>,
 }
 
 impl EntryLow {
@@ -183,7 +183,7 @@ impl EntryLow {
 		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
 		m: &mut ModCtx,
-		io: &lir::IoValue,
+		io: &lir::IoValue<lir::TypeId>,
 		sc: StorageClass,
 	) -> Result<(Word, Option<Word>), String> {
 		match io.kind {
@@ -346,7 +346,7 @@ impl EntryLow {
 		b: &mut Builder,
 		cre: &lir::Krate,
 		ty_low: &mut TypeLow,
-		io: &lir::IoValue,
+		io: &lir::IoValue<lir::TypeId>,
 		sc: StorageClass,
 	) -> Result<Word, String> {
 		let ptr = ty_low.pointer_type(b, cre, io.ty, sc)?;

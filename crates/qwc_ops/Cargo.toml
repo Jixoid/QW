@@ -1,0 +1,5 @@
+[package]
+name = "qwc_ops"
+edition = "2024"
+version.workspace = true
+license.workspace = true

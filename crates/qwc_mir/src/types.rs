@@ -18,6 +18,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(u32);
 
+impl TypeId {
+	pub fn index(self) -> usize {
+		self.0 as usize
+	}
+}
+
 /// Field-level partial borrow view (`&{data, uniq stat} T`).
 /// `ViewMask::NONE` (`read == 0 && uniq == 0`) denotes a full (non-partial) reference.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Default)]
@@ -222,7 +228,7 @@ pub struct Type {
 /// Structs, enums, flags, variants and traits are what their declaration and its arguments say;
 /// [`Types::declare`] gives each a new id, and the caller keeps one per declaration. All others are
 /// equal when their parts are.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Types {
 	list: Vec<Type>,
 	by_kind: FxHashMap<TypeKind, TypeId>,
@@ -230,7 +236,37 @@ pub struct Types {
 	drops: FxHashSet<TypeId>,
 }
 
+impl Default for Types {
+	fn default() -> Self {
+		let mut it = Self {
+			list: vec![],
+			by_kind: FxHashMap::default(),
+			copies: FxHashSet::default(),
+			drops: FxHashSet::default(),
+		};
+		let i32 = TypeKind::Int {
+			bits: 32,
+			signed: true,
+		};
+		for (id, kind) in [
+			(Self::UNIT, TypeKind::Unit),
+			(Self::BOOL, TypeKind::Bool),
+			(Self::I32, i32),
+			(Self::USIZE, TypeKind::Size { signed: false }),
+		] {
+			let made = it.of(kind);
+			debug_assert_eq!(made, id);
+		}
+		it
+	}
+}
+
 impl Types {
+	pub const UNIT: TypeId = TypeId(0);
+	pub const BOOL: TypeId = TypeId(1);
+	pub const I32: TypeId = TypeId(2);
+	pub const USIZE: TypeId = TypeId(3);
+
 	pub fn get(&self, id: TypeId) -> &Type {
 		&self.list[id.0 as usize]
 	}
@@ -326,7 +362,9 @@ impl Types {
 			match &ty.kind {
 				TypeKind::Param { copy, .. } => Some(!copy),
 				TypeKind::Ref { uniq, .. } => Some(*uniq),
-				TypeKind::Str | TypeKind::Slice(_) | TypeKind::Trait { .. } | TypeKind::Dyn(_) => Some(true),
+				TypeKind::Str | TypeKind::Slice(_) | TypeKind::Trait { .. } | TypeKind::Dyn(_) => {
+					Some(true)
+				}
 				TypeKind::Array(..) | TypeKind::Tuple(_) => None,
 				TypeKind::Struct(it) if it.copy_by_fields => None,
 				TypeKind::Struct(_) | TypeKind::Variant(_) => {
@@ -369,6 +407,14 @@ impl Types {
 		self.any(id, &|id| match *self.kind(id) {
 			TypeKind::Ref { .. } => Some(true),
 			TypeKind::Slice(elem) => Some(self.may_contain_ref(elem)),
+			_ => None,
+		})
+	}
+
+	/// Whether a part of `id` may change behind a shared reference.
+	pub fn has_unsafe_cell(&self, id: TypeId) -> bool {
+		self.any(id, &|id| match self.kind(id) {
+			TypeKind::Struct(it) if it.role == Role::UnsafeCell => Some(true),
 			_ => None,
 		})
 	}

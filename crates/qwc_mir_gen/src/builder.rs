@@ -11,13 +11,12 @@
 use qwc_diagnostic::Span;
 use qwc_hir as hir;
 use qwc_mir::{
-	BasicBlock, BlockId, Body, LocalDecl, LocalId, MergeInfo, Operand, Place, Rvalue, Statement,
-	StatementKind, Terminator, TerminatorKind,
+	BasicBlock, BlockId, Body, FarJump, Global, LocalDecl, LocalId, MergeInfo, Operand, Place,
+	Rvalue, Statement, StatementKind, Terminator, TerminatorKind, TypeId, TypeKind,
 };
-use qwc_string_interner::Sid;
 use rustc_hash::FxHashMap;
 
-use crate::ty_info::{TypeInfo, krate_of};
+use crate::symbols::Gen;
 
 
 #[derive(Debug, Clone)]
@@ -29,94 +28,77 @@ pub struct LoopTarget {
 }
 
 
-pub struct MirBuilder<'a> {
-	cre: &'a hir::Krate,
-	deps: &'a hir::Deps,
-	ty_info: &'a TypeInfo,
-	item: hir::ItemId,
-	name: Option<Sid>,
-	param_count: u32,
-	span: Span,
-	is_drop_fn: bool,
-	discharges_linear_self: bool,
-	ret_lifetime: hir::Lifetime,
-	return_locals: Vec<LocalId>,
-
-	locals: Vec<LocalDecl>,
-	blocks: Vec<BasicBlock>,
+pub struct MirBuilder<'a, 'g> {
+	pub cre: &'a hir::Krate,
+	pub g: &'g mut Gen<'a>,
+	/// The body is only checked: what it names has no symbols.
+	pub template: bool,
+	body: Body,
 	cur_bb: BlockId,
 	terminated: Vec<bool>,
 
 	/// Stack of lexical scopes; each scope holds locals declared inside it.
 	scopes: Vec<Vec<LocalId>>,
-	/// Active loops mapped by HIR `LoopId`.
-	loops: FxHashMap<hir::LoopId, LoopTarget>,
+	/// The loops around the current block, the innermost last.
+	loops: Vec<(hir::LoopId, LoopTarget)>,
 	globals: FxHashMap<hir::ItemId, LocalId>,
 	/// Temporaries a `let` keeps to the end of its block, by the expression they hold, with the
 	/// depth of that block's scope.
 	extended: FxHashMap<hir::ExprId, usize>,
 }
 
-impl<'a> MirBuilder<'a> {
-	#[allow(clippy::too_many_arguments)]
-	pub fn new(
-		cre: &'a hir::Krate,
-		deps: &'a hir::Deps,
-		ty_info: &'a TypeInfo,
-		item: hir::ItemId,
-		name: Option<Sid>,
-		param_count: u32,
-		span: Span,
-		is_drop_fn: bool,
-		discharges_linear_self: bool,
-		ret_lifetime: hir::Lifetime,
-		locals: Vec<LocalDecl>,
-	) -> Self {
-		let entry = BasicBlock {
-			stmts: Vec::new(),
-			term: Terminator {
-				kind: TerminatorKind::Unreachable,
-				span,
-			},
-			merge: None,
-		};
-		let mut root_scope = Vec::new();
-		for idx in 0..param_count {
-			root_scope.push(LocalId(idx));
+impl<'a, 'g> MirBuilder<'a, 'g> {
+	/// Starts to fill `body`, which has its locals but no blocks.
+	pub fn new(g: &'g mut Gen<'a>, cre: &'a hir::Krate, template: bool, mut body: Body) -> Self {
+		body.blocks = vec![BasicBlock::new(body.span)];
+		let params = (0..body.param_count).map(LocalId).collect();
+		for local in &body.locals {
+			g.has_end(local.ty, !template);
 		}
 		Self {
 			cre,
-			deps,
-			ty_info,
-			item,
-			name,
-			param_count,
-			span,
-			is_drop_fn,
-			discharges_linear_self,
-			ret_lifetime,
-			return_locals: Vec::new(),
-			locals,
-			blocks: vec![entry],
+			g,
+			template,
+			body,
 			cur_bb: BlockId(0),
 			terminated: vec![false],
-			scopes: vec![root_scope],
-			loops: FxHashMap::default(),
+			scopes: vec![params],
+			loops: vec![],
 			globals: FxHashMap::default(),
 			extended: FxHashMap::default(),
 		}
 	}
 
+	pub fn ty(&mut self, id: hir::TypeId) -> TypeId {
+		self.g.conv.ty(id)
+	}
+
+	pub fn kind(&mut self, id: hir::TypeId) -> &TypeKind {
+		let id = self.ty(id);
+		self.g.conv.types.kind(id)
+	}
+
+	/// Whether a value of this type is not worth keeping.
+	pub fn is_nothing(&mut self, id: hir::TypeId) -> bool {
+		matches!(self.kind(id), TypeKind::Unit | TypeKind::Never)
+	}
+
+	pub fn is_never(&mut self, id: hir::TypeId) -> bool {
+		matches!(self.kind(id), TypeKind::Never)
+	}
+
+	pub fn is_address(&mut self, id: hir::TypeId) -> bool {
+		matches!(self.kind(id), TypeKind::Ref { .. } | TypeKind::Ptr { .. })
+	}
+
+	pub fn is_copy(&mut self, id: hir::TypeId) -> bool {
+		let id = self.ty(id);
+		self.g.conv.types.is_copy(id)
+	}
+
 	pub fn new_block(&mut self, span: Span) -> BlockId {
-		let id = BlockId(self.blocks.len() as u32);
-		self.blocks.push(BasicBlock {
-			stmts: Vec::new(),
-			term: Terminator {
-				kind: TerminatorKind::Unreachable,
-				span,
-			},
-			merge: None,
-		});
+		let id = BlockId(self.body.blocks.len() as u32);
+		self.body.blocks.push(BasicBlock::new(span));
 		self.terminated.push(false);
 		id
 	}
@@ -131,13 +113,13 @@ impl<'a> MirBuilder<'a> {
 
 	/// Creates a temporary that nothing drops: its value is always moved out.
 	pub fn raw_temp(&mut self, ty: hir::TypeId, span: Span) -> LocalId {
-		let id = LocalId(self.locals.len() as u32);
-		self.locals.push(LocalDecl {
+		let ty = self.ty(ty);
+		let id = LocalId(self.body.locals.len() as u32);
+		self.body.locals.push(LocalDecl {
 			name: None,
 			ty,
 			ism: true,
 			span,
-			is_param: false,
 			is_temp: true,
 			global: None,
 		});
@@ -153,9 +135,8 @@ impl<'a> MirBuilder<'a> {
 	/// `new_temp` for the scope at `depth`.
 	pub fn temp_at(&mut self, depth: usize, ty: hir::TypeId, span: Span) -> LocalId {
 		let id = self.raw_temp(ty, span);
-		if self.ty_info.needs_drop(self.cre, self.deps, ty)
-			|| self.ty_info.is_linear(self.cre, self.deps, ty)
-		{
+		let ty = self.body.local(id).ty;
+		if self.g.has_end(ty, !self.template) {
 			self.scopes[depth].push(id);
 		}
 		id
@@ -167,15 +148,20 @@ impl<'a> MirBuilder<'a> {
 		if let Some(&id) = self.globals.get(&item) {
 			return id;
 		}
-		let id = LocalId(self.locals.len() as u32);
-		self.locals.push(LocalDecl {
-			name: krate_of(self.cre, self.deps, item.cid()).get(item).name,
+		let id = LocalId(self.body.locals.len() as u32);
+		let global = match self.template {
+			true => Global::Open,
+			false => Global::Sym(self.g.symbol(item)),
+		};
+		let ty = self.ty(ty);
+		self.g.has_end(ty, !self.template);
+		self.body.locals.push(LocalDecl {
+			name: self.g.krate(item.cid()).get(item).name,
 			ty,
 			ism: true,
 			span,
-			is_param: false,
 			is_temp: true,
-			global: Some(item),
+			global: Some(global),
 		});
 		self.globals.insert(item, id);
 		id
@@ -230,11 +216,11 @@ impl<'a> MirBuilder<'a> {
 	}
 
 	pub fn is_temp(&self, local: LocalId) -> bool {
-		self.locals[local.0 as usize].is_temp
+		self.body.locals[local.0 as usize].is_temp
 	}
 
 	pub fn is_global(&self, local: LocalId) -> bool {
-		self.locals[local.0 as usize].global.is_some()
+		self.body.locals[local.0 as usize].global.is_some()
 	}
 
 	/// Whether `local` ends with a scope at `depth` or deeper.
@@ -286,22 +272,34 @@ impl<'a> MirBuilder<'a> {
 	}
 
 	pub fn push_loop(&mut self, id: hir::LoopId, target: LoopTarget) {
-		self.loops.insert(id, target);
+		self.loops.push((id, target));
 	}
 
-	pub fn pop_loop(&mut self, id: hir::LoopId) {
-		self.loops.remove(&id);
+	pub fn pop_loop(&mut self) {
+		self.loops.pop();
 	}
 
-	pub fn get_loop(&self, id: hir::LoopId) -> Option<LoopTarget> {
-		self.loops.get(&id).cloned()
+	pub fn get_loop(&self, id: hir::LoopId) -> LoopTarget {
+		let found = self.loops.iter().rfind(|(it, _)| *it == id);
+		found.expect("a loop is around its `break`").1.clone()
+	}
+
+	/// Ends the block with a jump to `to`, the start or the end of the loop `id`.
+	pub fn jump(&mut self, id: hir::LoopId, to: BlockId, span: Span) {
+		let inside = self.loops.iter().rev().take_while(|(it, _)| *it != id);
+		let through: Vec<_> = inside.map(|(_, target)| target.break_bb).collect();
+		if !through.is_empty() && !self.is_terminated() {
+			let from = self.cur_bb;
+			self.body.far_jumps.push(FarJump { from, to, through });
+		}
+		self.terminate(TerminatorKind::Goto(to), span);
 	}
 
 	pub fn push_stmt(&mut self, kind: StatementKind, span: Span) {
 		if self.is_terminated() {
 			return;
 		}
-		self.blocks[self.cur_bb.0 as usize]
+		self.body.blocks[self.cur_bb.0 as usize]
 			.stmts
 			.push(Statement { kind, span });
 	}
@@ -311,37 +309,27 @@ impl<'a> MirBuilder<'a> {
 	}
 
 	pub fn set_merge(&mut self, merge: MergeInfo) {
-		self.blocks[self.cur_bb.0 as usize].merge = Some(merge);
+		self.body.blocks[self.cur_bb.0 as usize].merge = Some(merge);
 	}
 
 	pub fn terminate(&mut self, kind: TerminatorKind, span: Span) {
 		if self.is_terminated() {
 			return;
 		}
-		self.blocks[self.cur_bb.0 as usize].term = Terminator { kind, span };
+		self.body.blocks[self.cur_bb.0 as usize].term = Terminator { kind, span };
 		self.terminated[self.cur_bb.0 as usize] = true;
 	}
 
 	pub fn set_return_local(&mut self, local: LocalId) {
-		self.return_locals.push(local);
+		self.body.return_locals.push(local);
 	}
 
 	pub fn finish(mut self, tail_ret: Option<Operand>) -> Body {
 		if !self.is_terminated() {
-			self.emit_unwind_scopes(0, self.span);
-			self.terminate(TerminatorKind::Return(tail_ret), self.span);
+			let span = self.body.span;
+			self.emit_unwind_scopes(0, span);
+			self.terminate(TerminatorKind::Return(tail_ret), span);
 		}
-		Body {
-			item: self.item,
-			name: self.name,
-			param_count: self.param_count,
-			locals: self.locals,
-			blocks: self.blocks,
-			span: self.span,
-			is_drop_fn: self.is_drop_fn,
-			discharges_linear_self: self.discharges_linear_self,
-			return_locals: self.return_locals,
-			ret_lifetime: self.ret_lifetime,
-		}
+		self.body
 	}
 }

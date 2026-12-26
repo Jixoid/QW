@@ -486,8 +486,8 @@ impl Analysis {
 				summary += hir_sum;
 				if hir_ok && let Some(cid) = hir_cid {
 					let hir_cre = deps.get(cid);
-					let (mut mir_cre, ty_info) = MirGen::lower(hir_cre, &deps, &sin);
-					BorrowChecker::check(hir_cre, &deps, &mut mir_cre, &ty_info, &sin, &mut summary);
+					let mut mir_cre = MirGen::lower(hir_cre, &deps, &sin, false);
+					BorrowChecker::check(&mut mir_cre, &sin, &mut summary);
 				}
 				let uses = scope_map.take_uses();
 				hir_state = Some((scope_map, impl_for, hir_cid, deps, uses));

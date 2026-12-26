@@ -208,38 +208,40 @@ pub fn build_mir_krate(
 	deps: &hir::Deps,
 	sin: &StrInterner,
 	far: &Files,
+	dialect: DialectOption,
 	rep: &Report,
 ) -> Result<(mir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let (mut mir_cre, ty_info) = MirGen::lower(hir_cre, deps, sin);
+	let whole = dialect.contains(DialectOption::NO_LINKER);
+	let mut mir_cre = MirGen::lower(hir_cre, deps, sin, whole);
 	let mut sum = Summary::default();
-	BorrowChecker::check(hir_cre, deps, &mut mir_cre, &ty_info, sin, &mut sum);
+	BorrowChecker::check(&mut mir_cre, sin, &mut sum);
 	let time = now.elapsed();
+	if cfg!(debug_assertions) {
+		let faults = mir::verify(&mir_cre, sin);
+		assert!(faults.is_empty(), "faults in MIR:\n{}", faults.join("\n"));
+	}
 
 	rep.show(&sum, far)?;
 
 	Ok((mir_cre, time))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn build_lir_krate(
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
-	mir_cre: Option<&mir::Krate>,
+	mir_cre: &mir::Krate,
 	sin: &StrInterner,
 	far: &Files,
 	layinfo: &lir::LayoutInfo,
-	expmaps: &[ExportMap],
 	dialect: DialectOption,
 	rep: &Report,
 ) -> Result<(lir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let (lir_cre, sum) = LGen::low(hir_cre, deps, mir_cre, sin, layinfo, expmaps, dialect);
+	let (lir_cre, sum) = LGen::low(mir_cre, sin, layinfo, dialect);
 	let time = now.elapsed();
 
 	rep.show(&sum, far)?;
 
-	Ok((lir_cre.unwrap(), time))
+	Ok((lir_cre, time))
 }
 
 /// Stops a compiler built with debug assertions, as the tests use, at LIR that is not well formed.
@@ -799,7 +801,8 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 3 (mgen)".red().bold())
 	}
-	let (mir_cre, time_pass3_mgen) = build_mir_krate(hir_cre, &deps, &sin, &far, &rep)?;
+	let (mir_cre, time_pass3_mgen) =
+		build_mir_krate(hir_cre, &deps, &sin, &far, info.dialect, &rep)?;
 	if info.dump.contains(&DumpStage::Mir) {
 		eprint!(
 			"{}",
@@ -844,17 +847,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if info.verbose > 1 {
 		eprintln!("{}", "PASS 4 (lgen)".red().bold())
 	}
-	let (lir_cre, time_pass4_lgen) = build_lir_krate(
-		hir_cre,
-		&deps,
-		Some(&mir_cre),
-		&sin,
-		&far,
-		&lir_layinfo,
-		units.exps(),
-		info.dialect,
-		&rep,
-	)?;
+	let (lir_cre, time_pass4_lgen) = build_lir_krate(&mir_cre, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
 	if info.dump.contains(&DumpStage::Lir) {
 		eprint!(
 			"{}",
@@ -905,18 +898,10 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 	if should_link && !info.triple.0.is_gpu() && !info.triple.0.is_circt() {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
-		let (core_mir, _) = build_mir_krate(deps.get(core_cid), &deps, &sin, &far, &rep)?;
-		let (core_lir, _) = build_lir_krate(
-			deps.get(core_cid),
-			&deps,
-			Some(&core_mir),
-			&sin,
-			&far,
-			&lir_layinfo,
-			&[],
-			info.dialect,
-			&rep,
-		)?;
+		let (core_mir, _) =
+			build_mir_krate(deps.get(core_cid), &deps, &sin, &far, info.dialect, &rep)?;
+		let (core_lir, _) =
+			build_lir_krate(&core_mir, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
 		check_lir(&core_lir, info.dialect);
 		build_cgen(
 			&info,

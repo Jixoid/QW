@@ -17,12 +17,10 @@ use qwc_diagnostic::{
 		USE_OF_MOVED_VALUE, VALUE_MOVED_HERE,
 	},
 };
-use qwc_hir::{self as hir, TypeAttr, TypeKind};
 use qwc_mir::{
 	BasicBlock, BlockId, Body, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
-	Terminator, TerminatorKind,
+	Terminator, TerminatorKind, TypeId, TypeKind, Types,
 };
-use qwc_mir_gen::{TypeInfo, krate_of, place_types, project};
 use qwc_string_interner::StrInterner;
 use rustc_hash::FxHashSet;
 
@@ -162,10 +160,8 @@ fn owned_path(place: &Place) -> (&[Projection], bool) {
 
 /// Finds uses of moved values, and adds the drops of what is left when a value ends.
 pub struct MoveCheck<'a> {
-	hir_cre: &'a hir::Krate,
-	deps: &'a hir::Deps,
+	types: &'a Types,
 	body: &'a Body,
-	ty_info: &'a TypeInfo,
 	sin: &'a StrInterner,
 	sum: &'a mut Summary,
 	/// The statements of the block at hand, with its drops.
@@ -176,24 +172,15 @@ pub struct MoveCheck<'a> {
 }
 
 impl<'a> MoveCheck<'a> {
-	pub fn check_and_elaborate(
-		hir_cre: &hir::Krate,
-		deps: &hir::Deps,
-		body: &mut Body,
-		ty_info: &TypeInfo,
-		sin: &StrInterner,
-		sum: &mut Summary,
-	) {
+	pub fn check_and_elaborate(types: &Types, body: &mut Body, sin: &StrInterner, sum: &mut Summary) {
 		if body.blocks.is_empty() || body.locals.is_empty() {
 			return;
 		}
 
 		let entries = Self::entry_states(body);
 		let mut this = MoveCheck {
-			hir_cre,
-			deps,
+			types,
 			body,
-			ty_info,
 			sin,
 			sum,
 			out: vec![],
@@ -234,14 +221,14 @@ impl<'a> MoveCheck<'a> {
 			for stmt in &bb.stmts {
 				transfer_stmt(&mut state, stmt);
 			}
-			for op in term_operands(&bb.term) {
-				transfer_operand(&mut state, op, bb.term.span);
-			}
+			term_operands(&bb.term, |op| {
+				transfer_operand(&mut state, op, bb.term.span)
+			});
 			if let TerminatorKind::Call { dest: Some(d), .. } = &bb.term.kind {
 				transfer_assign(&mut state, d);
 			}
 
-			for succ in successors(&bb.term.kind) {
+			for succ in bb.term.kind.successors() {
 				let changed = match &mut states[succ.0 as usize] {
 					None => {
 						states[succ.0 as usize] = Some(state.clone());
@@ -265,7 +252,8 @@ impl<'a> MoveCheck<'a> {
 			match &stmt.kind {
 				StatementKind::StorageDead(l) => self.end_local(&state, *l, stmt.span),
 				StatementKind::Assign { place, rvalue } => {
-					self.check_rvalue(&mut state, rvalue, stmt.span);
+					let tys = self.body.place_tys(self.types, place);
+					self.check_rvalue(&mut state, rvalue, tys[tys.len() - 1], stmt.span);
 					self.check_assign(&state, place, stmt.span);
 				}
 				StatementKind::StorageLive(_)
@@ -277,9 +265,9 @@ impl<'a> MoveCheck<'a> {
 			self.out.push(stmt.clone());
 		}
 
-		for op in term_operands(&bb.term) {
-			self.check_operand(&mut state, op, bb.term.span);
-		}
+		term_operands(&bb.term, |op| {
+			self.check_operand(&mut state, op, bb.term.span)
+		});
 		if let TerminatorKind::Call { dest: Some(d), .. } = &bb.term.kind {
 			self.check_assign(&state, d, bb.term.span);
 		}
@@ -305,32 +293,22 @@ impl<'a> MoveCheck<'a> {
 	}
 
 	/// Drops what is left of `place`, which is `maybe` there if a value around it is.
-	fn drop_rest(
-		&mut self,
-		state: &[LocalState],
-		place: Place,
-		ty: hir::TypeId,
-		maybe: bool,
-		span: Span,
-	) {
+	fn drop_rest(&mut self, state: &[LocalState], place: Place, ty: TypeId, maybe: bool, span: Span) {
 		let local = &state[place.local.0 as usize];
 		let status = local.at(&place.proj);
 		if let Status::Gone(_) = status {
 			return;
 		}
 
-		let owner = krate_of(self.hir_cre, self.deps, ty.cid());
 		let whole = local.below(&place.proj).next().is_none();
-		if owner.get(ty).attr.contains(TypeAttr::Linear)
-			|| (whole && self.ty_info.is_linear(self.hir_cre, self.deps, ty))
-		{
+		if self.types.get(ty).linear || (whole && self.types.is_linear(ty)) {
 			let msg = LINEAR_VALUE_NOT_CONSUMED.args(&[self.name(place.local)]);
 			self
 				.sum
 				.add(Message::error(msg, Label::new_pos(self.blame)));
 			return;
 		}
-		if !self.ty_info.needs_drop(self.hir_cre, self.deps, ty) {
+		if !self.types.needs_drop(ty) {
 			return;
 		}
 
@@ -348,40 +326,32 @@ impl<'a> MoveCheck<'a> {
 		&mut self,
 		state: &[LocalState],
 		place: Place,
-		ty: hir::TypeId,
+		ty: TypeId,
 		maybe: bool,
 		span: Span,
 	) {
 		let consumed = place.is_local() && self.body.discharges_linear_self;
 		for proj in self.parts_of(ty) {
-			let Some(part_ty) = project(self.hir_cre, self.deps, ty, &proj) else {
+			let Some(part_ty) = self.types.project(ty, proj) else {
 				continue;
 			};
-			if consumed && self.ty_info.is_linear(self.hir_cre, self.deps, part_ty) {
+			if consumed && self.types.is_linear(part_ty) {
 				continue;
 			}
 			self.drop_rest(state, place.clone().project(proj), part_ty, maybe, span);
 		}
 	}
 
-	fn parts_of(&self, ty: hir::TypeId) -> Vec<Projection> {
-		let owner = krate_of(self.hir_cre, self.deps, ty.cid());
-		match owner.get(ty).kind {
-			TypeKind::Struct(fields) | TypeKind::ItemStruct { fields, .. } => {
-				(0..fields.count()).map(Projection::Field).collect()
-			}
-			TypeKind::Tuple(elems) | TypeKind::ItemTuple { fields: elems, .. } => {
-				(0..elems.count()).map(Projection::Field).collect()
-			}
-			TypeKind::ItemVariant { cases, .. } => {
-				(0..cases.count()).map(Projection::VariantPayload).collect()
-			}
-			TypeKind::Array(_, len) => match krate_of(self.hir_cre, self.deps, len.cid()).get(len).kind {
-				hir::ExprKind::Const(len) => (0..len.int_bits().unwrap_or(0) as u64)
-					.map(Projection::ConstIndex)
-					.collect(),
-				_ => vec![],
-			},
+	fn parts_of(&self, ty: TypeId) -> Vec<Projection> {
+		match self.types.kind(ty) {
+			TypeKind::Struct(it) => (0..it.fields.len() as u32).map(Projection::Field).collect(),
+			TypeKind::Tuple(parts) => (0..parts.len() as u32).map(Projection::Field).collect(),
+			TypeKind::Variant(cases) => (0..cases.len() as u32)
+				.map(Projection::VariantPayload)
+				.collect(),
+			TypeKind::Array(_, len) => (0..len.known().unwrap_or(0))
+				.map(Projection::ConstIndex)
+				.collect(),
 			_ => vec![],
 		}
 	}
@@ -423,14 +393,12 @@ impl<'a> MoveCheck<'a> {
 	/// Reports a move out of a place that must keep its value.
 	fn check_move_out(&mut self, place: &Place, span: Span) {
 		let name = self.name(place.local);
-		let tys = place_types(self.hir_cre, self.deps, self.body, place);
+		let tys = self.body.place_tys(self.types, place);
 		let last_deref = place.proj.iter().rposition(|p| *p == Projection::Deref);
 
 		let msg = if let Some(at) = last_deref {
 			// What a raw pointer points at is the business of who wrote the code.
-			let through = tys
-				.get(at)
-				.map(|&ty| krate_of(self.hir_cre, self.deps, ty.cid()).get(ty).kind);
+			let through = tys.get(at).map(|&ty| self.types.kind(ty));
 			if !matches!(through, Some(TypeKind::Ref { .. })) {
 				return;
 			}
@@ -445,7 +413,7 @@ impl<'a> MoveCheck<'a> {
 			let from_drop = inside
 				.iter()
 				.skip(own_self as usize)
-				.any(|&ty| self.ty_info.has_direct_drop(self.hir_cre, self.deps, ty));
+				.any(|&ty| self.types.has_direct_drop(ty));
 			if !from_drop {
 				return;
 			}
@@ -454,33 +422,41 @@ impl<'a> MoveCheck<'a> {
 		self.sum.add(Message::error(msg, Label::new_pos(span)));
 	}
 
-	fn check_rvalue(&mut self, state: &mut [LocalState], rv: &Rvalue, span: Span) {
-		if let Rvalue::Ref { place, .. } | Rvalue::Reborrow { place, .. } = rv {
+	fn check_rvalue(&mut self, state: &mut [LocalState], rv: &Rvalue, to: TypeId, span: Span) {
+		if let Rvalue::Ref { place, .. }
+		| Rvalue::Reborrow { place, .. }
+		| Rvalue::Atomic { place, .. } = rv
+		{
 			self.check_live(state, place, span);
 		}
-		for op in operands(rv) {
-			self.check_operand(state, op, span);
-		}
+		rv.for_each_operand(|op| self.check_operand(state, op, span));
 
-		if let Rvalue::Op { expr, ops } = rv
-			&& let hir::ExprKind::Repeat { items, count } = self.hir_cre.get(*expr).kind
-			&& self.hir_cre.get(count).kind != hir::ExprKind::Const(hir::Const::U64(1))
+		if let Rvalue::Repeat { items } = rv
+			&& !self.fits_once(to, items.len())
 		{
-			for (op, item) in ops.iter().zip(self.hir_cre.extra_get(items)) {
+			for (op, span) in items {
 				if matches!(op, Operand::Move(_)) {
-					self.sum.add(Message::error(
-						REPEATED_VALUE_IS_NOT_COPY,
-						Label::new_pos(self.hir_cre.get(item).pos),
-					));
+					let label = Label::new_pos(*span);
+					self
+						.sum
+						.add(Message::error(REPEATED_VALUE_IS_NOT_COPY, label));
 				}
 			}
+		}
+	}
+
+	/// Whether `count` elements fill the array or vector `ty`.
+	fn fits_once(&self, ty: TypeId, count: usize) -> bool {
+		match self.types.kind(ty) {
+			TypeKind::Array(_, len) | TypeKind::Vector(_, len) => len.known() == Some(count as u64),
+			_ => false,
 		}
 	}
 
 	/// The value a place gets replaces the one it holds, which is dropped first.
 	fn check_assign(&mut self, state: &[LocalState], place: &Place, span: Span) {
 		self.blame = span;
-		let tys = place_types(self.hir_cre, self.deps, self.body, place);
+		let tys = self.body.place_tys(self.types, place);
 		let Some(&ty) = tys.get(place.proj.len()) else {
 			return;
 		};
@@ -490,11 +466,9 @@ impl<'a> MoveCheck<'a> {
 			self.check_live(state, place, span);
 			// A raw pointer or a volatile place says nothing of what is there.
 			let last_deref = place.proj.iter().rposition(|p| *p == Projection::Deref);
-			let raw = last_deref.is_some_and(|at| {
-				let through = krate_of(self.hir_cre, self.deps, tys[at].cid()).get(tys[at]);
-				matches!(through.kind, TypeKind::Ptr { .. })
-			});
-			if !raw && !place.volatile && self.ty_info.needs_drop(self.hir_cre, self.deps, ty) {
+			let raw =
+				last_deref.is_some_and(|at| matches!(self.types.kind(tys[at]), TypeKind::Ptr { .. }));
+			if !raw && !place.volatile && self.types.needs_drop(ty) {
 				let kind = StatementKind::Drop {
 					place: place.clone(),
 					conditional: false,
@@ -515,37 +489,10 @@ impl<'a> MoveCheck<'a> {
 }
 
 
-fn successors(term: &TerminatorKind) -> Vec<BlockId> {
-	match *term {
-		TerminatorKind::Goto(b) => vec![b],
-		TerminatorKind::Switch {
-			then_bb, else_bb, ..
-		} => vec![then_bb, else_bb],
-		TerminatorKind::Call { target, .. } => target.into_iter().collect(),
-		TerminatorKind::Return(_)
-		| TerminatorKind::Trap
-		| TerminatorKind::GpuDiscard
-		| TerminatorKind::Unreachable => vec![],
-	}
-}
-
-/// The operands a terminator reads while the locals still live.
-fn term_operands(term: &Terminator) -> Vec<&Operand> {
-	match &term.kind {
-		TerminatorKind::Switch { discr, .. } => vec![discr],
-		TerminatorKind::Call { callee, args, .. } => std::iter::once(callee).chain(args).collect(),
-		_ => vec![],
-	}
-}
-
-fn operands(rv: &Rvalue) -> Vec<&Operand> {
-	match rv {
-		Rvalue::Use(op) | Rvalue::Unary { op, .. } | Rvalue::Cast { op, .. } => vec![op],
-		Rvalue::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
-			operands.iter().collect()
-		}
-		Rvalue::Ref { .. } | Rvalue::Reborrow { .. } => vec![],
+/// Calls `f` with what a terminator reads while the locals still live.
+fn term_operands<'a>(term: &'a Terminator, f: impl FnMut(&'a Operand)) {
+	if !matches!(term.kind, TerminatorKind::Return(_)) {
+		term.kind.for_each_operand(f);
 	}
 }
 
@@ -570,9 +517,7 @@ fn transfer_stmt(state: &mut [LocalState], stmt: &Statement) {
 			state[l.0 as usize] = LocalState::NONE;
 		}
 		StatementKind::Assign { place, rvalue } => {
-			for op in operands(rvalue) {
-				transfer_operand(state, op, stmt.span);
-			}
+			rvalue.for_each_operand(|op| transfer_operand(state, op, stmt.span));
 			transfer_assign(state, place);
 		}
 		StatementKind::CheckIndex { .. } | StatementKind::Drop { .. } | StatementKind::Nop => {}

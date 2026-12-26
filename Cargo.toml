@@ -44,6 +44,7 @@ qwc_lir = { path = "crates/qwc_lir" }
 qwc_lir_gen = { path = "crates/qwc_lir_gen" }
 qwc_mir = { path = "crates/qwc_mir" }
 qwc_mir_gen = { path = "crates/qwc_mir_gen" }
+qwc_ops = { path = "crates/qwc_ops" }
 qwc_parse = { path = "crates/qwc_parse" }
 qwc_resolve = { path = "crates/qwc_resolve" }
 qwc_serial = { path = "crates/qwc_serial" }

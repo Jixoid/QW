@@ -25,7 +25,7 @@ use codec::StringEncoderMap;
 
 
 const MAGIC: [u8; 8] = *b"\x1BQAOSQWU";
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 
 
 struct UnitLoader {
@@ -209,7 +209,7 @@ impl Unit {
 		let export_offset = enc.written() as u64;
 		exp.encode(&mut enc)?;
 		let (local_items, local_vars): (Vec<_>, Vec<_>) = hir
-			.template_locals()
+			.fun_locals()
 			.into_iter()
 			.map(|(id, table)| (id, table.vars.clone()))
 			.unzip();
@@ -454,7 +454,7 @@ impl Unit {
 		if local_items.len() != local_vars.len() {
 			return Err(String::from("corrupt qwu: local table length mismatch"));
 		}
-		let template_locals = std::iter::zip(local_items, local_vars)
+		let fun_locals = std::iter::zip(local_items, local_vars)
 			.map(|(id, vars)| {
 				let blocks = vec![];
 				(id, hir::LocalTable { vars, blocks })
@@ -474,7 +474,7 @@ impl Unit {
 				dpaths_count,
 			),
 			(extra_ids, extra_kinds),
-			(impl_items, lang_items, shader_meta, template_locals, hidden),
+			(impl_items, lang_items, shader_meta, fun_locals, hidden),
 		);
 
 		Ok((krate, exp))

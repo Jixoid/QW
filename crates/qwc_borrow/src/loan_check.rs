@@ -18,12 +18,10 @@ use qwc_diagnostic::{
 		RETURN_LIFETIME_MISMATCH, RETURN_REF_TO_LOCAL,
 	},
 };
-use qwc_hir::{self as hir, TypeKind};
 use qwc_mir::{
-	BlockId, Body, BorrowKind, LocalId, Operand, Place, Projection, Rvalue, StatementKind,
-	TerminatorKind,
+	BlockId, Body, BorrowKind, Callee, Lifetime, LocalId, Operand, Place, Projection, Rvalue,
+	StatementKind, TerminatorKind, TypeId, TypeKind, Types,
 };
-use qwc_mir_gen::{TypeInfo, krate_of, place_types};
 use qwc_string_interner::StrInterner;
 use rustc_hash::FxHashSet;
 
@@ -113,14 +111,7 @@ struct Loan {
 }
 
 
-pub fn check_borrows(
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
-	body: &Body,
-	ty_info: &TypeInfo,
-	sin: &StrInterner,
-	sum: &mut Summary,
-) {
+pub fn check_borrows(types: &Types, body: &Body, sin: &StrInterner, sum: &mut Summary) {
 	let n_blocks = body.blocks.len();
 	let n_locals = body.locals.len();
 	if n_blocks == 0 || n_locals == 0 {
@@ -129,7 +120,7 @@ pub fn check_borrows(
 
 	// 1. Collect all loans created in the body (expanding partial views into per-field loans).
 	let on_stack =
-		|place: &Place| !has_deref(place) && body.locals[place.local.0 as usize].global.is_none();
+		|place: &Place| !place.has_deref() && body.locals[place.local.0 as usize].global.is_none();
 	let mut loans: Vec<Loan> = Vec::new();
 	let mut site_to_loans: Vec<Vec<Option<(usize, usize)>>> = body
 		.blocks
@@ -249,10 +240,8 @@ pub fn check_borrows(
 				stmt,
 				site_to_loans[bi][si],
 				&loans,
-				hir_cre,
-				deps,
+				types,
 				body,
-				ty_info,
 			);
 		}
 		transfer_loans_term(
@@ -261,13 +250,11 @@ pub fn check_borrows(
 			&mut cur_params,
 			&bb.term.kind,
 			&loans,
-			hir_cre,
-			deps,
+			types,
 			body,
-			ty_info,
 		);
 
-		for succ in successors(&bb.term.kind) {
+		for succ in bb.term.kind.successors() {
 			let si = succ.0 as usize;
 			let mut changed = false;
 			match &mut entry_loans[si] {
@@ -358,7 +345,7 @@ pub fn check_borrows(
 							..
 						} => {
 							if !matches!(kind, BorrowKind::Shared)
-								&& place_is_behind_shared_ref(hir_cre, deps, body, borrowed)
+								&& place_is_behind_shared_ref(types, body, borrowed)
 							{
 								let lname = local_name(body, borrowed.local, sin);
 								sum.add(Message::error(
@@ -384,16 +371,28 @@ pub fn check_borrows(
 							}
 						}
 						_ => {
-							for_each_rvalue_operand(rvalue, |op| match op {
-								Operand::Move(mp) if !has_deref(mp) => {
+							if let Rvalue::Atomic { place, .. } = rvalue {
+								check_read(
+									&loans,
+									&active,
+									&cur_act,
+									place,
+									span,
+									body,
+									sin,
+									&mut clashed,
+									sum,
+								);
+							}
+							rvalue.for_each_operand(|op| match op {
+								Operand::Move(mp) if !mp.has_deref() => {
 									check_write_or_move(
 										&loans,
 										&active,
 										mp,
 										"move out of",
 										span,
-										hir_cre,
-										deps,
+										types,
 										body,
 										sin,
 										sum,
@@ -418,8 +417,8 @@ pub fn check_borrows(
 					}
 
 					// Check assignment to LHS place: shared-ref freezing, out-param escape, and active loans.
-					if has_deref(place) {
-						if place_is_behind_shared_ref(hir_cre, deps, body, place) {
+					if place.has_deref() {
+						if place_is_behind_shared_ref(types, body, place) {
 							let lname = local_name(body, place.local, sin);
 							sum.add(Message::error(
 								CANNOT_MUTATE_BEHIND_SHARED_REF.args(&["assign to", lname]),
@@ -428,7 +427,7 @@ pub fn check_borrows(
 						}
 						let writes_through_param = (place.local.0 < body.param_count
 							|| cur_params[place.local.0 as usize] != 0)
-							&& !place_derefs_raw_ptr(hir_cre, deps, body, place);
+							&& !place_derefs_raw_ptr(types, body, place);
 						if writes_through_param {
 							let rhs_loans =
 								collect_rvalue_loans(rvalue, site_to_loans[bi][si], &cur_loans, n_locals);
@@ -455,8 +454,7 @@ pub fn check_borrows(
 						place,
 						"assign to",
 						span,
-						hir_cre,
-						deps,
+						types,
 						body,
 						sin,
 						sum,
@@ -471,7 +469,7 @@ pub fn check_borrows(
 					}
 					for lid in active_loans(&cur_loans, &live, n_loans).iter() {
 						let loan = &loans[lid];
-						if loan.place.local == *dead_local && !has_deref(&loan.place) && !loan.is_reborrow {
+						if loan.place.local == *dead_local && !loan.place.has_deref() && !loan.is_reborrow {
 							outlived.push(lid);
 							break;
 						}
@@ -490,10 +488,8 @@ pub fn check_borrows(
 				stmt,
 				site_to_loans[bi][si],
 				&loans,
-				hir_cre,
-				deps,
+				types,
 				body,
-				ty_info,
 			);
 		}
 
@@ -562,21 +558,20 @@ pub fn check_borrows(
 					}
 				}
 				match callee {
-					Operand::Move(mp) if !has_deref(mp) => {
+					Callee::Fun(Operand::Move(mp)) if !mp.has_deref() => {
 						check_write_or_move(
 							&loans,
 							&active_term,
 							mp,
 							"move out of",
 							tspan,
-							hir_cre,
-							deps,
+							types,
 							body,
 							sin,
 							sum,
 						);
 					}
-					Operand::Copy(cp) => {
+					Callee::Fun(Operand::Copy(cp)) => {
 						check_read(
 							&loans,
 							&active_term,
@@ -593,15 +588,14 @@ pub fn check_borrows(
 				}
 				for arg in args {
 					match arg {
-						Operand::Move(mp) if !has_deref(mp) => {
+						Operand::Move(mp) if !mp.has_deref() => {
 							check_write_or_move(
 								&loans,
 								&active_term,
 								mp,
 								"move out of",
 								tspan,
-								hir_cre,
-								deps,
+								types,
 								body,
 								sin,
 								sum,
@@ -641,7 +635,7 @@ pub fn check_borrows(
 					}
 					// Verify declared return lifetime (`&@x T`, `&@(x, y) T`, `&.static T`).
 					match body.ret_lifetime {
-						hir::Lifetime::ParamSet(allowed) => {
+						Lifetime::Params(allowed) => {
 							let actual = cur_params[idx];
 							if (actual & !allowed) != 0 {
 								let expected = format_param_mask(body, allowed, sin);
@@ -651,7 +645,7 @@ pub fn check_borrows(
 								));
 							}
 						}
-						hir::Lifetime::Static => {
+						Lifetime::Static => {
 							if cur_params[idx] != 0 {
 								sum.add(Message::error(
 									RETURN_LIFETIME_MISMATCH.args(&[".static"]),
@@ -659,10 +653,10 @@ pub fn check_borrows(
 								));
 							}
 						}
-						hir::Lifetime::Held => {
+						Lifetime::Held => {
 							let of_self = cur_loans[idx].iter().find(|&lid| {
 								let place = &loans[lid].place;
-								place.local.0 == 0 && !outlives_borrow(hir_cre, deps, body, place)
+								place.local.0 == 0 && !outlives_borrow(types, body, place)
 							});
 							if let Some(lid) = of_self {
 								sum.add(
@@ -671,13 +665,12 @@ pub fn check_borrows(
 								);
 							}
 						}
-						hir::Lifetime::Elided | hir::Lifetime::Region(_) => {}
+						Lifetime::Elided => {}
 					}
 				}
 			}
 			TerminatorKind::Goto(_)
 			| TerminatorKind::Trap
-			| TerminatorKind::GpuDiscard
 			| TerminatorKind::Unreachable => {}
 		}
 	}
@@ -713,7 +706,7 @@ fn compute_liveness(body: &Body) -> (Vec<BitSet>, Vec<BitSet>) {
 		for bi in (0..n_blocks).rev() {
 			let bb = &body.blocks[bi];
 			let mut out = BitSet::with_bits(n_locals);
-			for succ in successors(&bb.term.kind) {
+			for succ in bb.term.kind.successors() {
 				out.union_with(&live_in[succ.0 as usize]);
 			}
 
@@ -765,7 +758,9 @@ fn add_term_uses(live: &mut BitSet, term: &TerminatorKind, body: &Body) {
 					add_place_uses(live, d);
 				}
 			}
-			add_operand_uses(live, callee);
+			if let Callee::Fun(callee) = callee {
+				add_operand_uses(live, callee);
+			}
 			for a in args {
 				add_operand_uses(live, a);
 			}
@@ -780,7 +775,6 @@ fn add_term_uses(live: &mut BitSet, term: &TerminatorKind, body: &Body) {
 		}
 		TerminatorKind::Goto(_)
 		| TerminatorKind::Trap
-		| TerminatorKind::GpuDiscard
 		| TerminatorKind::Unreachable => {}
 	}
 }
@@ -798,7 +792,10 @@ fn step_liveness_backward(live: &mut BitSet, kind: &StatementKind) {
 					add_place_uses(live, p);
 				}
 				_ => {
-					for_each_rvalue_operand(rvalue, |op| add_operand_uses(live, op));
+					if let Some(place) = rvalue.addressed() {
+						add_place_uses(live, place);
+					}
+					rvalue.for_each_operand(|op| add_operand_uses(live, op));
 				}
 			}
 		}
@@ -834,10 +831,8 @@ fn transfer_loans_stmt(
 	stmt: &qwc_mir::Statement,
 	created_loans: Option<(usize, usize)>,
 	loans: &[Loan],
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
+	types: &Types,
 	body: &Body,
-	ty_info: &TypeInfo,
 ) {
 	let n_locals = body.locals.len();
 	match &stmt.kind {
@@ -854,7 +849,7 @@ fn transfer_loans_stmt(
 				return;
 			}
 			let dst_ty = body.locals[dst].ty;
-			if !ty_info.may_contain_ref(hir_cre, deps, dst_ty) {
+			if !types.may_contain_ref(dst_ty) {
 				if place.is_local() {
 					cur_loans[dst].clear();
 					cur_params[dst] = 0;
@@ -862,9 +857,8 @@ fn transfer_loans_stmt(
 				return;
 			}
 			// A number written through a reference takes no loans along.
-			let tys = place_types(hir_cre, deps, body, place);
-			if tys.len() > place.proj.len() && !ty_info.may_contain_ref(hir_cre, deps, tys[tys.len() - 1])
-			{
+			let tys = body.place_tys(types, place);
+			if tys.len() > place.proj.len() && !types.may_contain_ref(tys[tys.len() - 1]) {
 				return;
 			}
 			let mut next = BitSet::with_bits(cur_loans[dst].words.len() * 64);
@@ -886,10 +880,10 @@ fn transfer_loans_stmt(
 						let src = src_place.local.0 as usize;
 						// What the borrowed value, or a reference on the way to it, borrows stays borrowed.
 						if src < n_locals {
-							if !place_derefs_raw_ptr(hir_cre, deps, body, src_place) {
+							if !place_derefs_raw_ptr(types, body, src_place) {
 								next.union_with(&cur_loans[src]);
 							}
-							if has_deref(src_place) {
+							if src_place.has_deref() {
 								next_params |= cur_params[src];
 							}
 						}
@@ -906,7 +900,7 @@ fn transfer_loans_stmt(
 					_ => {}
 				}
 			} else {
-				for_each_rvalue_operand(rvalue, |op| {
+				rvalue.for_each_operand(|op| {
 					if let Operand::Copy(p) | Operand::Move(p) = op {
 						let src = p.local.0 as usize;
 						if src < n_locals {
@@ -919,7 +913,7 @@ fn transfer_loans_stmt(
 			if place.is_local() {
 				// What `*dst` named is out of reach; those loans can no longer be broken through it.
 				let gone: Vec<usize> = (0..loans.len())
-					.filter(|&lid| loans[lid].place.local == place.local && has_deref(&loans[lid].place))
+					.filter(|&lid| loans[lid].place.local == place.local && loans[lid].place.has_deref())
 					.collect();
 				for lid in gone {
 					next.remove(lid);
@@ -930,14 +924,14 @@ fn transfer_loans_stmt(
 			} else {
 				// Writing a reference through `*dst = rhs` also propagates `next` loans
 				// into any outer local whose `&uniq` loan is held by `dst`.
-				if has_deref(place) {
+				if place.has_deref() {
 					let dst_targets: Vec<usize> = cur_loans[dst]
 						.iter()
 						.filter_map(|lid| {
 							let loan = &loans[lid];
-							if loan.kind != BorrowKind::Shared && !has_deref(&loan.place) {
+							if loan.kind != BorrowKind::Shared && !loan.place.has_deref() {
 								let t = loan.place.local.0 as usize;
-								if t < n_locals && ty_info.may_contain_ref(hir_cre, deps, body.locals[t].ty) {
+								if t < n_locals && types.may_contain_ref(body.locals[t].ty) {
 									return Some(t);
 								}
 							}
@@ -964,10 +958,8 @@ fn transfer_loans_term(
 	cur_params: &mut [u64],
 	term: &TerminatorKind,
 	loans: &[Loan],
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
+	types: &Types,
 	body: &Body,
-	ty_info: &TypeInfo,
 ) {
 	if let TerminatorKind::Call {
 		args,
@@ -987,13 +979,13 @@ fn transfer_loans_term(
 					cur_act.union_with(&cur_loans[src]);
 					all_arg_loans.union_with(&cur_loans[src]);
 					let included = match *ret_lifetime {
-						hir::Lifetime::ParamSet(mask) => i < 64 && (mask & (1u64 << i)) != 0,
-						hir::Lifetime::Static => false,
-						hir::Lifetime::Elided | hir::Lifetime::Region(_) | hir::Lifetime::Held => true,
+						Lifetime::Params(mask) => i < 64 && (mask & (1u64 << i)) != 0,
+						Lifetime::Static => false,
+						Lifetime::Elided | Lifetime::Held => true,
 					};
 					if included {
 						let mut held = cur_loans[src].clone();
-						if *ret_lifetime == hir::Lifetime::Held && body.locals[src].is_temp {
+						if *ret_lifetime == Lifetime::Held && body.locals[src].is_temp {
 							for lid in loans_made_for(body, p.local, loans) {
 								held.remove(lid);
 							}
@@ -1010,9 +1002,9 @@ fn transfer_loans_term(
 			.iter()
 			.filter_map(|lid| {
 				let loan = &loans[lid];
-				if loan.kind != BorrowKind::Shared && !has_deref(&loan.place) {
+				if loan.kind != BorrowKind::Shared && !loan.place.has_deref() {
 					let t = loan.place.local.0 as usize;
-					if t < cur_loans.len() && ty_info.may_contain_ref(hir_cre, deps, body.locals[t].ty) {
+					if t < cur_loans.len() && types.may_contain_ref(body.locals[t].ty) {
 						return Some((lid, t));
 					}
 				}
@@ -1030,7 +1022,7 @@ fn transfer_loans_term(
 			let dst = d.local.0 as usize;
 			if dst < cur_loans.len() {
 				let d_ty = body.locals[dst].ty;
-				if ty_info.may_contain_ref(hir_cre, deps, d_ty) {
+				if types.may_contain_ref(d_ty) {
 					if d.is_local() {
 						cur_loans[dst] = arg_loans;
 						cur_params[dst] = arg_params;
@@ -1163,16 +1155,15 @@ fn check_write_or_move(
 	place: &Place,
 	action: &str,
 	span: Span,
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
+	types: &Types,
 	body: &Body,
 	sin: &StrInterner,
 	sum: &mut Summary,
 ) {
-	let is_raw_deref = has_deref(place) && place_derefs_raw_ptr(hir_cre, deps, body, place);
+	let is_raw_deref = place.has_deref() && place_derefs_raw_ptr(types, body, place);
 	for lid in active.iter() {
 		let existing = &loans[lid];
-		if is_raw_deref && !has_deref(&existing.place) {
+		if is_raw_deref && !existing.place.has_deref() {
 			continue;
 		}
 		// Assigning to a reference leaves alone what it points at.
@@ -1204,7 +1195,7 @@ fn collect_rvalue_loans(
 			out.insert(lid);
 		}
 		if let Rvalue::Reborrow { place, .. } | Rvalue::Ref { place, .. } = rv
-			&& (matches!(rv, Rvalue::Reborrow { .. }) || has_deref(place))
+			&& (matches!(rv, Rvalue::Reborrow { .. }) || place.has_deref())
 		{
 			let src = place.local.0 as usize;
 			if src < n_locals {
@@ -1212,7 +1203,7 @@ fn collect_rvalue_loans(
 			}
 		}
 	} else {
-		for_each_rvalue_operand(rv, |op| {
+		rv.for_each_operand(|op| {
 			if let Operand::Copy(p) | Operand::Move(p) = op {
 				let src = p.local.0 as usize;
 				if src < n_locals {
@@ -1226,27 +1217,22 @@ fn collect_rvalue_loans(
 
 /// Returns true if accessing `place` traverses a shared `&T` dereference (making any inner
 /// `&uniq` reference frozen / non-mutable).
-fn place_is_behind_shared_ref(
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
-	body: &Body,
-	place: &Place,
-) -> bool {
+fn place_is_behind_shared_ref(types: &Types, body: &Body, place: &Place) -> bool {
 	let mut behind_shared = false;
-	let tys = place_types(hir_cre, deps, body, place);
+	let tys = body.place_tys(types, place);
 	for (pi, (proj, ty)) in place.proj.iter().zip(tys).enumerate() {
 		if *proj != Projection::Deref {
 			continue;
 		}
-		match krate_of(hir_cre, deps, ty.cid()).get(ty).kind {
-			TypeKind::Ref { view, .. } if view.is_partial() => {
+		match types.kind(ty) {
+			&TypeKind::Ref { view, .. } if view.is_partial() => {
 				let next_field_uniq = matches!(
 					place.proj.get(pi + 1),
 					Some(Projection::Field(idx)) if view.is_field_uniq(*idx)
 				);
 				behind_shared |= !next_field_uniq;
 			}
-			TypeKind::Ref { ism, .. } => behind_shared |= !ism,
+			&TypeKind::Ref { uniq, .. } => behind_shared |= !uniq,
 			TypeKind::Ptr { .. } => behind_shared = false,
 			_ => {}
 		}
@@ -1269,9 +1255,9 @@ fn loans_made_for(body: &Body, local: LocalId, loans: &[Loan]) -> Vec<usize> {
 
 /// Whether a borrow of `place`, reached through a borrowed `self`, can live longer than that one:
 /// it goes on through a shared reference or a raw pointer.
-fn outlives_borrow(hir_cre: &hir::Krate, deps: &hir::Deps, body: &Body, place: &Place) -> bool {
-	let tys = place_types(hir_cre, deps, body, place);
-	let kind = |ty: hir::TypeId| krate_of(hir_cre, deps, ty.cid()).get(ty).kind;
+fn outlives_borrow(types: &Types, body: &Body, place: &Place) -> bool {
+	let tys = body.place_tys(types, place);
+	let kind = |ty: TypeId| types.kind(ty);
 	if place.proj.first() != Some(&Projection::Deref) {
 		return true;
 	}
@@ -1280,21 +1266,16 @@ fn outlives_borrow(hir_cre: &hir::Krate, deps: &hir::Deps, body: &Body, place: &
 		*proj == Projection::Deref
 			&& matches!(
 				kind(ty),
-				TypeKind::Ref { ism: false, .. } | TypeKind::Ptr { .. }
+				TypeKind::Ref { uniq: false, .. } | TypeKind::Ptr { .. }
 			)
 	})
 }
 
 /// Returns true if `place` dereferences a raw pointer (`^T` or `^mut T`).
-fn place_derefs_raw_ptr(
-	hir_cre: &hir::Krate,
-	deps: &hir::Deps,
-	body: &Body,
-	place: &Place,
-) -> bool {
-	let tys = place_types(hir_cre, deps, body, place);
+fn place_derefs_raw_ptr(types: &Types, body: &Body, place: &Place) -> bool {
+	let tys = body.place_tys(types, place);
 	place.proj.iter().zip(tys).any(|(proj, ty)| {
-		let kind = krate_of(hir_cre, deps, ty.cid()).get(ty).kind;
+		let kind = types.kind(ty);
 		*proj == Projection::Deref && matches!(kind, TypeKind::Ptr { .. })
 	})
 }
@@ -1316,10 +1297,6 @@ fn places_conflict(a: &Place, b: &Place) -> bool {
 	true
 }
 
-fn has_deref(place: &Place) -> bool {
-	place.proj.iter().any(|p| matches!(p, Projection::Deref))
-}
-
 fn local_name<'a>(body: &Body, local: LocalId, sin: &'a StrInterner) -> &'a str {
 	body
 		.locals
@@ -1327,37 +1304,4 @@ fn local_name<'a>(body: &Body, local: LocalId, sin: &'a StrInterner) -> &'a str 
 		.and_then(|l| l.name)
 		.map(|s| sin.str(s))
 		.unwrap_or("<temporary>")
-}
-
-fn for_each_rvalue_operand(rv: &Rvalue, mut f: impl FnMut(&Operand)) {
-	match rv {
-		Rvalue::Use(op) | Rvalue::Unary { op, .. } | Rvalue::Cast { op, .. } => f(op),
-		Rvalue::Binary { lhs, rhs, .. } => {
-			f(lhs);
-			f(rhs);
-		}
-		Rvalue::Aggregate { operands, .. } | Rvalue::Op { ops: operands, .. } => {
-			for op in operands {
-				f(op);
-			}
-		}
-		Rvalue::Ref { .. } | Rvalue::Reborrow { .. } => {}
-	}
-}
-
-fn successors(term: &TerminatorKind) -> Vec<BlockId> {
-	match *term {
-		TerminatorKind::Goto(b) => vec![b],
-		TerminatorKind::Switch {
-			then_bb, else_bb, ..
-		} => vec![then_bb, else_bb],
-		TerminatorKind::Call {
-			target: Some(b), ..
-		} => vec![b],
-		TerminatorKind::Call { target: None, .. }
-		| TerminatorKind::Return(_)
-		| TerminatorKind::Trap
-		| TerminatorKind::GpuDiscard
-		| TerminatorKind::Unreachable => Vec::new(),
-	}
 }

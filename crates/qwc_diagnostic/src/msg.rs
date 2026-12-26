@@ -496,6 +496,10 @@ pub const PATTERN_LEAVES_OUT_THE_FIELDS_X: CodedMsg = CodedMsg::new(
 	0x00b5,
 	"the pattern leaves out {}; write `..` for the fields it does not look at",
 );
+pub const ARGUMENT_MUST_BE_CONSTANT: CodedMsg = CodedMsg::new(
+	0x00b7,
+	"this argument is a part of the instruction and must be written as a constant",
+);
 pub const NOT_FOUND_CASE_X_IN_X: CodedMsg = CodedMsg::new(0x00b6, "`{}` is not a case of `{}`");
 pub const TRAIT_X_HAS_ANOTHER_IMPL_FOR_X: CodedMsg =
 	CodedMsg::new(0x00a7, "another impl of the trait `{}` already covers `{}`");

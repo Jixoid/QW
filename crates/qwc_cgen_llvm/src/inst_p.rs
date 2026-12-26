@@ -585,11 +585,21 @@ impl InstLow {
 					.insert(dest, MathLow { ictx }.construct(ty, &args));
 			}
 
-			Expr::Extract { kind: _, val, idx } => {
+			Expr::Extract { kind, val, idx } => {
 				let val = ValueLow::low(uctx, ictx, fctx, &val);
-				fctx
-					.ssa_map
-					.insert(dest, MathLow { ictx }.extract(val, idx));
+				let mut part = MathLow { ictx }.extract(val, idx);
+				// See `TypeLow::low_part`.
+				if let lir::TypeKind::Bool = ictx.cre.get(kind).kind
+					&& let int = part.into_int_value()
+					&& int.get_type().get_bit_width() != 1
+				{
+					let bool_ty = ictx.ctx.bool_type();
+					part = (ictx.builder)
+						.build_int_truncate(int, bool_ty, "")
+						.unwrap()
+						.into();
+				}
+				fctx.ssa_map.insert(dest, part);
 			}
 
 			Expr::Shuffle {

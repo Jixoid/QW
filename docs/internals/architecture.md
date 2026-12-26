@@ -79,14 +79,14 @@ The QW compiler follows four principles:
 - **Type Casting (`as`):** Checks conversions between numbers, of pointers, and to `&dyn Trait`.
 - **Trait queries (`bounds.rs`):** `Bounds::implements` answers whether a type implements a trait, from the impls of the crate, its `derive`s and its dependencies, generic ones included, and from the `reqs` of a type parameter. Super-trait checks, `&dyn` casts, `reqs` and `Copy` all ask it. In a generic body a method of a requirement is an `ExprKind::TraitMethod`; specialization replaces it with the method of the impl. Later stages look impls up by exact type, so `Bounds::materialize` pushes an `Impl` item for each generic instance that has a `Drop` or `Copy` impl or is cast to `&dyn`.
 - **Default methods (`item_p/default_p.rs`):** the default bodies of a trait are functions of a hidden generic over `Self: Trait` and the parameters of the trait's block, `ItemTrait::defaults`. An impl that leaves one out gets an instance as its own method, in any crate. Instances of a function whose body is not lowered yet wait in `CacheMap::open_fn_insts` until it is.
-- **Method tables:** `hir::DynMethod::all` gives the methods of `dyn Trait` in the order of their slots: the trait's own, then those of each trait it requires. Type checking and `qwc_lir_gen` both use it. A table is made only for a type and trait that a cast needs.
+- **Method tables:** `hir::DynMethod::all` gives the methods of `dyn Trait` in the order of their slots: the trait's own, then those of each trait it requires. Type checking and `qwc_mir_gen` both use it. A table is made only for a type and trait that a cast needs.
 - **Export Resolution (`qwc_resolve::ExportMap`):** Determines the visibility of all top-level items (Internal, Export, Import).
 - **Unit Serialization (`qwc_unit`):** Encodes the compiled HIR crate and its `ExportMap` into a binary unit file (`build/<variant>/out.qwu`) using `qwc_serial` / `qwc_serial_macro`. The header has the name of the crate and the name and hash of each unit it was compiled against, so units load in the right order whatever numbers the crates had, and one built against another version of a dependency is refused.
 - **Uses of names (`ScopeMap::keep_uses`):** for the language server, resolving a name also records its span and what it refers to. The compiler does not turn this on.
 
 ### Pass 3: Moves, Borrows & Drops (MIR)
 
-- **MIR Lowering (`qwc_mir_gen`):** Turns each function body into basic blocks of statements over places (`mir::Place`: a local with its fields, elements and dereferences). It makes no decisions about types; HIR has made them.
+- **MIR Lowering (`qwc_mir_gen`):** Turns each function body into basic blocks of statements over places (`mir::Place`: a local with its fields, elements and dereferences). It makes no decisions about types; HIR has made them. What comes after needs no HIR: `mir::Krate` holds the types, the symbols, the constants and the method tables too, and the bodies of other crates' functions that a target without a linker has to hold. A value is computed before the place it is assigned to, for `=` and `+=` alike.
 - **Types (`mir::Types`):** HIR makes a type of its own for each instance of a generic in each crate. `TypeConv` in `qwc_mir_gen` gives equal ones a single `mir::TypeId`: structs, enums, variants and traits are what their declaration and its arguments say, all others what their parts say. The table also answers whether a type is copied, dropped or `![linear]`. LIR types are made from these ids, so a type has one form in LIR too.
 - **Moves (`qwc_borrow/src/move_check.rs`):** Finds uses of moved values and `![linear]` values that are not consumed, and writes out where each value is dropped, with a flag for what is moved on some paths only.
 - **Borrows (`qwc_borrow/src/loan_check.rs`):** Finds conflicts between references that are in use, and references that outlive their value.
@@ -95,7 +95,8 @@ The QW compiler follows four principles:
 
 ### Pass 4: Low-Level Intermediate Representation (LIR) & Layout
 
-- **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Shader targets lower from HIR, as their values are never dropped.
+- **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Every target takes this one road (`body.rs`). A local that is set once and that nothing points to is an SSA value; the others are stack slots. Functions are lowered as they are used, from `mir::Krate::roots` on. For hardware, which has no branches, both ways of an `if` are worked out and `Select` picks the values.
+- **Checks:** Debug builds check the IR after each pass (`qwc_mir/src/verify.rs`, `qwc_lir/src/verify.rs`).
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
 - **Verifier (`qwc_lir/src/verify.rs`):** Compilers built with debug assertions, as the tests use, check that every value has the type its instruction expects and is set before it is used. On shader targets two structs match only if they are the same type; they have their number in `--dump lir`.
 - **Method Tables:** Makes the table of a type and trait where a cast to `&dyn Trait` needs it (see [`abi-vmt.md`](abi-vmt.md)).
@@ -143,7 +144,8 @@ The repository is organized as a Cargo workspace with the root `qw` re-export cr
 | **`qwc_mangling`** | `crates/qwc_mangling` | ABI name mangling engine for symbols, method implementations, and VMTs. |
 | **`qwc_lir`** | `crates/qwc_lir` | Low-level Intermediate Representation (CFG, basic blocks, SSA instructions, layouts). |
 | **`qwc_mir`** | `crates/qwc_mir` | Mid-level Intermediate Representation: function bodies as basic blocks over places. |
-| **`qwc_mir_gen`** | `crates/qwc_mir_gen` | HIR-to-MIR lowering, and what a type needs when dropped or copied (`TypeInfo`). |
+| **`qwc_mir_gen`** | `crates/qwc_mir_gen` | HIR-to-MIR lowering, with the types, symbols and constants the later passes need. |
+| **`qwc_ops`** | `crates/qwc_ops` | The operations and names that MIR and LIR share. |
 | **`qwc_lir_gen`** | `crates/qwc_lir_gen` | MIR-to-LIR lowering pass, method tables, layout and niches, and control-flow graph builder. |
 | **`qwc_parse`** | `crates/qwc_parse` | Recursive descent and Pratt parser constructing AST nodes from tokens. |
 | **`qwc_resolve`** | `crates/qwc_resolve` | Lexical scope resolution, module import binding, and symbol export mapping. |

@@ -1543,3 +1543,12 @@ A pattern with parentheses is a case of the matched `variant`, and there is none
 ```qw
 fun f(o: ?i32) -> i32 { match o { Som(x) => x, _ => 0 } }
 ```
+
+## E00b7
+
+The offset of `sample_lod_offset` and the component of `gather` are written into the instruction itself, so they are literals: `ivec2 { x: 1, y: 0 }`.
+
+```qw spirv64-unknown-vulkan
+use core::gpu::*;
+fun f(t: Texture2D, s: Sampler, uv: vec2, o: ivec2) -> vec4 { t.sample_lod_offset(s, uv, 0.0, o) }
+```

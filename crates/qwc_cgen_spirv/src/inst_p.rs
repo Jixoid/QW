@@ -772,14 +772,16 @@ impl InstLow {
 			}
 
 			Expr::Construct { kind, args } => {
-				let hint = match cre.get(kind).kind {
-					TypeKind::Vector(elem, _) => elem,
-					TypeKind::Matrix { col, .. } => col,
-					_ => return Err("SPIR-V: construct of a non-vector type".to_string()),
+				let mut hints: Vec<_> = match cre.get(kind).kind {
+					TypeKind::Vector(elem, _) | TypeKind::Array(elem, _) => vec![elem],
+					TypeKind::Matrix { col, .. } => vec![col],
+					TypeKind::Struct(fields, _) => cre.extra_get(fields).collect(),
+					_ => return Err("SPIR-V: construct of a type without parts".to_string()),
 				};
+				hints.resize(args.count() as usize, hints[0]);
 				let res_ty = ty_low.low(b, cre, kind)?;
 				let mut ws = Vec::new();
-				for id in cre.extra_get(args) {
+				for (id, hint) in cre.extra_get(args).zip(hints) {
 					ws.push(val!(*cre.get(id), Some(hint)));
 				}
 				// Constant components make a constant, as image offsets must be
@@ -800,7 +802,11 @@ impl InstLow {
 				let res = b
 					.composite_extract(res_ty, None, val_w, [idx])
 					.map_err(err)?;
-				Res::val(res, res_ty)
+				Some(Res {
+					word: res,
+					ty: res_ty,
+					ptr: ptr_info_of_type(cre, kind)?,
+				})
 			}
 
 			Expr::Shuffle {

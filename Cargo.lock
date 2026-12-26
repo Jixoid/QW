@@ -735,6 +735,7 @@ dependencies = [
  "qwc_mangling",
  "qwc_mir",
  "qwc_mir_gen",
+ "qwc_ops",
  "qwc_parse",
  "qwc_resolve",
  "qwc_serial",
@@ -771,9 +772,7 @@ name = "qwc_borrow"
 version = "0.5.2"
 dependencies = [
  "qwc_diagnostic",
- "qwc_hir",
  "qwc_mir",
- "qwc_mir_gen",
  "qwc_string_interner",
  "rustc-hash 2.1.3",
 ]
@@ -1031,6 +1030,7 @@ dependencies = [
  "qwc_arena",
  "qwc_diagnostic",
  "qwc_dump",
+ "qwc_ops",
  "qwc_string_interner",
  "rustc-hash 2.1.3",
  "rustc_apfloat",
@@ -1040,17 +1040,14 @@ dependencies = [
 name = "qwc_lir_gen"
 version = "0.5.2"
 dependencies = [
- "qwc_comptime",
  "qwc_diagnostic",
- "qwc_hir",
  "qwc_lir",
- "qwc_mangling",
  "qwc_mir",
- "qwc_mir_gen",
- "qwc_resolve",
+ "qwc_ops",
  "qwc_string_interner",
  "qwc_target",
  "rustc-hash 2.1.3",
+ "rustc_apfloat",
 ]
 
 [[package]]
@@ -1095,7 +1092,7 @@ dependencies = [
  "owo-colors",
  "qwc_diagnostic",
  "qwc_dump",
- "qwc_hir",
+ "qwc_ops",
  "qwc_string_interner",
  "rustc-hash 2.1.3",
 ]
@@ -1107,11 +1104,17 @@ dependencies = [
  "qwc_comptime",
  "qwc_diagnostic",
  "qwc_hir",
+ "qwc_mangling",
  "qwc_mir",
+ "qwc_ops",
  "qwc_string_interner",
  "rustc-hash 2.1.3",
  "rustc_apfloat",
 ]
+
+[[package]]
+name = "qwc_ops"
+version = "0.5.2"
 
 [[package]]
 name = "qwc_parse"

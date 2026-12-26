@@ -15,8 +15,9 @@ use qwc_dump::{kw, name, punct, tmpval};
 use qwc_string_interner::StrInterner;
 
 use crate::{
-	BasicBlock, Body, BorrowKind, Krate, Operand, Place, Projection, Rvalue, StatementKind,
-	TerminatorKind,
+	AggregateKind, BasicBlock, Body, BorrowKind, Callee, CastOp, Const, Constant, Krate, LocalId,
+	MergeInfo, Operand, Place, Projection, Rvalue, StatementKind, SymId, SymbolKind, TerminatorKind,
+	TypeId, ViewMask,
 };
 
 
@@ -25,218 +26,246 @@ pub struct Dump<'a> {
 	pub sin: &'a StrInterner,
 }
 
-impl<'a> fmt::Display for Dump<'a> {
+impl fmt::Display for Dump<'_> {
 	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		for symbol in &self.cre.symbols {
+			if let SymbolKind::Var { ty, value, .. } = &symbol.kind {
+				write!(
+					f,
+					"{} {}: {}",
+					kw("mir var"),
+					name(&symbol.name),
+					self.ty(*ty)
+				)?;
+				if let Some(value) = value {
+					write!(f, " {} {}", punct("="), self.constant(value))?;
+				}
+				writeln!(f, ";")?;
+			}
+		}
 		for body in &self.cre.bodies {
-			dump_body(body, self.sin, f)?;
+			self.body(body, f)?;
 			writeln!(f)?;
 		}
 		Ok(())
 	}
 }
 
-fn dump_place(p: &Place, f: &mut fmt::Formatter) -> fmt::Result {
-	write!(f, "{}", tmpval(format!("_{}", p.local.0)))?;
-	for proj in &p.proj {
-		match proj {
-			Projection::Deref => write!(f, ".^")?,
-			Projection::Field(idx) => write!(f, ".{idx}")?,
-			Projection::Index(idx) => write!(f, "[_{}]", idx.0)?,
-			Projection::ConstIndex(idx) => write!(f, "[{idx}]")?,
-			Projection::VariantPayload(case) => write!(f, ".payload({case})")?,
-		}
-	}
-	if p.volatile {
-		write!(f, " {}", kw("volatile"))?;
-	}
-	Ok(())
+fn local(id: LocalId) -> String {
+	tmpval(format!("_{}", id.0)).to_string()
 }
 
-fn dump_operand(op: &Operand, f: &mut fmt::Formatter) -> fmt::Result {
-	match op {
-		Operand::Copy(p) => {
-			write!(f, "{} ", kw("copy"))?;
-			dump_place(p, f)
-		}
-		Operand::Move(p) => {
-			write!(f, "{} ", kw("move"))?;
-			dump_place(p, f)
-		}
-		Operand::Const(_) => write!(f, "{}", "const".bright_black()),
+fn borrow(kind: BorrowKind, view: ViewMask) -> String {
+	if view.is_partial() {
+		return format!("&{{r:{:#x},u:{:#x}}} ", view.read, view.uniq);
+	}
+	match kind {
+		BorrowKind::Shared => "&".to_string(),
+		BorrowKind::Unique => format!("&{} ", kw("uniq")),
+		BorrowKind::UniqueTwoPhase => format!("&{}(2p) ", kw("uniq")),
 	}
 }
 
-fn dump_rvalue(rv: &Rvalue, f: &mut fmt::Formatter) -> fmt::Result {
-	match rv {
-		Rvalue::Use(op) => dump_operand(op, f),
-		Rvalue::Ref { kind, place, view } => {
-			if view.is_partial() {
-				write!(f, "&{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
-			} else {
+fn list(items: impl Iterator<Item = String>) -> String {
+	items.collect::<Vec<_>>().join(", ")
+}
+
+impl Dump<'_> {
+	fn ty(&self, id: TypeId) -> String {
+		self.cre.types.show(self.sin, id)
+	}
+
+	fn sym(&self, id: SymId) -> String {
+		name(&self.cre.symbol(id).name).to_string()
+	}
+
+	fn constant(&self, it: &Constant) -> String {
+		let all = |parts: &[Constant]| list(parts.iter().map(|part| self.constant(part)));
+		match &it.val {
+			Const::Unit => "()".to_string(),
+			Const::Bool(val) => val.to_string(),
+			Const::Int { val, .. } => format!("{val}{}", self.ty(it.ty)),
+			Const::Float(bits) => format!("{bits:#x}{}", self.ty(it.ty)),
+			Const::Str(sid) => format!("{:?}", self.sin.str(*sid)),
+			Const::Fun(id) => self.sym(*id),
+			Const::SizeOf(ty) => format!("size_of({})", self.ty(*ty)),
+			Const::AlignOf(ty) => format!("align_of({})", self.ty(*ty)),
+			Const::Aggregate(kind, parts) => format!("{kind:?}({})", all(parts)),
+			Const::Repeat(parts) => format!("repeat({})", all(parts)),
+			Const::Open => "?".to_string(),
+		}
+	}
+
+	fn place(&self, p: &Place) -> String {
+		let mut out = local(p.local);
+		for proj in &p.proj {
+			out += &match proj {
+				Projection::Deref => ".^".to_string(),
+				Projection::Field(idx) => format!(".{idx}"),
+				Projection::Index(idx) => format!("[{}]", local(*idx)),
+				Projection::ConstIndex(idx) => format!("[{idx}]"),
+				Projection::VariantPayload(case) => format!(".payload({case})"),
+			};
+		}
+		if p.volatile {
+			out += &format!(" {}", kw("volatile"));
+		}
+		out
+	}
+
+	fn operand(&self, op: &Operand) -> String {
+		match op {
+			Operand::Copy(p) => format!("{} {}", kw("copy"), self.place(p)),
+			Operand::Move(p) => format!("{} {}", kw("move"), self.place(p)),
+			Operand::Const(val) => self.constant(val),
+		}
+	}
+
+	fn operands<'a>(&self, ops: impl IntoIterator<Item = &'a Operand>) -> String {
+		list(ops.into_iter().map(|op| self.operand(op)))
+	}
+
+	fn rvalue(&self, rv: &Rvalue) -> String {
+		match rv {
+			Rvalue::Use(op) => self.operand(op),
+			Rvalue::Ref { kind, place, view } => borrow(*kind, *view) + &self.place(place),
+			Rvalue::Reborrow { kind, place, view } => {
+				format!("reborrow({}{})", borrow(*kind, *view), self.place(place))
+			}
+			Rvalue::Aggregate { kind, operands } => {
+				let ops = self.operands(operands);
 				match kind {
-					BorrowKind::Shared => write!(f, "&")?,
-					BorrowKind::Unique => write!(f, "&{} ", kw("uniq"))?,
-					BorrowKind::UniqueTwoPhase => write!(f, "&{}(2p) ", kw("uniq"))?,
+					AggregateKind::Struct => format!("{{{ops}}}"),
+					AggregateKind::Array => format!("[{ops}]"),
+					AggregateKind::Variant(case) => format!("case({case}, {ops})"),
 				}
 			}
-			dump_place(place, f)
-		}
-		Rvalue::Reborrow { kind, place, view } => {
-			if view.is_partial() {
-				write!(f, "reborrow(&{{r:{:#x},u:{:#x}}} ", view.read, view.uniq)?;
-			} else {
-				match kind {
-					BorrowKind::Shared => write!(f, "reborrow(&")?,
-					BorrowKind::Unique => write!(f, "reborrow(&{} ", kw("uniq"))?,
-					BorrowKind::UniqueTwoPhase => write!(f, "reborrow(&{}(2p) ", kw("uniq"))?,
-				}
+			Rvalue::Repeat { items } => {
+				format!("repeat({})", self.operands(items.iter().map(|(op, _)| op)))
 			}
-			dump_place(place, f)?;
-			write!(f, ")")
-		}
-		Rvalue::Aggregate { operands, .. } => {
-			write!(f, "aggregate(")?;
-			for (i, op) in operands.iter().enumerate() {
-				if i > 0 {
-					write!(f, ", ")?;
-				}
-				dump_operand(op, f)?;
+			Rvalue::Unary { op, val } => format!("{op:?}({})", self.operand(val)),
+			Rvalue::Binary { op, lhs, rhs } => format!("{op:?}({})", self.operands([lhs, rhs])),
+			Rvalue::Cast { op, val } => match op {
+				CastOp::ToDyn(table) => format!("ToDyn({}, {})", self.operand(val), self.sym(*table)),
+				_ => format!("Cast{op:?}({})", self.operand(val)),
+			},
+			Rvalue::Atomic {
+				op,
+				order,
+				place,
+				args,
+				..
+			} => {
+				let args = self.operands(args);
+				format!("Atomic{op:?}({order:?}; {}; {args})", self.place(place))
 			}
-			write!(f, ")")
-		}
-		Rvalue::Unary { op, .. } => {
-			write!(f, "unary(")?;
-			dump_operand(op, f)?;
-			write!(f, ")")
-		}
-		Rvalue::Binary { lhs, rhs, .. } => {
-			write!(f, "binary(")?;
-			dump_operand(lhs, f)?;
-			write!(f, ", ")?;
-			dump_operand(rhs, f)?;
-			write!(f, ")")
-		}
-		Rvalue::Cast { op, .. } => {
-			write!(f, "cast(")?;
-			dump_operand(op, f)?;
-			write!(f, ")")
-		}
-		Rvalue::Op { ops, .. } => {
-			write!(f, "op(")?;
-			for (i, op) in ops.iter().enumerate() {
-				if i > 0 {
-					write!(f, ", ")?;
-				}
-				dump_operand(op, f)?;
-			}
-			write!(f, ")")
+			Rvalue::Op { op, args } => format!("{op:?}({})", self.operands(args)),
 		}
 	}
-}
 
-fn dump_block(idx: usize, bb: &BasicBlock, f: &mut fmt::Formatter) -> fmt::Result {
-	writeln!(f, "  {}:", format!("bb{idx}").cyan())?;
-	for stmt in &bb.stmts {
-		write!(f, "    ")?;
-		match &stmt.kind {
-			StatementKind::Assign { place, rvalue } => {
-				dump_place(place, f)?;
-				write!(f, " {} ", punct("="))?;
-				dump_rvalue(rvalue, f)?;
-				writeln!(f, ";")?;
-			}
-			StatementKind::CheckIndex { place, index } => {
-				write!(f, "check_index(")?;
-				dump_place(place, f)?;
-				write!(f, ", ")?;
-				dump_operand(index, f)?;
-				writeln!(f, ");")?;
-			}
-			StatementKind::StorageLive(l) => writeln!(f, "StorageLive(_{});", l.0)?,
-			StatementKind::StorageDead(l) => writeln!(f, "StorageDead(_{});", l.0)?,
-			StatementKind::Drop { place, conditional } => {
-				if *conditional {
-					write!(f, "drop_if_live(")?;
-				} else {
-					write!(f, "drop(")?;
+	fn block(&self, idx: usize, bb: &BasicBlock, f: &mut fmt::Formatter) -> fmt::Result {
+		writeln!(f, "  {}:", format!("bb{idx}").cyan())?;
+		for stmt in &bb.stmts {
+			let text = match &stmt.kind {
+				StatementKind::Assign { place, rvalue } => {
+					format!(
+						"{} {} {}",
+						self.place(place),
+						punct("="),
+						self.rvalue(rvalue)
+					)
 				}
-				dump_place(place, f)?;
-				writeln!(f, ");")?;
-			}
-			StatementKind::Nop => writeln!(f, "nop;")?,
-		}
-	}
-	write!(f, "    ")?;
-	match &bb.term.kind {
-		TerminatorKind::Goto(target) => writeln!(f, "{} bb{};", kw("goto"), target.0),
-		TerminatorKind::Switch {
-			discr,
-			then_bb,
-			else_bb,
-		} => {
-			write!(f, "{} ", kw("switch"))?;
-			dump_operand(discr, f)?;
-			writeln!(f, " -> [then: bb{}, else: bb{}];", then_bb.0, else_bb.0)
-		}
-		TerminatorKind::Call {
-			callee,
-			args,
-			dest,
-			target,
-			..
-		} => {
-			if let Some(d) = dest {
-				dump_place(d, f)?;
-				write!(f, " {} ", punct("="))?;
-			}
-			write!(f, "call ")?;
-			dump_operand(callee, f)?;
-			write!(f, "(")?;
-			for (i, arg) in args.iter().enumerate() {
-				if i > 0 {
-					write!(f, ", ")?;
+				StatementKind::CheckIndex { place, index } => {
+					format!(
+						"check_index({}, {})",
+						self.place(place),
+						self.operand(index)
+					)
 				}
-				dump_operand(arg, f)?;
-			}
-			write!(f, ")")?;
-			if let Some(t) = target {
-				writeln!(f, " -> bb{};", t.0)
-			} else {
-				writeln!(f, " -> !;")
-			}
+				StatementKind::StorageLive(l) => format!("StorageLive({})", local(*l)),
+				StatementKind::StorageDead(l) => format!("StorageDead({})", local(*l)),
+				StatementKind::Drop { place, conditional } => {
+					let name = if *conditional { "drop_if_live" } else { "drop" };
+					format!("{name}({})", self.place(place))
+				}
+				StatementKind::Nop => "nop".to_string(),
+			};
+			writeln!(f, "    {text};")?;
 		}
-		TerminatorKind::Return(val) => {
-			write!(f, "{}", kw("ret"))?;
-			if let Some(op) = val {
-				write!(f, " ")?;
-				dump_operand(op, f)?;
-			}
-			writeln!(f, ";")
+		match bb.merge {
+			Some(MergeInfo::Selection { merge_bb }) => writeln!(f, "    merge bb{};", merge_bb.0)?,
+			Some(MergeInfo::Loop {
+				merge_bb,
+				continue_bb,
+			}) => writeln!(f, "    loop bb{}, bb{};", merge_bb.0, continue_bb.0)?,
+			None => {}
 		}
-		TerminatorKind::Trap => writeln!(f, "{};", kw("trap")),
-		TerminatorKind::GpuDiscard => writeln!(f, "{};", kw("discard")),
-		TerminatorKind::Unreachable => writeln!(f, "{};", kw("unreachable")),
-	}
-}
-
-fn dump_body(body: &Body, sin: &StrInterner, f: &mut fmt::Formatter) -> fmt::Result {
-	let fn_name = body.name.map(|s| sin.str(s)).unwrap_or("<anon>");
-	writeln!(f, "{} {} {{", kw("mir fun"), name(fn_name))?;
-	for (idx, loc) in body.locals.iter().enumerate() {
-		let kind = if loc.is_param {
-			"param"
-		} else if loc.is_temp {
-			"temp"
-		} else if loc.ism {
-			"var"
-		} else {
-			"let"
+		let text = match &bb.term.kind {
+			TerminatorKind::Goto(target) => format!("{} bb{}", kw("goto"), target.0),
+			TerminatorKind::Switch {
+				discr,
+				then_bb,
+				else_bb,
+			} => format!(
+				"{} {} -> [then: bb{}, else: bb{}]",
+				kw("switch"),
+				self.operand(discr),
+				then_bb.0,
+				else_bb.0
+			),
+			TerminatorKind::Call {
+				callee,
+				args,
+				dest,
+				target,
+				..
+			} => {
+				let dest = dest
+					.as_ref()
+					.map(|d| format!("{} {} ", self.place(d), punct("=")));
+				let callee = match callee {
+					Callee::Fun(op) => self.operand(op),
+					Callee::Method { slot, .. } => format!("method {slot}"),
+				};
+				let to = target.map_or("!".to_string(), |bb| format!("bb{}", bb.0));
+				format!(
+					"{}call {callee}({}) -> {to}",
+					dest.unwrap_or_default(),
+					self.operands(args)
+				)
+			}
+			TerminatorKind::Return(None) => kw("ret").to_string(),
+			TerminatorKind::Return(Some(op)) => format!("{} {}", kw("ret"), self.operand(op)),
+			TerminatorKind::Trap => kw("trap").to_string(),
+			TerminatorKind::Unreachable => kw("unreachable").to_string(),
 		};
-		let lname = loc.name.map(|s| sin.str(s)).unwrap_or("_");
-		writeln!(f, "  {} _{idx}: /* {lname} */;", kw(kind))?;
+		writeln!(f, "    {text};")
 	}
-	for (idx, bb) in body.blocks.iter().enumerate() {
-		dump_block(idx, bb, f)?;
+
+	fn body(&self, body: &Body, f: &mut fmt::Formatter) -> fmt::Result {
+		let fn_name = body.name.map(|s| self.sin.str(s)).unwrap_or("<anon>");
+		writeln!(f, "{} {} {{", kw("mir fun"), name(fn_name))?;
+		for (idx, loc) in body.locals.iter().enumerate() {
+			let kind = if (idx as u32) < body.param_count {
+				"param"
+			} else if loc.is_temp {
+				"temp"
+			} else if loc.ism {
+				"var"
+			} else {
+				"let"
+			};
+			let lname = loc.name.map(|s| self.sin.str(s)).unwrap_or("_");
+			writeln!(
+				f,
+				"  {} _{idx}: {} /* {lname} */;",
+				kw(kind),
+				self.ty(loc.ty)
+			)?;
+		}
+		for (idx, bb) in body.blocks.iter().enumerate() {
+			self.block(idx, bb, f)?;
+		}
+		writeln!(f, "}}")
 	}
-	writeln!(f, "}}")
 }

@@ -15,7 +15,7 @@ use qwc_lir::{
 };
 use rustc_apfloat::Float;
 use qwc_target::GpuAddrSpace;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
 	bda::{BdaHelpers, BufKind},
@@ -144,15 +144,18 @@ pub struct FunCtx {
 	pub param_ptrs: FxHashMap<u32, HlslPtr>,
 	pub builtins: FxHashMap<lir::Builtin, String>,
 	pub is_entry: bool,
-	pub entry_outputs: Vec<lir::IoValue>,
+	pub entry_outputs: Vec<lir::IoValue<lir::TypeId>>,
 	pub next_tmp: u32,
 	pub locals_decl: String,
+	/// Values read outside the braces they are made in, which are declared with the locals.
+	far: FxHashSet<u32>,
 }
 
 impl FunCtx {
-	pub fn new(sym: SymbId, is_entry: bool) -> Self {
+	pub fn new(cre: &lir::Krate, sym: SymbId, is_entry: bool) -> Self {
 		Self {
 			sym,
+			far: far_values(cre, sym),
 			ssa: FxHashMap::default(),
 			ssa_ty: FxHashMap::default(),
 			ptrs: FxHashMap::default(),
@@ -170,6 +173,39 @@ impl FunCtx {
 		let id = self.next_tmp;
 		self.next_tmp += 1;
 		format!("_{prefix}{id}")
+	}
+
+	/// Names the value `dest`, of the type `ty_name`; `zero` is that type if it has a zero.
+	#[allow(clippy::too_many_arguments)]
+	fn declare(
+		&mut self,
+		m: &mut ModCtx,
+		dest: lir::SSA,
+		ty_name: &str,
+		zero: Option<TypeId>,
+		expr: String,
+		out: &mut String,
+		indent: &str,
+	) -> Result<String, String> {
+		let var = format!("_s{}", dest.get());
+		if !self.far.contains(&dest.get()) {
+			let _ = writeln!(out, "{indent}{ty_name} {var} = {expr};");
+			return Ok(var);
+		}
+		let zero = match zero.map(|ty| (ty, m.cre.get(ty).kind)) {
+			None | Some((_, TypeKind::Image(..) | TypeKind::Sampler)) => String::new(),
+			Some((ty, _)) => format!(" = {}", m.types.zero_expr(m.cre, ty)?),
+		};
+		let _ = writeln!(self.locals_decl, "\t{ty_name} {var}{zero};");
+		// HLSL has braces only in initializers.
+		if expr.starts_with('{') {
+			let parts = self.fresh("parts");
+			let _ = writeln!(out, "{indent}{ty_name} {parts} = {expr};");
+			let _ = writeln!(out, "{indent}{var} = {parts};");
+		} else {
+			let _ = writeln!(out, "{indent}{var} = {expr};");
+		}
+		Ok(var)
 	}
 
 	pub fn value_expr(&mut self, m: &mut ModCtx, v: Value) -> Result<String, String> {
@@ -382,9 +418,8 @@ fn bind_val(
 	let Some(dest) = dest else {
 		return Ok(());
 	};
-	let var = format!("_s{}", dest.get());
 	let ty_name = m.types.ty_name(m.cre, ty)?;
-	let _ = writeln!(out, "{indent}{ty_name} {var} = {expr};");
+	let var = fctx.declare(m, dest, &ty_name, Some(ty), expr, out, indent)?;
 	fctx.ssa.insert(dest.get(), var);
 	fctx.ssa_ty.insert(dest.get(), ty);
 	Ok(())
@@ -510,9 +545,8 @@ pub fn emit_inst(
 					let Some(dest) = inst.dest else {
 						return Ok(());
 					};
-					let var = format!("_s{}", dest.get());
 					let ty_name = m.types.ty_name(cre, elem_ty)?;
-					let _ = writeln!(out, "{indent}{ty_name} {var} = {expr};");
+					let var = fctx.declare(m, dest, &ty_name, None, expr, out, indent)?;
 					fctx.ssa.insert(dest.get(), var);
 					fctx.ssa_ty.insert(dest.get(), elem_ty);
 				}
@@ -903,8 +937,8 @@ pub fn emit_inst(
 					TypeKind::Vector(_, n) => format!("bool{n}"),
 					_ => "bool".to_string(),
 				};
-				let var = format!("_s{}", dest.get());
-				let _ = writeln!(out, "{indent}{bool_ty} {var} = ({l} {sym} {r});");
+				let expr = format!("({l} {sym} {r})");
+				let var = fctx.declare(m, dest, &bool_ty, None, expr, out, indent)?;
 				fctx.ssa.insert(dest.get(), var);
 			}
 		}
@@ -996,8 +1030,8 @@ pub fn emit_inst(
 					TypeKind::Vector(_, n) => format!("bool{n}"),
 					_ => "bool".to_string(),
 				};
-				let var = format!("_s{}", dest.get());
-				let _ = writeln!(out, "{indent}{bool_ty} {var} = ({l} {sym} {r});");
+				let expr = format!("({l} {sym} {r})");
+				let var = fctx.declare(m, dest, &bool_ty, None, expr, out, indent)?;
 				fctx.ssa.insert(dest.get(), var);
 			}
 		}
@@ -1036,6 +1070,8 @@ pub fn emit_inst(
 					let s = m.types.ty_name(cre, elem)?;
 					format!("transpose({s}{cols}x{rows}({}))", vals.join(", "))
 				}
+				TypeKind::Struct(..) => format!("{{ {} }}", vals.join(", ")),
+				TypeKind::Array(..) => format!("{{ {{ {} }} }}", vals.join(", ")),
 				_ => {
 					let ty = m.types.ty_name(cre, kind)?;
 					format!("{ty}({})", vals.join(", "))
@@ -1056,7 +1092,7 @@ pub fn emit_inst(
 					let swiz = ["x", "y", "z", "w"][idx as usize];
 					format!("{v}.{swiz}")
 				}
-				TypeKind::Matrix { .. } => format!("transpose({v})[{idx}]"),
+				TypeKind::Matrix { col, .. } => matrix_column(cre, &v, col, idx)?,
 				TypeKind::Struct(..) => format!("{v}.f{idx}"),
 				TypeKind::Array(..) => format!("{v}.d[{idx}]"),
 				_ => return Err("HLSL: invalid Extract target".to_string()),
@@ -1505,13 +1541,13 @@ fn emit_byte_atomic(
 		}
 	};
 
-	let bind_res = |fctx: &mut FunCtx, expr: String, out: &mut String| {
+	let mut bind_res = |fctx: &mut FunCtx, expr: String, out: &mut String| -> Result<(), String> {
 		if let Some(d) = dest {
-			let var = format!("_s{}", d.get());
-			let _ = writeln!(out, "{indent}{ty_name} {var} = {expr};");
+			let var = fctx.declare(m, d, &ty_name, Some(kind), expr, out, indent)?;
 			fctx.ssa.insert(d.get(), var);
 			fctx.ssa_ty.insert(d.get(), kind);
 		}
+		Ok(())
 	};
 
 	if op == lir::AtomicOp::Load {
@@ -1520,8 +1556,7 @@ fn emit_byte_atomic(
 		} else {
 			format!("{buf}.Load({off})")
 		};
-		bind_res(fctx, expr, out);
-		return Ok(());
+		return bind_res(fctx, expr, out);
 	}
 	if op == lir::AtomicOp::Store {
 		let _ = writeln!(out, "{indent}{buf}.Store({off}, {});", cast_in(&args[0]));
@@ -1597,8 +1632,55 @@ fn emit_byte_atomic(
 		}
 		lir::AtomicOp::Load | lir::AtomicOp::Store => unreachable!(),
 	}
-	bind_res(fctx, cast_out(&old), out);
-	Ok(())
+	bind_res(fctx, cast_out(&old), out)
+}
+
+/// The values of the function `sym` that a block other than their own reads. What is written where
+/// it is used, as an address is, counts as read there, and so does all it is made of.
+fn far_values(cre: &lir::Krate, sym: SymbId) -> FxHashSet<u32> {
+	use lir::Expr as E;
+
+	let lir::SymbolKind::Function { blocks, .. } = cre.get(sym).kind else {
+		return FxHashSet::default();
+	};
+	let mut made: FxHashMap<u32, (usize, lir::Expr)> = FxHashMap::default();
+	for (at, id) in cre.extra_get(blocks).enumerate() {
+		for inst in cre.extra_get(cre.get(id).insts) {
+			let inst = cre.get(inst);
+			if let Some(dest) = inst.dest {
+				made.insert(dest.get(), (at, inst.kind));
+			}
+		}
+	}
+
+	let mut far = FxHashSet::default();
+	let mut work = vec![];
+	let mut read = |val: Value, at: usize, work: &mut Vec<u32>| {
+		if let Value::SSA(ssa) = val
+			&& made.get(&ssa.get()).is_some_and(|it| it.0 != at)
+			&& far.insert(ssa.get())
+		{
+			work.push(ssa.get());
+		}
+	};
+	for (at, id) in cre.extra_get(blocks).enumerate() {
+		let block = cre.get(id);
+		for inst in cre.extra_get(block.insts) {
+			(cre.get(inst).kind).for_each_value(cre, |val| read(val, at, &mut work));
+		}
+		match block.term {
+			lir::Terminator::Branch { cond, .. } => read(cond, at, &mut work),
+			lir::Terminator::Return(Some(val)) => read(val, at, &mut work),
+			_ => {}
+		}
+	}
+	while let Some(ssa) = work.pop() {
+		let expr = made[&ssa].1;
+		if matches!(expr, E::Gep { .. } | E::GepDyn { .. } | E::NonUniform { .. }) {
+			expr.for_each_value(cre, |val| read(val, usize::MAX, &mut work));
+		}
+	}
+	far
 }
 
 type FieldInfoFn = Box<dyn Fn(&ExplicitLayout<'_>, LayoutRule, bool) -> u64>;
@@ -1655,7 +1737,7 @@ fn gep_field_info(
 }
 
 
-/// Column `idx` of a local matrix as an lvalue.
+/// Column `idx` of a matrix, an lvalue if the matrix is one.
 ///
 /// HLSL matrices hold `M[row][col]` (loads/stores and `Construct` transpose QW's column-major data),
 /// so `m[idx]` would be a row; a zero-based component swizzle selects the column and stays assignable.

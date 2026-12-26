@@ -1616,15 +1616,15 @@ fn spirv_texture_method_errors() {
 		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: Texture2D, ![group = 0, binding = 1] s: Sampler) { let _c = t.sample(s, vec2::new(0.5, 0.5)); }",
 		"E0069",
 	);
-	let (out, _) = env.run_compile(
-		"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: Texture2D, ![group = 0, binding = 1] s: Sampler) { let o = ivec2 { x: 1, y: 0 }; let _c = t.sample_lod_offset(s, vec2::new(0.5, 0.5), 0.0, o); }",
-		&[],
-	);
-	let stderr = strip_ansi(&String::from_utf8_lossy(&out.stderr));
-	assert!(
-		!out.status.success() && stderr.contains("must be a constant"),
-		"expected the constant offset error:\n{stderr}"
-	);
+	for call in [
+		"let o = ivec2 { x: 1, y: 0 }; let _c = t.sample_lod_offset(s, vec2::new(0.5, 0.5), 0.0, o);",
+		"let c = 1; let _c = t.gather(s, vec2::new(0.5, 0.5), c);",
+	] {
+		let src = format!(
+			"use core::gpu::*;\n![compute] pub fun a(![group = 0, binding = 0] t: Texture2D, ![group = 0, binding = 1] s: Sampler) {{ {call} }}"
+		);
+		env.compile_err(&src, "E00b7");
+	}
 }
 
 

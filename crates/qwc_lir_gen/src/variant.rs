@@ -12,8 +12,8 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_hir as hir;
 use qwc_lir::{self as lir, PushOkApi, Value};
+use qwc_mir as mir;
 
 use crate::{Ctx, FunBuilder, Niche, TypeLow, VariantEncoding};
 
@@ -26,12 +26,11 @@ pub struct VariantShape {
 }
 
 impl VariantShape {
-	pub fn of(ctx: &mut Ctx, sum: &mut Summary, hir_ty: hir::TypeId) -> Status<Self> {
-		let id = ctx.conv.ty(hir_ty);
+	pub fn of(ctx: &mut Ctx, sum: &mut Summary, id: mir::TypeId) -> Status<Self> {
 		let ty = TypeLow::of(ctx, sum, id)?;
-		let enc = ctx.cmap.cache_variant[&id];
+		let enc = ctx.cmap.types.variants[&id];
 		let mut payloads = vec![];
-		for payload in ctx.conv.types.parts(id).to_vec() {
+		for payload in ctx.mir.types.parts(id).to_vec() {
 			payloads.push(TypeLow::of(ctx, sum, payload)?);
 		}
 		Success(Self { enc, ty, payloads })
@@ -188,14 +187,6 @@ impl VariantShape {
 				let found = bbld.build_load(tag_ptr, tag_ty);
 				Self::int_cmp(bbld, lir::IntConditionOp::Eq, tag_ty, found, tag)
 			}
-		}
-	}
-
-	/// The payload of the value in `slot`, which is case `case`.
-	pub fn payload(&self, ctx: &mut Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
-		match self.payload_place(ctx, bbld, slot, case) {
-			Some(ptr) => bbld.build_load(ptr, self.payloads[case as usize]),
-			None => Value::Const(lir::Const::Unit),
 		}
 	}
 
