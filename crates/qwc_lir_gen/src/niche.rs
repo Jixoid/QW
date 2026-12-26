@@ -46,7 +46,7 @@ pub enum VariantEncoding {
 
 	/// Explicit tag + payload (fallback when no niche fits).
 	/// - Both ZST => `bool` (1 byte).
-	/// - Otherwise => `{ tag, payload }`.
+	/// - Otherwise => `{ tag, payload }`; see `make_tagged_struct`.
 	Direct { tag_size: u8 },
 
 	/// A variant of three or more cases: `{ tag, payload union }`, or the tag alone when no case
@@ -88,10 +88,8 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: mir::TypeId) -> Status<Opt
 	}
 	let kind = ctx.mir.types.kind(ty).clone();
 
-	// A shader cannot read part of a value as another type, so only a whole integer has room.
-	let in_shader = ctx
-		.dialect
-		.contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
+	// In a shader only a whole integer has room.
+	let in_shader = in_shader(ctx);
 	if in_shader
 		&& !matches!(
 			kind,
@@ -202,25 +200,23 @@ pub fn low_variant_type(
 			TypeLow::of(ctx, sum, only)?,
 		),
 		_ => {
-			let (tag_size, tag_ty) = if payloads.len() <= 256 {
+			let (tag_size, tag_ty) = if in_shader(ctx) {
+				(4, ctx.tin.ty_u32())
+			} else if payloads.len() <= 256 {
 				(1, ctx.tin.ty_u8())
 			} else {
 				(2, ctx.tin.ty_u16())
 			};
-			let mut union: Option<lir::TypeId> = None;
+			let mut cases = vec![];
 			for &payload in payloads {
 				let lir = TypeLow::of(ctx, sum, payload)?;
-				if ctx.cre.get(lir).layout.is_zst() {
-					continue;
+				if !ctx.cre.get(lir).layout.is_zst() {
+					cases.push(lir);
 				}
-				union = Some(match union {
-					None => lir,
-					Some(prev) => make_union_payload(ctx, prev, lir),
-				});
 			}
-			let lir_ty = match union {
-				None => tag_ty,
-				Some(union) => make_tagged_struct(ctx, sum, tag_ty, union)?,
+			let lir_ty = match cases.is_empty() {
+				true => tag_ty,
+				false => make_tagged_struct(ctx, sum, tag_ty, &cases)?,
 			};
 			(VariantEncoding::Tagged { tag_size }, lir_ty)
 		}
@@ -362,11 +358,14 @@ pub fn low_two_case_type(
 			let err_zst = ctx.cre.get(err_lir).layout.is_zst();
 			match (sub_zst, err_zst) {
 				(true, true) => ctx.tin.ty_bool(),
-				(false, true) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), sub_lir)?,
-				(true, false) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), err_lir)?,
+				(false, true) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), &[sub_lir])?,
+				(true, false) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), &[err_lir])?,
 				(false, false) => {
-					let payload = make_union_payload(ctx, sub_lir, err_lir);
-					make_tagged_struct(ctx, sum, ctx.tin.ty_u8(), payload)?
+					let tag = match in_shader(ctx) {
+						true => ctx.tin.ty_u32(),
+						false => ctx.tin.ty_u8(),
+					};
+					make_tagged_struct(ctx, sum, tag, &[sub_lir, err_lir])?
 				}
 			}
 		}
@@ -385,13 +384,31 @@ fn promote_bool_niche_carrier(ctx: &Ctx, ty: lir::TypeId) -> lir::TypeId {
 	}
 }
 
+/// A shader cannot read part of a value as another type.
+fn in_shader(ctx: &Ctx) -> bool {
+	(ctx.dialect).contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
+}
+
+/// A tag and what the cases that carry something carry, which share their memory. In a shader each
+/// type of theirs has a field of its own.
 fn make_tagged_struct(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	tag_ty: lir::TypeId,
-	payload_ty: lir::TypeId,
+	cases: &[lir::TypeId],
 ) -> Status<lir::TypeId> {
-	let rng = ctx.cre.extra(&[tag_ty, payload_ty]);
+	let mut fields = vec![tag_ty];
+	if in_shader(ctx) {
+		for case in cases {
+			if !fields[1..].contains(case) {
+				fields.push(*case);
+			}
+		}
+	} else {
+		let shared = (cases.iter().copied()).reduce(|a, b| make_union_payload(ctx, a, b));
+		fields.extend(shared);
+	}
+	let rng = ctx.cre.extra(&fields);
 	let layout = Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, false)?;
 	lir::Type {
 		kind: lir::TypeKind::Struct(rng, lir::StructRule::NATURAL),

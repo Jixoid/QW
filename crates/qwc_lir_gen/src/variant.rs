@@ -78,7 +78,7 @@ impl VariantShape {
 				let tag_ptr = self.tag_ptr(ctx, bbld, slot);
 				bbld.build_store(tag_ptr, tag_ty, tag);
 				if !self.is_zst(ctx, case) {
-					let ptr = self.payload_ptr(bbld, slot);
+					let ptr = self.payload_ptr(ctx, bbld, slot, case);
 					bbld.build_store(ptr, payload_ty, val);
 				}
 			}
@@ -110,15 +110,19 @@ impl VariantShape {
 				let lir::TypeKind::Struct(fields, _) = ctx.cre.get(self.ty).kind else {
 					return Some(tag);
 				};
-				let stored = ctx.cre.extra_get(fields).nth(1).unwrap();
-				let payload = if self.is_zst(ctx, case) {
-					lir::Const::Zero(stored).into()
-				} else if stored == payload_ty {
-					val
-				} else {
-					return None;
-				};
-				let parts = [tag, payload].map(|part| part.push(ctx.cre));
+				let fields: Vec<_> = ctx.cre.extra_get(fields).collect();
+				let mut parts = vec![tag.push(ctx.cre)];
+				let own = self.payload_field(ctx, case) as usize;
+				for (at, field) in fields.into_iter().enumerate().skip(1) {
+					let part = if at != own || self.is_zst(ctx, case) {
+						lir::Const::Zero(field).into()
+					} else if field == payload_ty {
+						val
+					} else {
+						return None;
+					};
+					parts.push(part.push(ctx.cre));
+				}
 				let rng = ctx.cre.extra(&parts);
 				Some(lir::Const::Struct { kind: self.ty, rng }.into())
 			}
@@ -205,7 +209,7 @@ impl VariantShape {
 			VariantEncoding::Uninhabited => None,
 			VariantEncoding::Single { .. } | VariantEncoding::Niche { .. } => Some(slot),
 			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
-				Some(self.payload_ptr(bbld, slot))
+				Some(self.payload_ptr(ctx, bbld, slot, case))
 			}
 		}
 	}
@@ -240,8 +244,18 @@ impl VariantShape {
 		}
 	}
 
-	fn payload_ptr(&self, bbld: &mut FunBuilder, slot: Value) -> Value {
-		Self::gep(bbld, slot, self.ty, 1)
+	fn payload_ptr(&self, ctx: &Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
+		Self::gep(bbld, slot, self.ty, self.payload_field(ctx, case))
+	}
+
+	/// The field that holds what `case` carries.
+	fn payload_field(&self, ctx: &Ctx, case: u32) -> u32 {
+		let lir::TypeKind::Struct(fields, _) = ctx.cre.get(self.ty).kind else {
+			unreachable!()
+		};
+		let own = self.payloads[case as usize];
+		let own = (ctx.cre.extra_get(fields).skip(1)).position(|field| field == own);
+		own.map_or(1, |at| at as u32 + 1)
 	}
 
 	fn gep(bbld: &mut FunBuilder, target: Value, kind: lir::TypeId, idx: u32) -> Value {
