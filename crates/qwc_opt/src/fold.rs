@@ -10,7 +10,7 @@
 
 use qwc_lir::{
 	Const, Expr, FloatArithmeticOp, IntArithmeticFlg, IntArithmeticOp, IntConditionOp, IntLogicOp,
-	IntUnaryOp, Krate, MathOp, SSA, TypeId, TypeKind, Value,
+	IntUnaryOp, Krate, MathOp, SSA, SymbolKind, TypeId, TypeKind, Value,
 };
 use rustc_apfloat::Float;
 use rustc_hash::FxHashMap;
@@ -124,6 +124,73 @@ impl Known {
 			Value::SSA(ssa) => self.defs.get(&ssa),
 			_ => None,
 		}
+	}
+
+	/// What is at `target` in memory that never changes.
+	fn known_memory(&self, cre: &Krate, target: Value, kind: TypeId) -> Option<Const> {
+		let (mut at, mut way) = (target, vec![]);
+		let whole = loop {
+			match at {
+				Value::GlobalRef(id) => match cre.get(id).kind {
+					SymbolKind::Variable {
+						value: Some(Value::Const(c)),
+						ism: false,
+						..
+					} => break c,
+					_ => return None,
+				},
+				_ => match *self.def(at)? {
+					Expr::Gep {
+						target, idx, kind, ..
+					} => {
+						way.push((idx, *parts(cre, kind)?.get(idx as usize)?));
+						at = target;
+					}
+					Expr::GepDyn {
+						target,
+						kind,
+						idx: Value::Const(Const::Int { val, .. }),
+					} => {
+						way.push((u32::try_from(val).ok()?, kind));
+						at = target;
+					}
+					_ => return None,
+				},
+			}
+		};
+		let mut found = whole;
+		for (idx, ty) in way.into_iter().rev() {
+			found = consts::part(cre, found, ty, idx)?;
+		}
+		Some(consts::scalar(cre, found, kind))
+	}
+
+	/// A vector whose lanes all come from one other vector.
+	fn lanes_of_one(&self, cre: &Krate, kind: TypeId, args: &[Value]) -> Option<Res> {
+		if !matches!(cre.get(kind).kind, TypeKind::Vector(_, 2..=4)) {
+			return None;
+		}
+		let (mut from, mut mask) = (None, [0; 4]);
+		for (at, &arg) in args.iter().enumerate() {
+			let Some(&Expr::Extract { val, idx, .. }) = self.def(arg) else {
+				return None;
+			};
+			if *from.get_or_insert(val) != val {
+				return None;
+			}
+			mask[at] = u8::try_from(idx).ok()?;
+		}
+		let val = from?;
+		let TypeKind::Vector(_, 2..=4) = cre.get(self.ty(val)?).kind else {
+			return None;
+		};
+		Some(Res::Expr(Expr::Shuffle {
+			kind,
+			lhs: val,
+			rhs: val,
+			mask,
+			len: args.len() as u8,
+		}))
 	}
 
 	/// What `expr` is, in one step.
@@ -420,6 +487,12 @@ impl Known {
 				}
 			}
 
+			Expr::HeapLoad {
+				target,
+				kind,
+				volatile: false,
+			} => self.known_memory(cre, target, kind).map(constant),
+
 			Expr::Construct { kind, args } => {
 				let args = list(cre, args);
 				if matches!(cre.get(kind).kind, TypeKind::Unit) || args.is_empty() {
@@ -433,11 +506,14 @@ impl Known {
 					Some(&Expr::Extract { val, idx: at, .. }) if at as usize == idx => Some(val),
 					_ => None,
 				};
-				let whole = from(0)?;
-				(self.is(cre, whole, kind)
+				if let Some(whole) = from(0)
+					&& self.is(cre, whole, kind)
 					&& tys.len() == args.len()
-					&& (1..args.len()).all(|idx| from(idx) == Some(whole)))
-				.then_some(Res::Is(whole))
+					&& (1..args.len()).all(|idx| from(idx) == Some(whole))
+				{
+					return Some(Res::Is(whole));
+				}
+				self.lanes_of_one(cre, kind, &args)
 			}
 			Expr::Extract { kind, val, idx } => {
 				if let Value::Const(c) = val {

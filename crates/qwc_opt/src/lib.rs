@@ -19,6 +19,7 @@ mod flow;
 mod fold;
 mod fun;
 mod inline;
+mod memory;
 mod returns;
 mod same;
 mod unused;
@@ -121,11 +122,12 @@ impl Opt<'_> {
 
 	fn optimize(&self, cre: &mut Krate, id: SymbId, fun: &mut Fun) {
 		type Pass = fn(&mut Krate, &mut Fun, &Options) -> bool;
-		let passes: [(&str, Pass); 5] = [
+		let passes: [(&str, Pass); 6] = [
 			("vars", |cre, fun, opts| vars::promote(cre, fun, opts.typed)),
 			("fold", |cre, fun, _| fold::simplify(cre, fun)),
 			("flow", |cre, fun, _| flow::simplify(cre, fun)),
 			("same", |cre, fun, opts| same::merge(cre, fun, opts.typed)),
+			("narrow", |cre, fun, _| memory::narrow(cre, fun)),
 			("dead", |cre, fun, _| dead::remove(cre, fun)),
 		];
 		for _ in 0..8 {
