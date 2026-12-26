@@ -408,7 +408,7 @@ impl ExprLow {
 			If { cond, then, elsb } => condition_p::low_if(ctx, fctx, sum, it, cond, then, elsb, want)?,
 
 			// Loop
-			Loop { blok, elsb } => loop_p::low_loop(ctx, fctx, sum, it, blok, elsb)?,
+			Loop { blok } => loop_p::low_loop(ctx, fctx, sum, it, blok)?,
 			While { cond, blok, elsb } => loop_p::low_while(ctx, fctx, sum, it, cond, blok, elsb)?,
 			ForIn {
 				vars,

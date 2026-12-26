@@ -36,7 +36,6 @@ pub fn low_loop(
 	sum: &mut Summary,
 	it: &ast::Expr,
 	blok: ast::ExprId,
-	elsb: Option<ast::ExprId>,
 ) -> Status<hir::ExprId> {
 	let id = new_loop_id(ctx);
 
@@ -78,26 +77,13 @@ pub fn low_loop(
 		(blok_hir?, lctx)
 	};
 
-	let ety = match (lctx.opt_ty, lctx.ret_ty) {
-		(false, None) => ctx.prims.ty_never,
-		(true, None) => ctx.prims.ty_unit,
-
-		(false, Some(ty)) => ty,
-
-		(true, Some(ty)) => crate::LangVariant::option(ctx, sum, ty, it.pos)?,
-	};
-
-	let elsb = elsb
-		.map(|id| ExprLow::low(ctx, fctx, sum, id))
-		.transpose()?;
-
-	let ety = helper::find_duo_res_ty(ctx, sum, it.pos, ety, elsb.map(|id| ctx.get(id).ety))?;
-	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
+	let ety = lctx.ty(ctx, sum, ctx.prims.ty_never, it.pos)?;
+	lctx.fit_breaks(ctx, ety);
 
 
 	// Post
 	let this = hir::Expr {
-		kind: hir::ExprKind::Loop { id, blok, elsb },
+		kind: hir::ExprKind::Loop { id, blok },
 		category: ExprCategory::RValue,
 		pos: it.pos,
 		ety,
@@ -135,39 +121,20 @@ pub fn low_while(
 	})();
 	ctx.loc.pop_scope();
 	let (cond, blok, lctx) = round?;
-	let elsb = elsb
-		.map(|id| ExprLow::low(ctx, fctx, sum, id))
-		.transpose()?;
-
-	// The loop ends when the condition fails, even if its body never gets to its end.
-	let blok_ty = match ctx.cre.get(blok).ety {
-		ty if ty == ctx.prims.ty_never => ctx.prims.ty_unit,
-		ty => ty,
-	};
-	let ety = helper::find_duo_res_ty(
-		ctx,
-		sum,
-		it.pos,
-		blok_ty,
-		elsb.map(|id| ctx.cre.get(id).ety),
-	)?;
-	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
+	let blok_ty = ctx.cre.get(blok).ety;
+	TypeMatch::matches(ctx, sum, ctx.prims.ty_unit, blok_ty, it.pos, None)?;
+	let (end, ety) = lctx.end(ctx, fctx, sum, elsb, it.pos)?;
 
 
 	// Desugar
-	let mut miss = |ctx: &mut Ctx| {
-		let kind = hir::ExprKind::Break {
-			target: id,
-			val: None,
-		};
-		Some(PatLow::expr(ctx, kind, it.pos, ctx.prims.ty_never))
-	};
-	let blok = cond.choose(ctx, blok, &mut miss, ctx.prims.ty_unit, it.pos);
+	let ty_unit = ctx.prims.ty_unit;
+	let always = Cond { steps: vec![] };
+	let blok = Cond::first_of(ctx, vec![(cond, blok), (always, end)], ty_unit, it.pos);
 
 
 	// Post
 	let this = hir::Expr {
-		kind: hir::ExprKind::Loop { id, blok, elsb },
+		kind: hir::ExprKind::Loop { id, blok },
 		category: hir::ExprCategory::RValue,
 		pos: it.pos,
 		ety,
@@ -423,7 +390,7 @@ impl Source {
 }
 
 /// `for pattern in iter { body } else { elsb }`, lowered to
-/// `{ var it = iter; loop { let next = it.next(); if next is Some { let pattern = payload; body } else { break } } else { elsb } }`
+/// `{ var it = iter; loop { let next = it.next(); if next is Some { let pattern = payload; body } else { break elsb } } }`
 /// with `next` of `trait::Iterator`.
 #[allow(clippy::too_many_arguments)]
 pub fn low_for(
@@ -468,17 +435,7 @@ pub fn low_for(
 	ctx.loc.pop_scope();
 	let lctx = fctx.loops.borrow_mut().pop().unwrap();
 	let (walk, body) = source.finish(ctx, sum, body?, pos)?;
-	let elsb = elsb
-		.map(|id| ExprLow::low(ctx, fctx, sum, id))
-		.transpose()?;
-	let ety = helper::find_duo_res_ty(
-		ctx,
-		sum,
-		pos,
-		ctx.prims.ty_unit,
-		elsb.map(|id| ctx.cre.get(id).ety),
-	)?;
-	let elsb = fit_breaks(ctx, &lctx, ety, elsb);
+	let (end, ety) = lctx.end(ctx, fctx, sum, elsb, pos)?;
 
 	let next = PatLow::place(ctx, &walk.next, pos);
 	let cond = PatLow::expr(
@@ -490,21 +447,12 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_bool,
 	);
-	let brk = PatLow::expr(
-		ctx,
-		hir::ExprKind::Break {
-			target: id,
-			val: None,
-		},
-		pos,
-		ctx.prims.ty_never,
-	);
 	let step = PatLow::expr(
 		ctx,
 		hir::ExprKind::If {
 			cond,
 			then: body,
-			elsb: Some(brk),
+			elsb: Some(end),
 		},
 		pos,
 		ctx.prims.ty_unit,
@@ -519,7 +467,7 @@ pub fn low_for(
 		pos,
 		ctx.prims.ty_unit,
 	);
-	let lop = PatLow::expr(ctx, hir::ExprKind::Loop { id, blok, elsb }, pos, ety);
+	let lop = PatLow::expr(ctx, hir::ExprKind::Loop { id, blok }, pos, ety);
 
 	let stmt = ctx.cre.extra(&[walk.init_iter]);
 	hir::Expr {
@@ -535,23 +483,64 @@ pub fn low_for(
 }
 
 
-/// Fits the values of the loop's `break`s and of its `else` to the loop's type `ety`.
-fn fit_breaks(
-	ctx: &mut Ctx,
-	lctx: &LoopCtx,
-	ety: hir::TypeId,
-	elsb: Option<hir::ExprId>,
-) -> Option<hir::ExprId> {
-	for &brk in &lctx.breaks {
-		let hir::ExprKind::Break { target, val } = ctx.cre.get(brk).kind else {
-			unreachable!()
-		};
-		let pos = ctx.cre.get(brk).pos;
-		let val = VariantLow::fit(ctx, ety, val, pos);
-		ctx.cre.get_mut(brk).kind = hir::ExprKind::Break { target, val };
+impl LoopCtx {
+	/// The type of the loop. `end` is the type of its value when it ends without a `break`.
+	fn ty(
+		&self,
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		end: hir::TypeId,
+		pos: Span,
+	) -> Status<hir::TypeId> {
+		let (ty_unit, ty_never) = (ctx.prims.ty_unit, ctx.prims.ty_never);
+		let brk = self.ret_ty.map_or(ty_never, |ty| ctx.resolve_infer(ty));
+		let end = ctx.resolve_infer(end);
+		let without = self.opt_ty || brk == ty_unit || end == ty_unit;
+		let val = |ty| if ty == ty_unit { ty_never } else { ty };
+		let ty = helper::find_duo_res_ty(ctx, sum, pos, val(brk), Some(val(end)))?;
+		match (ty == ty_never, without) {
+			(_, false) => Success(ty),
+			(true, true) => Success(ty_unit),
+			(false, true) => crate::LangVariant::option(ctx, sum, ty, pos),
+		}
 	}
-	let pos = elsb.map(|id| ctx.cre.get(id).pos)?;
-	VariantLow::fit(ctx, ety, elsb, pos)
+
+	/// The `break` of a loop whose condition fails, with the value of its `else`, and the type of the
+	/// loop.
+	fn end(
+		&self,
+		ctx: &mut Ctx,
+		fctx: &FunCtx,
+		sum: &mut Summary,
+		elsb: Option<ast::ExprId>,
+		pos: Span,
+	) -> Status<(hir::ExprId, hir::TypeId)> {
+		let elsb = elsb
+			.map(|id| ExprLow::low(ctx, fctx, sum, id))
+			.transpose()?;
+		let end_ty = elsb.map_or(ctx.prims.ty_unit, |id| ctx.cre.get(id).ety);
+		let ety = self.ty(ctx, sum, end_ty, pos)?;
+		self.fit_breaks(ctx, ety);
+		let pos_end = elsb.map_or(pos, |id| ctx.cre.get(id).pos);
+		let kind = hir::ExprKind::Break {
+			target: self.id,
+			val: VariantLow::fit(ctx, ety, elsb, pos_end),
+		};
+		let end = PatLow::expr(ctx, kind, pos, ctx.prims.ty_never);
+		Success((end, ety))
+	}
+
+	/// Fits the values of the `break`s to the type of the loop.
+	fn fit_breaks(&self, ctx: &mut Ctx, ety: hir::TypeId) {
+		for &brk in &self.breaks {
+			let hir::ExprKind::Break { target, val } = ctx.cre.get(brk).kind else {
+				unreachable!()
+			};
+			let pos = ctx.cre.get(brk).pos;
+			let val = VariantLow::fit(ctx, ety, val, pos);
+			ctx.cre.get_mut(brk).kind = hir::ExprKind::Break { target, val };
+		}
+	}
 }
 
 

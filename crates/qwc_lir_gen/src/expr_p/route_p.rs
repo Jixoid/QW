@@ -39,11 +39,14 @@ pub fn low_break(
 ) -> Status<()> {
 	let frame = bbld.loop_targets(target).clone();
 
-	if let Some(val_id) = val
-		&& let Some(slot) = frame.result_slot
-		&& let Some(v) = ExprLow::low(ctx, sum, bbld, val_id)?
-	{
-		bbld.build_store(slot.into(), frame.result_ty, v);
+	if let Some(val_id) = val {
+		let val = ExprLow::low(ctx, sum, bbld, val_id)?;
+		if bbld.is_current_terminated() {
+			return Success(());
+		}
+		if let (Some(slot), Some(val)) = (frame.result_slot, val) {
+			bbld.build_store(slot.into(), frame.result_ty, val);
+		}
 	}
 
 	let jump = LoopJump {

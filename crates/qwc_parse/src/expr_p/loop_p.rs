@@ -22,18 +22,11 @@ pub fn pre_loop(ctx: &mut Ctx) -> Status<ExprId> {
 
 	let blok = ExprParser::pre_block(ctx!(cre, sin, far, lex, sum, side))?;
 
-	let elsb = if lex.peek(sum)?.kind() == WK::Else {
-		lex.bump(sum)?;
-		Some(ExprParser::read_expr(ctx!(cre, sin, far, lex, sum, side))?)
-	} else {
-		None
-	};
-
 
 	// Post
 	Expr {
 		pos: lex.pos_extend(start),
-		kind: ExprKind::Loop { blok, elsb },
+		kind: ExprKind::Loop { blok },
 	}
 	.push_ok(cre)
 }

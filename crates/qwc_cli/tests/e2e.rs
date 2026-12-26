@@ -14157,3 +14157,173 @@ fun main() -> i32 { let shot = Shot { a: 2 }; Film { n: shot.a }.go() }
 		assert!(!text.contains(wrong), "{text}");
 	}
 }
+
+#[test]
+fn e2e_index_keeps_its_value() {
+	let env = QwTestEnv::new("index_keeps_its_value");
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	let m: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+	var i: usize = 0;
+	m[i][{ i = 1; 0 }]
+}
+"#,
+		),
+		1
+	);
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	var m: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+	var i: usize = 0;
+	m[i][{ i = 1; 0 }] = 9;
+	m[0][0] * 10 + m[1][0]
+}
+"#,
+		),
+		93
+	);
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	let m: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+	var i: usize = 0;
+	m[i][{ i = 40; 0 }]
+}
+"#,
+		),
+		1
+	);
+}
+
+#[test]
+fn e2e_operands_of_vector_math_run_once() {
+	let env = QwTestEnv::new("operands_of_vector_math_run_once");
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+use core::gpu::*;
+fun next(n: &uniq i32) -> f32 { n.^ += 1; 1.0 }
+![entry]
+pub fun main() -> i32 {
+	var n = 0;
+	let v = vec3::splat(next(n.&uniq));
+	n
+}
+"#,
+		),
+		1
+	);
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+use core::gpu::*;
+use core::ops::Drop;
+struct D { n: ^mut i32; }
+impl D: Drop { fun drop(self) { unsafe { self.n.^ += 1; } } }
+fun eat(d: D) -> f32 { 1.0 }
+![entry]
+pub fun main() -> i32 {
+	var n = 0;
+	let p = unsafe { n.&uniq as ^mut i32 };
+	let d = D { n: p };
+	let v = vec3::splat(eat(d));
+	unsafe { p.^ }
+}
+"#,
+		),
+		1
+	);
+}
+
+#[test]
+fn e2e_loop_else_runs_only_at_the_end() {
+	let env = QwTestEnv::new("loop_else_runs_only_at_the_end");
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	var n = 0;
+	var hit = 0;
+	while n < 5 { if n == 2 { break; } n += 1; } else { hit = 7; }
+	hit
+}
+"#,
+		),
+		0
+	);
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	var hit = 1;
+	for i in 0..5 { if i == 2 { break; } } else { hit = 7; }
+	hit
+}
+"#,
+		),
+		1
+	);
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	var n = 0;
+	let a: ?i32 = while n < 5 { if n == 2 { break 5; } n += 1; };
+	let b = while n < 2 { break 1; } else { 7 };
+	let c = for i in 0..4 { if i == 9 { break i; } } else { 20 };
+	(a else 100) + b + c
+}
+"#,
+		),
+		32
+	);
+}
+
+#[test]
+fn e2e_assignment_reads_its_right_side_first() {
+	let env = QwTestEnv::new("assignment_reads_its_right_side_first");
+	assert_eq!(
+		env.compile_and_run(
+			r#"
+![entry]
+pub fun main() -> i32 {
+	var a: [i32; 2] = [10, 20];
+	var y = 1;
+	a[{ y = 5; 0 }] += y;
+	a[0]
+}
+"#,
+		),
+		11
+	);
+}
+
+#[test]
+#[cfg(unix)]
+fn e2e_index_check_sees_the_slice_that_is_read() {
+	let env = QwTestEnv::new("index_check_slice");
+	let status = env.compile_and_status(
+		r#"
+![entry]
+pub fun main() -> i32 {
+	let long = [[1, 2], [3, 4], [5, 6]];
+	let short = [[9, 9]];
+	var s: &[[i32; 2]] = long.&;
+	let i: usize = 2;
+	s[i][{ s = short.&; 0 }]
+}
+"#,
+	);
+	assert_eq!(status.code(), None);
+}

@@ -954,13 +954,9 @@ impl DumpHandler for Expr {
 				}
 			}
 
-			ExprKind::Loop { blok, elsb } => {
+			ExprKind::Loop { blok } => {
 				write!(f, "{} ", "loop".cyan().bold())?;
 				blok.dump(cre, sin, far, f, indent)?;
-				if let Some(el) = elsb {
-					write!(f, " {} ", "else".blue().bold())?;
-					el.dump(cre, sin, far, f, indent)?;
-				}
 			}
 
 			ExprKind::ForIn {

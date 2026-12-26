@@ -959,10 +959,9 @@ impl<'a> Specialization<'a> {
 				rhs: e!(rhs),
 			},
 
-			K::Loop { id, blok, elsb } => K::Loop {
+			K::Loop { id, blok } => K::Loop {
 				id,
 				blok: e!(blok),
-				elsb: elsb.map(|x| e!(x)),
 			},
 			K::Return(x) => K::Return(e!(x)),
 			K::Break { target, val } => K::Break {

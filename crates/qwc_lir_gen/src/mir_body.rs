@@ -19,6 +19,7 @@ use qwc_mir as hmir;
 use crate::{
 	AtomicLow, Ctx, ExprLow, SymbLow,
 	builder::{BlockHandle, ExprEmit, FunBuilder, LocalBinding, RawMerge, RawTerminator},
+	expr_p::{map_subgroup_op, map_tex_op},
 	type_p::TypeLow,
 };
 
@@ -1676,8 +1677,39 @@ fn eval_op(
 			.emit(fbld);
 			Success(res.map(Into::into))
 		}
-		_ => ExprLow::low(ctx, sum, fbld, expr_id),
+		hir::ExprKind::VecMath { op, .. } => {
+			let vals = eval_operands(ctx, sum, fbld, local_hir_tys, ops)?;
+			Success(Some(ExprLow::vec_math(ctx, sum, fbld, it.ety, op, vals)?))
+		}
+		hir::ExprKind::Texture { op, .. } => {
+			let args = eval_args(ctx, sum, fbld, local_hir_tys, ops)?;
+			let kind = TypeLow::low(ctx, sum, it.ety)?;
+			let op = map_tex_op(op);
+			let res = lir::Expr::Texture { op, kind, args }.emit(fbld);
+			Success(res.map(Into::into))
+		}
+		hir::ExprKind::Subgroup { op, .. } => {
+			let args = eval_args(ctx, sum, fbld, local_hir_tys, ops)?;
+			let kind = TypeLow::low(ctx, sum, it.ety)?;
+			let op = map_subgroup_op(op);
+			let res = lir::Expr::Subgroup { op, kind, args }.emit(fbld);
+			Success(res.map(Into::into))
+		}
+		hir::ExprKind::AtomicFence(order) => Success(Some(AtomicLow::fence(fbld, order))),
+		other => unreachable!("unexpected MIR Op expr: {other:?}"),
 	}
+}
+
+fn eval_args(
+	ctx: &mut Ctx,
+	sum: &mut Summary,
+	fbld: &mut FunBuilder,
+	local_hir_tys: &[hir::TypeId],
+	ops: &[hmir::Operand],
+) -> Status<lir::ValueRng> {
+	let vals = eval_operands(ctx, sum, fbld, local_hir_tys, ops)?;
+	let ids: Vec<_> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
+	Success(ctx.cre.extra(&ids))
 }
 
 pub(crate) fn map_simd_op(op: hir::SimdOp) -> lir::SimdOp {

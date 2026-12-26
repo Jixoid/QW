@@ -654,13 +654,9 @@ impl DumpHandler for Expr {
 			}
 
 			// Loop
-			ExprKind::Loop { id, blok, elsb } => {
+			ExprKind::Loop { id, blok } => {
 				write!(f, "{}{} ", kw2("loop"), punct(format!("'{}", id.0)))?;
 				blok.dump(ctx, f, indent)?;
-				if let Some(el) = elsb {
-					write!(f, " {} ", kw2("else"))?;
-					el.dump(ctx, f, indent)?;
-				}
 			}
 
 			// Route

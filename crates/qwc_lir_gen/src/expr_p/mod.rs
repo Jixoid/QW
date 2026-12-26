@@ -138,7 +138,7 @@ impl ExprLow {
 			}
 
 			// Loop
-			Loop { id, blok, elsb } => Some(Self::low_loop(ctx, sum, bbld, it, id, blok, elsb)?),
+			Loop { id, blok } => Some(Self::low_loop(ctx, sum, bbld, it, id, blok)?),
 
 			// Route
 			Return(val) => {
@@ -336,20 +336,7 @@ impl ExprLow {
 				for id in ctx.src.extra_get(args) {
 					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
 				}
-				use hir::TexOp as H;
-				use mir::TexOp as M;
-				let op = match op {
-					H::Sample => M::Sample,
-					H::SampleLod => M::SampleLod,
-					H::SampleLodOffset => M::SampleLodOffset,
-					H::SampleGrad => M::SampleGrad,
-					H::SampleCmp => M::SampleCmp,
-					H::Gather => M::Gather,
-					H::Fetch => M::Fetch,
-					H::Size => M::Size,
-					H::Load => M::Load,
-					H::Store => M::Store,
-				};
+				let op = map_tex_op(op);
 				let args = ctx.cre.extra(&vals);
 				let res = mir::Expr::Texture { op, kind, args }.emit(bbld);
 				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
@@ -397,18 +384,7 @@ impl ExprLow {
 				for id in ctx.src.extra_get(args) {
 					vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
 				}
-				use hir::SubgroupOp as H;
-				use mir::SubgroupOp as G;
-				let op = match op {
-					H::Add => G::Add,
-					H::Min => G::Min,
-					H::Max => G::Max,
-					H::All => G::All,
-					H::Any => G::Any,
-					H::BroadcastFirst => G::BroadcastFirst,
-					H::Shuffle => G::Shuffle,
-					H::Elect => G::Elect,
-				};
+				let op = map_subgroup_op(op);
 				let args = ctx.cre.extra(&vals);
 				Some(
 					mir::Expr::Subgroup { op, kind, args }
@@ -869,7 +845,6 @@ impl ExprLow {
 		it: &hir::Expr,
 		id: hir::LoopId,
 		blok: hir::ExprId,
-		elsb: Option<hir::ExprId>,
 	) -> Status<Value> {
 		let loop_ty = TypeLow::low(ctx, sum, it.ety)?;
 
@@ -918,20 +893,6 @@ impl ExprLow {
 		ExprLow::low(ctx, sum, bbld, blok)?;
 		if !bbld.is_current_terminated() {
 			bbld.terminate(RawTerminator::Jump(continue_bb));
-		}
-
-		// If else block is present
-		if let Some(elsb) = elsb {
-			let else_bb = bbld.create_block();
-			bbld.switch_to(else_bb);
-
-			let else_val = ExprLow::low(ctx, sum, bbld, elsb)?;
-			if !bbld.is_current_terminated() {
-				if let (Some(slot), Some(val)) = (result_slot, else_val) {
-					bbld.build_store(slot, loop_ty, val);
-				}
-				bbld.terminate(RawTerminator::Jump(exit_bb));
-			}
 		}
 
 		let int_ty = ctx.tin.ty_i32();
@@ -1189,11 +1150,23 @@ impl ExprLow {
 		op: hir::VecOp,
 		args: hir::ExprRng,
 	) -> Status<Value> {
-		let kind = TypeLow::low(ctx, sum, ety)?;
 		let mut vals = vec![];
 		for id in ctx.src.extra_get(args) {
-			vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap().push(ctx.cre));
+			vals.push(ExprLow::low(ctx, sum, bbld, id)?.unwrap());
 		}
+		Self::vec_math(ctx, sum, bbld, ety, op, vals)
+	}
+
+	pub(crate) fn vec_math(
+		ctx: &mut Ctx,
+		sum: &mut Summary,
+		bbld: &mut FunBuilder,
+		ety: hir::TypeId,
+		op: hir::VecOp,
+		vals: Vec<Value>,
+	) -> Status<Value> {
+		let kind = TypeLow::low(ctx, sum, ety)?;
+		let vals: Vec<mir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
 
 		use hir::VecOp as V;
 		let op = match op {
@@ -1556,4 +1529,36 @@ impl ExprLow {
 fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
 	let bits = ctx.tin.layinfo.nint.unwrap_or(64);
 	Value::Const(mir::Const::int(bits, val as u128))
+}
+
+pub(crate) fn map_tex_op(op: hir::TexOp) -> mir::TexOp {
+	use hir::TexOp as H;
+	use mir::TexOp as M;
+	match op {
+		H::Sample => M::Sample,
+		H::SampleLod => M::SampleLod,
+		H::SampleLodOffset => M::SampleLodOffset,
+		H::SampleGrad => M::SampleGrad,
+		H::SampleCmp => M::SampleCmp,
+		H::Gather => M::Gather,
+		H::Fetch => M::Fetch,
+		H::Size => M::Size,
+		H::Load => M::Load,
+		H::Store => M::Store,
+	}
+}
+
+pub(crate) fn map_subgroup_op(op: hir::SubgroupOp) -> mir::SubgroupOp {
+	use hir::SubgroupOp as H;
+	use mir::SubgroupOp as G;
+	match op {
+		H::Add => G::Add,
+		H::Min => G::Min,
+		H::Max => G::Max,
+		H::All => G::All,
+		H::Any => G::Any,
+		H::BroadcastFirst => G::BroadcastFirst,
+		H::Shuffle => G::Shuffle,
+		H::Elect => G::Elect,
+	}
 }

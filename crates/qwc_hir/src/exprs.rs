@@ -425,10 +425,10 @@ pub enum ExprKind {
 	},
 
 	// Loop
+	/// Runs `blok` until a `Break` leaves it.
 	Loop {
 		id: LoopId,
 		blok: ExprId,
-		elsb: Option<ExprId>,
 	},
 
 	// Route
@@ -787,12 +787,7 @@ impl ExprKind {
 				}
 			}
 
-			Loop { blok, elsb, .. } => {
-				f(blok);
-				if let Some(x) = elsb {
-					f(x);
-				}
-			}
+			Loop { blok, .. } => f(blok),
 
 			Break { val, .. } => {
 				if let Some(x) = val {

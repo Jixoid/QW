@@ -428,7 +428,7 @@ CallArg       <- NamedArg / Expression
 NamedArg      <- Identifier ':' Spacing Expression
 ```
 
-Operands, arguments and field initializers are evaluated from left to right, in the order they are written.
+Operands, arguments and field initializers are evaluated from left to right, in the order they are written. An assignment evaluates its right side first, then what it assigns to: in `a[f()] = g()` and in `a[f()] += g()`, `g` is called before `f`. An index has the value it had when it was evaluated, and the bounds are checked right before the element is used.
 
 `if`, `match`, a loop or a block at the start of a statement ends it: what follows its `}` begins the next one, so `if c { ret 0; } -x` returns `-x`. Only `.`, `::`, `!!`, `?` and `as` go on with it. Elsewhere such a block is a value like any other: `let a = if c { 1 } else { 2 } - x;`.
 
@@ -470,7 +470,7 @@ The `if` of an arm is asked after its pattern fits; if it does not hold, the nex
 
 ```peg
 WhileExpr     <- While Condition CodeBlock ( Else CodeBlock )?
-LoopExpr      <- Loop CodeBlock ( Else CodeBlock )?
+LoopExpr      <- Loop CodeBlock
 ForExpr       <- For Pattern In Expression CodeBlock ( Else CodeBlock )?
 
 JumpExpr      <- Ret ( '`' Identifier )? Expression?
@@ -483,6 +483,8 @@ VolatileExpr  <- Volatile CodeBlock
 ```
 
 A label stands before the body of a loop: `` loop `outer: { ... } ``, `` while c `outer: { ... } ``. `` break `outer `` leaves that loop and `` continue `outer `` starts its next round; without a label they mean the innermost one. A label that names no enclosing loop is an error (`E00a0`).
+
+The `else` of a `while` or a `for` runs when the loop ends by itself, not after a `break`, and its value is the value of the loop then: `let at = for i in 0..n { if a[i] == x { break i; } } else { n };`. A `loop` ends only by a `break` and has no `else` of its own.
 
 `for x in it { ... }` calls `next` of `trait::Iterator` on a copy of `it` until it gives none, and binds each item to the pattern `x`; `0..n` is a `core::iter::Range` and `0..=n`, which includes `n`, a `RangeInclusive` (see [`type-system.md`](type-system.md)). If both ends are open literals, `x` gets its type from its first use in the body, as with `let x = 0;`: in `for i in 0..4 { s += a[i]; }` it is a `usize`, and without such a use an `i32`.
 

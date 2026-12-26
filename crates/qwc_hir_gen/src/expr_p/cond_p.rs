@@ -242,11 +242,7 @@ impl Cond {
 			}
 		}
 		let blok = PatLow::block(ctx, &stmts, end, pos);
-		let kind = hir::ExprKind::Loop {
-			id,
-			blok,
-			elsb: None,
-		};
+		let kind = hir::ExprKind::Loop { id, blok };
 		PatLow::expr(ctx, kind, pos, ety)
 	}
 }

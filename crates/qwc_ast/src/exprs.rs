@@ -135,7 +135,6 @@ pub enum ExprKind {
 	},
 	Loop {
 		blok: ExprId,
-		elsb: Option<ExprId>,
 	},
 	ForIn {
 		/// A pattern.
