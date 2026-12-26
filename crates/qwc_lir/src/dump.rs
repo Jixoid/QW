@@ -1036,6 +1036,7 @@ impl DumpHandler for SymbolStat {
 			SymbolStat::Export => write!(f, "{} ", kw("export"))?,
 			SymbolStat::Shared => write!(f, "{} ", kw("shared"))?,
 			SymbolStat::Import => write!(f, "{} ", kw("import"))?,
+			SymbolStat::Copy => write!(f, "{} ", kw("copy"))?,
 		}
 		Ok(())
 	}

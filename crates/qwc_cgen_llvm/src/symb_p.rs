@@ -39,7 +39,8 @@ impl SymbLow {
 	}
 
 	pub fn declare_symbols<'ctx>(uctx: &mut CtxM<'ctx>, ictx: &CtxI<'ctx, '_>) {
-		let is_import = |id: &SymbId| matches!(ictx.cre.get(*id).stat, SymbolStat::Import);
+		let is_import =
+			|id: &SymbId| matches!(ictx.cre.get(*id).stat, SymbolStat::Import | SymbolStat::Copy);
 		let ids = (0..ictx.cre.symbols_len())
 			.map(|idx| SymbId::from_any(AnyId::new(idx as u32, NodeKind::Symb)));
 		let (imports, own): (Vec<_>, Vec<_>) = ids.partition(is_import);
@@ -75,6 +76,9 @@ impl SymbLow {
 						}
 						SymbolStat::Import => {
 							gv.set_linkage(Linkage::External);
+						}
+						SymbolStat::Copy => {
+							gv.set_linkage(Linkage::AvailableExternally);
 						}
 					}
 
@@ -148,6 +152,9 @@ impl SymbLow {
 						SymbolStat::Import => {
 							fv.set_linkage(Linkage::External);
 						}
+						SymbolStat::Copy => {
+							fv.set_linkage(Linkage::AvailableExternally);
+						}
 					}
 
 					uctx.symbols.insert(symb_id, SymbolVal::Function(fv));
@@ -190,6 +197,10 @@ impl SymbLow {
 				SymbolKind::Function { entry, blocks } => {
 					if it.stat != SymbolStat::Import
 						&& let Some(SymbolVal::Function(fv)) = uctx.symbols.get(&symb_id).copied()
+						// A copy can share its name with a function that is here already.
+						&& (it.stat != SymbolStat::Copy
+							|| fv.get_linkage() == Linkage::AvailableExternally
+								&& fv.count_basic_blocks() == 0)
 					{
 						if let Some((sse2, avx2, avx512)) = ictx.cre.simd_dispatch(symb_id) {
 							let Some(SymbolVal::Function(f_sse2)) = uctx.symbols.get(&sse2).copied() else {

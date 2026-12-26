@@ -103,7 +103,7 @@ The QW compiler follows four principles:
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
 - **Verifier (`qwc_lir/src/verify.rs`):** Compilers built with debug assertions, as the tests use, check that every value has the type its instruction expects and is set before it is used. On shader targets two structs match only if they are the same type; they have their number in `--dump lir`.
 - **Method Tables:** Makes the table of a type and trait where a cast to `&dyn Trait` needs it (see [`abi-vmt.md`](abi-vmt.md)).
-- **Other crates:** A function of another crate is an `Import` symbol that the linker resolves, and an instance that several crates may have is `Shared`. Targets without a linker (`DialectOption::NO_LINKER`) get a private copy of its body instead: `SymbLow::low` changes to the HIR of the other crate and lowers the function from there.
+- **Other crates:** A function of another crate is an `Import` symbol that the linker resolves, and an instance that several crates may have is `Shared`. With `-O1` and up a small one that names nothing hidden is a `Copy`: LLVM gets its body too, but only to put it in place of calls (`Others::Small` in `qwc_mir_gen`). Targets without a linker (`DialectOption::NO_LINKER`) get a private copy of its body instead: `SymbLow::low` changes to the HIR of the other crate and lowers the function from there.
 
 ### Pass 5: Code Generation & Linking
 

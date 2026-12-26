@@ -46,7 +46,11 @@ impl HlslTestEnv {
 		Self { dir }
 	}
 
+	/// The HLSL at `-O0`, once DXC has taken that of `-O2`.
 	fn compile(&self, src: &str) -> String {
+		if has_dxc() {
+			self.compile_dxil_at("-O2", src);
+		}
 		let main_path = self.dir.join("main.qw");
 		fs::write(&main_path, src).expect("failed to write source file");
 		let outdir = self.dir.join("out");
@@ -81,6 +85,11 @@ impl HlslTestEnv {
 
 	/// The DXIL of each entry point.
 	fn compile_dxil(&self, src: &str) -> Vec<(String, Vec<u8>)> {
+		self.compile_dxil_at("-O2", src);
+		self.compile_dxil_at("-O0", src)
+	}
+
+	fn compile_dxil_at(&self, level: &str, src: &str) -> Vec<(String, Vec<u8>)> {
 		let main_path = self.dir.join("main.qw");
 		fs::write(&main_path, src).expect("failed to write source file");
 		let outdir = self.dir.join("out_dxil");
@@ -88,7 +97,13 @@ impl HlslTestEnv {
 
 		let out = Command::new(env!("CARGO_BIN_EXE_qw"))
 			.env("QW_CORE", CORE_DIR)
-			.args(["compile", "--target", "dxil-unknown-directx", "--path"])
+			.args([
+				"compile",
+				level,
+				"--target",
+				"dxil-unknown-directx",
+				"--path",
+			])
 			.arg(&main_path)
 			.arg("--outdir")
 			.arg(&outdir)
@@ -97,7 +112,7 @@ impl HlslTestEnv {
 
 		if !out.status.success() {
 			panic!(
-				"DXIL compilation failed.\nstdout:\n{}\nstderr:\n{}",
+				"DXIL compilation failed at {level}.\nstdout:\n{}\nstderr:\n{}",
 				String::from_utf8_lossy(&out.stdout),
 				String::from_utf8_lossy(&out.stderr)
 			);

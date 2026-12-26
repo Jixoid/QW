@@ -20,6 +20,20 @@ use crate::{TypeConv, lower, ops};
 
 type MethodTables = FxHashMap<(mir::TypeId, mir::TypeId), (ItemId, hir::ItemRng)>;
 
+/// What is made of the functions and variables of other crates that this one uses.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Others {
+	/// Only their names, for the linker.
+	Named,
+	/// Also what small ones do, so that they can take the place of a call.
+	Small,
+	/// All of them, for targets without a linker.
+	Whole,
+}
+
+/// A function of another crate with more statements is only called.
+const SMALL: usize = 40;
+
 /// What is made of a crate so far.
 pub struct Gen<'a> {
 	pub home: &'a hir::Krate,
@@ -30,13 +44,16 @@ pub struct Gen<'a> {
 	pub bodies: Vec<mir::Body>,
 	pub roots: Vec<SymId>,
 	pub drop_fns: FxHashMap<mir::TypeId, SymId>,
-	/// The output takes a copy of what it uses of other crates.
-	whole: bool,
+	others: Others,
 	known: FxHashMap<ItemId, SymId>,
 	/// Functions whose bodies are still to be lowered if nothing else did.
 	pending: Vec<(ItemId, SymId)>,
+	/// Used by a function that turned out not to be small, so not waiting in `pending`.
+	put_off: FxHashSet<SymId>,
+	/// Something was named that the linker does not find from here.
+	met_hidden: bool,
 	ends: FxHashMap<mir::TypeId, bool>,
-	/// The methods of traits that this crate implements.
+	/// The methods of impls of traits.
 	trait_methods: FxHashSet<ItemId>,
 	/// The methods on `self` of `![linear]` types that no trait asks for.
 	linear_methods: FxHashSet<ItemId>,
@@ -45,7 +62,7 @@ pub struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
-	pub fn new(home: &'a hir::Krate, deps: &'a hir::Deps, sin: &'a StrInterner, whole: bool) -> Self {
+	pub fn new(home: &'a hir::Krate, deps: &'a hir::Deps, sin: &'a StrInterner, others: Others) -> Self {
 		let mut it = Self {
 			home,
 			deps,
@@ -55,9 +72,11 @@ impl<'a> Gen<'a> {
 			bodies: vec![],
 			roots: vec![],
 			drop_fns: FxHashMap::default(),
-			whole,
+			others,
 			known: FxHashMap::default(),
 			pending: vec![],
+			put_off: FxHashSet::default(),
+			met_hidden: false,
 			ends: FxHashMap::default(),
 			trait_methods: FxHashSet::default(),
 			linear_methods: FxHashSet::default(),
@@ -80,7 +99,7 @@ impl<'a> Gen<'a> {
 					if of.attr.contains(hir::TypeAttr::Linear) {
 						it.linear_methods.extend(krate.extra_get(methods));
 					}
-				} else if krate.cid() == home.cid() {
+				} else {
 					it.trait_methods.extend(krate.extra_get(methods));
 				}
 			}
@@ -102,7 +121,7 @@ impl<'a> Gen<'a> {
 	pub fn finish(mut self) -> mir::Krate {
 		while let Some((item, sym)) = self.pending.pop() {
 			if let SymbolKind::Fun(mir::Fun { body: None, .. }) = self.symbols[sym.0 as usize].kind {
-				lower::lower_fn(&mut self, item, false);
+				self.lower_pending(item, sym);
 			}
 		}
 		mir::Krate {
@@ -111,6 +130,35 @@ impl<'a> Gen<'a> {
 			bodies: self.bodies,
 			roots: self.roots,
 			drop_fns: self.drop_fns,
+		}
+	}
+
+	fn lower_pending(&mut self, item: ItemId, sym: SymId) {
+		if self.symbols[sym.0 as usize].stat != SymbolStat::Copy {
+			lower::lower_fn(self, item, false);
+			return;
+		}
+		let (bodies, pending) = (self.bodies.len(), self.pending.len());
+		self.met_hidden = false;
+		lower::lower_fn(self, item, false);
+		let types = &self.conv.types;
+		let small = self.bodies[bodies..].iter().all(|body| {
+			let size: usize = body.blocks.iter().map(|blk| blk.stmts.len() + 1).sum();
+			size <= SMALL && !body.locals.iter().any(|it| types.needs_drop(it.ty))
+		});
+		if small && !self.met_hidden {
+			return;
+		}
+		for sym in self.bodies.drain(bodies..).filter_map(|body| body.sym) {
+			let symbol = &mut self.symbols[sym.0 as usize];
+			symbol.stat = SymbolStat::Import;
+			if let SymbolKind::Fun(fun) = &mut symbol.kind {
+				fun.body = None;
+			}
+		}
+		for (_, sym) in self.pending.drain(pending..) {
+			self.symbols[sym.0 as usize].stat = SymbolStat::Import;
+			self.put_off.insert(sym);
 		}
 	}
 
@@ -194,9 +242,9 @@ impl<'a> Gen<'a> {
 		matches!(krate.get(krate.get(id).path), hir::DefPath::Spec { .. })
 	}
 
-	/// Who can see the function or variable `id` of this crate.
+	/// Who can see the function or variable `id` in the output of its crate.
 	fn stat(&self, id: ItemId) -> SymbolStat {
-		let it = self.home.get(id);
+		let it = self.krate(id.cid()).get(id);
 		if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
 			return SymbolStat::Export;
 		}
@@ -213,11 +261,19 @@ impl<'a> Gen<'a> {
 
 	/// The symbol of a function or a module variable.
 	pub fn symbol(&mut self, id: ItemId) -> SymId {
+		let foreign = id.cid() != self.home.cid();
+		if foreign && self.others == Others::Small && self.stat(id) == SymbolStat::Private {
+			self.met_hidden = true;
+		}
 		if let Some(&sym) = self.known.get(&id) {
+			if self.put_off.remove(&sym) {
+				self.symbols[sym.0 as usize].stat = SymbolStat::Copy;
+				self.pending.push((id, sym));
+			}
 			return sym;
 		}
 		let it = *self.krate(id.cid()).get(id);
-		let own = id.cid() == self.home.cid() || self.whole;
+		let own = !foreign || self.others != Others::Named;
 		let sym = SymId(self.symbols.len() as u32);
 		self.known.insert(id, sym);
 
@@ -234,7 +290,10 @@ impl<'a> Gen<'a> {
 		});
 		let (kind, held) = match it.kind {
 			ItemKind::Function { kind, expr } => {
-				let held = own && expr.is_some();
+				let whole = !foreign || self.others == Others::Whole;
+				let special = [ItemAttr::C, ItemAttr::Entry, ItemAttr::SimdDispatch];
+				let copied = own && !special.into_iter().any(|attr| it.attr.contains(attr));
+				let held = expr.is_some() && (whole || copied);
 				if held {
 					self.pending.push((id, sym));
 				}
@@ -252,18 +311,26 @@ impl<'a> Gen<'a> {
 				let value = expr
 					.filter(|_| own)
 					.map(|expr| self.constant(self.krate(id.cid()), expr));
+				let known = |val: &Constant| {
+					let simple = matches!(val.val, Const::Bool(_) | Const::Int { .. } | Const::Float { .. });
+					simple && !ism
+				};
+				let copied = foreign && self.others == Others::Small;
+				let value = value.filter(|val| !copied || known(val));
+				let held = own && (!copied || value.is_some());
 				let kind = SymbolKind::Var {
 					ty: self.conv.ty(kind),
 					value,
 					ism,
 					workgroup: it.attr.contains(ItemAttr::Workgroup),
 				};
-				(kind, own)
+				(kind, held)
 			}
 			other => unreachable!("{other:?} has no symbol"),
 		};
 		let stat = match held {
-			true if id.cid() == self.home.cid() => self.stat(id),
+			true if !foreign => self.stat(id),
+			true if self.others == Others::Small => SymbolStat::Copy,
 			true => SymbolStat::Private,
 			false => SymbolStat::Import,
 		};

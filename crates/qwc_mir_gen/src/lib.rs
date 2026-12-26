@@ -23,19 +23,20 @@ use qwc_string_interner::StrInterner;
 use conv::TypeConv;
 use symbols::Gen;
 
+pub use symbols::Others;
+
 
 pub struct MirGen;
 
 impl MirGen {
 	/// Lowers what `hir_cre` holds: its functions, its variables, and its templates to be checked.
-	/// With `whole`, what it uses of other crates comes along.
 	pub fn lower(
 		hir_cre: &hir::Krate,
 		deps: &hir::Deps,
 		sin: &StrInterner,
-		whole: bool,
+		others: Others,
 	) -> mir::Krate {
-		let mut it = Gen::new(hir_cre, deps, sin, whole);
+		let mut it = Gen::new(hir_cre, deps, sin, others);
 		if let Some(root) = hir_cre.root() {
 			lower::lower_item(&mut it, root, true);
 			lower::lower_instances(&mut it);

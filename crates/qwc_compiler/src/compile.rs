@@ -25,7 +25,7 @@ use qwc_parse::Parse;
 use qwc_hir_gen::HGen;
 use qwc_intrinsic::CoreKrate;
 use qwc_lir_gen::LGen;
-use qwc_mir_gen::MirGen;
+use qwc_mir_gen::{MirGen, Others};
 use qwc_borrow::BorrowChecker;
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
 use qwc_string_interner::StrInterner;
@@ -210,12 +210,18 @@ pub fn build_mir_krate(
 	deps: &hir::Deps,
 	sin: &StrInterner,
 	far: &Files,
-	dialect: DialectOption,
+	info: &CompileInfo,
 	rep: &Report,
 ) -> Result<(mir::Krate, Duration), Error> {
 	let now = Instant::now();
-	let whole = dialect.contains(DialectOption::NO_LINKER);
-	let mut mir_cre = MirGen::lower(hir_cre, deps, sin, whole);
+	let others = if info.dialect.contains(DialectOption::NO_LINKER) {
+		Others::Whole
+	} else if info.opt_level == OptLevel::O0 {
+		Others::Named
+	} else {
+		Others::Small
+	};
+	let mut mir_cre = MirGen::lower(hir_cre, deps, sin, others);
 	let mut sum = Summary::default();
 	BorrowChecker::check(&mut mir_cre, sin, &mut sum);
 	let time = now.elapsed();
@@ -820,7 +826,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		eprintln!("{}", "PASS 3 (mgen)".red().bold())
 	}
 	let (mir_cre, time_pass3_mgen) =
-		build_mir_krate(hir_cre, &deps, &sin, &far, info.dialect, &rep)?;
+		build_mir_krate(hir_cre, &deps, &sin, &far, &info, &rep)?;
 	if info.dump.contains(&DumpStage::Mir) {
 		eprint!(
 			"{}",
@@ -930,7 +936,7 @@ pub fn compile(info: CompileInfo) -> Result<(), Error> {
 		let core_dir = outdir.join("core");
 		fs::create_dir_all(&core_dir)?;
 		let (core_mir, _) =
-			build_mir_krate(deps.get(core_cid), &deps, &sin, &far, info.dialect, &rep)?;
+			build_mir_krate(deps.get(core_cid), &deps, &sin, &far, &info, &rep)?;
 		let (mut core_lir, _) =
 			build_lir_krate(&core_mir, &sin, &far, &lir_layinfo, info.dialect, &rep)?;
 		optimize(&mut core_lir, &info);

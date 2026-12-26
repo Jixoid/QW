@@ -263,6 +263,8 @@ pub enum SymbolStat {
 	/// An exported instance of a generic. Other crates may have the same one.
 	Shared,
 	Import,
+	/// Held by another crate; this one knows what it is, so that a call can be replaced with it.
+	Copy,
 }
 
 

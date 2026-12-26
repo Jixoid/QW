@@ -19,7 +19,7 @@ use qwc_hir as hir;
 use qwc_borrow::BorrowChecker;
 use qwc_diagnostic::Summary;
 use qwc_hir_gen::HGen;
-use qwc_mir_gen::MirGen;
+use qwc_mir_gen::{MirGen, Others};
 use qwc_intrinsic::CoreKrate;
 use qwc_parse::{ModuleLoader, SourceFiles};
 use qwc_resolve::{ExportMap, Imod, ImplFor, ScopeCollector, ScopeMap};
@@ -486,7 +486,7 @@ impl Analysis {
 				summary += hir_sum;
 				if hir_ok && let Some(cid) = hir_cid {
 					let hir_cre = deps.get(cid);
-					let mut mir_cre = MirGen::lower(hir_cre, &deps, &sin, false);
+					let mut mir_cre = MirGen::lower(hir_cre, &deps, &sin, Others::Named);
 					BorrowChecker::check(&mut mir_cre, &sin, &mut summary);
 				}
 				let uses = scope_map.take_uses();

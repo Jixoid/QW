@@ -25,7 +25,10 @@ pub fn remove(cre: &mut Krate) {
 	let entries: Vec<_> = cre.entries().iter().map(|entry| entry.fun).collect();
 	let mut work = match entries.is_empty() {
 		true => (symbols(cre))
-			.filter(|&id| !matches!(cre.get(id).stat, SymbolStat::Private | SymbolStat::Import))
+			.filter(|&id| {
+				use SymbolStat::*;
+				!matches!(cre.get(id).stat, Private | Import | Copy)
+			})
 			.collect(),
 		false => entries,
 	};

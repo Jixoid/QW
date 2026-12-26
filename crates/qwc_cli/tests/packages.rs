@@ -270,6 +270,50 @@ pub fun fs(![loc = 0] uv: vec2) -> ![loc = 0] vec4 {
 }
 ";
 
+/// Small functions of another package take the place of their calls, except those that need what only
+/// that package can name.
+#[test]
+fn small_functions_of_other_packages() {
+	let lib = r#"
+var count: i32 = 0;
+pub let STEP: i32 = 3;
+
+fun hidden(x: i32) -> i32 { ret x * 2; }
+generic<T> { fun second(x: i32, y: T) -> T { ret y; } }
+
+pub struct Pair { pub a: i32; pub b: i32; }
+pub trait Total { fun total(&self) -> i32; }
+impl Pair: Total { fun total(&self) -> i32 { ret self.a + self.b; } }
+
+pub fun counted() -> i32 { count = count + 1; ret count; }
+pub fun twice(x: i32) -> i32 { ret hidden(x); }
+pub fun plain(x: i32) -> i32 { ret x + STEP; }
+pub fun put(x: i32) -> i32 { ret second(1, x); }
+pub fun sum(pair: &Pair) -> i32 { ret pair.total(); }
+"#;
+	let app = r#"
+![C] fun exit(code: i32);
+![entry] pub fun main() {
+	let pair = base::Pair { a: 4, b: 5 };
+	let first = base::counted();
+	exit(first + base::counted() + base::twice(5) + base::plain(1) + base::put(16) + base::sum(pair.&));
+}
+"#;
+	let pkg = Packages::new("small", &[("base", &[], lib), ("app", &["base"], app)]);
+	for level in ["-O0", "-O2"] {
+		let (ok, text) = pkg.qw("app", &["build", level, "--dump", "target"]);
+		assert!(ok, "{level}: {text}");
+		let build = pkg.dir.join("app/build");
+		let status = Command::new(build.join("debug/out")).status().unwrap();
+		assert_eq!(status.code(), Some(42), "{level}");
+		let code = fs::read_to_string(find(&build, "out.ll").unwrap()).unwrap();
+		let calls = |name: &str| (code.lines()).any(|it| it.contains("call ") && it.contains(name));
+		assert_eq!(calls("4base5plain"), level == "-O0", "{level}:\n{code}");
+		assert_eq!(calls("4base3sum"), level == "-O0", "{level}:\n{code}");
+		assert!(calls("4base7counted"), "{level}:\n{code}");
+	}
+}
+
 fn found(tool: &str) -> bool {
 	let found = Command::new(tool).arg("--version").output().is_ok();
 	assert!(found || std::env::var_os("CI").is_none(), "{tool} is required on CI");
