@@ -3897,6 +3897,27 @@ pub fun qw_c_add(a: i32, b: i32) -> i32 { a + b }
 }
 
 #[test]
+fn e2e_windows_shared_links_what_llvm_calls() {
+	let env = QwTestEnv::new("win_dll_memset");
+	let dll = env.compile_windows(
+		r#"
+pub fun zeros() -> [u8; 4096] { [0; 4096] }
+
+pub fun rest(a: f32, b: f32) -> f32 { a % b }
+"#,
+		"shared",
+		"mylib.dll",
+	);
+	let bytes = fs::read(&dll).unwrap();
+	for name in ["memmove", "fmodf"] {
+		assert!(bytes.windows(name.len()).any(|w| w == name.as_bytes()), "{name} is not imported");
+	}
+	let mut exports = pe_exports(&bytes).1;
+	exports.sort();
+	assert_eq!(exports, ["qw_4main4rest", "qw_4main5zeros"]);
+}
+
+#[test]
 fn e2e_windows_shared_rejects_so_name() {
 	let env = QwTestEnv::new("win_dll_name");
 	let main_path = env.write_src("main.qw", "pub fun f() {}\n");

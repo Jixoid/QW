@@ -534,16 +534,20 @@ pub fn build_link(
 		owned_args.push("-L/usr/lib".to_string());
 	}
 
-	let libc = if windows { "-lmsvcrt" } else { "-lc" };
+	let libc: &[&str] = if windows {
+		&["-lmsvcrt", "-lm"]
+	} else {
+		&["-lc"]
+	};
 
 	let src = if info.link == LinkMode::Exec && bld_kind == BuildKind::Exec {
 		let rt = match info.start_routine {
 			BuildStartRoutine::CQRT => {
-				owned_args.push(libc.to_string());
+				owned_args.extend(libc.iter().map(ToString::to_string));
 				"cqrt"
 			}
 			BuildStartRoutine::CRT => {
-				owned_args.push(libc.to_string());
+				owned_args.extend(libc.iter().map(ToString::to_string));
 				"crt"
 			}
 			BuildStartRoutine::QRT => "qrt",
@@ -563,6 +567,8 @@ pub fn build_link(
 
 		Some(format!("{}/obj/{}.o", rtl_dir()?, rt))
 	} else if info.link == LinkMode::Shared && windows {
+		// A DLL has no undefined symbols, and LLVM calls `memset` and `fmodf` by itself.
+		owned_args.extend(libc.iter().map(ToString::to_string));
 		owned_args.push("-lkernel32".to_string());
 		Some(format!("{}/obj/dllmain.o", rtl_dir()?))
 	} else {

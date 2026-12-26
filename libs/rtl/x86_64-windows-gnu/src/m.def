@@ -1,0 +1,73 @@
+; SPDX-License-Identifier: MPL-2.0
+;
+; This Source Code Form is subject to the terms of the Mozilla Public
+; License, v. 2.0. If a copy of the MPL was not distributed with this
+; file, You can obtain one at https://mozilla.org/MPL/2.0/.
+;
+; Copyright Kadir Aydın
+
+LIBRARY ucrtbase.dll
+EXPORTS
+  fmod
+  fmodf
+  floor
+  floorf
+  ceil
+  ceilf
+  trunc
+  truncf
+  round
+  roundf
+  rint
+  rintf
+  nearbyint
+  nearbyintf
+  sqrt
+  sqrtf
+  cbrt
+  cbrtf
+  fma
+  fmaf
+  sin
+  sinf
+  cos
+  cosf
+  tan
+  tanf
+  asin
+  asinf
+  acos
+  acosf
+  atan
+  atanf
+  atan2
+  atan2f
+  sinh
+  sinhf
+  cosh
+  coshf
+  tanh
+  tanhf
+  exp
+  expf
+  exp2
+  exp2f
+  expm1
+  expm1f
+  log
+  logf
+  log2
+  log2f
+  log10
+  log10f
+  log1p
+  log1pf
+  pow
+  powf
+  fmax
+  fmaxf
+  fmin
+  fminf
+  copysign
+  copysignf
+  hypot

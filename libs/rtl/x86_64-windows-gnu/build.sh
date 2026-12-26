@@ -21,7 +21,7 @@ for s in qrt cqrt crt dllmain; do
 	llvm-mc -triple "$TRIPLE" -filetype=obj "src/$s.s" -o "obj/$s.o"
 done
 
-for d in kernel32 msvcrt; do
+for d in kernel32 msvcrt m; do
 	llvm-dlltool -m i386:x86-64 -d "src/$d.def" -l "obj/lib$d.a"
 done
 
