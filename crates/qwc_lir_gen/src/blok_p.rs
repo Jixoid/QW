@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_lir as mir;
+use qwc_lir as lir;
 
 use crate::{
 	builder::{FunBuilder, RawTerminator},
@@ -30,8 +30,8 @@ impl BlokLow {
 		item_id: hir::ItemId,
 		id: hir::ExprId,
 		is_ret_unit: bool,
-		param_tys: &[mir::TypeId],
-	) -> Status<(mir::BlokId, mir::BlokRng)> {
+		param_tys: &[lir::TypeId],
+	) -> Status<(lir::BlokId, lir::BlokRng)> {
 		// Lower CPU/LLVM function bodies directly from high-level `qwc_mir` (with Drop elaboration).
 		if !ctx.dialect.intersects(
 			qwc_target::DialectOption::DENY_STACK
@@ -49,11 +49,11 @@ impl BlokLow {
 			if fbld.dialect.contains(qwc_target::DialectOption::DENY_STACK)
 				|| fbld.binds_as_value(ctx, param_ty)
 			{
-				fbld.set_local_value(idx as u32, mir::Value::Param(idx as u32));
+				fbld.set_local_value(idx as u32, lir::Value::Param(idx as u32));
 			} else {
 				let slot = fbld.build_alloca(param_ty);
 				fbld.set_local_slot(idx as u32, slot);
-				fbld.build_store(slot, param_ty, mir::Value::Param(idx as u32));
+				fbld.build_store(slot, param_ty, lir::Value::Param(idx as u32));
 			}
 		}
 

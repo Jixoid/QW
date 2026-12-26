@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_lir::{self as mir, Value};
+use qwc_lir::{self as lir, Value};
 
 use crate::{Ctx, ExprLow, FunBuilder, TypeLow, ExprEmit};
 
@@ -31,35 +31,35 @@ pub fn low_int_arithmetic(
 	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 	let kind_ty = match ctx.cre.get(kind).kind {
-		mir::TypeKind::Vector(elem, _) => ctx.cre.get(elem),
+		lir::TypeKind::Vector(elem, _) => ctx.cre.get(elem),
 		_ => ctx.cre.get(kind),
 	};
 
 
 	let op = match op {
-		hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
-		hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
-		hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
-		hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
-		hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
+		hir::IntArithmeticOp::Add => lir::IntArithmeticOp::Add,
+		hir::IntArithmeticOp::Sub => lir::IntArithmeticOp::Sub,
+		hir::IntArithmeticOp::Mul => lir::IntArithmeticOp::Mul,
+		hir::IntArithmeticOp::Div => lir::IntArithmeticOp::Div,
+		hir::IntArithmeticOp::Rem => lir::IntArithmeticOp::Rem,
 	};
 
 	let flg = match flg {
-		hir::IntArithmeticFlg::Overflow => mir::IntArithmeticFlg::Overflow,
-		hir::IntArithmeticFlg::Checked => mir::IntArithmeticFlg::Checked,
-		hir::IntArithmeticFlg::Saturating => mir::IntArithmeticFlg::Saturating,
+		hir::IntArithmeticFlg::Overflow => lir::IntArithmeticFlg::Overflow,
+		hir::IntArithmeticFlg::Checked => lir::IntArithmeticFlg::Checked,
+		hir::IntArithmeticFlg::Saturating => lir::IntArithmeticFlg::Saturating,
 	};
 
 	let flg2 = match kind_ty.kind {
-		mir::TypeKind::Int(_, true) => mir::IntArithmeticFlg2::Signed,
-		mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
+		lir::TypeKind::Int(_, true) => lir::IntArithmeticFlg2::Signed,
+		lir::TypeKind::Int(_, false) => lir::IntArithmeticFlg2::Unsigned,
 
 		_ => unreachable!(),
 	};
 
 
 	// Post
-	let this = mir::Expr::IntArithmetic {
+	let this = lir::Expr::IntArithmetic {
 		op,
 		flg,
 		flg2,
@@ -86,22 +86,22 @@ pub fn low_int_arithmetic_op(
 	let target = ExprLow::low_lval(ctx, sum, bbld, lhs)?;
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-	let kind_ty: &mir::Type = ctx.cre.get(kind);
+	let kind_ty: &lir::Type = ctx.cre.get(kind);
 
 	let op = match op {
-		hir::IntArithmeticOp::Add => mir::IntArithmeticOp::Add,
-		hir::IntArithmeticOp::Sub => mir::IntArithmeticOp::Sub,
-		hir::IntArithmeticOp::Mul => mir::IntArithmeticOp::Mul,
-		hir::IntArithmeticOp::Div => mir::IntArithmeticOp::Div,
-		hir::IntArithmeticOp::Rem => mir::IntArithmeticOp::Rem,
+		hir::IntArithmeticOp::Add => lir::IntArithmeticOp::Add,
+		hir::IntArithmeticOp::Sub => lir::IntArithmeticOp::Sub,
+		hir::IntArithmeticOp::Mul => lir::IntArithmeticOp::Mul,
+		hir::IntArithmeticOp::Div => lir::IntArithmeticOp::Div,
+		hir::IntArithmeticOp::Rem => lir::IntArithmeticOp::Rem,
 	};
 
 	assert_eq!(flg, hir::IntArithmeticFlg::Overflow);
-	let flg = mir::IntArithmeticFlg::Overflow;
+	let flg = lir::IntArithmeticFlg::Overflow;
 
 	let flg2 = match kind_ty.kind {
-		mir::TypeKind::Int(_, true) => mir::IntArithmeticFlg2::Signed,
-		mir::TypeKind::Int(_, false) => mir::IntArithmeticFlg2::Unsigned,
+		lir::TypeKind::Int(_, true) => lir::IntArithmeticFlg2::Signed,
+		lir::TypeKind::Int(_, false) => lir::IntArithmeticFlg2::Unsigned,
 
 		_ => unreachable!(),
 	};
@@ -110,7 +110,7 @@ pub fn low_int_arithmetic_op(
 	// Post
 	let lhs = bbld.build_load_as(target, kind, volatile);
 
-	let value = mir::Expr::IntArithmetic {
+	let value = lir::Expr::IntArithmetic {
 		op,
 		flg,
 		flg2,
@@ -139,27 +139,27 @@ pub fn low_int_condition(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-	let kind_ty: &mir::Type = ctx.cre.get(kind);
+	let kind_ty: &lir::Type = ctx.cre.get(kind);
 
 	let op = match op {
-		hir::IntConditionOp::GtEq => mir::IntConditionOp::GtEq,
-		hir::IntConditionOp::LtEq => mir::IntConditionOp::LtEq,
-		hir::IntConditionOp::Gt => mir::IntConditionOp::Gt,
-		hir::IntConditionOp::Lt => mir::IntConditionOp::Lt,
-		hir::IntConditionOp::Eq => mir::IntConditionOp::Eq,
-		hir::IntConditionOp::Ne => mir::IntConditionOp::Ne,
+		hir::IntConditionOp::GtEq => lir::IntConditionOp::GtEq,
+		hir::IntConditionOp::LtEq => lir::IntConditionOp::LtEq,
+		hir::IntConditionOp::Gt => lir::IntConditionOp::Gt,
+		hir::IntConditionOp::Lt => lir::IntConditionOp::Lt,
+		hir::IntConditionOp::Eq => lir::IntConditionOp::Eq,
+		hir::IntConditionOp::Ne => lir::IntConditionOp::Ne,
 	};
 
 	let flg2 = match kind_ty.kind {
-		mir::TypeKind::Int(_, true) => mir::IntConditionFlg2::Signed,
-		mir::TypeKind::Int(_, false) | mir::TypeKind::Ptr { .. } => mir::IntConditionFlg2::Unsigned,
+		lir::TypeKind::Int(_, true) => lir::IntConditionFlg2::Signed,
+		lir::TypeKind::Int(_, false) | lir::TypeKind::Ptr { .. } => lir::IntConditionFlg2::Unsigned,
 
 		_ => unreachable!(),
 	};
 
 
 	// Post
-	let this = mir::Expr::IntCondition {
+	let this = lir::Expr::IntCondition {
 		op,
 		flg2,
 		kind,
@@ -185,14 +185,14 @@ pub fn low_int_neg(
 	if let Value::Const(c) = val {
 		let folded = c
 			.as_int()
-			.map(|(bits, v)| mir::Const::int(bits, v.wrapping_neg()));
+			.map(|(bits, v)| lir::Const::int(bits, v.wrapping_neg()));
 		if let Some(fc) = folded {
 			return Success(fc.into());
 		}
 	}
 
-	let this = mir::Expr::IntUnary {
-		op: mir::IntUnaryOp::Neg,
+	let this = lir::Expr::IntUnary {
+		op: lir::IntUnaryOp::Neg,
 		kind,
 		val,
 	}
@@ -211,8 +211,8 @@ pub fn low_int_not(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
-	let this = mir::Expr::IntUnary {
-		op: mir::IntUnaryOp::Not,
+	let this = lir::Expr::IntUnary {
+		op: lir::IntUnaryOp::Not,
 		kind,
 		val,
 	}
@@ -231,8 +231,8 @@ pub fn low_int_swap_bytes(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
-	let this = mir::Expr::IntUnary {
-		op: mir::IntUnaryOp::SwapBytes,
+	let this = lir::Expr::IntUnary {
+		op: lir::IntUnaryOp::SwapBytes,
 		kind,
 		val,
 	}
@@ -255,14 +255,14 @@ pub fn low_int_logic(
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::IntLogicOp::And => mir::IntLogicOp::And,
-		hir::IntLogicOp::Or => mir::IntLogicOp::Or,
-		hir::IntLogicOp::Xor => mir::IntLogicOp::Xor,
-		hir::IntLogicOp::Shl => mir::IntLogicOp::Shl,
-		hir::IntLogicOp::Shr => mir::IntLogicOp::Shr,
+		hir::IntLogicOp::And => lir::IntLogicOp::And,
+		hir::IntLogicOp::Or => lir::IntLogicOp::Or,
+		hir::IntLogicOp::Xor => lir::IntLogicOp::Xor,
+		hir::IntLogicOp::Shl => lir::IntLogicOp::Shl,
+		hir::IntLogicOp::Shr => lir::IntLogicOp::Shr,
 	};
 
-	let this = mir::Expr::IntLogic { op, kind, lhs, rhs }
+	let this = lir::Expr::IntLogic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap();
 
@@ -284,14 +284,14 @@ pub fn low_assign_int_logic(
 	let rhs_val = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::IntLogicOp::And => mir::IntLogicOp::And,
-		hir::IntLogicOp::Or => mir::IntLogicOp::Or,
-		hir::IntLogicOp::Xor => mir::IntLogicOp::Xor,
-		hir::IntLogicOp::Shl => mir::IntLogicOp::Shl,
-		hir::IntLogicOp::Shr => mir::IntLogicOp::Shr,
+		hir::IntLogicOp::And => lir::IntLogicOp::And,
+		hir::IntLogicOp::Or => lir::IntLogicOp::Or,
+		hir::IntLogicOp::Xor => lir::IntLogicOp::Xor,
+		hir::IntLogicOp::Shl => lir::IntLogicOp::Shl,
+		hir::IntLogicOp::Shr => lir::IntLogicOp::Shr,
 	};
 
-	let res = mir::Expr::IntLogic {
+	let res = lir::Expr::IntLogic {
 		op,
 		kind,
 		lhs: lhs_val,
@@ -315,13 +315,13 @@ pub fn low_int_abs(
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
 	let zero = match ctx.cre.get(kind).kind {
-		mir::TypeKind::Int(bits, _) => Value::Const(mir::Const::int(bits.get() as u16, 0)),
-		_ => Value::Const(mir::Const::int(32, 0)),
+		lir::TypeKind::Int(bits, _) => Value::Const(lir::Const::int(bits.get() as u16, 0)),
+		_ => Value::Const(lir::Const::int(32, 0)),
 	};
 
-	let is_neg = mir::Expr::IntCondition {
-		op: mir::IntConditionOp::Lt,
-		flg2: mir::IntConditionFlg2::Signed,
+	let is_neg = lir::Expr::IntCondition {
+		op: lir::IntConditionOp::Lt,
+		flg2: lir::IntConditionFlg2::Signed,
 		kind,
 		lhs: val,
 		rhs: zero,
@@ -330,8 +330,8 @@ pub fn low_int_abs(
 	.unwrap()
 	.into();
 
-	let neg = mir::Expr::IntUnary {
-		op: mir::IntUnaryOp::Neg,
+	let neg = lir::Expr::IntUnary {
+		op: lir::IntUnaryOp::Neg,
 		kind,
 		val,
 	}
@@ -339,7 +339,7 @@ pub fn low_int_abs(
 	.unwrap()
 	.into();
 
-	let res = mir::Expr::Select {
+	let res = lir::Expr::Select {
 		cond: is_neg,
 		then_val: neg,
 		else_val: val,
@@ -365,15 +365,15 @@ pub fn low_int_minmax(
 	let rhs_val = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let flg2 = match ctx.cre.get(kind).kind {
-		mir::TypeKind::Int(_, true) => mir::IntConditionFlg2::Signed,
-		_ => mir::IntConditionFlg2::Unsigned,
+		lir::TypeKind::Int(_, true) => lir::IntConditionFlg2::Signed,
+		_ => lir::IntConditionFlg2::Unsigned,
 	};
 
-	let cond = mir::Expr::IntCondition {
+	let cond = lir::Expr::IntCondition {
 		op: if is_min {
-			mir::IntConditionOp::Lt
+			lir::IntConditionOp::Lt
 		} else {
-			mir::IntConditionOp::Gt
+			lir::IntConditionOp::Gt
 		},
 		flg2,
 		kind,
@@ -384,7 +384,7 @@ pub fn low_int_minmax(
 	.unwrap()
 	.into();
 
-	let res = mir::Expr::Select {
+	let res = lir::Expr::Select {
 		cond,
 		then_val: lhs_val,
 		else_val: rhs_val,

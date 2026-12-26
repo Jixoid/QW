@@ -14,7 +14,7 @@ use qwc_diagnostic::{
 };
 use qwc_hir as hir;
 use qwc_lir::{self as lir, PushOkApi, Value};
-use qwc_mir as hmir;
+use qwc_mir::{self as mir};
 
 use crate::{
 	AtomicLow, Ctx, ExprLow, SymbLow,
@@ -29,7 +29,7 @@ use crate::{
 pub fn low_mir_body(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	body: &hmir::Body,
+	body: &mir::Body,
 	is_ret_unit: bool,
 	param_tys: &[lir::TypeId],
 ) -> Status<(lir::BlokId, lir::BlokRng)> {
@@ -85,10 +85,10 @@ pub fn low_mir_body(
 
 		if let Some(m) = bb.merge {
 			let raw = match m {
-				hmir::MergeInfo::Selection { merge_bb } => RawMerge::Selection {
+				mir::MergeInfo::Selection { merge_bb } => RawMerge::Selection {
 					merge_bb: bb_handles[merge_bb.0 as usize],
 				},
-				hmir::MergeInfo::Loop {
+				mir::MergeInfo::Loop {
 					merge_bb,
 					continue_bb,
 				} => RawMerge::Loop {
@@ -104,17 +104,17 @@ pub fn low_mir_body(
 				break;
 			}
 			match &stmt.kind {
-				hmir::StatementKind::StorageLive(_) | hmir::StatementKind::Nop => {}
+				mir::StatementKind::StorageLive(_) | mir::StatementKind::Nop => {}
 
-				hmir::StatementKind::CheckIndex { place, index } => {
+				mir::StatementKind::CheckIndex { place, index } => {
 					check_index(ctx, sum, &mut fbld, &local_hir_tys, place, index)?;
 				}
 
-				hmir::StatementKind::StorageDead(local) => {
-					flags.set_in(&mut fbld, &hmir::Place::from_local(*local), false);
+				mir::StatementKind::StorageDead(local) => {
+					flags.set_in(&mut fbld, &mir::Place::from_local(*local), false);
 				}
 
-				hmir::StatementKind::Drop { place, conditional } => {
+				mir::StatementKind::Drop { place, conditional } => {
 					let mut conts = vec![];
 					if *conditional && let Some(flag) = flags.of(place) {
 						let cond = fbld.build_load(flag, flags.bool_ty);
@@ -122,7 +122,7 @@ pub fn low_mir_body(
 					}
 					// The payload of a case is there only if the value is that case.
 					for (at, proj) in place.proj.iter().enumerate() {
-						if let hmir::Projection::VariantPayload(case) = proj {
+						if let mir::Projection::VariantPayload(case) = proj {
 							let mut outer = place.clone();
 							outer.proj.truncate(at);
 							let (ptr, ty) = lower_place_ptr(ctx, sum, &mut fbld, &local_hir_tys, &outer)?;
@@ -139,7 +139,7 @@ pub fn low_mir_body(
 					flags.set_in(&mut fbld, place, false);
 				}
 
-				hmir::StatementKind::Assign { place, rvalue } => {
+				mir::StatementKind::Assign { place, rvalue } => {
 					let val = eval_rvalue(ctx, sum, &mut fbld, &local_hir_tys, rvalue)?;
 					flags.clear_rvalue(&mut fbld, rvalue);
 
@@ -164,10 +164,10 @@ pub fn low_mir_body(
 		}
 
 		match &bb.term.kind {
-			hmir::TerminatorKind::Goto(target) => {
+			mir::TerminatorKind::Goto(target) => {
 				fbld.terminate(RawTerminator::Jump(bb_handles[target.0 as usize]));
 			}
-			hmir::TerminatorKind::Switch {
+			mir::TerminatorKind::Switch {
 				discr,
 				then_bb,
 				else_bb,
@@ -181,7 +181,7 @@ pub fn low_mir_body(
 					else_bb: bb_handles[else_bb.0 as usize],
 				});
 			}
-			hmir::TerminatorKind::Call {
+			mir::TerminatorKind::Call {
 				callee,
 				args,
 				dest,
@@ -248,7 +248,7 @@ pub fn low_mir_body(
 					fbld.terminate(RawTerminator::Unreachable);
 				}
 			}
-			hmir::TerminatorKind::Return(val) => {
+			mir::TerminatorKind::Return(val) => {
 				let ret_val = if is_ret_unit {
 					None
 				} else if let Some(op) = val {
@@ -258,14 +258,14 @@ pub fn low_mir_body(
 				};
 				fbld.terminate(RawTerminator::Return(ret_val));
 			}
-			hmir::TerminatorKind::Trap => {
+			mir::TerminatorKind::Trap => {
 				fbld.terminate(RawTerminator::Trap);
 			}
-			hmir::TerminatorKind::GpuDiscard => {
+			mir::TerminatorKind::GpuDiscard => {
 				lir::Expr::Demote.emit(&mut fbld);
 				fbld.terminate(RawTerminator::Unreachable);
 			}
-			hmir::TerminatorKind::Unreachable => {
+			mir::TerminatorKind::Unreachable => {
 				fbld.terminate(RawTerminator::Unreachable);
 			}
 		}
@@ -283,17 +283,17 @@ fn is_zst_hir(ctx: &Ctx, ty: hir::TypeId) -> bool {
 /// for each place that is dropped on some paths only.
 struct DropFlags {
 	bool_ty: lir::TypeId,
-	flags: Vec<(hmir::Place, Value)>,
+	flags: Vec<(mir::Place, Value)>,
 }
 
 impl DropFlags {
-	fn new(fbld: &mut FunBuilder, body: &hmir::Body, bool_ty: lir::TypeId) -> Self {
+	fn new(fbld: &mut FunBuilder, body: &mir::Body, bool_ty: lir::TypeId) -> Self {
 		let mut this = Self {
 			bool_ty,
 			flags: vec![],
 		};
 		for stmt in body.blocks.iter().flat_map(|bb| &bb.stmts) {
-			if let hmir::StatementKind::Drop {
+			if let mir::StatementKind::Drop {
 				place,
 				conditional: true,
 			} = &stmt.kind
@@ -307,7 +307,7 @@ impl DropFlags {
 		this
 	}
 
-	fn of(&self, place: &hmir::Place) -> Option<Value> {
+	fn of(&self, place: &mir::Place) -> Option<Value> {
 		let mut flags = self.flags.iter();
 		flags.find(|(p, _)| p == place).map(|&(_, flag)| flag)
 	}
@@ -317,7 +317,7 @@ impl DropFlags {
 	}
 
 	/// `place` got a value, or lost it.
-	fn set_in(&self, fbld: &mut FunBuilder, place: &hmir::Place, val: bool) {
+	fn set_in(&self, fbld: &mut FunBuilder, place: &mir::Place, val: bool) {
 		for (part, flag) in &self.flags {
 			if part.local == place.local && part.proj.starts_with(&place.proj) {
 				self.set(fbld, *flag, val);
@@ -326,27 +326,27 @@ impl DropFlags {
 	}
 
 	/// `op` was moved, if it is a move.
-	fn clear(&self, fbld: &mut FunBuilder, op: &hmir::Operand) {
-		if let hmir::Operand::Move(place) = op {
+	fn clear(&self, fbld: &mut FunBuilder, op: &mir::Operand) {
+		if let mir::Operand::Move(place) = op {
 			self.set_in(fbld, place, false);
 		}
 	}
 
-	fn clear_rvalue(&self, fbld: &mut FunBuilder, rvalue: &hmir::Rvalue) {
+	fn clear_rvalue(&self, fbld: &mut FunBuilder, rvalue: &mir::Rvalue) {
 		match rvalue {
-			hmir::Rvalue::Use(op) | hmir::Rvalue::Unary { op, .. } | hmir::Rvalue::Cast { op, .. } => {
+			mir::Rvalue::Use(op) | mir::Rvalue::Unary { op, .. } | mir::Rvalue::Cast { op, .. } => {
 				self.clear(fbld, op);
 			}
-			hmir::Rvalue::Binary { lhs, rhs, .. } => {
+			mir::Rvalue::Binary { lhs, rhs, .. } => {
 				self.clear(fbld, lhs);
 				self.clear(fbld, rhs);
 			}
-			hmir::Rvalue::Aggregate { operands, .. } | hmir::Rvalue::Op { ops: operands, .. } => {
+			mir::Rvalue::Aggregate { operands, .. } | mir::Rvalue::Op { ops: operands, .. } => {
 				for op in operands {
 					self.clear(fbld, op);
 				}
 			}
-			hmir::Rvalue::Ref { .. } | hmir::Rvalue::Reborrow { .. } => {}
+			mir::Rvalue::Ref { .. } | mir::Rvalue::Reborrow { .. } => {}
 		}
 	}
 }
@@ -377,8 +377,8 @@ fn check_index(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	place: &hmir::Place,
-	index: &hmir::Operand,
+	place: &mir::Place,
+	index: &mir::Operand,
 ) -> Status<()> {
 	let idx_ty = ctx.tin.ty_arch_uint();
 	let ty = place_hir_ty(ctx, local_hir_tys, place);
@@ -563,7 +563,7 @@ fn emit_drop_place(
 			}
 		}
 		hir::TypeKind::ItemVariant { .. } => {
-			let payloads = crate::niche::variant_payloads(ctx, hir_ty);
+			let payloads = variant_payloads(ctx, hir_ty);
 			if payloads.iter().any(|&pty| type_needs_drop(ctx, pty)) {
 				let shape = crate::VariantShape::of(ctx, sum, hir_ty)?;
 				let done_bb = fbld.create_block();
@@ -650,34 +650,48 @@ fn type_needs_drop_inner(
 				_ => false,
 			})
 		}
-		hir::TypeKind::ItemVariant { .. } => crate::niche::variant_payloads(ctx, hir_ty)
+		hir::TypeKind::ItemVariant { .. } => variant_payloads(ctx, hir_ty)
 			.into_iter()
 			.any(|pty| type_needs_drop_inner(ctx, pty, visiting)),
 		_ => false,
 	}
 }
 
-fn operand_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], op: &hmir::Operand) -> hir::TypeId {
+fn variant_payloads(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
+	let krate = ctx.get_krate(ty.cid());
+	let hir::TypeKind::ItemVariant { cases, .. } = krate.get(ty).kind else {
+		unreachable!()
+	};
+	krate
+		.extra_get(cases)
+		.map(|id| match *krate.get(id) {
+			hir::Thing::Case(_, payload, _) => payload,
+			_ => unreachable!(),
+		})
+		.collect()
+}
+
+fn operand_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], op: &mir::Operand) -> hir::TypeId {
 	match op {
-		hmir::Operand::Copy(p) | hmir::Operand::Move(p) => place_hir_ty(ctx, local_hir_tys, p),
-		hmir::Operand::Const(Some(eid)) => ctx.src.get(*eid).ety,
-		hmir::Operand::Const(None) => local_hir_tys[0],
+		mir::Operand::Copy(p) | mir::Operand::Move(p) => place_hir_ty(ctx, local_hir_tys, p),
+		mir::Operand::Const(Some(eid)) => ctx.src.get(*eid).ety,
+		mir::Operand::Const(None) => local_hir_tys[0],
 	}
 }
 
-fn place_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], place: &hmir::Place) -> hir::TypeId {
+fn place_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], place: &mir::Place) -> hir::TypeId {
 	let mut cur_ty = local_hir_tys[place.local.0 as usize];
 	for proj in &place.proj {
 		let krate = ctx.get_krate(cur_ty.cid());
 		match (proj, krate.get(cur_ty).kind) {
 			(
-				hmir::Projection::Deref,
+				mir::Projection::Deref,
 				hir::TypeKind::Ref { kind, .. } | hir::TypeKind::Ptr { kind, .. },
 			) => {
 				cur_ty = kind;
 			}
 			(
-				hmir::Projection::Field(idx),
+				mir::Projection::Field(idx),
 				hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. },
 			) => {
 				let fid = krate.extra_get(fields).nth(*idx as usize).unwrap();
@@ -687,19 +701,19 @@ fn place_hir_ty(ctx: &Ctx, local_hir_tys: &[hir::TypeId], place: &hmir::Place) -
 				cur_ty = fty;
 			}
 			(
-				hmir::Projection::Field(idx),
+				mir::Projection::Field(idx),
 				hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. },
 			) => {
 				cur_ty = krate.extra_get(elems).nth(*idx as usize).unwrap();
 			}
 			(
-				hmir::Projection::Index(_) | hmir::Projection::ConstIndex(_),
+				mir::Projection::Index(_) | mir::Projection::ConstIndex(_),
 				hir::TypeKind::Array(elem, _) | hir::TypeKind::Slice(elem),
 			) => {
 				cur_ty = elem;
 			}
-			(hmir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
-				cur_ty = crate::niche::variant_payloads(ctx, cur_ty)[*case as usize];
+			(mir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
+				cur_ty = variant_payloads(ctx, cur_ty)[*case as usize];
 			}
 			_ => break,
 		}
@@ -713,7 +727,7 @@ fn lower_place_ptr(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	place: &hmir::Place,
+	place: &mir::Place,
 ) -> Status<(Value, hir::TypeId)> {
 	let mut cur_ty = local_hir_tys[place.local.0 as usize];
 	let mut cur_ptr = match fbld.get_local(place.local.0) {
@@ -737,7 +751,7 @@ fn lower_place_ptr(
 		let cur_kind = ctx.get(cur_ty).kind;
 		match (proj, cur_kind) {
 			(
-				hmir::Projection::Deref,
+				mir::Projection::Deref,
 				hir::TypeKind::Ref { kind: inner, .. } | hir::TypeKind::Ptr { kind: inner, .. },
 			) => {
 				let ref_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
@@ -765,7 +779,7 @@ fn lower_place_ptr(
 				cur_ty = inner;
 			}
 			(
-				hmir::Projection::Field(idx),
+				mir::Projection::Field(idx),
 				hir::TypeKind::Struct(fields) | hir::TypeKind::ItemStruct { fields, .. },
 			) => {
 				let struct_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
@@ -788,7 +802,7 @@ fn lower_place_ptr(
 				cur_ty = fty;
 			}
 			(
-				hmir::Projection::Field(idx),
+				mir::Projection::Field(idx),
 				hir::TypeKind::Tuple(elems) | hir::TypeKind::ItemTuple { fields: elems, .. },
 			) => {
 				let tup_lir_ty = TypeLow::low(ctx, sum, cur_ty)?;
@@ -807,15 +821,15 @@ fn lower_place_ptr(
 					.unwrap();
 			}
 			(
-				hmir::Projection::Index(_) | hmir::Projection::ConstIndex(_),
+				mir::Projection::Index(_) | mir::Projection::ConstIndex(_),
 				hir::TypeKind::Array(elem, _) | hir::TypeKind::Slice(elem),
 			) => {
 				let idx_val = match *proj {
-					hmir::Projection::Index(local) => {
-						let idx = hmir::Operand::Copy(hmir::Place::from_local(local));
+					mir::Projection::Index(local) => {
+						let idx = mir::Operand::Copy(mir::Place::from_local(local));
 						eval_operand(ctx, sum, fbld, local_hir_tys, &idx)?.unwrap()
 					}
-					hmir::Projection::ConstIndex(idx) => arch_uint_const(ctx, idx),
+					mir::Projection::ConstIndex(idx) => arch_uint_const(ctx, idx),
 					_ => unreachable!(),
 				};
 				let elem_lir_ty = TypeLow::low(ctx, sum, elem)?;
@@ -829,9 +843,9 @@ fn lower_place_ptr(
 				cur_ptr = eptr.into();
 				cur_ty = elem;
 			}
-			(hmir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
+			(mir::Projection::VariantPayload(case), hir::TypeKind::ItemVariant { .. }) => {
 				let shape = crate::VariantShape::of(ctx, sum, cur_ty)?;
-				let cty = crate::niche::variant_payloads(ctx, cur_ty)[*case as usize];
+				let cty = variant_payloads(ctx, cur_ty)[*case as usize];
 				cur_ptr = shape
 					.payload_place(ctx, fbld, cur_ptr, *case)
 					.unwrap_or(Value::Const(lir::Const::Unit));
@@ -850,7 +864,7 @@ fn store_place(
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
 	local_lir_tys: &[lir::TypeId],
-	place: &hmir::Place,
+	place: &mir::Place,
 	val: Value,
 ) -> Status<()> {
 	if place.is_local() {
@@ -882,7 +896,7 @@ fn eval_operands(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	ops: &[hmir::Operand],
+	ops: &[mir::Operand],
 ) -> Status<Vec<Value>> {
 	let mut vals = Vec::with_capacity(ops.len());
 	for op in ops {
@@ -897,12 +911,12 @@ fn eval_operand(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	op: &hmir::Operand,
+	op: &mir::Operand,
 ) -> Status<Option<Value>> {
 	match op {
-		hmir::Operand::Const(None) => Success(Some(Value::Const(lir::Const::Unit))),
-		hmir::Operand::Const(Some(eid)) => ExprLow::low(ctx, sum, fbld, *eid),
-		hmir::Operand::Copy(place) | hmir::Operand::Move(place) => {
+		mir::Operand::Const(None) => Success(Some(Value::Const(lir::Const::Unit))),
+		mir::Operand::Const(Some(eid)) => ExprLow::low(ctx, sum, fbld, *eid),
+		mir::Operand::Copy(place) | mir::Operand::Move(place) => {
 			if place.is_local() {
 				let lidx = place.local.0 as usize;
 				let hty = local_hir_tys[lidx];
@@ -934,14 +948,14 @@ fn eval_rvalue(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	rv: &hmir::Rvalue,
+	rv: &mir::Rvalue,
 ) -> Status<Option<Value>> {
 	match rv {
-		hmir::Rvalue::Use(op) => eval_operand(ctx, sum, fbld, local_hir_tys, op),
+		mir::Rvalue::Use(op) => eval_operand(ctx, sum, fbld, local_hir_tys, op),
 
-		hmir::Rvalue::Ref { place, .. } => {
+		mir::Rvalue::Ref { place, .. } => {
 			// `&s.^` of a slice is `s`, with its length.
-			if let [base @ .., hmir::Projection::Deref] = &place.proj[..]
+			if let [base @ .., mir::Projection::Deref] = &place.proj[..]
 				&& let ty = place_hir_ty(ctx, local_hir_tys, place)
 				&& matches!(
 					ctx.get(ty).kind,
@@ -949,23 +963,23 @@ fn eval_rvalue(
 				) {
 				let mut whole = place.clone();
 				whole.proj.truncate(base.len());
-				let op = hmir::Operand::Copy(whole);
+				let op = mir::Operand::Copy(whole);
 				return eval_operand(ctx, sum, fbld, local_hir_tys, &op);
 			}
 			let (ptr, _) = lower_place_ptr(ctx, sum, fbld, local_hir_tys, place)?;
 			Success(Some(ptr))
 		}
 
-		hmir::Rvalue::Reborrow { place, .. } => eval_operand(
+		mir::Rvalue::Reborrow { place, .. } => eval_operand(
 			ctx,
 			sum,
 			fbld,
 			local_hir_tys,
-			&hmir::Operand::Copy(place.clone()),
+			&mir::Operand::Copy(place.clone()),
 		),
 
-		hmir::Rvalue::Aggregate { ty, kind, operands } => match kind {
-			hmir::AggregateKind::Variant(case) => {
+		mir::Rvalue::Aggregate { ty, kind, operands } => match kind {
+			mir::AggregateKind::Variant(case) => {
 				let shape = crate::VariantShape::of(ctx, sum, *ty)?;
 				let val = if let Some(op) = operands.first() {
 					eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap_or(Value::Const(lir::Const::Unit))
@@ -976,11 +990,11 @@ fn eval_rvalue(
 				shape.store(ctx, fbld, slot, *case, val);
 				Success(Some(fbld.build_load(slot, shape.ty())))
 			}
-			hmir::AggregateKind::Array => {
+			mir::AggregateKind::Array => {
 				let vals = eval_operands(ctx, sum, fbld, local_hir_tys, operands)?;
 				Success(Some(ExprLow::build_seq(ctx, sum, fbld, *ty, vals)?))
 			}
-			hmir::AggregateKind::Struct | hmir::AggregateKind::Tuple => {
+			mir::AggregateKind::Struct | mir::AggregateKind::Tuple => {
 				let agg_ty = TypeLow::low(ctx, sum, *ty)?;
 				if is_zst_hir(ctx, *ty) {
 					return Success(Some(Value::Const(lir::Const::Unit)));
@@ -1019,15 +1033,15 @@ fn eval_rvalue(
 			}
 		},
 
-		hmir::Rvalue::Unary { expr, op } => eval_unary(ctx, sum, fbld, local_hir_tys, *expr, op),
+		mir::Rvalue::Unary { expr, op } => eval_unary(ctx, sum, fbld, local_hir_tys, *expr, op),
 
-		hmir::Rvalue::Binary { expr, lhs, rhs } => {
+		mir::Rvalue::Binary { expr, lhs, rhs } => {
 			eval_binary(ctx, sum, fbld, local_hir_tys, *expr, lhs, rhs)
 		}
 
-		hmir::Rvalue::Cast { expr, op } => eval_cast(ctx, sum, fbld, local_hir_tys, *expr, op),
+		mir::Rvalue::Cast { expr, op } => eval_cast(ctx, sum, fbld, local_hir_tys, *expr, op),
 
-		hmir::Rvalue::Op { expr, ops } => eval_op(ctx, sum, fbld, local_hir_tys, *expr, ops),
+		mir::Rvalue::Op { expr, ops } => eval_op(ctx, sum, fbld, local_hir_tys, *expr, ops),
 	}
 }
 
@@ -1037,7 +1051,7 @@ fn eval_unary(
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
 	expr_id: hir::ExprId,
-	op: &hmir::Operand,
+	op: &mir::Operand,
 ) -> Status<Option<Value>> {
 	let it = *ctx.src.get(expr_id);
 	let val = eval_operand(ctx, sum, fbld, local_hir_tys, op)?.unwrap();
@@ -1231,8 +1245,8 @@ fn eval_binary(
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
 	expr_id: hir::ExprId,
-	lhs_op: &hmir::Operand,
-	rhs_op: &hmir::Operand,
+	lhs_op: &mir::Operand,
+	rhs_op: &mir::Operand,
 ) -> Status<Option<Value>> {
 	let it = *ctx.src.get(expr_id);
 	let lhs = eval_operand(ctx, sum, fbld, local_hir_tys, lhs_op)?.unwrap();
@@ -1468,7 +1482,7 @@ fn eval_cast(
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
 	expr_id: hir::ExprId,
-	op: &hmir::Operand,
+	op: &mir::Operand,
 ) -> Status<Option<Value>> {
 	let it = *ctx.src.get(expr_id);
 	let val = eval_operand(ctx, sum, fbld, local_hir_tys, op)?;
@@ -1616,7 +1630,7 @@ fn eval_op(
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
 	expr_id: hir::ExprId,
-	ops: &[hmir::Operand],
+	ops: &[mir::Operand],
 ) -> Status<Option<Value>> {
 	let it = *ctx.src.get(expr_id);
 	match it.kind {
@@ -1705,7 +1719,7 @@ fn eval_args(
 	sum: &mut Summary,
 	fbld: &mut FunBuilder,
 	local_hir_tys: &[hir::TypeId],
-	ops: &[hmir::Operand],
+	ops: &[mir::Operand],
 ) -> Status<lir::ValueRng> {
 	let vals = eval_operands(ctx, sum, fbld, local_hir_tys, ops)?;
 	let ids: Vec<_> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();

@@ -15,7 +15,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir::{self as hir, ItemAttr};
-use qwc_lir::{self as mir, PushOkApi};
+use qwc_lir::{self as lir, PushOkApi};
 use qwc_mangling::{Mangler, ManglerBare, ManglerQW};
 use qwc_target::DialectOption;
 
@@ -24,18 +24,18 @@ use crate::{
 };
 
 
-fn tier_suffix(tier: mir::SimdTier) -> &'static str {
+fn tier_suffix(tier: lir::SimdTier) -> &'static str {
 	match tier {
-		mir::SimdTier::Sse2 => "sse2",
-		mir::SimdTier::Avx2 => "avx2",
-		mir::SimdTier::Avx512 => "avx512",
+		lir::SimdTier::Sse2 => "sse2",
+		lir::SimdTier::Avx2 => "avx2",
+		lir::SimdTier::Avx512 => "avx512",
 	}
 }
 
 pub struct SymbLow;
 
 impl SymbLow {
-	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> Status<Option<mir::SymbId>> {
+	pub fn low(ctx: &mut Ctx, sum: &mut Summary, id: hir::ItemId) -> Status<Option<lir::SymbId>> {
 		if let Some(tier) = ctx.simd_tier
 			&& id.cid() == ctx.src.cid()
 		{
@@ -77,14 +77,14 @@ impl SymbLow {
 				hir::ItemKind::Function { kind, .. } => {
 					let sym = ctx.get_symbol(id).unwrap().to_string();
 					let ety = TypeLow::low_sign(ctx, sum, kind)?;
-					let symb = mir::Symbol {
+					let symb = lir::Symbol {
 						name: ctx.cre.sym(&sym),
-						stat: mir::SymbolStat::Import,
+						stat: lir::SymbolStat::Import,
 						ety,
 						shader: None,
-						kind: mir::SymbolKind::Function {
-							entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
-							blocks: mir::BlokRng::empty(),
+						kind: lir::SymbolKind::Function {
+							entry: lir::BlokId::from_any(lir::AnyId::new(0, lir::id::NodeKind::Blok)),
+							blocks: lir::BlokRng::empty(),
 						},
 					}
 					.push(ctx.cre);
@@ -94,12 +94,12 @@ impl SymbLow {
 					let space = Self::space_of(it);
 					let sym = ctx.get_symbol(id).unwrap().to_string();
 					let ety = TypeLow::low(ctx, sum, kind)?;
-					let symb = mir::Symbol {
+					let symb = lir::Symbol {
 						name: ctx.cre.sym(&sym),
-						stat: mir::SymbolStat::Import,
+						stat: lir::SymbolStat::Import,
 						ety,
 						shader: None,
-						kind: mir::SymbolKind::Variable {
+						kind: lir::SymbolKind::Variable {
 							value: None,
 							ism,
 							space,
@@ -187,7 +187,7 @@ impl SymbLow {
 		kind: hir::TypeId,
 		expr: Option<hir::ExprId>,
 		ism: bool,
-	) -> Status<mir::SymbId> {
+	) -> Status<lir::SymbId> {
 		let sym = if it.attr.is_bare_mangling() {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
@@ -203,7 +203,7 @@ impl SymbLow {
 		let value = match expr {
 			Some(expr) => {
 				let value = ExprLow::low(ctx, sum, &mut FunBuilder::new(ctx), expr)?.unwrap();
-				assert_matches!(value, mir::Value::Const(..) | mir::Value::GlobalRef(..));
+				assert_matches!(value, lir::Value::Const(..) | lir::Value::GlobalRef(..));
 				Some(value)
 			}
 			None => None,
@@ -211,18 +211,18 @@ impl SymbLow {
 
 
 		let stat = match convert_vis(it) {
-			_ if ctx.src.cid() != ctx.home.cid() => mir::SymbolStat::Private,
-			mir::SymbolStat::Private => mir::SymbolStat::Private,
-			_ => mir::SymbolStat::Export,
+			_ if ctx.src.cid() != ctx.home.cid() => lir::SymbolStat::Private,
+			lir::SymbolStat::Private => lir::SymbolStat::Private,
+			_ => lir::SymbolStat::Export,
 		};
 
 		// Post
-		mir::Symbol {
+		lir::Symbol {
 			name: ctx.cre.sym(&sym),
 			stat,
 			ety,
 			shader: None,
-			kind: mir::SymbolKind::Variable {
+			kind: lir::SymbolKind::Variable {
 				value,
 				ism,
 				space: Self::space_of(it),
@@ -238,7 +238,7 @@ impl SymbLow {
 		it: &hir::Item,
 		kind: hir::TypeId,
 		expr: Option<hir::ExprId>,
-	) -> Status<mir::SymbId> {
+	) -> Status<lir::SymbId> {
 		let mut sym = if it.attr.is_bare_mangling() {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
@@ -259,11 +259,11 @@ impl SymbLow {
 		}
 
 		let shader = if it.attr.contains(ItemAttr::ShaderVertex) {
-			Some(mir::ShaderStage::Vertex)
+			Some(lir::ShaderStage::Vertex)
 		} else if it.attr.contains(ItemAttr::ShaderFragment) {
-			Some(mir::ShaderStage::Fragment)
+			Some(lir::ShaderStage::Fragment)
 		} else if it.attr.contains(ItemAttr::ShaderCompute) {
-			Some(mir::ShaderStage::Compute)
+			Some(lir::ShaderStage::Compute)
 		} else {
 			None
 		};
@@ -271,44 +271,44 @@ impl SymbLow {
 		let ety = TypeLow::low_sign(ctx, sum, kind)?;
 
 		let Some(expr) = expr else {
-			return mir::Symbol {
+			return lir::Symbol {
 				name: ctx.cre.sym(&sym),
-				stat: mir::SymbolStat::Import,
+				stat: lir::SymbolStat::Import,
 				ety,
 				shader: None,
-				kind: mir::SymbolKind::Function {
-					entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
-					blocks: mir::BlokRng::empty(),
+				kind: lir::SymbolKind::Function {
+					entry: lir::BlokId::from_any(lir::AnyId::new(0, lir::id::NodeKind::Blok)),
+					blocks: lir::BlokRng::empty(),
 				},
 			}
 			.push_ok(ctx.cre);
 		};
 
 		let is_ret_unit = {
-			let ty: &mir::Type = ctx.cre.get(ety);
+			let ty: &lir::Type = ctx.cre.get(ety);
 			match ty.kind {
-				mir::TypeKind::Fun { ret, .. } => {
-					let ret_ty: &mir::Type = ctx.cre.get(ret);
-					matches!(ret_ty.kind, mir::TypeKind::Unit)
+				lir::TypeKind::Fun { ret, .. } => {
+					let ret_ty: &lir::Type = ctx.cre.get(ret);
+					matches!(ret_ty.kind, lir::TypeKind::Unit)
 				}
 				_ => false,
 			}
 		};
 
-		let param_tys: Vec<mir::TypeId> =
-			if let mir::TypeKind::Fun { args, .. } = (ctx.cre.get(ety) as &mir::Type).kind {
+		let param_tys: Vec<lir::TypeId> =
+			if let lir::TypeKind::Fun { args, .. } = (ctx.cre.get(ety) as &lir::Type).kind {
 				ctx.cre.extra_get(args).collect()
 			} else {
 				unreachable!()
 			};
 
 		let stat = if active_tier.is_some() || ctx.src.cid() != ctx.home.cid() {
-			mir::SymbolStat::Private
+			lir::SymbolStat::Private
 		} else if it.attr.contains(ItemAttr::Entry) || it.attr.is_shader() {
-			mir::SymbolStat::Export
+			lir::SymbolStat::Export
 		} else {
 			match convert_vis(it) {
-				mir::SymbolStat::Private => mir::SymbolStat::Private,
+				lir::SymbolStat::Private => lir::SymbolStat::Private,
 				_ => Self::exported(ctx, it),
 			}
 		};
@@ -316,7 +316,7 @@ impl SymbLow {
 		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, shader);
 		if !it.attr.contains(ItemAttr::C) && shader.is_none() {
 			let aliases = compute_param_aliases(ctx, kind, &param_tys);
-			if aliases.iter().any(|a| *a != mir::ParamAlias::None) {
+			if aliases.iter().any(|a| *a != lir::ParamAlias::None) {
 				ctx.cre.set_param_alias(symb, aliases);
 			}
 		}
@@ -329,9 +329,9 @@ impl SymbLow {
 		{
 			let saved_bits = ctx.simd_bits;
 			let tiers = [
-				("sse2", 128u32, mir::SimdTier::Sse2),
-				("avx2", 256u32, mir::SimdTier::Avx2),
-				("avx512", 512u32, mir::SimdTier::Avx512),
+				("sse2", 128u32, lir::SimdTier::Sse2),
+				("avx2", 256u32, lir::SimdTier::Avx2),
+				("avx512", 512u32, lir::SimdTier::Avx512),
 			];
 			let mut clone_syms = Vec::with_capacity(3);
 			for (suffix, bits, tier) in tiers {
@@ -339,32 +339,32 @@ impl SymbLow {
 				ctx.simd_tier = Some(tier);
 				ctx.cmap.cache_type.clear();
 				let clone_ety = TypeLow::low_sign(ctx, sum, kind)?;
-				let clone_param_tys: Vec<mir::TypeId> =
-					if let mir::TypeKind::Fun { args, .. } = (ctx.cre.get(clone_ety) as &mir::Type).kind {
+				let clone_param_tys: Vec<lir::TypeId> =
+					if let lir::TypeKind::Fun { args, .. } = (ctx.cre.get(clone_ety) as &lir::Type).kind {
 						ctx.cre.extra_get(args).collect()
 					} else {
 						unreachable!()
 					};
 				let clone_name = format!("{sym}__{suffix}");
-				let clone_sym = mir::Symbol {
+				let clone_sym = lir::Symbol {
 					name: ctx.cre.sym(&clone_name),
-					stat: mir::SymbolStat::Private,
+					stat: lir::SymbolStat::Private,
 					ety: clone_ety,
 					shader: None,
-					kind: mir::SymbolKind::Function {
-						entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
-						blocks: mir::BlokRng::empty(),
+					kind: lir::SymbolKind::Function {
+						entry: lir::BlokId::from_any(lir::AnyId::new(0, lir::id::NodeKind::Blok)),
+						blocks: lir::BlokRng::empty(),
 					},
 				}
 				.push(ctx.cre);
 				if !it.attr.contains(ItemAttr::C) {
 					let aliases = compute_param_aliases(ctx, kind, &clone_param_tys);
-					if aliases.iter().any(|a| *a != mir::ParamAlias::None) {
+					if aliases.iter().any(|a| *a != lir::ParamAlias::None) {
 						ctx.cre.set_param_alias(clone_sym, aliases);
 					}
 				}
 				let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &clone_param_tys)?;
-				ctx.cre.get_mut(clone_sym).kind = mir::SymbolKind::Function { entry, blocks };
+				ctx.cre.get_mut(clone_sym).kind = lir::SymbolKind::Function { entry, blocks };
 				ctx.cre.set_simd_tier(clone_sym, tier);
 				clone_syms.push(clone_sym);
 			}
@@ -378,7 +378,7 @@ impl SymbLow {
 		}
 
 		let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &param_tys)?;
-		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+		ctx.cre.get_mut(symb).kind = lir::SymbolKind::Function { entry, blocks };
 		if let Some(tier) = active_tier {
 			ctx.cre.set_simd_tier(symb, tier);
 		}
@@ -400,40 +400,40 @@ impl SymbLow {
 
 	/// The function `qw_entry` that the runtime starts. It calls `main`, whose type is `ety`, and
 	/// gives the exit code: what `main` gives if that is a number, else 0.
-	fn start(ctx: &mut Ctx, sum: &mut Summary, main: mir::SymbId, ety: mir::TypeId) -> Status<()> {
-		let mir::TypeKind::Fun { args, ret } = ctx.cre.get(ety).kind else {
+	fn start(ctx: &mut Ctx, sum: &mut Summary, main: lir::SymbId, ety: lir::TypeId) -> Status<()> {
+		let lir::TypeKind::Fun { args, ret } = ctx.cre.get(ety).kind else {
 			unreachable!()
 		};
-		let gives_code = matches!(ctx.cre.get(ret).kind, mir::TypeKind::Int { .. });
+		let gives_code = matches!(ctx.cre.get(ret).kind, lir::TypeKind::Int { .. });
 
 		let mut fbld = FunBuilder::new(ctx);
-		let code = mir::Expr::Call {
-			callee: mir::Value::GlobalRef(main),
-			args: mir::ValueRng::empty(),
+		let code = lir::Expr::Call {
+			callee: lir::Value::GlobalRef(main),
+			args: lir::ValueRng::empty(),
 		}
 		.emit(&mut fbld);
 		let code = match code {
 			Some(code) if gives_code => code.into(),
-			_ => mir::Const::Int { bits: 32, val: 0 }.into(),
+			_ => lir::Const::Int { bits: 32, val: 0 }.into(),
 		};
 		RawTerminator::Return(Some(code)).terminate(&mut fbld);
 		let (entry, blocks) = fbld.finish(ctx.cre, false);
 
-		let kind = mir::TypeKind::Fun {
+		let kind = lir::TypeKind::Fun {
 			args,
 			ret: ctx.tin.ty_i32(),
 		};
-		let ety = mir::Type {
+		let ety = lir::Type {
 			kind,
 			layout: Layouter::layout(sum, &kind, ctx.tin.layinfo, ctx.cre)?,
 		}
 		.push(ctx.cre);
-		let _: mir::SymbId = mir::Symbol {
+		let _: lir::SymbId = lir::Symbol {
 			name: ctx.cre.sym("qw_entry"),
-			stat: mir::SymbolStat::Export,
+			stat: lir::SymbolStat::Export,
 			ety,
 			shader: None,
-			kind: mir::SymbolKind::Function { entry, blocks },
+			kind: lir::SymbolKind::Function { entry, blocks },
 		}
 		.push(ctx.cre);
 		Success(())
@@ -445,8 +445,8 @@ impl SymbLow {
 		sum: &mut Summary,
 		id: hir::ItemId,
 		kind: hir::TypeId,
-		fun: mir::SymbId,
-		stage: mir::ShaderStage,
+		fun: lir::SymbId,
+		stage: lir::ShaderStage,
 	) -> Status<()> {
 		let hir::TypeKind::Fun { args, ret, .. } = ctx.get(kind).kind else {
 			unreachable!()
@@ -466,8 +466,8 @@ impl SymbLow {
 			if let Some(attr) = ctx.src.io_of(hir::IoOwner::Param(id, idx)) {
 				let writable = matches!(ctx.get(ty).kind, hir::TypeKind::Ref { ism: true, .. });
 				let ty = TypeLow::low(ctx, sum, ty)?;
-				let mut value = Self::io_value(mir::IoSlot::Param(idx), ty, attr);
-				if let mir::IoKind::Resource { writable: w, .. } = &mut value.kind {
+				let mut value = Self::io_value(lir::IoSlot::Param(idx), ty, attr);
+				if let lir::IoKind::Resource { writable: w, .. } = &mut value.kind {
 					*w = writable;
 				}
 				inputs.push(value);
@@ -477,7 +477,7 @@ impl SymbLow {
 		let mut outputs = vec![];
 		if let Some(attr) = ctx.src.io_of(hir::IoOwner::Ret(id)) {
 			let ty = TypeLow::low(ctx, sum, ret)?;
-			outputs.push(Self::io_value(mir::IoSlot::Ret, ty, attr));
+			outputs.push(Self::io_value(lir::IoSlot::Ret, ty, attr));
 		} else if let hir::TypeKind::ItemStruct { fields, .. } = ctx.get(ret).kind {
 			let fields: Vec<hir::TypeId> = ctx
 				.get_krate(ret.cid())
@@ -494,13 +494,13 @@ impl SymbLow {
 					.io_of(hir::IoOwner::Field(ret, idx));
 				if let Some(attr) = attr {
 					let ty = TypeLow::low(ctx, sum, field)?;
-					outputs.push(Self::io_value(mir::IoSlot::RetField(idx), ty, attr));
+					outputs.push(Self::io_value(lir::IoSlot::RetField(idx), ty, attr));
 				}
 			}
 		}
 
 		let workgroup = ctx.src.workgroup_of(id).unwrap_or([1, 1, 1]);
-		ctx.cre.push_entry(mir::EntryPoint {
+		ctx.cre.push_entry(lir::EntryPoint {
 			fun,
 			stage,
 			inputs,
@@ -510,24 +510,24 @@ impl SymbLow {
 		Success(())
 	}
 
-	fn io_value(slot: mir::IoSlot, ty: mir::TypeId, attr: hir::IoAttr) -> mir::IoValue {
+	fn io_value(slot: lir::IoSlot, ty: lir::TypeId, attr: hir::IoAttr) -> lir::IoValue {
 		let kind = match attr.kind {
-			hir::IoKind::Location(loc) => mir::IoKind::Location(loc),
-			hir::IoKind::PushConstant => mir::IoKind::PushConstant,
-			hir::IoKind::Resource { group, binding } => mir::IoKind::Resource {
+			hir::IoKind::Location(loc) => lir::IoKind::Location(loc),
+			hir::IoKind::PushConstant => lir::IoKind::PushConstant,
+			hir::IoKind::Resource { group, binding } => lir::IoKind::Resource {
 				group,
 				binding,
 				writable: false,
 			},
-			hir::IoKind::Builtin(b) => mir::IoKind::Builtin(Self::builtin(b)),
+			hir::IoKind::Builtin(b) => lir::IoKind::Builtin(Self::builtin(b)),
 		};
 
 		let interp = match attr.interp {
-			hir::Interpolation::Smooth => mir::Interpolation::Smooth,
-			hir::Interpolation::Flat => mir::Interpolation::Flat,
-			hir::Interpolation::NoPerspective => mir::Interpolation::NoPerspective,
+			hir::Interpolation::Smooth => lir::Interpolation::Smooth,
+			hir::Interpolation::Flat => lir::Interpolation::Flat,
+			hir::Interpolation::NoPerspective => lir::Interpolation::NoPerspective,
 		};
-		mir::IoValue {
+		lir::IoValue {
 			slot,
 			ty,
 			kind,
@@ -536,9 +536,9 @@ impl SymbLow {
 		}
 	}
 
-	pub(crate) fn builtin(b: hir::Builtin) -> mir::Builtin {
+	pub(crate) fn builtin(b: hir::Builtin) -> lir::Builtin {
 		use hir::Builtin as H;
-		use mir::Builtin as M;
+		use lir::Builtin as M;
 		match b {
 			H::Position => M::Position,
 			H::PointSize => M::PointSize,
@@ -562,18 +562,18 @@ impl SymbLow {
 		ctx: &mut Ctx,
 		id: hir::ItemId,
 		sym: &str,
-		stat: mir::SymbolStat,
-		ety: mir::TypeId,
-		shader: Option<mir::ShaderStage>,
-	) -> mir::SymbId {
-		let symb = mir::Symbol {
+		stat: lir::SymbolStat,
+		ety: lir::TypeId,
+		shader: Option<lir::ShaderStage>,
+	) -> lir::SymbId {
+		let symb = lir::Symbol {
 			name: ctx.cre.sym(sym),
 			stat,
 			ety,
 			shader,
-			kind: mir::SymbolKind::Function {
-				entry: mir::BlokId::from_any(mir::AnyId::new(0, mir::id::NodeKind::Blok)),
-				blocks: mir::BlokRng::empty(),
+			kind: lir::SymbolKind::Function {
+				entry: lir::BlokId::from_any(lir::AnyId::new(0, lir::id::NodeKind::Blok)),
+				blocks: lir::BlokRng::empty(),
 			},
 		}
 		.push(ctx.cre);
@@ -586,10 +586,10 @@ impl SymbLow {
 	}
 
 
-	fn exported(ctx: &Ctx, it: &hir::Item) -> mir::SymbolStat {
+	fn exported(ctx: &Ctx, it: &hir::Item) -> lir::SymbolStat {
 		match *ctx.get(it.path) {
-			hir::DefPath::Spec { .. } => mir::SymbolStat::Shared,
-			_ => mir::SymbolStat::Export,
+			hir::DefPath::Spec { .. } => lir::SymbolStat::Shared,
+			_ => lir::SymbolStat::Export,
 		}
 	}
 
@@ -601,7 +601,7 @@ impl SymbLow {
 		kind: hir::TypeId,
 		expr: hir::ExprId,
 		is_trait: bool,
-	) -> Status<mir::SymbId> {
+	) -> Status<lir::SymbId> {
 		let sym = if it.attr.is_bare_mangling() {
 			if let Some(name) = it.name {
 				ctx.sin.str(name).to_string()
@@ -615,15 +615,15 @@ impl SymbLow {
 		let ety = TypeLow::low_sign(ctx, sum, kind)?;
 
 		let is_ret_unit = {
-			let mir::TypeKind::Fun { ret, .. } = ctx.cre.get(ety).kind else {
+			let lir::TypeKind::Fun { ret, .. } = ctx.cre.get(ety).kind else {
 				unreachable!()
 			};
 
 			let ret_ty = ctx.cre.get(ret);
-			matches!(ret_ty.kind, mir::TypeKind::Unit)
+			matches!(ret_ty.kind, lir::TypeKind::Unit)
 		};
 
-		let param_tys: Vec<mir::TypeId> = if let mir::TypeKind::Fun { args, .. } = ctx.cre.get(ety).kind
+		let param_tys: Vec<lir::TypeId> = if let lir::TypeKind::Fun { args, .. } = ctx.cre.get(ety).kind
 		{
 			ctx.cre.extra_get(args).collect()
 		} else {
@@ -634,14 +634,14 @@ impl SymbLow {
 			Self::exported(ctx, it)
 		} else {
 			match convert_vis(it) {
-				mir::SymbolStat::Private => mir::SymbolStat::Private,
+				lir::SymbolStat::Private => lir::SymbolStat::Private,
 				_ => Self::exported(ctx, it),
 			}
 		};
 
 		let symb = Self::push_function_stub(ctx, id, &sym, stat, ety, None);
 		let (entry, blocks) = BlokLow::low_fn(ctx, sum, id, expr, is_ret_unit, &param_tys)?;
-		ctx.cre.get_mut(symb).kind = mir::SymbolKind::Function { entry, blocks };
+		ctx.cre.get_mut(symb).kind = lir::SymbolKind::Function { entry, blocks };
 
 		Success(symb)
 	}
@@ -663,7 +663,7 @@ impl SymbLow {
 		sum: &mut Summary,
 		id: hir::ItemId,
 		is_trait: bool,
-	) -> Status<Option<mir::SymbId>> {
+	) -> Status<Option<lir::SymbId>> {
 		if let Some(&symb) = ctx.cmap.cache_item.get(&id) {
 			return Success(symb);
 		}
@@ -713,8 +713,9 @@ impl SymbLow {
 		sum: &mut Summary,
 		struct_ty: hir::TypeId,
 		iface_ty: hir::TypeId,
-	) -> Status<mir::SymbId> {
-		if let Some(&symb_id) = ctx.cmap.cache_vmt.get(&(struct_ty, iface_ty)) {
+	) -> Status<lir::SymbId> {
+		let key = (ctx.conv.ty(struct_ty), ctx.conv.ty(iface_ty));
+		if let Some(&symb_id) = ctx.cmap.cache_vmt.get(&key) {
 			return Success(symb_id);
 		}
 
@@ -750,29 +751,29 @@ impl SymbLow {
 			None => ctx.cmap.cache_vmt.len().to_string(),
 		};
 		let table = ctx.cre.extra(&table);
-		let vmt_id = mir::Symbol {
+		let vmt_id = lir::Symbol {
 			name: ctx.cre.sym(&format!("vmt_{base}")),
-			kind: mir::SymbolKind::Vmt { size, align, table },
-			stat: mir::SymbolStat::Private,
+			kind: lir::SymbolKind::Vmt { size, align, table },
+			stat: lir::SymbolStat::Private,
 			ety: TypeLow::low(ctx, sum, iface_ty)?,
 			shader: None,
 		}
 		.push(ctx.cre);
-		ctx.cmap.cache_vmt.insert((struct_ty, iface_ty), vmt_id);
+		ctx.cmap.cache_vmt.insert(key, vmt_id);
 		Success(vmt_id)
 	}
 }
 
 
-fn convert_vis(it: &hir::Item) -> mir::SymbolStat {
+fn convert_vis(it: &hir::Item) -> lir::SymbolStat {
 	match it.vis {
-		hir::ItemVis::Private if it.attr.contains(hir::ItemAttr::Reached) => mir::SymbolStat::Internal,
-		hir::ItemVis::Private => mir::SymbolStat::Private,
+		hir::ItemVis::Private if it.attr.contains(hir::ItemAttr::Reached) => lir::SymbolStat::Internal,
+		hir::ItemVis::Private => lir::SymbolStat::Private,
 
 		hir::ItemVis::Public(svis) => match svis {
-			hir::SymVis::Import => mir::SymbolStat::Import,
-			hir::SymVis::Export => mir::SymbolStat::Export,
-			hir::SymVis::Internal => mir::SymbolStat::Internal,
+			hir::SymVis::Import => lir::SymbolStat::Import,
+			hir::SymVis::Export => lir::SymbolStat::Export,
+			hir::SymVis::Internal => lir::SymbolStat::Internal,
 		},
 	}
 }
@@ -780,8 +781,8 @@ fn convert_vis(it: &hir::Item) -> mir::SymbolStat {
 fn compute_param_aliases(
 	ctx: &Ctx,
 	hir_fn_ty: hir::TypeId,
-	lir_param_tys: &[mir::TypeId],
-) -> Vec<mir::ParamAlias> {
+	lir_param_tys: &[lir::TypeId],
+) -> Vec<lir::ParamAlias> {
 	let unsafe_cell_path = ctx
 		.src
 		.lang_item(hir::LangKey::TypeUnsafeCell)
@@ -819,29 +820,29 @@ fn compute_param_aliases(
 		.map(|(&hty, &lty)| {
 			// Only emit LLVM pointer attributes on thin LIR pointer parameters.
 			if !matches!(
-				(ctx.cre.get(lty) as &mir::Type).kind,
-				mir::TypeKind::Ptr { .. }
+				(ctx.cre.get(lty) as &lir::Type).kind,
+				lir::TypeKind::Ptr { .. }
 			) {
-				return mir::ParamAlias::None;
+				return lir::ParamAlias::None;
 			}
 			match ctx.get(hty).kind {
 				// Partial borrow views share the base struct pointer across disjoint fields;
 				// never emit `noalias` or `readonly` on the whole struct pointer!
-				hir::TypeKind::Ref { view, .. } if view.is_partial() => mir::ParamAlias::None,
-				hir::TypeKind::Ref { poly_mut: true, .. } => mir::ParamAlias::None,
-				hir::TypeKind::Ref { ism: true, .. } => mir::ParamAlias::NoAlias,
+				hir::TypeKind::Ref { view, .. } if view.is_partial() => lir::ParamAlias::None,
+				hir::TypeKind::Ref { poly_mut: true, .. } => lir::ParamAlias::None,
+				hir::TypeKind::Ref { ism: true, .. } => lir::ParamAlias::NoAlias,
 				hir::TypeKind::Ref {
 					kind: inner,
 					ism: false,
 					..
 				} => {
 					if contains_unsafe_cell(ctx, inner, unsafe_cell_path) {
-						mir::ParamAlias::None
+						lir::ParamAlias::None
 					} else {
-						mir::ParamAlias::ReadOnly
+						lir::ParamAlias::ReadOnly
 					}
 				}
-				_ => mir::ParamAlias::None,
+				_ => lir::ParamAlias::None,
 			}
 		})
 		.collect()

@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_lir::{self as mir, Value};
+use qwc_lir::{self as lir, Value};
 use qwc_hir as hir;
 
 use crate::{
@@ -36,13 +36,13 @@ pub fn low_bool_condition(
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::BoolConditionOp::Eq => mir::IntConditionOp::Eq,
-		hir::BoolConditionOp::Ne => mir::IntConditionOp::Ne,
+		hir::BoolConditionOp::Eq => lir::IntConditionOp::Eq,
+		hir::BoolConditionOp::Ne => lir::IntConditionOp::Ne,
 	};
 
 
 	// Post
-	let this = mir::Expr::IntCondition {
+	let this = lir::Expr::IntCondition {
 		op,
 		flg2: qwc_lir::IntConditionFlg2::Unsigned,
 		kind,
@@ -68,14 +68,14 @@ pub fn low_bool_logic(
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::BoolLogicOp::And => mir::IntLogicOp::And,
-		hir::BoolLogicOp::Or => mir::IntLogicOp::Or,
-		hir::BoolLogicOp::Xor => mir::IntLogicOp::Xor,
+		hir::BoolLogicOp::And => lir::IntLogicOp::And,
+		hir::BoolLogicOp::Or => lir::IntLogicOp::Or,
+		hir::BoolLogicOp::Xor => lir::IntLogicOp::Xor,
 	};
 
 
 	// Post
-	let this = mir::Expr::IntLogic { op, kind, lhs, rhs }
+	let this = lir::Expr::IntLogic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap();
 
@@ -92,7 +92,7 @@ pub fn low_bool_not(
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
 	// Post
-	let this = mir::Expr::IntUnary {
+	let this = lir::Expr::IntUnary {
 		op: qwc_lir::IntUnaryOp::Not,
 		kind,
 		val,

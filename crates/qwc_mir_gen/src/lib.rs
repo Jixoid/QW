@@ -9,6 +9,7 @@
 
 
 mod builder;
+mod conv;
 mod lower;
 pub mod ty_info;
 
@@ -16,6 +17,7 @@ use qwc_hir as hir;
 use qwc_mir as mir;
 use qwc_string_interner::StrInterner;
 
+pub use conv::TypeConv;
 pub use ty_info::{TypeInfo, krate_of, place_types, project};
 
 

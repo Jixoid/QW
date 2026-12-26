@@ -14,7 +14,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_lir::{self as mir, PushOkApi, Value};
+use qwc_lir::{self as lir, PushOkApi, Value};
 use qwc_string_interner::Sid;
 
 use crate::{
@@ -49,7 +49,7 @@ impl ExprLow {
 		let slot = bbld.build_alloca(fatptr);
 		for (idx, (kind, val)) in fields.into_iter().enumerate() {
 			let field = bbld
-				.emit(mir::Expr::Gep {
+				.emit(lir::Expr::Gep {
 					target: slot,
 					kind: fatptr,
 					idx: idx as u32,
@@ -125,7 +125,7 @@ impl ExprLow {
 			// Variable
 			Let { local, init } => {
 				Self::low_let(ctx, sum, bbld, local, init)?;
-				Some(Value::Const(mir::Const::Unit))
+				Some(Value::Const(lir::Const::Unit))
 			}
 
 			// Block
@@ -168,21 +168,21 @@ impl ExprLow {
 				let kind = TypeLow::low(ctx, sum, it.ety)?;
 				let builtin = SymbLow::builtin(builtin);
 				Some(
-					mir::Expr::ReadBuiltin { builtin, kind }
+					lir::Expr::ReadBuiltin { builtin, kind }
 						.emit(bbld)
 						.unwrap()
 						.into(),
 				)
 			}
 			GpuDiscard => {
-				mir::Expr::Demote.emit(bbld);
-				Some(Value::Const(mir::Const::Unit))
+				lir::Expr::Demote.emit(bbld);
+				Some(Value::Const(lir::Const::Unit))
 			}
 			GpuNonUniform(x) => {
 				let kind = TypeLow::low(ctx, sum, it.ety)?;
 				let val = ExprLow::low(ctx, sum, bbld, x)?.unwrap();
 				Some(
-					mir::Expr::NonUniform { kind, val }
+					lir::Expr::NonUniform { kind, val }
 						.emit(bbld)
 						.unwrap()
 						.into(),
@@ -201,7 +201,7 @@ impl ExprLow {
 
 			VariantNew { case, payload } => {
 				let shape = crate::VariantShape::of(ctx, sum, it.ety)?;
-				let val = ExprLow::low(ctx, sum, bbld, payload)?.unwrap_or(Value::Const(mir::Const::Unit));
+				let val = ExprLow::low(ctx, sum, bbld, payload)?.unwrap_or(Value::Const(lir::Const::Unit));
 				if Self::is_const(ctx, val)
 					&& let Some(val) = shape.constant(ctx, case, val)
 				{
@@ -226,7 +226,7 @@ impl ExprLow {
 				let target = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 				let kind = ctx.tin.ty_arch_uint();
 				Some(
-					mir::Expr::ArrayLength { target, kind }
+					lir::Expr::ArrayLength { target, kind }
 						.emit(bbld)
 						.unwrap()
 						.into(),
@@ -239,7 +239,7 @@ impl ExprLow {
 				let slot = bbld.build_alloca(fatptr);
 				bbld.build_store(slot, fatptr, fat_val);
 				let f1 = bbld
-					.emit(mir::Expr::Gep {
+					.emit(lir::Expr::Gep {
 						target: slot,
 						kind: fatptr,
 						idx: 1,
@@ -254,7 +254,7 @@ impl ExprLow {
 				let slot = bbld.build_alloca(fatptr);
 				bbld.build_store(slot, fatptr, fat_val);
 				let f0 = bbld
-					.emit(mir::Expr::Gep {
+					.emit(lir::Expr::Gep {
 						target: slot,
 						kind: fatptr,
 						idx: 0,
@@ -319,14 +319,14 @@ impl ExprLow {
 				ctx,
 				sum,
 				bbld,
-				mir::FloatUnaryOp::Abs,
+				lir::FloatUnaryOp::Abs,
 				val,
 			)?),
 			FloatSqrt(val) => Some(float_p::low_float_unary(
 				ctx,
 				sum,
 				bbld,
-				mir::FloatUnaryOp::Sqrt,
+				lir::FloatUnaryOp::Sqrt,
 				val,
 			)?),
 			VecMath { op, args } => Some(Self::low_vec_math(ctx, sum, bbld, it.ety, op, args)?),
@@ -338,16 +338,16 @@ impl ExprLow {
 				}
 				let op = map_tex_op(op);
 				let args = ctx.cre.extra(&vals);
-				let res = mir::Expr::Texture { op, kind, args }.emit(bbld);
-				Some(res.map_or(Value::Const(mir::Const::Unit), Into::into))
+				let res = lir::Expr::Texture { op, kind, args }.emit(bbld);
+				Some(res.map_or(Value::Const(lir::Const::Unit), Into::into))
 			}
 			GpuBarrier(barrier) => {
 				let barrier = match barrier {
-					hir::Barrier::Workgroup => mir::Barrier::Workgroup,
-					hir::Barrier::Storage => mir::Barrier::Storage,
+					hir::Barrier::Workgroup => lir::Barrier::Workgroup,
+					hir::Barrier::Storage => lir::Barrier::Storage,
 				};
-				mir::Expr::Barrier(barrier).emit(bbld);
-				Some(Value::Const(mir::Const::Unit))
+				lir::Expr::Barrier(barrier).emit(bbld);
+				Some(Value::Const(lir::Const::Unit))
 			}
 			Atomic {
 				op,
@@ -387,7 +387,7 @@ impl ExprLow {
 				let op = map_subgroup_op(op);
 				let args = ctx.cre.extra(&vals);
 				Some(
-					mir::Expr::Subgroup { op, kind, args }
+					lir::Expr::Subgroup { op, kind, args }
 						.emit(bbld)
 						.unwrap()
 						.into(),
@@ -395,17 +395,17 @@ impl ExprLow {
 			}
 			FloatFn(op, val) => {
 				let op = match op {
-					hir::FloatFn::Floor => mir::FloatUnaryOp::Floor,
-					hir::FloatFn::Ceil => mir::FloatUnaryOp::Ceil,
-					hir::FloatFn::Sin => mir::FloatUnaryOp::Sin,
-					hir::FloatFn::Cos => mir::FloatUnaryOp::Cos,
-					hir::FloatFn::Exp => mir::FloatUnaryOp::Exp,
-					hir::FloatFn::Exp2 => mir::FloatUnaryOp::Exp2,
-					hir::FloatFn::Log => mir::FloatUnaryOp::Log,
-					hir::FloatFn::Log2 => mir::FloatUnaryOp::Log2,
-					hir::FloatFn::Fwidth => mir::FloatUnaryOp::Fwidth,
-					hir::FloatFn::Dpdx => mir::FloatUnaryOp::Dpdx,
-					hir::FloatFn::Dpdy => mir::FloatUnaryOp::Dpdy,
+					hir::FloatFn::Floor => lir::FloatUnaryOp::Floor,
+					hir::FloatFn::Ceil => lir::FloatUnaryOp::Ceil,
+					hir::FloatFn::Sin => lir::FloatUnaryOp::Sin,
+					hir::FloatFn::Cos => lir::FloatUnaryOp::Cos,
+					hir::FloatFn::Exp => lir::FloatUnaryOp::Exp,
+					hir::FloatFn::Exp2 => lir::FloatUnaryOp::Exp2,
+					hir::FloatFn::Log => lir::FloatUnaryOp::Log,
+					hir::FloatFn::Log2 => lir::FloatUnaryOp::Log2,
+					hir::FloatFn::Fwidth => lir::FloatUnaryOp::Fwidth,
+					hir::FloatFn::Dpdx => lir::FloatUnaryOp::Dpdx,
+					hir::FloatFn::Dpdy => lir::FloatUnaryOp::Dpdy,
 				};
 				Some(float_p::low_float_unary(ctx, sum, bbld, op, val)?)
 			}
@@ -413,7 +413,7 @@ impl ExprLow {
 				ctx,
 				sum,
 				bbld,
-				mir::FloatArithmeticOp::Min,
+				lir::FloatArithmeticOp::Min,
 				lhs,
 				rhs,
 			)?),
@@ -421,7 +421,7 @@ impl ExprLow {
 				ctx,
 				sum,
 				bbld,
-				mir::FloatArithmeticOp::Max,
+				lir::FloatArithmeticOp::Max,
 				lhs,
 				rhs,
 			)?),
@@ -476,7 +476,7 @@ impl ExprLow {
 					let slot = bbld.build_alloca(fatptr);
 					bbld.build_store(slot, fatptr, fat_val);
 					let f0 = bbld
-						.emit(mir::Expr::Gep {
+						.emit(lir::Expr::Gep {
 							target: slot,
 							kind: fatptr,
 							idx: 0,
@@ -490,7 +490,7 @@ impl ExprLow {
 				{
 					let ptr_ty = TypeLow::low(ctx, sum, it.ety)?;
 					let res = bbld
-						.emit(mir::Expr::IntToPtr {
+						.emit(lir::Expr::IntToPtr {
 							kind: ptr_ty,
 							val: int_val,
 						})
@@ -512,7 +512,7 @@ impl ExprLow {
 				let vec_lir_ty = TypeLow::low(ctx, sum, vec_ty)?;
 				let ret_lir_ty = TypeLow::low(ctx, sum, it.ety)?;
 				let lop = crate::mir_body::map_simd_op(op);
-				mir::Expr::Simd {
+				lir::Expr::Simd {
 					op: lop,
 					vec_ty: vec_lir_ty,
 					ret_ty: ret_lir_ty,
@@ -543,7 +543,7 @@ impl ExprLow {
 		let ids: Vec<_> = ctx.src.extra_get(rng).collect();
 		let mut vals = Vec::with_capacity(ids.len());
 		for id in ids {
-			vals.push(Self::low(ctx, sum, bbld, id)?.unwrap_or(mir::Const::Unit.into()));
+			vals.push(Self::low(ctx, sum, bbld, id)?.unwrap_or(lir::Const::Unit.into()));
 		}
 		Success(vals)
 	}
@@ -560,12 +560,12 @@ impl ExprLow {
 		let all_const = vals.iter().all(|&v| Self::is_const(ctx, v));
 
 		let (elem_ty, len) = match ctx.cre.get(seq_ty).kind {
-			mir::TypeKind::Array(elem, len) => (elem, len as usize),
-			mir::TypeKind::Vector(_, len) => {
+			lir::TypeKind::Array(elem, len) => (elem, len as usize),
+			lir::TypeKind::Vector(_, len) => {
 				let args = Self::repeat_vals(ctx, vals, len as usize);
 				if all_const {
 					return Success(
-						mir::Const::Struct {
+						lir::Const::Struct {
 							kind: seq_ty,
 							rng: args,
 						}
@@ -573,7 +573,7 @@ impl ExprLow {
 					);
 				}
 				return Success(
-					mir::Expr::Construct { kind: seq_ty, args }
+					lir::Expr::Construct { kind: seq_ty, args }
 						.emit(bbld)
 						.unwrap()
 						.into(),
@@ -584,13 +584,13 @@ impl ExprLow {
 
 		if all_const {
 			let rng = Self::repeat_vals(ctx, vals, len);
-			return Success(mir::Const::Array { kind: elem_ty, rng }.into());
+			return Success(lir::Const::Array { kind: elem_ty, rng }.into());
 		}
 
 		let slot = bbld.build_alloca(seq_ty);
 		for (i, val) in vals.into_iter().cycle().take(len).enumerate() {
 			let elem_ptr = bbld
-				.emit(mir::Expr::Gep {
+				.emit(lir::Expr::Gep {
 					target: slot,
 					kind: seq_ty,
 					idx: i as u32,
@@ -610,8 +610,8 @@ impl ExprLow {
 		}
 	}
 
-	fn repeat_vals(ctx: &mut Ctx, vals: Vec<Value>, len: usize) -> mir::ValueRng {
-		let ids: Vec<mir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
+	fn repeat_vals(ctx: &mut Ctx, vals: Vec<Value>, len: usize) -> lir::ValueRng {
+		let ids: Vec<lir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
 		let ids: Vec<_> = ids.into_iter().cycle().take(len).collect();
 		ctx.cre.extra(&ids)
 	}
@@ -621,22 +621,22 @@ impl ExprLow {
 		use hir::Const::*;
 
 		let this = match val {
-			Unit => mir::Const::Unit.into(),
+			Unit => lir::Const::Unit.into(),
 
-			Bool(b) => mir::Const::Bool(b).into(),
-			Char(c) => mir::Const::int(32, c.to_u32() as u128).into(),
+			Bool(b) => lir::Const::Bool(b).into(),
+			Char(c) => lir::Const::int(32, c.to_u32() as u128).into(),
 
-			U8(_) | I8(_) => mir::Const::int(8, val.int_bits().unwrap()).into(),
-			U16(_) | I16(_) => mir::Const::int(16, val.int_bits().unwrap()).into(),
-			U32(_) | I32(_) => mir::Const::int(32, val.int_bits().unwrap()).into(),
-			U64(_) | I64(_) => mir::Const::int(64, val.int_bits().unwrap()).into(),
-			U128(_) | I128(_) => mir::Const::int(128, val.int_bits().unwrap()).into(),
-			Int { bits, val, .. } => mir::Const::int(bits, val).into(),
+			U8(_) | I8(_) => lir::Const::int(8, val.int_bits().unwrap()).into(),
+			U16(_) | I16(_) => lir::Const::int(16, val.int_bits().unwrap()).into(),
+			U32(_) | I32(_) => lir::Const::int(32, val.int_bits().unwrap()).into(),
+			U64(_) | I64(_) => lir::Const::int(64, val.int_bits().unwrap()).into(),
+			U128(_) | I128(_) => lir::Const::int(128, val.int_bits().unwrap()).into(),
+			Int { bits, val, .. } => lir::Const::int(bits, val).into(),
 
-			F16(fp) => mir::Const::F16(fp).into(),
-			F32(fp) => mir::Const::F32(fp).into(),
-			F64(fp) => mir::Const::F64(fp).into(),
-			F128(fp) => mir::Const::F128(fp).into(),
+			F16(fp) => lir::Const::F16(fp).into(),
+			F32(fp) => lir::Const::F32(fp).into(),
+			F64(fp) => lir::Const::F64(fp).into(),
+			F128(fp) => lir::Const::F128(fp).into(),
 
 			Array(..) => unreachable!("lowered with its type"),
 
@@ -651,32 +651,32 @@ impl ExprLow {
 		let byte_len = ctx.sin.str(sid).len();
 
 		// The data ends with a NUL that the length does not count, for C functions.
-		let arr_kind = mir::TypeKind::Array(ctx.tin.ty_u8(), byte_len as u64 + 1);
-		let arr_ty = mir::Type {
+		let arr_kind = lir::TypeKind::Array(ctx.tin.ty_u8(), byte_len as u64 + 1);
+		let arr_ty = lir::Type {
 			kind: arr_kind,
 			layout: crate::layout::Layouter::layout(sum, &arr_kind, ctx.tin.layinfo, ctx.cre)?,
 		}
 		.push(ctx.cre);
 
-		let str_sym = mir::Symbol {
+		let str_sym = lir::Symbol {
 			name: ctx.cre.sym(&format!("qw_str_{}", sid.as_u32())),
-			kind: mir::SymbolKind::Variable {
-				value: Some(mir::Const::Str(sid).into()),
+			kind: lir::SymbolKind::Variable {
+				value: Some(lir::Const::Str(sid).into()),
 				ism: false,
 				space: 0,
 			},
-			stat: mir::SymbolStat::Private,
+			stat: lir::SymbolStat::Private,
 			ety: arr_ty,
 			shader: None,
 		}
 		.push(ctx.cre);
 
-		let len_const = mir::Const::int(ctx.tin.layinfo.nint.unwrap(), byte_len as u128);
+		let len_const = lir::Const::int(ctx.tin.layinfo.nint.unwrap(), byte_len as u128);
 
 		let fields = [Value::GlobalRef(str_sym), len_const.into()];
-		let ids = fields.map(|v| v.push(ctx.cre) as mir::ValueId);
+		let ids = fields.map(|v| v.push(ctx.cre) as lir::ValueId);
 		let rng = ctx.cre.extra(&ids);
-		Success(mir::Const::Struct { kind: fatptr, rng }.into())
+		Success(lir::Const::Struct { kind: fatptr, rng }.into())
 	}
 
 	// MemRef
@@ -805,7 +805,7 @@ impl ExprLow {
 			None => None,
 		};
 
-		Success(Some(ret.unwrap_or_else(|| mir::Const::Unit.into())))
+		Success(Some(ret.unwrap_or_else(|| lir::Const::Unit.into())))
 	}
 
 
@@ -848,7 +848,7 @@ impl ExprLow {
 	) -> Status<Value> {
 		let loop_ty = TypeLow::low(ctx, sum, it.ety)?;
 
-		let is_unit_or_never = matches!(ctx.cre.get(loop_ty).kind, mir::TypeKind::Unit);
+		let is_unit_or_never = matches!(ctx.cre.get(loop_ty).kind, lir::TypeKind::Unit);
 
 		let result_slot = (!is_unit_or_never).then(|| bbld.build_alloca(loop_ty));
 
@@ -902,7 +902,7 @@ impl ExprLow {
 			let dest = bbld.build_load(slot, loop_ty);
 			Success(dest)
 		} else {
-			Success(Value::Const(mir::Const::Unit))
+			Success(Value::Const(lir::Const::Unit))
 		}
 	}
 
@@ -962,7 +962,7 @@ impl ExprLow {
 				let target_ptr = Self::low_lval(ctx, sum, bbld, target)?;
 				let struct_ty = TypeLow::low(ctx, sum, ctx.src.get(target).ety)?;
 				let field_ptr = bbld
-					.emit(mir::Expr::Gep {
+					.emit(lir::Expr::Gep {
 						target: target_ptr,
 						kind: struct_ty,
 						idx,
@@ -992,7 +992,7 @@ impl ExprLow {
 								let slot = bbld.build_alloca(fatptr);
 								bbld.build_store(slot, fatptr, fat_val);
 								let f0 = bbld
-									.emit(mir::Expr::Gep {
+									.emit(lir::Expr::Gep {
 										target: slot,
 										kind: fatptr,
 										idx: 0,
@@ -1007,7 +1007,7 @@ impl ExprLow {
 				};
 
 				let elem_ptr = bbld
-					.emit(mir::Expr::GepDyn {
+					.emit(lir::Expr::GepDyn {
 						target: base_ptr,
 						kind: elem_ty,
 						idx: idx_val,
@@ -1025,12 +1025,12 @@ impl ExprLow {
 				let shape = crate::VariantShape::of(ctx, sum, ctx.src.get(val).ety)?;
 				let slot = Self::low_place(ctx, sum, bbld, val)?;
 				let place = shape.payload_place(ctx, bbld, slot, case);
-				Success(place.unwrap_or(Value::Const(mir::Const::Unit)))
+				Success(place.unwrap_or(Value::Const(lir::Const::Unit)))
 			}
 
 			_ if it.category == hir::ExprCategory::RValue => {
 				let kind = TypeLow::low(ctx, sum, it.ety)?;
-				let val = Self::low(ctx, sum, bbld, id)?.unwrap_or(mir::Const::Unit.into());
+				let val = Self::low(ctx, sum, bbld, id)?.unwrap_or(lir::Const::Unit.into());
 				let slot = bbld.build_alloca(kind);
 				bbld.build_store(slot, kind, val);
 				Success(slot)
@@ -1053,23 +1053,23 @@ impl ExprLow {
 	) -> Status<Value> {
 		let if_ty = TypeLow::low(ctx, sum, it.ety)?;
 
-		let is_unit_or_never = matches!(ctx.cre.get(if_ty).kind, mir::TypeKind::Unit);
+		let is_unit_or_never = matches!(ctx.cre.get(if_ty).kind, lir::TypeKind::Unit);
 
 		if bbld.dialect.contains(qwc_target::DialectOption::DENY_STACK) {
 			let cond_val = ExprLow::low(ctx, sum, bbld, cond)?.expect("condition must produce a value");
-			let then_val = ExprLow::low(ctx, sum, bbld, then)?.unwrap_or(Value::Const(mir::Const::Unit));
+			let then_val = ExprLow::low(ctx, sum, bbld, then)?.unwrap_or(Value::Const(lir::Const::Unit));
 			let else_val = if let Some(elsb_id) = elsb {
-				ExprLow::low(ctx, sum, bbld, elsb_id)?.unwrap_or(Value::Const(mir::Const::Unit))
+				ExprLow::low(ctx, sum, bbld, elsb_id)?.unwrap_or(Value::Const(lir::Const::Unit))
 			} else {
-				Value::Const(mir::Const::Unit)
+				Value::Const(lir::Const::Unit)
 			};
 
 			if is_unit_or_never {
-				return Success(Value::Const(mir::Const::Unit));
+				return Success(Value::Const(lir::Const::Unit));
 			}
 
 			let res = bbld
-				.emit(mir::Expr::Select {
+				.emit(lir::Expr::Select {
 					cond: cond_val,
 					then_val,
 					else_val,
@@ -1129,14 +1129,14 @@ impl ExprLow {
 		bbld.switch_to(merge_bb);
 		if !merge_reachable {
 			bbld.terminate(RawTerminator::Unreachable);
-			return Success(Value::Const(mir::Const::Unit));
+			return Success(Value::Const(lir::Const::Unit));
 		}
 
 		if let Some(slot) = result_slot {
 			let dest = bbld.build_load(slot, if_ty);
 			Success(dest)
 		} else {
-			Success(Value::Const(mir::Const::Unit))
+			Success(Value::Const(lir::Const::Unit))
 		}
 	}
 
@@ -1166,40 +1166,40 @@ impl ExprLow {
 		vals: Vec<Value>,
 	) -> Status<Value> {
 		let kind = TypeLow::low(ctx, sum, ety)?;
-		let vals: Vec<mir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
+		let vals: Vec<lir::ValueId> = vals.into_iter().map(|v| v.push(ctx.cre)).collect();
 
 		use hir::VecOp as V;
 		let op = match op {
 			V::Splat => {
-				let mir::TypeKind::Vector(_, len) = ctx.cre.get(kind).kind else {
+				let lir::TypeKind::Vector(_, len) = ctx.cre.get(kind).kind else {
 					unreachable!()
 				};
 				let args = ctx.cre.extra(&vec![vals[0]; len as usize]);
 				return Success(
-					mir::Expr::Construct { kind, args }
+					lir::Expr::Construct { kind, args }
 						.emit(bbld)
 						.unwrap()
 						.into(),
 				);
 			}
-			V::Dot => mir::MathOp::Dot,
-			V::Cross => mir::MathOp::Cross,
-			V::Length => mir::MathOp::Length,
-			V::Normalize => mir::MathOp::Normalize,
-			V::Distance => mir::MathOp::Distance,
-			V::Reflect => mir::MathOp::Reflect,
-			V::Min => mir::MathOp::Min,
-			V::Max => mir::MathOp::Max,
-			V::Clamp => mir::MathOp::Clamp,
-			V::MatTimesVec => mir::MathOp::MatTimesVec,
-			V::VecTimesMat => mir::MathOp::VecTimesMat,
-			V::MatTimesMat => mir::MathOp::MatTimesMat,
-			V::Transpose => mir::MathOp::Transpose,
-			V::Bitcast => mir::MathOp::Bitcast,
+			V::Dot => lir::MathOp::Dot,
+			V::Cross => lir::MathOp::Cross,
+			V::Length => lir::MathOp::Length,
+			V::Normalize => lir::MathOp::Normalize,
+			V::Distance => lir::MathOp::Distance,
+			V::Reflect => lir::MathOp::Reflect,
+			V::Min => lir::MathOp::Min,
+			V::Max => lir::MathOp::Max,
+			V::Clamp => lir::MathOp::Clamp,
+			V::MatTimesVec => lir::MathOp::MatTimesVec,
+			V::VecTimesMat => lir::MathOp::VecTimesMat,
+			V::MatTimesMat => lir::MathOp::MatTimesMat,
+			V::Transpose => lir::MathOp::Transpose,
+			V::Bitcast => lir::MathOp::Bitcast,
 		};
 		let args = ctx.cre.extra(&vals);
 		Success(
-			mir::Expr::Math { op, kind, args }
+			lir::Expr::Math { op, kind, args }
 				.emit(bbld)
 				.unwrap()
 				.into(),
@@ -1209,7 +1209,7 @@ impl ExprLow {
 	/// Whether the slice reference `expr` is a pointer to a runtime array rather than a fat pointer.
 	fn is_runtime_array(ctx: &mut Ctx, sum: &mut Summary, expr: hir::ExprId) -> Status<bool> {
 		let ty = TypeLow::low(ctx, sum, ctx.src.get(expr).ety)?;
-		let mir::TypeKind::Ptr {
+		let lir::TypeKind::Ptr {
 			pointee: Some(p), ..
 		} = ctx.cre.get(ty).kind
 		else {
@@ -1217,7 +1217,7 @@ impl ExprLow {
 		};
 		Success(matches!(
 			ctx.cre.get(p).kind,
-			mir::TypeKind::RuntimeArray(_)
+			lir::TypeKind::RuntimeArray(_)
 		))
 	}
 
@@ -1237,7 +1237,7 @@ impl ExprLow {
 		let ret = ctx.tin.ty_arch_int();
 
 		Success(
-			mir::Expr::Syscall { nr, args, ret }
+			lir::Expr::Syscall { nr, args, ret }
 				.emit(bbld)
 				.unwrap()
 				.into(),
@@ -1282,11 +1282,11 @@ impl ExprLow {
 		sum: &mut Summary,
 		callee: Value,
 		fn_ty: hir::TypeId,
-		args: mir::ValueRng,
-	) -> Status<mir::Expr> {
+		args: lir::ValueRng,
+	) -> Status<lir::Expr> {
 		Success(match callee {
-			Value::GlobalRef(_) => mir::Expr::Call { callee, args },
-			_ => mir::Expr::CallIndirect {
+			Value::GlobalRef(_) => lir::Expr::Call { callee, args },
+			_ => lir::Expr::CallIndirect {
 				callee,
 				fn_ty: TypeLow::low_sign(ctx, sum, fn_ty)?,
 				args,
@@ -1313,7 +1313,7 @@ impl ExprLow {
 		let slot = bbld.build_alloca(fatptr_ty);
 		bbld.build_store(slot, fatptr_ty, fat_val);
 		let f0 = bbld
-			.emit(mir::Expr::Gep {
+			.emit(lir::Expr::Gep {
 				target: slot,
 				kind: fatptr_ty,
 				idx: 0,
@@ -1321,7 +1321,7 @@ impl ExprLow {
 			.unwrap();
 		let data_ptr = bbld.build_load(f0.into(), ptr_ty);
 		let f1 = bbld
-			.emit(mir::Expr::Gep {
+			.emit(lir::Expr::Gep {
 				target: slot,
 				kind: fatptr_ty,
 				idx: 1,
@@ -1332,7 +1332,7 @@ impl ExprLow {
 		// Load function pointer from VMT[3 + method_idx]
 		let vmt_ty = TypeLow::low(ctx, sum, iface_ty)?;
 		let fn_slot = bbld
-			.emit(mir::Expr::Gep {
+			.emit(lir::Expr::Gep {
 				target: vmt_ptr,
 				kind: vmt_ty,
 				idx: 3 + method_idx,
@@ -1368,12 +1368,12 @@ impl ExprLow {
 		}
 		let mir_ret_ty = TypeLow::low(ctx, sum, ret_hir)?;
 		let mir_args_rng = ctx.cre.extra(&mir_param_tys);
-		let mir_fn_ty = mir::Type {
-			kind: mir::TypeKind::Fun {
+		let mir_fn_ty = lir::Type {
+			kind: lir::TypeKind::Fun {
 				args: mir_args_rng,
 				ret: mir_ret_ty,
 			},
-			layout: mir::Layout::new_sst(8, 8),
+			layout: lir::Layout::new_sst(8, 8),
 		}
 		.push(ctx.cre);
 
@@ -1386,7 +1386,7 @@ impl ExprLow {
 		}
 		let call_args_rng = ctx.cre.extra(&call_args);
 
-		let res = mir::Expr::CallIndirect {
+		let res = lir::Expr::CallIndirect {
 			callee: fn_ptr,
 			fn_ty: mir_fn_ty,
 			args: call_args_rng,
@@ -1404,7 +1404,7 @@ impl ExprLow {
 		sum: &mut Summary,
 		bbld: &mut FunBuilder,
 		target_ptr: Value,
-		kind: mir::TypeId,
+		kind: lir::TypeId,
 		fields: hir::ExprRng,
 	) -> Status<()> {
 		for (idx, field_id) in ctx.src.extra_get(fields).enumerate() {
@@ -1413,7 +1413,7 @@ impl ExprLow {
 			let field_ty = TypeLow::low(ctx, sum, field_hir.ety)?;
 
 			let field_ptr = bbld
-				.emit(mir::Expr::Gep {
+				.emit(lir::Expr::Gep {
 					target: target_ptr,
 					kind,
 					idx: idx as u32,
@@ -1448,18 +1448,18 @@ impl ExprLow {
 		}
 
 		if all_const {
-			let ids: Vec<mir::ValueId> = vals
+			let ids: Vec<lir::ValueId> = vals
 				.into_iter()
-				.map(|v| v.push(ctx.cre) as mir::ValueId)
+				.map(|v| v.push(ctx.cre) as lir::ValueId)
 				.collect();
 			let rng = ctx.cre.extra(&ids);
-			return Success(mir::Const::Struct { kind, rng }.into());
+			return Success(lir::Const::Struct { kind, rng }.into());
 		}
 
 		let slot = bbld.build_alloca(kind);
 		for (idx, (field_val, field_ty)) in vals.into_iter().zip(field_tys).enumerate() {
 			let field_ptr = bbld
-				.emit(mir::Expr::Gep {
+				.emit(lir::Expr::Gep {
 					target: slot,
 					kind,
 					idx: idx as u32,
@@ -1514,7 +1514,7 @@ impl ExprLow {
 		};
 
 		let field_ptr = bbld
-			.emit(mir::Expr::Gep {
+			.emit(lir::Expr::Gep {
 				target: target_ptr,
 				kind: struct_ty,
 				idx,
@@ -1528,12 +1528,12 @@ impl ExprLow {
 
 fn arch_uint_const(ctx: &Ctx, val: u64) -> Value {
 	let bits = ctx.tin.layinfo.nint.unwrap_or(64);
-	Value::Const(mir::Const::int(bits, val as u128))
+	Value::Const(lir::Const::int(bits, val as u128))
 }
 
-pub(crate) fn map_tex_op(op: hir::TexOp) -> mir::TexOp {
+pub(crate) fn map_tex_op(op: hir::TexOp) -> lir::TexOp {
 	use hir::TexOp as H;
-	use mir::TexOp as M;
+	use lir::TexOp as M;
 	match op {
 		H::Sample => M::Sample,
 		H::SampleLod => M::SampleLod,
@@ -1548,9 +1548,9 @@ pub(crate) fn map_tex_op(op: hir::TexOp) -> mir::TexOp {
 	}
 }
 
-pub(crate) fn map_subgroup_op(op: hir::SubgroupOp) -> mir::SubgroupOp {
+pub(crate) fn map_subgroup_op(op: hir::SubgroupOp) -> lir::SubgroupOp {
 	use hir::SubgroupOp as H;
-	use mir::SubgroupOp as G;
+	use lir::SubgroupOp as G;
 	match op {
 		H::Add => G::Add,
 		H::Min => G::Min,

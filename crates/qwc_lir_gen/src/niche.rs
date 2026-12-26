@@ -8,13 +8,12 @@
 // Copyright Kadir Aydın
 
 
-use qwc_comptime::{Evaluator, GetConst};
 use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_hir as hir;
-use qwc_lir::{self as mir, Layout, PushOkApi};
+use qwc_lir::{self as lir, Layout, PushOkApi};
+use qwc_mir::{self as mir, Len, Role, TypeKind};
 use qwc_target::DialectOption;
 
 use crate::{Ctx, Layouter, TypeLow};
@@ -56,50 +55,16 @@ pub enum VariantEncoding {
 }
 
 
-/// Returns `true` if `ty` has zero valid runtime values (uninhabited).
-pub fn is_uninhabited(ctx: &Ctx, ty: hir::TypeId) -> bool {
-	match ctx.get(ty).kind {
-		hir::TypeKind::Never => true,
-		hir::TypeKind::ItemVariant { .. } => variant_payloads(ctx, ty)
-			.into_iter()
-			.all(|p| is_uninhabited(ctx, p)),
-		hir::TypeKind::ItemEnum { values, .. } => values.is_empty(),
-		hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
-			let krate = ctx.get_krate(ty.cid());
-			krate.extra_get(rng).any(
-				|fid| matches!(*krate.get(fid), hir::Thing::NamedType(_, fty) if is_uninhabited(ctx, fty)),
-			)
-		}
-		hir::TypeKind::Tuple(rng) | hir::TypeKind::ItemTuple { fields: rng, .. } => {
-			let krate = ctx.get_krate(ty.cid());
-			krate.extra_get(rng).any(|fty| is_uninhabited(ctx, fty))
-		}
-		hir::TypeKind::Array(elem, ext) => {
-			let mut tmp_sum = Summary::new();
-			let eval = Evaluator::new(ctx.src, ctx.deps);
-			if let Success(c) = eval.eval(&mut tmp_sum, ext)
-				&& let Success(len) = c.get_u64(&mut tmp_sum)
-				&& len > 0
-			{
-				is_uninhabited(ctx, elem)
-			} else {
-				false
-			}
-		}
-		_ => false,
-	}
-}
-
 fn ptr_bits(ctx: &Ctx) -> u16 {
 	let size = ctx.tin.layinfo.ptr.get(&0).and_then(|l| l.size());
 	size.unwrap_or(8) as u16 * 8
 }
 
 /// The width of the integer `ty`.
-fn int_bits(ctx: &Ctx, ty: hir::TypeId) -> Option<u16> {
-	match ctx.get(ty).kind {
-		hir::TypeKind::Int(bits, _) => Some(bits),
-		hir::TypeKind::ArchInt(_) => ctx.tin.layinfo.nint,
+fn int_bits(ctx: &Ctx, ty: mir::TypeId) -> Option<u16> {
+	match *ctx.conv.types.kind(ty) {
+		TypeKind::Int { bits, .. } => Some(bits),
+		TypeKind::Size { .. } => ctx.tin.layinfo.nint,
 		_ => None,
 	}
 }
@@ -116,11 +81,12 @@ fn zero_niche(bits: u16) -> Niche {
 
 /// Computes the best available `Niche` inside `ty`, if any.
 ///
-/// Note: `ItemFlag` intentionally returns `None` (flags cannot carry niches).
-pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Option<Niche>> {
-	if is_uninhabited(ctx, ty) {
+/// Note: flags intentionally have none.
+pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: mir::TypeId) -> Status<Option<Niche>> {
+	if ctx.conv.types.is_uninhabited(ty) {
 		return Success(None);
 	}
+	let kind = ctx.conv.types.kind(ty).clone();
 
 	// A shader cannot read part of a value as another type, so only a whole integer has room.
 	let in_shader = ctx
@@ -128,121 +94,67 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 		.contains(DialectOption::SPECIFIED_ADDRESS_SPACES);
 	if in_shader
 		&& !matches!(
-			ctx.get(ty).kind,
-			hir::TypeKind::Bool
-				| hir::TypeKind::Char
-				| hir::TypeKind::Ref { .. }
-				| hir::TypeKind::ItemEnum { .. }
-				| hir::TypeKind::ItemVariant { .. }
+			kind,
+			TypeKind::Bool
+				| TypeKind::Char
+				| TypeKind::Ref { .. }
+				| TypeKind::Enum { .. }
+				| TypeKind::Variant(_)
 		) {
 		return Success(None);
 	}
 
-	match ctx.get(ty).kind {
-		hir::TypeKind::Bool => Success(Some(Niche {
+	match kind {
+		TypeKind::Bool => Success(Some(Niche {
 			offset: 0,
 			bits: 8,
 			start: 2,
 			count: 254,
 		})),
 
-		hir::TypeKind::Char => Success(Some(Niche {
+		TypeKind::Char => Success(Some(Niche {
 			offset: 0,
 			bits: 32,
 			start: 0x11_0000,
 			count: (u32::MAX as u128) - 0x11_0000 + 1,
 		})),
 
-		hir::TypeKind::Ref { .. } | hir::TypeKind::Str | hir::TypeKind::Fun { .. } => {
+		TypeKind::Ref { .. } | TypeKind::Str | TypeKind::Fun { .. } => {
 			Success(Some(zero_niche(ptr_bits(ctx))))
 		}
 
-		// Raw pointers may be null; ints/floats use all bit patterns; flags cannot have niches.
-		hir::TypeKind::Ptr { .. }
-		| hir::TypeKind::Int(..)
-		| hir::TypeKind::ArchInt(..)
-		| hir::TypeKind::Float(..)
-		| hir::TypeKind::Unit
-		| hir::TypeKind::Never
-		| hir::TypeKind::ItemFlag { .. } => Success(None),
-
-		hir::TypeKind::ItemEnum { repr, values, .. } => {
+		TypeKind::Enum { repr, values } => {
 			let Some(bits) = int_bits(ctx, repr) else {
 				return Success(None);
 			};
-
-			let max_val: u128 = if bits >= 128 {
+			let max_val = if bits >= 128 {
 				u128::MAX
 			} else {
 				(1u128 << bits) - 1
 			};
-
-			let mut used = Vec::new();
-			{
-				let krate = ctx.get_krate(ty.cid());
-				for fid in krate.extra_get(values) {
-					if let hir::Thing::NamedConst(_, cons) = *krate.get(fid) {
-						used.push(cons.int_bits().unwrap_or(0) & max_val);
-					}
-				}
-			}
-
-			let niche = find_largest_gap(&mut used, max_val).map(|(start, count)| Niche {
+			let mut used = values.iter().map(|val| val & max_val).collect();
+			Success(find_largest_gap(&mut used, max_val).map(|(start, count)| Niche {
 				offset: 0,
 				bits,
 				start,
 				count,
-			});
-			Success(niche)
+			}))
 		}
 
-		hir::TypeKind::ItemStruct { .. } if ctx.lang_type_of(ty) == Some(hir::LangKey::TypeNonZero) => {
-			let bits = ctx.lang_type_arg(ty).and_then(|arg| int_bits(ctx, arg));
-			Success(bits.map(zero_niche))
-		}
-		hir::TypeKind::ItemStruct { .. } if ctx.lang_type_of(ty) == Some(hir::LangKey::TypeNonNull) => {
-			Success(Some(zero_niche(ptr_bits(ctx))))
-		}
+		TypeKind::Struct(it) => match it.role {
+			Role::NonZero(of) => Success(int_bits(ctx, of).map(zero_niche)),
+			Role::NonNull => Success(Some(zero_niche(ptr_bits(ctx)))),
+			_ => best_field_niche(ctx, sum, &it.fields),
+		},
+		TypeKind::Tuple(parts) => best_field_niche(ctx, sum, &parts),
 
-		hir::TypeKind::Struct(rng) | hir::TypeKind::ItemStruct { fields: rng, .. } => {
-			let is_c = ctx.get(ty).attr.contains(hir::TypeAttr::C);
-			let field_tys: Vec<hir::TypeId> = {
-				let krate = ctx.get_krate(ty.cid());
-				krate
-					.extra_get(rng)
-					.filter_map(|fid| match *krate.get(fid) {
-						hir::Thing::NamedType(_, fty) => Some(fty),
-						_ => None,
-					})
-					.collect()
-			};
-			best_field_niche(ctx, sum, &field_tys, is_c)
-		}
+		TypeKind::Array(elem, Len::Known(1..)) => niche_of(ctx, sum, elem),
 
-		hir::TypeKind::Tuple(rng) | hir::TypeKind::ItemTuple { fields: rng, .. } => {
-			let field_tys: Vec<hir::TypeId> = {
-				let krate = ctx.get_krate(ty.cid());
-				krate.extra_get(rng).collect()
-			};
-			best_field_niche(ctx, sum, &field_tys, false)
-		}
-
-		hir::TypeKind::Array(elem, ext) => {
-			let count = Evaluator::new(ctx.src, ctx.deps)
-				.eval(sum, ext)?
-				.get_u64(sum)?;
-			if count > 0 {
-				niche_of(ctx, sum, elem)
-			} else {
-				Success(None)
-			}
-		}
-
-		hir::TypeKind::ItemVariant { .. } => match variant_payloads(ctx, ty)[..] {
+		TypeKind::Variant(cases) => match cases[..] {
 			[only] => niche_of(ctx, sum, only),
 			[sub, err] => {
-				let lir = TypeLow::low(ctx, sum, ty)?;
-				if in_shader && matches!(ctx.cre.get(lir).kind, mir::TypeKind::Struct(..)) {
+				let lir = TypeLow::of(ctx, sum, ty)?;
+				if in_shader && matches!(ctx.cre.get(lir).kind, lir::TypeKind::Struct(..)) {
 					return Success(None);
 				}
 				two_case_niche(ctx, sum, sub, err)
@@ -250,6 +162,7 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 			_ => Success(None),
 		},
 
+		// Raw pointers may be null; ints and floats use all bit patterns.
 		_ => Success(None),
 	}
 }
@@ -257,8 +170,8 @@ pub fn niche_of(ctx: &mut Ctx, sum: &mut Summary, ty: hir::TypeId) -> Status<Opt
 fn two_case_niche(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	sub: hir::TypeId,
-	err: hir::TypeId,
+	sub: mir::TypeId,
+	err: mir::TypeId,
 ) -> Status<Option<Niche>> {
 	let enc = encode_two_case(ctx, sum, sub, err)?;
 	let single_niche = match enc {
@@ -269,35 +182,20 @@ fn two_case_niche(
 	Success(remaining_niche_after_encoding(enc, single_niche))
 }
 
-/// The payload type of each case of the variant `ty`, `()` for a case without data.
-pub fn variant_payloads(ctx: &Ctx, ty: hir::TypeId) -> Vec<hir::TypeId> {
-	let krate = ctx.get_krate(ty.cid());
-	let hir::TypeKind::ItemVariant { cases, .. } = krate.get(ty).kind else {
-		unreachable!()
-	};
-	krate
-		.extra_get(cases)
-		.map(|id| match *krate.get(id) {
-			hir::Thing::Case(_, payload, _) => payload,
-			_ => unreachable!(),
-		})
-		.collect()
-}
-
 /// Lowers a variant: two cases are laid out like `<A ! B>`, more cases get a tag.
 pub fn low_variant_type(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	hir_id: hir::TypeId,
-) -> Status<mir::TypeId> {
-	let payloads = variant_payloads(ctx, hir_id);
-	let (enc, mir_ty) = match payloads[..] {
-		[sub, err] => return low_two_case_type(ctx, sum, hir_id, sub, err),
+	id: mir::TypeId,
+	payloads: &[mir::TypeId],
+) -> Status<lir::TypeId> {
+	let (enc, lir_ty) = match payloads[..] {
+		[sub, err] => return low_two_case_type(ctx, sum, id, sub, err),
 		[] => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
-		[only] if is_uninhabited(ctx, only) => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
+		[only] if ctx.conv.types.is_uninhabited(only) => (VariantEncoding::Uninhabited, ctx.tin.ty_unit()),
 		[only] => (
 			VariantEncoding::Single { variant: 0 },
-			TypeLow::low(ctx, sum, only)?,
+			TypeLow::of(ctx, sum, only)?,
 		),
 		_ => {
 			let (tag_size, tag_ty) = if payloads.len() <= 256 {
@@ -305,27 +203,27 @@ pub fn low_variant_type(
 			} else {
 				(2, ctx.tin.ty_u16())
 			};
-			let mut union: Option<mir::TypeId> = None;
-			for &payload in &payloads {
-				let mir = TypeLow::low(ctx, sum, payload)?;
-				if ctx.cre.get(mir).layout.is_zst() {
+			let mut union: Option<lir::TypeId> = None;
+			for &payload in payloads {
+				let lir = TypeLow::of(ctx, sum, payload)?;
+				if ctx.cre.get(lir).layout.is_zst() {
 					continue;
 				}
 				union = Some(match union {
-					None => mir,
-					Some(prev) => make_union_payload(ctx, prev, mir),
+					None => lir,
+					Some(prev) => make_union_payload(ctx, prev, lir),
 				});
 			}
-			let mir_ty = match union {
+			let lir_ty = match union {
 				None => tag_ty,
 				Some(union) => make_tagged_struct(ctx, sum, tag_ty, union)?,
 			};
-			(VariantEncoding::Tagged { tag_size }, mir_ty)
+			(VariantEncoding::Tagged { tag_size }, lir_ty)
 		}
 	};
 
-	ctx.cmap.cache_variant.insert(hir_id, enc);
-	Success(mir_ty)
+	ctx.cmap.cache_variant.insert(id, enc);
+	Success(lir_ty)
 }
 
 fn remaining_niche_after_encoding(
@@ -353,15 +251,14 @@ fn remaining_niche_after_encoding(
 fn best_field_niche(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	field_tys: &[hir::TypeId],
-	is_c: bool,
+	field_tys: &[mir::TypeId],
 ) -> Status<Option<Niche>> {
 	let mut off: u64 = 0;
 	let mut best: Option<Niche> = None;
 
 	for &fty in field_tys {
-		let mir_ty = TypeLow::low(ctx, sum, fty)?;
-		let lay = ctx.cre.get(mir_ty).layout;
+		let lir_ty = TypeLow::of(ctx, sum, fty)?;
+		let lay = ctx.cre.get(lir_ty).layout;
 		match lay {
 			Layout::SST { .. } => {
 				let field_off = lay.align_to(off).unwrap_or(off);
@@ -377,11 +274,7 @@ fn best_field_niche(
 				}
 				off = field_off + lay.aligned_size().unwrap_or(0);
 			}
-			Layout::ZST => {
-				if is_c {
-					// ZST occupies 0 bytes in lay_struct as well
-				}
-			}
+			Layout::ZST => {}
 			Layout::DST { .. } | Layout::DSAT => return Success(None),
 		}
 	}
@@ -393,11 +286,11 @@ fn best_field_niche(
 pub fn encode_two_case(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	sub: hir::TypeId,
-	err: hir::TypeId,
+	sub: mir::TypeId,
+	err: mir::TypeId,
 ) -> Status<VariantEncoding> {
-	let sub_uninh = is_uninhabited(ctx, sub);
-	let err_uninh = is_uninhabited(ctx, err);
+	let sub_uninh = ctx.conv.types.is_uninhabited(sub);
+	let err_uninh = ctx.conv.types.is_uninhabited(err);
 
 	match (sub_uninh, err_uninh) {
 		(true, true) => return Success(VariantEncoding::Uninhabited),
@@ -406,10 +299,10 @@ pub fn encode_two_case(
 		(false, false) => {}
 	}
 
-	let sub_mir = TypeLow::low(ctx, sum, sub)?;
-	let err_mir = TypeLow::low(ctx, sum, err)?;
-	let sub_zst = ctx.cre.get(sub_mir).layout.is_zst();
-	let err_zst = ctx.cre.get(err_mir).layout.is_zst();
+	let sub_lir = TypeLow::of(ctx, sum, sub)?;
+	let err_lir = TypeLow::of(ctx, sum, err)?;
+	let sub_zst = ctx.cre.get(sub_lir).layout.is_zst();
+	let err_zst = ctx.cre.get(err_lir).layout.is_zst();
 
 	match (sub_zst, err_zst) {
 		(true, true) => return Success(VariantEncoding::Direct { tag_size: 1 }),
@@ -437,51 +330,51 @@ pub fn encode_two_case(
 	Success(VariantEncoding::Direct { tag_size: 1 })
 }
 
-/// Lowers a variant of two cases carrying `sub` and `err` into its bit-packed `mir::TypeId`.
+/// Lowers a variant of two cases carrying `sub` and `err` into its bit-packed `lir::TypeId`.
 pub fn low_two_case_type(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	hir_id: hir::TypeId,
-	sub: hir::TypeId,
-	err: hir::TypeId,
-) -> Status<mir::TypeId> {
+	id: mir::TypeId,
+	sub: mir::TypeId,
+	err: mir::TypeId,
+) -> Status<lir::TypeId> {
 	let enc = encode_two_case(ctx, sum, sub, err)?;
-	ctx.cmap.cache_variant.insert(hir_id, enc);
+	ctx.cmap.cache_variant.insert(id, enc);
 
-	let mir_ty = match enc {
+	let lir_ty = match enc {
 		VariantEncoding::Uninhabited => ctx.tin.ty_unit(),
-		VariantEncoding::Single { variant: 0 } => TypeLow::low(ctx, sum, sub)?,
-		VariantEncoding::Single { .. } => TypeLow::low(ctx, sum, err)?,
+		VariantEncoding::Single { variant: 0 } => TypeLow::of(ctx, sum, sub)?,
+		VariantEncoding::Single { .. } => TypeLow::of(ctx, sum, err)?,
 		VariantEncoding::Niche { data_variant, .. } => {
-			let data_hir = if data_variant == 0 { sub } else { err };
-			let data_mir = TypeLow::low(ctx, sum, data_hir)?;
-			promote_bool_niche_carrier(ctx, data_mir)
+			let data = if data_variant == 0 { sub } else { err };
+			let data_lir = TypeLow::of(ctx, sum, data)?;
+			promote_bool_niche_carrier(ctx, data_lir)
 		}
 		VariantEncoding::Tagged { .. } => unreachable!(),
 		VariantEncoding::Direct { .. } => {
-			let sub_mir = TypeLow::low(ctx, sum, sub)?;
-			let err_mir = TypeLow::low(ctx, sum, err)?;
-			let sub_zst = ctx.cre.get(sub_mir).layout.is_zst();
-			let err_zst = ctx.cre.get(err_mir).layout.is_zst();
+			let sub_lir = TypeLow::of(ctx, sum, sub)?;
+			let err_lir = TypeLow::of(ctx, sum, err)?;
+			let sub_zst = ctx.cre.get(sub_lir).layout.is_zst();
+			let err_zst = ctx.cre.get(err_lir).layout.is_zst();
 			match (sub_zst, err_zst) {
 				(true, true) => ctx.tin.ty_bool(),
-				(false, true) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), sub_mir)?,
-				(true, false) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), err_mir)?,
+				(false, true) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), sub_lir)?,
+				(true, false) => make_tagged_struct(ctx, sum, ctx.tin.ty_bool(), err_lir)?,
 				(false, false) => {
-					let payload = make_union_payload(ctx, sub_mir, err_mir);
+					let payload = make_union_payload(ctx, sub_lir, err_lir);
 					make_tagged_struct(ctx, sum, ctx.tin.ty_u8(), payload)?
 				}
 			}
 		}
 	};
 
-	Success(mir_ty)
+	Success(lir_ty)
 }
 
-/// `mir::TypeKind::Bool` lowers to `i1` in LLVM, which cannot hold niche values (`2..=255`).
+/// `lir::TypeKind::Bool` lowers to `i1` in LLVM, which cannot hold niche values (`2..=255`).
 /// Promote standalone `Bool` to `u8` (same 1-byte size and alignment) when used as a niche carrier.
-fn promote_bool_niche_carrier(ctx: &Ctx, ty: mir::TypeId) -> mir::TypeId {
-	if matches!(ctx.cre.get(ty).kind, mir::TypeKind::Bool) {
+fn promote_bool_niche_carrier(ctx: &Ctx, ty: lir::TypeId) -> lir::TypeId {
+	if matches!(ctx.cre.get(ty).kind, lir::TypeKind::Bool) {
 		ctx.tin.ty_u8()
 	} else {
 		ty
@@ -491,19 +384,19 @@ fn promote_bool_niche_carrier(ctx: &Ctx, ty: mir::TypeId) -> mir::TypeId {
 fn make_tagged_struct(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
-	tag_ty: mir::TypeId,
-	payload_ty: mir::TypeId,
-) -> Status<mir::TypeId> {
+	tag_ty: lir::TypeId,
+	payload_ty: lir::TypeId,
+) -> Status<lir::TypeId> {
 	let rng = ctx.cre.extra(&[tag_ty, payload_ty]);
 	let layout = Layouter::layout_struct(sum, rng, ctx.tin.layinfo, ctx.cre, false)?;
-	mir::Type {
-		kind: mir::TypeKind::Struct(rng, mir::StructRule::NATURAL),
+	lir::Type {
+		kind: lir::TypeKind::Struct(rng, lir::StructRule::NATURAL),
 		layout,
 	}
 	.push_ok(ctx.cre)
 }
 
-fn make_union_payload(ctx: &mut Ctx, a: mir::TypeId, b: mir::TypeId) -> mir::TypeId {
+fn make_union_payload(ctx: &mut Ctx, a: lir::TypeId, b: lir::TypeId) -> lir::TypeId {
 	if a == b {
 		return a;
 	}
@@ -518,7 +411,7 @@ fn make_union_payload(ctx: &mut Ctx, a: mir::TypeId, b: mir::TypeId) -> mir::Typ
 	let align_u64 = max_align as u64;
 	let aligned_size = raw_size.div_ceil(align_u64) * align_u64;
 
-	let (unit_ty, unit_size): (mir::TypeId, u64) = match max_align {
+	let (unit_ty, unit_size): (lir::TypeId, u64) = match max_align {
 		16.. => (ctx.tin.ty_u128(), 16),
 		8 => (ctx.tin.ty_u64(), 8),
 		4 => (ctx.tin.ty_u32(), 4),
@@ -530,8 +423,8 @@ fn make_union_payload(ctx: &mut Ctx, a: mir::TypeId, b: mir::TypeId) -> mir::Typ
 	if count == 1 {
 		unit_ty
 	} else {
-		mir::Type {
-			kind: mir::TypeKind::Array(unit_ty, count),
+		lir::Type {
+			kind: lir::TypeKind::Array(unit_ty, count),
 			layout: Layout::new_sst(count * unit_size, max_align),
 		}
 		.push(ctx.cre)
@@ -578,7 +471,8 @@ mod tests {
 
 	use qwc_diagnostic::Summary;
 	use qwc_hir::{self as hir, TypeAttr};
-	use qwc_lir::{self as mir, FloatKind, Layout, LayoutInfo};
+	use qwc_mir_gen::TypeConv;
+	use qwc_lir::{self as lir, FloatKind, Layout, LayoutInfo};
 	use qwc_string_interner::StrInterner;
 	use qwc_target::DialectOption;
 	use rustc_hash::FxHashMap;
@@ -735,7 +629,7 @@ mod tests {
 		let res_i32_i64 = variant(ty_i32, ty_i64);
 
 		let layinfo = test_layinfo();
-		let mut mcre = mir::Krate::default();
+		let mut mcre = lir::Krate::default();
 		let mut tin = TypeInterner::new(&mut mcre, &layinfo);
 		let mut cmap = CacheMap {
 			cache_type: FxHashMap::default(),
@@ -751,6 +645,7 @@ mod tests {
 			home: &hcre,
 			deps: &deps,
 			mir: None,
+			conv: TypeConv::new(&hcre, &deps),
 			sin: &sin,
 			cre: &mut mcre,
 			tin: &mut tin,
@@ -766,14 +661,14 @@ mod tests {
 			let ty = ctx.cre.get(mty);
 			assert_eq!(ty.layout.size(), exp_size, "size mismatch for {hty:?}");
 			assert_eq!(ty.layout.align(), exp_align, "align mismatch for {hty:?}");
-			(ty.kind, *ctx.cmap.cache_variant.get(&hty).unwrap())
+			(ty.kind, ctx.cmap.cache_variant[&ctx.conv.ty(hty)])
 		};
 
 		// ?bool and ??bool -> 1 byte (u8 niche)
 		let (mkind, enc) = check(opt_bool, Some(1), Some(1));
 		assert_eq!(
 			mkind,
-			mir::TypeKind::Int(NonZeroU32::new(8).unwrap(), false)
+			lir::TypeKind::Int(NonZeroU32::new(8).unwrap(), false)
 		);
 		assert!(matches!(
 			enc,

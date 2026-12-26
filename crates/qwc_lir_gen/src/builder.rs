@@ -9,7 +9,7 @@
 
 
 use qwc_hir as hir;
-use qwc_lir::{self as mir, PushOkApi, SSA, TypeId, Value};
+use qwc_lir::{self as lir, PushOkApi, SSA, TypeId, Value};
 use qwc_target::DialectOption;
 use rustc_hash::FxHashMap;
 
@@ -24,11 +24,11 @@ pub struct BlockHandle(pub usize);
 pub enum RawTerminator {
 	Jump(BlockHandle),
 	Branch {
-		cond: mir::Value,
+		cond: lir::Value,
 		then_bb: BlockHandle,
 		else_bb: BlockHandle,
 	},
-	Return(Option<mir::Value>),
+	Return(Option<lir::Value>),
 	Unreachable,
 	Trap,
 }
@@ -48,8 +48,8 @@ pub enum RawMerge {
 
 #[derive(Debug, Clone)]
 pub struct BasicBlockData {
-	pub insts: Vec<mir::Inst>,
-	pub pre_insts: Vec<mir::Inst>,
+	pub insts: Vec<lir::Inst>,
+	pub pre_insts: Vec<lir::Inst>,
 	pub term: Option<RawTerminator>,
 	pub merge: Option<RawMerge>,
 }
@@ -60,7 +60,7 @@ pub struct LoopTargets {
 	pub continue_bb: BlockHandle,
 	pub exit_bb: BlockHandle,
 	pub result_slot: Option<SSA>,
-	pub result_ty: mir::TypeId,
+	pub result_ty: lir::TypeId,
 	/// The jumps, as indices of `FunBuilder::far_jumps`, that go through the end of this loop.
 	pub passing: Vec<usize>,
 }
@@ -75,8 +75,8 @@ pub struct LoopJump {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LocalBinding {
-	Value(mir::Value),
-	StackSlot(mir::Value),
+	Value(lir::Value),
+	StackSlot(lir::Value),
 }
 
 
@@ -120,14 +120,14 @@ impl FunBuilder {
 		self
 			.dialect
 			.contains(DialectOption::SPECIFIED_ADDRESS_SPACES)
-			&& matches!(ctx.cre.get(ty).kind, mir::TypeKind::Ptr { .. })
+			&& matches!(ctx.cre.get(ty).kind, lir::TypeKind::Ptr { .. })
 	}
 
-	pub fn set_local_value(&mut self, local: u32, val: mir::Value) {
+	pub fn set_local_value(&mut self, local: u32, val: lir::Value) {
 		self.local_bindings.insert(local, LocalBinding::Value(val));
 	}
 
-	pub fn set_local_slot(&mut self, local: u32, slot: mir::Value) {
+	pub fn set_local_slot(&mut self, local: u32, slot: lir::Value) {
 		self
 			.local_bindings
 			.insert(local, LocalBinding::StackSlot(slot));
@@ -160,21 +160,21 @@ impl FunBuilder {
 	}
 
 
-	pub fn emit(&mut self, expr: mir::Expr) -> Option<mir::SSA> {
+	pub fn emit(&mut self, expr: lir::Expr) -> Option<lir::SSA> {
 		if self.is_current_terminated() {
 			panic!("already finished");
 			//return None;
 		}
 
 		let ret = if expr.have_result() {
-			let dest = mir::SSA::new(self.next_ssa);
+			let dest = lir::SSA::new(self.next_ssa);
 			self.next_ssa += 1;
 			Some(dest)
 		} else {
 			None
 		};
 
-		self.blocks[self.current_bb.0].insts.push(mir::Inst {
+		self.blocks[self.current_bb.0].insts.push(lir::Inst {
 			kind: expr,
 			dest: ret,
 		});
@@ -208,9 +208,9 @@ impl FunBuilder {
 			let number = Self::jump_number(index);
 			let under_way = self.build_load(slot, int_ty);
 			let cond = self
-				.emit(mir::Expr::IntCondition {
-					op: mir::IntConditionOp::Eq,
-					flg2: mir::IntConditionFlg2::Signed,
+				.emit(lir::Expr::IntCondition {
+					op: lir::IntConditionOp::Eq,
+					flg2: lir::IntConditionFlg2::Signed,
 					kind: int_ty,
 					lhs: under_way,
 					rhs: number,
@@ -244,15 +244,15 @@ impl FunBuilder {
 
 		let slot = self.far_slot.unwrap_or_else(|| {
 			let slot = self.build_alloca(int_ty);
-			let none = mir::Expr::HeapStore {
+			let none = lir::Expr::HeapStore {
 				target: slot,
 				kind: int_ty,
-				value: mir::Const::int(32, 0).into(),
+				value: lir::Const::int(32, 0).into(),
 				volatile: false,
 			};
 			self.blocks[0].insts.insert(
 				0,
-				mir::Inst {
+				lir::Inst {
 					kind: none,
 					dest: None,
 				},
@@ -270,7 +270,7 @@ impl FunBuilder {
 	}
 
 	fn jump_number(index: usize) -> Value {
-		mir::Const::int(32, index as u128 + 1).into()
+		lir::Const::int(32, index as u128 + 1).into()
 	}
 
 	/// Takes a far jump one loop further, or to its target.
@@ -279,7 +279,7 @@ impl FunBuilder {
 		let (id, targets) = self.loops.last_mut().expect("the target is open");
 		if *id == jump.target {
 			let slot = self.far_slot.expect("set by the jump");
-			self.build_store(slot, int_ty, mir::Const::int(32, 0).into());
+			self.build_store(slot, int_ty, lir::Const::int(32, 0).into());
 			return self.jump(jump, int_ty);
 		}
 		if !targets.passing.contains(&index) {
@@ -299,14 +299,14 @@ impl FunBuilder {
 	}
 
 
-	pub fn finish(self, cre: &mut mir::Krate, is_ret_unit: bool) -> (mir::BlokId, mir::BlokRng) {
+	pub fn finish(self, cre: &mut lir::Krate, is_ret_unit: bool) -> (lir::BlokId, lir::BlokRng) {
 		let count = self.blocks.len();
 
-		let mut block_ids: Vec<mir::BlokId> = Vec::with_capacity(count);
+		let mut block_ids: Vec<lir::BlokId> = Vec::with_capacity(count);
 		for _ in 0..count {
-			let id = mir::Block {
-				insts: mir::Rng::empty(),
-				term: mir::Terminator::Unreachable,
+			let id = lir::Block {
+				insts: lir::Rng::empty(),
+				term: lir::Terminator::Unreachable,
 				merge: None,
 			}
 			.push(cre);
@@ -319,52 +319,52 @@ impl FunBuilder {
 				inst_ids.push(inst.push(cre));
 			}
 			let insts = if inst_ids.is_empty() {
-				mir::Rng::empty()
+				lir::Rng::empty()
 			} else {
 				cre.extra(&inst_ids)
 			};
 
 			let term = match block_data.term {
-				Some(RawTerminator::Jump(target)) => mir::Terminator::Jump(block_ids[target.0]),
+				Some(RawTerminator::Jump(target)) => lir::Terminator::Jump(block_ids[target.0]),
 				Some(RawTerminator::Branch {
 					cond,
 					then_bb,
 					else_bb,
-				}) => mir::Terminator::Branch {
+				}) => lir::Terminator::Branch {
 					cond,
 					then_bb: block_ids[then_bb.0],
 					else_bb: block_ids[else_bb.0],
 				},
-				Some(RawTerminator::Return(val)) => mir::Terminator::Return(val),
-				Some(RawTerminator::Unreachable) => mir::Terminator::Unreachable,
-				Some(RawTerminator::Trap) => mir::Terminator::Trap,
+				Some(RawTerminator::Return(val)) => lir::Terminator::Return(val),
+				Some(RawTerminator::Unreachable) => lir::Terminator::Unreachable,
+				Some(RawTerminator::Trap) => lir::Terminator::Trap,
 				None => {
 					if is_ret_unit {
-						mir::Terminator::Return(None)
+						lir::Terminator::Return(None)
 					} else {
-						mir::Terminator::Unreachable
+						lir::Terminator::Unreachable
 					}
 				}
 			};
 
 			let merge = block_data.merge.map(|merge| match merge {
-				RawMerge::Selection { merge_bb } => mir::Merge::Selection {
+				RawMerge::Selection { merge_bb } => lir::Merge::Selection {
 					merge_bb: block_ids[merge_bb.0],
 				},
 				RawMerge::Loop {
 					merge_bb,
 					continue_bb,
-				} => mir::Merge::Loop {
+				} => lir::Merge::Loop {
 					merge_bb: block_ids[merge_bb.0],
 					continue_bb: block_ids[continue_bb.0],
 				},
 			});
 
-			*cre.get_mut(block_ids[i]) = mir::Block { insts, term, merge };
+			*cre.get_mut(block_ids[i]) = lir::Block { insts, term, merge };
 		}
 
 		let blocks = if block_ids.is_empty() {
-			mir::Rng::empty()
+			lir::Rng::empty()
 		} else {
 			cre.extra(&block_ids)
 		};
@@ -380,10 +380,10 @@ impl FunBuilder {
 			panic!("dialect setted: DENY_STACK")
 		}
 
-		let dest = mir::SSA::new(self.next_ssa);
+		let dest = lir::SSA::new(self.next_ssa);
 		self.next_ssa += 1;
-		self.blocks[0].pre_insts.push(mir::Inst {
-			kind: mir::Expr::StackAlloca { kind },
+		self.blocks[0].pre_insts.push(lir::Inst {
+			kind: lir::Expr::StackAlloca { kind },
 			dest: Some(dest),
 		});
 		dest.into()
@@ -398,7 +398,7 @@ impl FunBuilder {
 			panic!("dialect setted: DENY_HEAP")
 		}
 
-		self.emit(mir::Expr::HeapStore {
+		self.emit(lir::Expr::HeapStore {
 			target,
 			kind,
 			value,
@@ -416,7 +416,7 @@ impl FunBuilder {
 		}
 
 		self
-			.emit(mir::Expr::HeapLoad {
+			.emit(lir::Expr::HeapLoad {
 				target,
 				kind,
 				volatile,
@@ -428,10 +428,10 @@ impl FunBuilder {
 
 
 pub trait ExprEmit {
-	fn emit(self, bbld: &mut FunBuilder) -> Option<mir::SSA>;
+	fn emit(self, bbld: &mut FunBuilder) -> Option<lir::SSA>;
 }
 
-impl ExprEmit for mir::Expr {
+impl ExprEmit for lir::Expr {
 	fn emit(self, bbld: &mut FunBuilder) -> Option<qwc_lir::SSA> {
 		bbld.emit(self)
 	}

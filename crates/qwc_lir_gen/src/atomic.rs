@@ -9,7 +9,7 @@
 
 
 use qwc_hir as hir;
-use qwc_lir::{self as mir, PushOkApi, Value};
+use qwc_lir::{self as lir, PushOkApi, Value};
 
 use crate::{Ctx, FunBuilder, builder::ExprEmit};
 
@@ -27,12 +27,12 @@ impl AtomicLow {
 		self,
 		ctx: &mut Ctx,
 		bbld: &mut FunBuilder,
-		kind: mir::TypeId,
+		kind: lir::TypeId,
 		ptr: Value,
 		vals: &[Value],
 	) -> Value {
 		use hir::AtomicOp as H;
-		use mir::AtomicOp as A;
+		use lir::AtomicOp as A;
 
 		let op = match self.op {
 			H::Load => A::Load,
@@ -48,7 +48,7 @@ impl AtomicLow {
 			H::CompareExchange => A::CompareExchange,
 		};
 		let vals: Vec<_> = vals.iter().map(|val| val.push(ctx.cre)).collect();
-		let res = mir::Expr::Atomic {
+		let res = lir::Expr::Atomic {
 			op,
 			order: Self::ordering(self.order),
 			fail_order: Self::ordering(self.fail_order),
@@ -57,17 +57,17 @@ impl AtomicLow {
 			args: ctx.cre.extra(&vals),
 		}
 		.emit(bbld);
-		res.map_or(Value::Const(mir::Const::Unit), Into::into)
+		res.map_or(Value::Const(lir::Const::Unit), Into::into)
 	}
 
 	pub fn fence(bbld: &mut FunBuilder, order: hir::AtomicOrdering) -> Value {
-		mir::Expr::AtomicFence(Self::ordering(order)).emit(bbld);
-		Value::Const(mir::Const::Unit)
+		lir::Expr::AtomicFence(Self::ordering(order)).emit(bbld);
+		Value::Const(lir::Const::Unit)
 	}
 
-	fn ordering(order: hir::AtomicOrdering) -> mir::AtomicOrdering {
+	fn ordering(order: hir::AtomicOrdering) -> lir::AtomicOrdering {
 		use hir::AtomicOrdering as H;
-		use mir::AtomicOrdering as O;
+		use lir::AtomicOrdering as O;
 
 		match order {
 			H::Relaxed => O::Relaxed,

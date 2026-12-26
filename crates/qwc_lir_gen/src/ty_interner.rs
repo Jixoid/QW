@@ -18,7 +18,7 @@ use qwc_diagnostic::{
 	ret_err,
 };
 use qwc_lir::{
-	self as mir, FloatKind, Krate, Layout, LayoutInfo, Type, TypeId, TypeKind, id::PushOkApi,
+	self as lir, FloatKind, Krate, Layout, LayoutInfo, Type, TypeId, TypeKind, id::PushOkApi,
 };
 use rustc_hash::FxHashMap;
 
@@ -37,6 +37,10 @@ pub struct TypeInterner<'a> {
 	ty_fatptr: FxHashMap<u16, TypeId>,
 	ty_fatptrint: FxHashMap<u16, TypeId>,
 	ty_runtime_array: FxHashMap<TypeId, TypeId>,
+
+	/// Types known by their parts alone.
+	ty_of: FxHashMap<TypeKind, TypeId>,
+	ty_fun: FxHashMap<(Vec<TypeId>, TypeId), TypeId>,
 
 	// Int (signed)
 	ty_i8: TypeId,
@@ -84,6 +88,8 @@ impl<'a> TypeInterner<'a> {
 			ty_fatptr: FxHashMap::default(),
 			ty_fatptrint: FxHashMap::default(),
 			ty_runtime_array: FxHashMap::default(),
+			ty_of: FxHashMap::default(),
+			ty_fun: FxHashMap::default(),
 
 			// Int
 			ty_i8: Type {
@@ -143,22 +149,22 @@ impl<'a> TypeInterner<'a> {
 
 			// Float
 			ty_f16: Type {
-				kind: TypeKind::Float(mir::FloatKind::F16),
+				kind: TypeKind::Float(lir::FloatKind::F16),
 				layout: *layinfo.float.get(&FloatKind::F16).unwrap(),
 			}
 			.push(cre),
 			ty_f32: Type {
-				kind: TypeKind::Float(mir::FloatKind::F32),
+				kind: TypeKind::Float(lir::FloatKind::F32),
 				layout: *layinfo.float.get(&FloatKind::F32).unwrap(),
 			}
 			.push(cre),
 			ty_f64: Type {
-				kind: TypeKind::Float(mir::FloatKind::F64),
+				kind: TypeKind::Float(lir::FloatKind::F64),
 				layout: *layinfo.float.get(&FloatKind::F64).unwrap(),
 			}
 			.push(cre),
 			ty_f128: Type {
-				kind: TypeKind::Float(mir::FloatKind::F128),
+				kind: TypeKind::Float(lir::FloatKind::F128),
 				layout: *layinfo.float.get(&FloatKind::F128).unwrap(),
 			}
 			.push(cre),
@@ -172,6 +178,39 @@ impl<'a> TypeInterner<'a> {
 	}
 	pub fn ty_bool(&self) -> TypeId {
 		self.ty_bool
+	}
+
+
+	/// The array, vector, matrix, image or sampler `kind`.
+	pub fn ty_of(&mut self, cre: &mut Krate, sum: &mut Summary, kind: TypeKind) -> Status<TypeId> {
+		if let Some(&id) = self.ty_of.get(&kind) {
+			return Success(id);
+		}
+		let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
+		let id = Type { kind, layout }.push(cre);
+		self.ty_of.insert(kind, id);
+		Success(id)
+	}
+
+	pub fn ty_fun(
+		&mut self,
+		cre: &mut Krate,
+		sum: &mut Summary,
+		args: &[TypeId],
+		ret: TypeId,
+	) -> Status<TypeId> {
+		let key = (args.to_vec(), ret);
+		if let Some(&id) = self.ty_fun.get(&key) {
+			return Success(id);
+		}
+		let kind = TypeKind::Fun {
+			args: cre.extra(args),
+			ret,
+		};
+		let layout = Layouter::layout(sum, &kind, self.layinfo, cre)?;
+		let id = Type { kind, layout }.push(cre);
+		self.ty_fun.insert(key, id);
+		Success(id)
 	}
 
 

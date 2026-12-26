@@ -87,6 +87,7 @@ The QW compiler follows four principles:
 ### Pass 3: Moves, Borrows & Drops (MIR)
 
 - **MIR Lowering (`qwc_mir_gen`):** Turns each function body into basic blocks of statements over places (`mir::Place`: a local with its fields, elements and dereferences). It makes no decisions about types; HIR has made them.
+- **Types (`mir::Types`):** HIR makes a type of its own for each instance of a generic in each crate. `TypeConv` in `qwc_mir_gen` gives equal ones a single `mir::TypeId`: structs, enums, variants and traits are what their declaration and its arguments say, all others what their parts say. The table also answers whether a type is copied, dropped or `![linear]`. LIR types are made from these ids, so a type has one form in LIR too.
 - **Moves (`qwc_borrow/src/move_check.rs`):** Finds uses of moved values and `![linear]` values that are not consumed, and writes out where each value is dropped, with a flag for what is moved on some paths only.
 - **Borrows (`qwc_borrow/src/loan_check.rs`):** Finds conflicts between references that are in use, and references that outlive their value.
 - What is wrong with a generic template is reported once, not again for each instance.
@@ -96,6 +97,7 @@ The QW compiler follows four principles:
 
 - **LIR Lowering (`qwc_lir_gen`):** Turns the MIR of each function into SSA form, with explicit basic blocks (`lir::Block`) and instructions (`lir::Inst`). Shader targets lower from HIR, as their values are never dropped.
 - **Memory & Type Layouting:** Computes the byte size, alignment, and niche optimizations (`niche.rs`) of all structures using target layout configurations (`qwc_target`, `lir::LayoutInfo`).
+- **Verifier (`qwc_lir/src/verify.rs`):** Compilers built with debug assertions, as the tests use, check that every value has the type its instruction expects and is set before it is used. On shader targets two structs match only if they are the same type; they have their number in `--dump lir`.
 - **Method Tables:** Makes the table of a type and trait where a cast to `&dyn Trait` needs it (see [`abi-vmt.md`](abi-vmt.md)).
 - **Other crates:** A function of another crate is an `Import` symbol that the linker resolves, and an instance that several crates may have is `Shared`. Targets without a linker (`DialectOption::NO_LINKER`) get a private copy of its body instead: `SymbLow::low` changes to the HIR of the other crate and lowers the function from there.
 

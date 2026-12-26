@@ -12,7 +12,7 @@ use qwc_diagnostic::{
 	Status::{self, Success},
 	Summary,
 };
-use qwc_lir::{self as mir, Value};
+use qwc_lir::{self as lir, Value};
 use qwc_hir as hir;
 
 use crate::{Ctx, ExprLow, FunBuilder, TypeLow, ExprEmit};
@@ -31,16 +31,16 @@ pub fn low_float_arithmetic(
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::FloatArithmeticOp::Add => mir::FloatArithmeticOp::Add,
-		hir::FloatArithmeticOp::Sub => mir::FloatArithmeticOp::Sub,
-		hir::FloatArithmeticOp::Mul => mir::FloatArithmeticOp::Mul,
-		hir::FloatArithmeticOp::Div => mir::FloatArithmeticOp::Div,
-		hir::FloatArithmeticOp::Rem => mir::FloatArithmeticOp::Rem,
+		hir::FloatArithmeticOp::Add => lir::FloatArithmeticOp::Add,
+		hir::FloatArithmeticOp::Sub => lir::FloatArithmeticOp::Sub,
+		hir::FloatArithmeticOp::Mul => lir::FloatArithmeticOp::Mul,
+		hir::FloatArithmeticOp::Div => lir::FloatArithmeticOp::Div,
+		hir::FloatArithmeticOp::Rem => lir::FloatArithmeticOp::Rem,
 	};
 
 
 	// Post
-	let this = mir::Expr::FloatArithmetic { op, kind, lhs, rhs }
+	let this = lir::Expr::FloatArithmetic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap();
 
@@ -61,18 +61,18 @@ pub fn low_float_arithmetic_op(
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
 	let op = match op {
-		hir::FloatArithmeticOp::Add => mir::FloatArithmeticOp::Add,
-		hir::FloatArithmeticOp::Sub => mir::FloatArithmeticOp::Sub,
-		hir::FloatArithmeticOp::Mul => mir::FloatArithmeticOp::Mul,
-		hir::FloatArithmeticOp::Div => mir::FloatArithmeticOp::Div,
-		hir::FloatArithmeticOp::Rem => mir::FloatArithmeticOp::Rem,
+		hir::FloatArithmeticOp::Add => lir::FloatArithmeticOp::Add,
+		hir::FloatArithmeticOp::Sub => lir::FloatArithmeticOp::Sub,
+		hir::FloatArithmeticOp::Mul => lir::FloatArithmeticOp::Mul,
+		hir::FloatArithmeticOp::Div => lir::FloatArithmeticOp::Div,
+		hir::FloatArithmeticOp::Rem => lir::FloatArithmeticOp::Rem,
 	};
 
 
 	// Post
 	let lhs = bbld.build_load_as(target, kind, volatile);
 
-	let value = mir::Expr::FloatArithmetic { op, kind, lhs, rhs }
+	let value = lir::Expr::FloatArithmetic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap()
 		.into();
@@ -94,20 +94,20 @@ pub fn low_float_condition(
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(lhs) as &hir::Expr).ety)?;
 	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
-	//let kind_ty: &mir::Type = ctx.cre.get(kind);
+	//let kind_ty: &lir::Type = ctx.cre.get(kind);
 
 	let (op, flg) = match op {
-		hir::FloatConditionOp::GtEq => (mir::FloatConditionOp::GtEq, mir::FloatConditionFlg::Ordered),
-		hir::FloatConditionOp::LtEq => (mir::FloatConditionOp::LtEq, mir::FloatConditionFlg::Ordered),
-		hir::FloatConditionOp::Gt => (mir::FloatConditionOp::Gt, mir::FloatConditionFlg::Ordered),
-		hir::FloatConditionOp::Lt => (mir::FloatConditionOp::Lt, mir::FloatConditionFlg::Ordered),
-		hir::FloatConditionOp::Eq => (mir::FloatConditionOp::Eq, mir::FloatConditionFlg::Ordered),
-		hir::FloatConditionOp::Ne => (mir::FloatConditionOp::Ne, mir::FloatConditionFlg::Unordered),
+		hir::FloatConditionOp::GtEq => (lir::FloatConditionOp::GtEq, lir::FloatConditionFlg::Ordered),
+		hir::FloatConditionOp::LtEq => (lir::FloatConditionOp::LtEq, lir::FloatConditionFlg::Ordered),
+		hir::FloatConditionOp::Gt => (lir::FloatConditionOp::Gt, lir::FloatConditionFlg::Ordered),
+		hir::FloatConditionOp::Lt => (lir::FloatConditionOp::Lt, lir::FloatConditionFlg::Ordered),
+		hir::FloatConditionOp::Eq => (lir::FloatConditionOp::Eq, lir::FloatConditionFlg::Ordered),
+		hir::FloatConditionOp::Ne => (lir::FloatConditionOp::Ne, lir::FloatConditionFlg::Unordered),
 	};
 
 
 	// Post
-	let this = mir::Expr::FloatCondition {
+	let this = lir::Expr::FloatCondition {
 		op,
 		flg,
 		kind,
@@ -125,13 +125,13 @@ pub fn low_float_unary(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	bbld: &mut FunBuilder,
-	op: mir::FloatUnaryOp,
+	op: lir::FloatUnaryOp,
 	val: hir::ExprId,
 ) -> Status<Value> {
 	let kind = TypeLow::low(ctx, sum, (ctx.src.get(val) as &hir::Expr).ety)?;
 	let val = ExprLow::low(ctx, sum, bbld, val)?.unwrap();
 
-	let this = mir::Expr::FloatUnary { op, kind, val }.emit(bbld).unwrap();
+	let this = lir::Expr::FloatUnary { op, kind, val }.emit(bbld).unwrap();
 
 	Success(this.into())
 }
@@ -147,10 +147,10 @@ pub fn low_float_neg(
 
 	if let Value::Const(c) = val {
 		let folded = match c {
-			mir::Const::F16(v) => Some(mir::Const::F16(-v)),
-			mir::Const::F32(v) => Some(mir::Const::F32(-v)),
-			mir::Const::F64(v) => Some(mir::Const::F64(-v)),
-			mir::Const::F128(v) => Some(mir::Const::F128(-v)),
+			lir::Const::F16(v) => Some(lir::Const::F16(-v)),
+			lir::Const::F32(v) => Some(lir::Const::F32(-v)),
+			lir::Const::F64(v) => Some(lir::Const::F64(-v)),
+			lir::Const::F128(v) => Some(lir::Const::F128(-v)),
 			_ => None,
 		};
 		if let Some(fc) = folded {
@@ -158,8 +158,8 @@ pub fn low_float_neg(
 		}
 	}
 
-	let this = mir::Expr::FloatUnary {
-		op: mir::FloatUnaryOp::Neg,
+	let this = lir::Expr::FloatUnary {
+		op: lir::FloatUnaryOp::Neg,
 		kind,
 		val,
 	}
@@ -173,7 +173,7 @@ pub fn low_float_minmax(
 	ctx: &mut Ctx,
 	sum: &mut Summary,
 	bbld: &mut FunBuilder,
-	op: mir::FloatArithmeticOp,
+	op: lir::FloatArithmeticOp,
 	lhs: hir::ExprId,
 	rhs: hir::ExprId,
 ) -> Status<Value> {
@@ -181,7 +181,7 @@ pub fn low_float_minmax(
 	let lhs = ExprLow::low(ctx, sum, bbld, lhs)?.unwrap();
 	let rhs = ExprLow::low(ctx, sum, bbld, rhs)?.unwrap();
 
-	let this = mir::Expr::FloatArithmetic { op, kind, lhs, rhs }
+	let this = lir::Expr::FloatArithmetic { op, kind, lhs, rhs }
 		.emit(bbld)
 		.unwrap();
 

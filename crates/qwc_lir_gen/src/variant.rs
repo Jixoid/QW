@@ -13,30 +13,31 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_lir::{self as mir, PushOkApi, Value};
+use qwc_lir::{self as lir, PushOkApi, Value};
 
-use crate::{Ctx, FunBuilder, Niche, TypeLow, VariantEncoding, niche::variant_payloads};
+use crate::{Ctx, FunBuilder, Niche, TypeLow, VariantEncoding};
 
 
 /// The memory form of a variant value, after `niche::low_variant_type`.
 pub struct VariantShape {
 	enc: VariantEncoding,
-	ty: mir::TypeId,
-	payloads: Vec<mir::TypeId>,
+	ty: lir::TypeId,
+	payloads: Vec<lir::TypeId>,
 }
 
 impl VariantShape {
 	pub fn of(ctx: &mut Ctx, sum: &mut Summary, hir_ty: hir::TypeId) -> Status<Self> {
-		let ty = TypeLow::low(ctx, sum, hir_ty)?;
-		let enc = ctx.cmap.cache_variant[&hir_ty];
+		let id = ctx.conv.ty(hir_ty);
+		let ty = TypeLow::of(ctx, sum, id)?;
+		let enc = ctx.cmap.cache_variant[&id];
 		let mut payloads = vec![];
-		for payload in variant_payloads(ctx, hir_ty) {
-			payloads.push(TypeLow::low(ctx, sum, payload)?);
+		for payload in ctx.conv.types.parts(id).to_vec() {
+			payloads.push(TypeLow::of(ctx, sum, payload)?);
 		}
 		Success(Self { enc, ty, payloads })
 	}
 
-	pub fn ty(&self) -> mir::TypeId {
+	pub fn ty(&self) -> lir::TypeId {
 		self.ty
 	}
 
@@ -59,8 +60,8 @@ impl VariantShape {
 				niche,
 			} => {
 				if case == data_variant as u32 {
-					let (kind, val) = if matches!(ctx.cre.get(payload_ty).kind, mir::TypeKind::Bool)
-						&& !matches!(ctx.cre.get(self.ty).kind, mir::TypeKind::Bool)
+					let (kind, val) = if matches!(ctx.cre.get(payload_ty).kind, lir::TypeKind::Bool)
+						&& !matches!(ctx.cre.get(self.ty).kind, lir::TypeKind::Bool)
 					{
 						(self.ty, Self::int_cast(bbld, self.ty, val))
 					} else {
@@ -99,20 +100,20 @@ impl VariantShape {
 					return Self::niche_value(ctx, self.ty, niche);
 				}
 				Some(match val {
-					Value::Const(mir::Const::Bool(b)) if self.ty != payload_ty => {
-						mir::Const::int(8, b as u128).into()
+					Value::Const(lir::Const::Bool(b)) if self.ty != payload_ty => {
+						lir::Const::int(8, b as u128).into()
 					}
 					_ => val,
 				})
 			}
 			VariantEncoding::Direct { .. } | VariantEncoding::Tagged { .. } => {
 				let (_, tag) = self.tag(ctx, case);
-				let mir::TypeKind::Struct(fields, _) = ctx.cre.get(self.ty).kind else {
+				let lir::TypeKind::Struct(fields, _) = ctx.cre.get(self.ty).kind else {
 					return Some(tag);
 				};
 				let stored = ctx.cre.extra_get(fields).nth(1).unwrap();
 				let payload = if self.is_zst(ctx, case) {
-					mir::Const::Zero(stored).into()
+					lir::Const::Zero(stored).into()
 				} else if stored == payload_ty {
 					val
 				} else {
@@ -120,21 +121,21 @@ impl VariantShape {
 				};
 				let parts = [tag, payload].map(|part| part.push(ctx.cre));
 				let rng = ctx.cre.extra(&parts);
-				Some(mir::Const::Struct { kind: self.ty, rng }.into())
+				Some(lir::Const::Struct { kind: self.ty, rng }.into())
 			}
 		}
 	}
 
 	/// A value of the type `ty` with the pattern of `niche` and zeros around it.
-	fn niche_value(ctx: &mut Ctx, ty: mir::TypeId, niche: Niche) -> Option<Value> {
+	fn niche_value(ctx: &mut Ctx, ty: lir::TypeId, niche: Niche) -> Option<Value> {
 		if niche.start == 0 {
-			return Some(mir::Const::Zero(ty).into());
+			return Some(lir::Const::Zero(ty).into());
 		}
 		match ctx.cre.get(ty).kind {
-			mir::TypeKind::Bool | mir::TypeKind::Int(..) if niche.offset == 0 => {
-				Some(mir::Const::int(niche.bits, niche.start).into())
+			lir::TypeKind::Bool | lir::TypeKind::Int(..) if niche.offset == 0 => {
+				Some(lir::Const::int(niche.bits, niche.start).into())
 			}
-			mir::TypeKind::Struct(fields, _) => {
+			lir::TypeKind::Struct(fields, _) => {
 				let fields: Vec<_> = ctx.cre.extra_get(fields).collect();
 				let mut parts = vec![];
 				let mut end = 0;
@@ -151,12 +152,12 @@ impl VariantShape {
 						let offset = niche.offset - start;
 						Self::niche_value(ctx, field, Niche { offset, ..niche })?
 					} else {
-						mir::Const::Zero(field).into()
+						lir::Const::Zero(field).into()
 					};
 					parts.push(part.push(ctx.cre));
 				}
 				let rng = ctx.cre.extra(&parts);
-				Some(mir::Const::Struct { kind: ty, rng }.into())
+				Some(lir::Const::Struct { kind: ty, rng }.into())
 			}
 			_ => None,
 		}
@@ -165,8 +166,8 @@ impl VariantShape {
 	/// Whether the value in `slot` is case `case`.
 	pub fn is(&self, ctx: &mut Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
 		match self.enc {
-			VariantEncoding::Uninhabited => Value::Const(mir::Const::Bool(false)),
-			VariantEncoding::Single { variant } => Value::Const(mir::Const::Bool(case == variant as u32)),
+			VariantEncoding::Uninhabited => Value::Const(lir::Const::Bool(false)),
+			VariantEncoding::Single { variant } => Value::Const(lir::Const::Bool(case == variant as u32)),
 			VariantEncoding::Niche {
 				data_variant,
 				niche,
@@ -175,9 +176,9 @@ impl VariantShape {
 				let ptr = Self::niche_ptr(ctx, bbld, slot, niche);
 				let code = bbld.build_load(ptr, niche_ty);
 				let op = if case == data_variant as u32 {
-					mir::IntConditionOp::Ne
+					lir::IntConditionOp::Ne
 				} else {
-					mir::IntConditionOp::Eq
+					lir::IntConditionOp::Eq
 				};
 				Self::int_cmp(bbld, op, niche_ty, code, start)
 			}
@@ -185,7 +186,7 @@ impl VariantShape {
 				let (tag_ty, tag) = self.tag(ctx, case);
 				let tag_ptr = self.tag_ptr(ctx, bbld, slot);
 				let found = bbld.build_load(tag_ptr, tag_ty);
-				Self::int_cmp(bbld, mir::IntConditionOp::Eq, tag_ty, found, tag)
+				Self::int_cmp(bbld, lir::IntConditionOp::Eq, tag_ty, found, tag)
 			}
 		}
 	}
@@ -194,7 +195,7 @@ impl VariantShape {
 	pub fn payload(&self, ctx: &mut Ctx, bbld: &mut FunBuilder, slot: Value, case: u32) -> Value {
 		match self.payload_place(ctx, bbld, slot, case) {
 			Some(ptr) => bbld.build_load(ptr, self.payloads[case as usize]),
-			None => Value::Const(mir::Const::Unit),
+			None => Value::Const(lir::Const::Unit),
 		}
 	}
 
@@ -220,12 +221,12 @@ impl VariantShape {
 
 
 	fn has_payload_field(&self, ctx: &Ctx) -> bool {
-		matches!(ctx.cre.get(self.ty).kind, mir::TypeKind::Struct(..))
+		matches!(ctx.cre.get(self.ty).kind, lir::TypeKind::Struct(..))
 	}
 
-	fn tag(&self, ctx: &Ctx, case: u32) -> (mir::TypeId, Value) {
+	fn tag(&self, ctx: &Ctx, case: u32) -> (lir::TypeId, Value) {
 		let tag_ty = if self.has_payload_field(ctx) {
-			let mir::TypeKind::Struct(rng, _) = ctx.cre.get(self.ty).kind else {
+			let lir::TypeKind::Struct(rng, _) = ctx.cre.get(self.ty).kind else {
 				unreachable!()
 			};
 			ctx.cre.extra_get(rng).next().unwrap()
@@ -233,9 +234,9 @@ impl VariantShape {
 			self.ty
 		};
 		let tag = match ctx.cre.get(tag_ty).kind {
-			mir::TypeKind::Bool => mir::Const::Bool(case == 1),
-			mir::TypeKind::Int(bits, _) => mir::Const::int(bits.get() as u16, case as u128),
-			_ => mir::Const::int(8, case as u128),
+			lir::TypeKind::Bool => lir::Const::Bool(case == 1),
+			lir::TypeKind::Int(bits, _) => lir::Const::int(bits.get() as u16, case as u128),
+			_ => lir::Const::int(8, case as u128),
 		};
 		(tag_ty, Value::Const(tag))
 	}
@@ -252,9 +253,9 @@ impl VariantShape {
 		Self::gep(bbld, slot, self.ty, 1)
 	}
 
-	fn gep(bbld: &mut FunBuilder, target: Value, kind: mir::TypeId, idx: u32) -> Value {
+	fn gep(bbld: &mut FunBuilder, target: Value, kind: lir::TypeId, idx: u32) -> Value {
 		bbld
-			.emit(mir::Expr::Gep { target, kind, idx })
+			.emit(lir::Expr::Gep { target, kind, idx })
 			.unwrap()
 			.into()
 	}
@@ -263,22 +264,22 @@ impl VariantShape {
 		if niche.offset == 0 {
 			return slot;
 		}
-		let bytes = mir::Type {
-			kind: mir::TypeKind::Array(ctx.tin.ty_u8(), niche.offset + 1),
-			layout: mir::Layout::new_sst(niche.offset + 1, 1),
+		let bytes = lir::Type {
+			kind: lir::TypeKind::Array(ctx.tin.ty_u8(), niche.offset + 1),
+			layout: lir::Layout::new_sst(niche.offset + 1, 1),
 		}
 		.push(ctx.cre);
 		Self::gep(bbld, slot, bytes, niche.offset as u32)
 	}
 
-	fn niche_const(ctx: &mut Ctx, niche: Niche) -> (mir::TypeId, Value) {
+	fn niche_const(ctx: &mut Ctx, niche: Niche) -> (lir::TypeId, Value) {
 		let ty = ctx.tin.ty_int(ctx.cre, niche.bits, false);
-		(ty, mir::Const::int(niche.bits, niche.start).into())
+		(ty, lir::Const::int(niche.bits, niche.start).into())
 	}
 
-	fn int_cast(bbld: &mut FunBuilder, kind: mir::TypeId, val: Value) -> Value {
+	fn int_cast(bbld: &mut FunBuilder, kind: lir::TypeId, val: Value) -> Value {
 		bbld
-			.emit(mir::Expr::IntCast {
+			.emit(lir::Expr::IntCast {
 				kind,
 				val,
 				signed: false,
@@ -289,15 +290,15 @@ impl VariantShape {
 
 	fn int_cmp(
 		bbld: &mut FunBuilder,
-		op: mir::IntConditionOp,
-		kind: mir::TypeId,
+		op: lir::IntConditionOp,
+		kind: lir::TypeId,
 		lhs: Value,
 		rhs: Value,
 	) -> Value {
 		bbld
-			.emit(mir::Expr::IntCondition {
+			.emit(lir::Expr::IntCondition {
 				op,
-				flg2: mir::IntConditionFlg2::Unsigned,
+				flg2: lir::IntConditionFlg2::Unsigned,
 				kind,
 				lhs,
 				rhs,

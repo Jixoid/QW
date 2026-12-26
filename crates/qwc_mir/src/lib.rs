@@ -9,8 +9,10 @@
 
 
 mod dump;
+mod types;
 
 pub use dump::Dump;
+pub use types::*;
 
 use qwc_diagnostic::Span;
 use qwc_hir as hir;

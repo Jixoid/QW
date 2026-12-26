@@ -13,7 +13,7 @@ use qwc_diagnostic::{
 	Summary,
 };
 use qwc_hir as hir;
-use qwc_lir::{self as mir, Value};
+use qwc_lir::{self as lir, Value};
 
 use crate::{Ctx, ExprLow, FunBuilder, SymbLow, TypeLow};
 
@@ -38,7 +38,7 @@ pub fn low_cast_int(
 		_ => false,
 	};
 
-	let res = bbld.emit(mir::Expr::IntCast { kind, val, signed });
+	let res = bbld.emit(lir::Expr::IntCast { kind, val, signed });
 	Success(res.unwrap().into())
 }
 
@@ -52,7 +52,7 @@ pub fn low_cast_float(
 	let val = ExprLow::low(ctx, sum, bbld, expr)?.unwrap();
 	let kind = TypeLow::low(ctx, sum, it.ety)?;
 
-	let res = bbld.emit(mir::Expr::FloatCast { kind, val });
+	let res = bbld.emit(lir::Expr::FloatCast { kind, val });
 	Success(res.unwrap().into())
 }
 
@@ -73,7 +73,7 @@ pub fn low_cast_int_to_float(
 		_ => false,
 	};
 
-	let res = bbld.emit(mir::Expr::IntToFloatCast { kind, val, signed });
+	let res = bbld.emit(lir::Expr::IntToFloatCast { kind, val, signed });
 	Success(res.unwrap().into())
 }
 
@@ -93,7 +93,7 @@ pub fn low_cast_float_to_int(
 	};
 
 
-	let res = bbld.emit(mir::Expr::FloatToIntCast { kind, val, signed });
+	let res = bbld.emit(lir::Expr::FloatToIntCast { kind, val, signed });
 	Success(res.unwrap().into())
 }
 
@@ -125,7 +125,7 @@ pub fn low_cast_to_iface_ref(
 	let slot = bbld.build_alloca(fatptr);
 
 	let f0 = bbld
-		.emit(mir::Expr::Gep {
+		.emit(lir::Expr::Gep {
 			target: slot,
 			kind: fatptr,
 			idx: 0,
@@ -133,7 +133,7 @@ pub fn low_cast_to_iface_ref(
 		.unwrap();
 	bbld.build_store(f0.into(), ptr, ref_of_expr);
 	let f1 = bbld
-		.emit(mir::Expr::Gep {
+		.emit(lir::Expr::Gep {
 			target: slot,
 			kind: fatptr,
 			idx: 1,

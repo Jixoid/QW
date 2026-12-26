@@ -317,3 +317,69 @@ fn a_package_for_hardware() {
 	let mlir = fs::read_to_string(pkg.dir.join("top/build/circt/debug/out.mlir")).unwrap();
 	assert!(mlir.contains("comb.add"), "{mlir}");
 }
+
+
+const BUFFERS: &str = "use core::gpu::*;
+
+![layout: scalar, derive(Copy)]
+pub struct Light { pub color: vec4; }
+
+![layout: scalar, derive(Copy)]
+pub struct Scene { pub tint: vec4; pub lights: BufPtr<[Light]>; }
+
+![layout: scalar, derive(Copy)]
+pub struct Push { pub scene: BufPtr<Scene>; }
+
+generic<T> reqs T: Copy {
+	pub fun lit(pc: Push, other: T) -> vec4 {
+		if pc.scene.lights.is_null() { ret pc.scene.tint; }
+		pc.scene.tint * 2.0
+	}
+}
+
+pub fun plain(pc: Push) -> vec4 {
+	if pc.scene.lights.is_null() { ret pc.scene.tint; }
+	pc.scene.tint * 2.0
+}
+";
+
+/// `BufPtr<Scene>` of the library and that of the program are one type.
+#[test]
+fn an_instance_is_one_type_in_every_package() {
+	for (name, call) in [("lit", "lit(pc, 1.0)"), ("plain", "plain(pc)")] {
+		let top = format!(
+			"use core::gpu::*;\nuse lights::{{Push, {name}}};\n\n![fragment]\npub fun paint(![push_constant] pc: Push) -> ![loc = 0] vec4 {{ {call} }}\n"
+		);
+		let pkg = Packages::new(
+			&format!("instances_{name}"),
+			&[("lights", &[], BUFFERS), ("top", &["lights"], &top)],
+		);
+		let (ok, text) = pkg.qw("top", &["build", "--target", "spirv64-unknown-vulkan"]);
+		assert!(ok, "{text}");
+		let spv = find(&pkg.dir.join("top/build"), "out.spv").expect("the shader is written");
+		let Ok(out) = Command::new("spirv-val")
+			.args(["--target-env", "vulkan1.3", "--scalar-block-layout"])
+			.arg(spv)
+			.output()
+		else {
+			eprintln!("warning: `spirv-val` not found, the shader is not validated");
+			return;
+		};
+		assert!(
+			out.status.success(),
+			"{}",
+			String::from_utf8_lossy(&[out.stdout, out.stderr].concat())
+		);
+	}
+}
+
+fn find(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
+	fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+		let path = entry.path();
+		if path.is_dir() {
+			find(&path, name)
+		} else {
+			(path.file_name()? == name).then_some(path)
+		}
+	})
+}
